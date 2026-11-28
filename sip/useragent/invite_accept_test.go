@@ -1059,85 +1059,119 @@ func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
 func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 	t.Parallel()
 
-	invCh := make(chan *useragent.IncomingInvite, 1)
-	fx := newWireFixture(t, useragent.Options{
-		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
-			invCh <- in
-		},
-	})
+	for _, tc := range []struct {
+		name  string
+		early bool
+	}{
+		{name: "First2xx"},
+		{name: "EarlyDialog", early: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	// The staged dialog surfaces through the setup handler so the test
-	// can race a Terminate against the held send.
-	dlgCh := make(chan *dialog.Dialog, 1)
-	var confirmed atomic.Int32
-	fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-		d.BindConfirmedHandler(func(dialog.View) { confirmed.Add(1) })
-		dlgCh <- d
-	})
+			invCh := make(chan *useragent.IncomingInvite, 1)
+			fx := newWireFixture(t, useragent.Options{
+				OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
+					invCh <- in
+				},
+			})
 
-	// Fail the first accepting 200 from inside the send call after a
-	// hold that lets a staged Terminate start.
-	sendErr := errors.New("stub send failure")
-	gate := &sendGate{
-		status: sip.ResponseStatusOK,
-		held:   make(chan struct{}),
-		hold:   make(chan struct{}),
-		err:    sendErr,
-		fail:   true,
+			// The staged dialog surfaces through the setup handler so the test
+			// can race a Terminate against the held send.
+			dlgCh := make(chan *dialog.Dialog, 1)
+			var setups, confirmed atomic.Int32
+			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+				d.BindConfirmedHandler(func(dialog.View) { confirmed.Add(1) })
+				setups.Add(1)
+				dlgCh <- d
+			})
+
+			// Fail the first accepting 200 from inside the send call after a
+			// hold that lets a staged Terminate start.
+			sendErr := errors.New("stub send failure")
+			gate := &sendGate{
+				status: sip.ResponseStatusOK,
+				held:   make(chan struct{}),
+				hold:   make(chan struct{}),
+				err:    sendErr,
+				fail:   true,
+			}
+			gate.intercept(t, fx.elm)
+			release := make(chan struct{})
+			openSend := guardClose(release)
+			t.Cleanup(openSend)
+			go func() {
+				<-release
+				close(gate.hold)
+			}()
+
+			invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)), withOffer(t, inviteOffer))
+			sendReq(t, fx.peer, fx.addr, invite)
+			in := waitIncoming(t, invCh)
+
+			var d *dialog.Dialog
+			if tc.early {
+				if err := in.Ringing(t.Context()); err != nil {
+					t.Fatalf("useragent: Ringing() error = %v, want nil", err)
+				}
+				if res := readNonTrying(t, fx.peer); res.Message().Status != sip.ResponseStatusRinging {
+					t.Fatalf("useragent: provisional status = %v, want 180", res.Message().Status)
+				}
+				d = waitDiag(t, dlgCh)
+			}
+
+			acceptCh := make(chan acceptResult, 1)
+			go func() {
+				sess, err := in.Accept(t.Context())
+				acceptCh <- acceptResult{sess: sess, err: err}
+			}()
+			if !tc.early {
+				d = waitDiag(t, dlgCh)
+			}
+			waitChan(t, gate.held, "held accepting send")
+
+			terminated := make(chan struct{})
+			d.BindTerminatedHandler(func(dialog.Termination) { close(terminated) })
+
+			// A Terminate admitted while the send is still staged must wait for
+			// the commit: no BYE may leave before or after the failure.
+			termCh := make(chan error, 1)
+			go func() { termCh <- d.Terminate(t.Context(), nil) }()
+			// The automatic 100 Trying may still land; only a request would
+			// prove a leaked BYE.
+			drainWire(t, fx.peer, sip.ResponseStatusTrying)
+
+			openSend()
+			got := testutil.WaitResult(t, acceptCh, "Accept result")
+			if !errors.Is(got.err, sendErr) {
+				t.Fatalf("useragent: Accept() error = %v, want %v", got.err, sendErr)
+			}
+			if got.sess != nil {
+				t.Fatal("useragent: Accept() session = non-nil on send failure, want nil")
+			}
+			if err := testutil.WaitResult(t, termCh, "staged Terminate result"); !errors.Is(err, sendErr) {
+				t.Fatalf("useragent: staged Terminate() error = %v, want %v", err, sendErr)
+			}
+			if got := setups.Load(); got != 1 {
+				t.Fatalf("useragent: dialog setups = %d, want 1", got)
+			}
+			// Terminal delivery follows any staged confirmation on the same queue.
+			waitChan(t, terminated, "dialog termination delivery")
+			if got := confirmed.Load(); got != 0 {
+				t.Fatalf("useragent: confirmed deliveries = %d, want 0 after failed send", got)
+			}
+
+			// The route was retired: an in-dialog probe misses the dialog
+			// manager and reaches the stateless fallback.
+			sendReq(t, fx.peer, fx.addr, newDiagReq(t, uriFor(fx.addr), d.ID(), "INFO", inviteSeq(t, invite)+1))
+			res := readNonTrying(t, fx.peer)
+			if res.Message().Status != sip.ResponseStatusServiceUnavailable {
+				t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
+					res.Message().Status, sip.ResponseStatusServiceUnavailable)
+			}
+			drainWire(t, fx.peer, sip.ResponseStatusTrying)
+		})
 	}
-	gate.intercept(t, fx.elm)
-	release := make(chan struct{})
-	openSend := guardClose(release)
-	t.Cleanup(openSend)
-	go func() {
-		<-release
-		close(gate.hold)
-	}()
-
-	invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)), withOffer(t, inviteOffer))
-	sendReq(t, fx.peer, fx.addr, invite)
-	in := waitIncoming(t, invCh)
-
-	acceptCh := make(chan acceptResult, 1)
-	go func() {
-		sess, err := in.Accept(t.Context())
-		acceptCh <- acceptResult{sess: sess, err: err}
-	}()
-	d := waitDiag(t, dlgCh)
-	waitChan(t, gate.held, "held accepting send")
-
-	// A Terminate admitted while the send is still staged must wait for
-	// the commit: no BYE may leave before or after the failure.
-	termCh := make(chan error, 1)
-	go func() { termCh <- d.Terminate(t.Context(), nil) }()
-	// The automatic 100 Trying may still land; only a request would
-	// prove a leaked BYE.
-	drainWire(t, fx.peer, sip.ResponseStatusTrying)
-
-	openSend()
-	got := testutil.WaitResult(t, acceptCh, "Accept result")
-	if !errors.Is(got.err, sendErr) {
-		t.Fatalf("useragent: Accept() error = %v, want %v", got.err, sendErr)
-	}
-	if got.sess != nil {
-		t.Fatal("useragent: Accept() session = non-nil on send failure, want nil")
-	}
-	if err := <-termCh; !errors.Is(err, sendErr) {
-		t.Fatalf("useragent: staged Terminate() error = %v, want %v", err, sendErr)
-	}
-	if got := confirmed.Load(); got != 0 {
-		t.Fatalf("useragent: confirmed deliveries = %d, want 0 after failed send", got)
-	}
-
-	// The route was retired: an in-dialog probe misses the dialog
-	// manager and reaches the stateless fallback.
-	sendReq(t, fx.peer, fx.addr, newDiagReq(t, uriFor(fx.addr), d.ID(), "INFO", inviteSeq(t, invite)+1))
-	res := readNonTrying(t, fx.peer)
-	if res.Message().Status != sip.ResponseStatusServiceUnavailable {
-		t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
-			res.Message().Status, sip.ResponseStatusServiceUnavailable)
-	}
-	drainWire(t, fx.peer, sip.ResponseStatusTrying)
 }
 
 func TestIncomingInvite_OfferIn2xx(t *testing.T) {

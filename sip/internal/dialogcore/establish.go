@@ -137,9 +137,9 @@ func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, 
 // order, before any notification a raced ACK or termination queued on
 // top.
 //
-// A nil early marks the direct first-2xx path: no staged dialog exists
-// yet, so the callback owns construction and may run this same scope
-// itself on the dialog it creates.
+// The caller passes either the early dialog or a dialog constructed by
+// the first accepting 2xx. Both use the same notification hold and
+// rollback.
 //
 // On exposeAndSend's failure every still-queued confirmation and
 // acknowledgment delivery — the staged notifications and any replays
@@ -150,7 +150,7 @@ func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, 
 // send error as the committed cause and outcome. A terminal result
 // already committed inside the scope is not overwritten, and its queued
 // deliveries still release.
-func ConfirmUAS(invite *sip.Request, res *sip.Response, early *Dialog, exposeAndSend func(*Dialog) error) error {
+func ConfirmUAS(invite *sip.Request, res *sip.Response, dlg *Dialog, exposeAndSend func(*Dialog) error) error {
 	if invite == nil {
 		return newInvalidMsgErr("nil request")
 	}
@@ -160,35 +160,35 @@ func ConfirmUAS(invite *sip.Request, res *sip.Response, early *Dialog, exposeAnd
 	if exposeAndSend == nil {
 		return errors.Error("missing expose-and-send callback")
 	}
-	if early == nil {
-		return errors.Wrap(exposeAndSend(nil))
+	if dlg == nil {
+		return newInvalidMsgErr("nil dialog")
 	}
 
-	early.mu.Lock()
-	if early.termSet || early.state == StateTerminated {
-		early.mu.Unlock()
+	dlg.mu.Lock()
+	if dlg.termSet || dlg.state == StateTerminated {
+		dlg.mu.Unlock()
 		return errors.Wrap(newTerminatedErr())
 	}
-	early.holds++
-	if early.state == StateEarly {
-		early.confirmLocked()
+	dlg.holds++
+	if dlg.state == StateEarly {
+		dlg.confirmLocked()
 	}
-	early.mu.Unlock()
+	dlg.mu.Unlock()
 
-	err := exposeAndSend(early)
+	err := exposeAndSend(dlg)
 
-	early.mu.Lock()
+	dlg.mu.Lock()
 	var cleanup func()
 	if err != nil {
-		early.discardStagedLocked()
+		dlg.discardStagedLocked()
 		// A failed acceptance is not an ACK timeout.
-		early.gateRes = nil
-		cleanup = early.finishLocked(TerminationExplicit, err, err)
+		dlg.gateRes = nil
+		cleanup = dlg.finishLocked(TerminationExplicit, err, err)
 	}
-	early.holds--
-	early.releaseHoldLocked()
-	early.maybeDrainLocked()
-	early.mu.Unlock()
+	dlg.holds--
+	dlg.releaseHoldLocked()
+	dlg.maybeDrainLocked()
+	dlg.mu.Unlock()
 	if cleanup != nil {
 		cleanup()
 	}

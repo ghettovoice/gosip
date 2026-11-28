@@ -46,8 +46,6 @@ type AcceptOptions struct {
 // leaks. When a remote BYE already committed the session's termination
 // while the send was in flight, Accept returns the session together
 // with the committed outcome.
-//
-//nolint:gocognit // answer selection and staging branch by exchange state
 func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*Session, error) {
 	o := util.LastSliceElem(opts, AcceptOptions{})
 	if ctx == nil {
@@ -127,34 +125,24 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	branch := in.branch
 	in.estMu.Unlock()
 
-	var earlyD *dialogcore.Dialog
-	if branch != nil {
-		earlyD = branch.dlg
-	}
-	var sess *Session
-	err = dialogcore.ConfirmUAS(in.req.Message(), res.Message(), earlyD, func(dlg *dialogcore.Dialog) error {
-		if dlg == nil {
-			// Direct first-2xx acceptance: the confirmed dialog is
-			// constructed here and staged through the same
-			// confirmation scope the promotion path uses.
-			created, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
-			if err != nil {
-				return errors.Wrap(err)
-			}
-			branch = newSessBranch(created)
-			in.estMu.Lock()
-			in.branch = branch
-			in.estMu.Unlock()
-			return dialogcore.ConfirmUAS(in.req.Message(), res.Message(), created, func(*dialogcore.Dialog) error {
-				var cerr error
-				sess, cerr = in.publishAccepted(ctx, res, branch, false)
-				return cerr
-			})
+	registered := branch != nil
+	if !registered {
+		dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
+		if err != nil {
+			in.release()
+			return nil, errors.Wrap(err)
 		}
+		branch = newSessBranch(dlg)
+		in.estMu.Lock()
+		in.branch = branch
+		in.estMu.Unlock()
+	}
 
-		var cerr error
-		sess, cerr = in.publishAccepted(ctx, res, branch, true)
-		return cerr
+	var sess *Session
+	err = dialogcore.ConfirmUAS(in.req.Message(), res.Message(), branch.dlg, func(*dialogcore.Dialog) error {
+		var err error
+		sess, err = in.publishAccepted(ctx, res, branch, registered)
+		return err
 	})
 	if err != nil {
 		in.release()

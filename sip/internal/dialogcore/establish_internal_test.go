@@ -256,31 +256,18 @@ func TestConfirmUAS_FailurePrefersSendError(t *testing.T) {
 	}
 }
 
-// TestConfirmUAS_NilEarly pins the first-2xx contract: with no staged
-// dialog the callback owns construction and receives nil, and its error
-// propagates unchanged.
-func TestConfirmUAS_NilEarly(t *testing.T) {
+// TestConfirmUAS_RequiresDialog pins the internal contract: the
+// confirmation scope owns an already-constructed dialog, so a missing
+// dialog is rejected instead of reaching the callback.
+func TestConfirmUAS_RequiresDialog(t *testing.T) {
 	t.Parallel()
 
 	called := false
-	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, nil, func(d *Dialog) error {
+	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, nil, func(*Dialog) error {
 		called = true
-		if d != nil {
-			t.Errorf("exposeAndSend dialog = %v, want nil for a first-2xx acceptance", d)
-		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want nil", err)
-	}
-	if !called {
-		t.Fatal("exposeAndSend was not invoked for a nil early dialog")
-	}
-
-	sendErr := errors.New("send failed")
-	if err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, nil, func(*Dialog) error {
-		return sendErr
-	}); !errors.Is(err, sendErr) {
-		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+	if !errors.Is(err, ErrInvalidMessage) || called {
+		t.Fatalf("ConfirmUAS(nil dialog) error = %v, callback called = %t; want ErrInvalidMessage and no callback", err, called)
 	}
 }
