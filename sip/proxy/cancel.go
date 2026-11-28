@@ -212,16 +212,7 @@ func (prx *Proxy) forwardWithoutResCtx(
 	route *Route,
 	req *sip.RequestEnvelope,
 ) error {
-	if err := prx.authorizeReq(ctx, route, req); err != nil {
-		return errors.Wrap(err)
-	}
-
-	wReq, err := prx.preprocessRouting(ctx, elm, route, req)
-	if err != nil {
-		return errors.Wrap(err)
-	}
-
-	plan, err := prx.resolveTargets(ctx, route, wReq)
+	wReq, plan, err := prx.prepareRouting(ctx, elm, route, req)
 	if err != nil {
 		return errors.Wrap(err)
 	}

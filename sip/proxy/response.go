@@ -187,38 +187,6 @@ func DefaultFinalResponseResolver(_ context.Context, selection FinalResponseSele
 	return errors.Wrap2(defaultFinalResIndex(selection.Candidates))
 }
 
-// selectFinalRes applies the RFC 3261 Section 16.7 response-context
-// selection to the settled candidate responses in arrival order.
-//
-// The caller runs it only after every eligible attempt settled: a settled
-// attempt contributes the final responses it received, while declined
-// branches and attempts that ended without a response contribute nothing —
-// a logical target's final result is already known long before its
-// transaction cleanup timers D/K run down, so the decision never waits on
-// them.
-//
-// The precedence is: a settled success (2xx) outranks every other class —
-// it may already have been forwarded while its branch was live, so
-// committing anything else would contradict the wire; otherwise any 6xx
-// wins over the remaining classes, the lowest status class wins, inside
-// 4xx the informative statuses (401, 407, 415, 420, 484) are preferred,
-// and equal ranks keep the earliest arrival.
-// A selected 401/407 collects every WWW-Authenticate and Proxy-Authenticate
-// header of the other candidates onto an owned clone, verbatim — stored
-// candidates are never rewritten. A 3xx selection keeps its Contacts and
-// the proxy never recurses on them. When the only received response is a
-// 503 the proxy cannot claim general unavailability on behalf of the
-// upstream client, so the selection maps it to a generated 500; no explicit
-// policy proving general unavailability exists yet, so the mapping is
-// unconditional.
-func selectFinalRes(candidates []*sip.ResponseEnvelope) (*sip.ResponseEnvelope, error) {
-	index, err := defaultFinalResIndex(candidates)
-	if err != nil {
-		return nil, errors.Wrap(err)
-	}
-	return errors.Wrap2(finalizeRes(candidates, index))
-}
-
 const errInvalidFinalResIndex errors.Error = "invalid final response index"
 
 func (rq *Request) failFinalSelectionLocked(err error) []effect {
@@ -269,6 +237,7 @@ func (rq *Request) commitFinalSelectionLocked(index int) []effect {
 	return []effect{rq.obsCompletionEffectLocked()}
 }
 
+// finalizeRes applies proxy-owned response processing after a candidate is chosen.
 func finalizeRes(candidates []*sip.ResponseEnvelope, index int) (*sip.ResponseEnvelope, error) {
 	if index < 0 || index >= len(candidates) || candidates[index] == nil || !candidates[index].Status().IsFinal() {
 		return nil, errors.Wrap(errclass.Classify(

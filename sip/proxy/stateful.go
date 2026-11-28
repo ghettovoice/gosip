@@ -1457,11 +1457,9 @@ func (rq *Request) finishLocked() []effect {
 		}}
 	}
 	rq.done = true
-	rq.outcome = rq.chooseOutcomeLocked()
+	rq.outcome = rq.outcomeWithoutResponseLocked()
 
 	switch {
-	case rq.outcome == OutcomeResponse && rq.final != nil:
-		rq.queueLocked(workEvent{kind: evtFinalRes})
 	case rq.outcome == OutcomeCancelled:
 		// Cancellation intent only ever lands on the INVITE coordinator a
 		// CANCEL matched, so no method check is needed here.
@@ -1488,24 +1486,11 @@ func (rq *Request) finishLocked() []effect {
 	return []effect{rq.obsCompletionEffectLocked()}
 }
 
-// chooseOutcomeLocked derives the committed outcome once every plan target
-// is settled. The accumulated response context is ranked by the RFC 3261
-// Section 16.7 selection and aggregation policy; declined branches and
-// attempts that ended without a response contribute no candidate, so a lone
-// received 503 still maps to a generated 500. Only when the context holds
-// no usable final does the error classification run: a timeout outcome wins
-// over other send failures — a downstream non-INVITE 408 counts as one,
-// since it reports a downstream timeout rather than a forwardable final —
-// and an all-declined request — silence for the upstream caller —
-// classifies as a timeout.
-func (rq *Request) chooseOutcomeLocked() RequestOutcome {
-	if index, err := defaultFinalResIndex(rq.finals); err == nil {
-		if final, err := finalizeRes(rq.finals, index); err == nil {
-			rq.final = final
-			rq.finalResIndex = index
-			return OutcomeResponse
-		}
-	}
+// outcomeWithoutResponseLocked classifies a settled request with no usable
+// final response. Accepted cancellation takes precedence over a transaction
+// timeout or a downstream non-INVITE 408, which take precedence over other
+// send failures. A request with no branch outcomes classifies as a timeout.
+func (rq *Request) outcomeWithoutResponseLocked() RequestOutcome {
 	// An accepted CANCEL ends the request without a usable final: the
 	// original INVITE is answered by a generated 487 rather than the
 	// local-timeout 408.
@@ -1782,7 +1767,7 @@ func (prx *Proxy) admitStatefulRouting(
 	if prepared != nil {
 		wReq, plan = prepared.input.working, prepared.plan
 	} else {
-		wReq, plan, err = prx.prepareStatefulRouting(ctx, elm, route, req)
+		wReq, plan, err = prx.prepareRouting(ctx, elm, route, req)
 		if err != nil {
 			return errors.Wrap(err)
 		}
@@ -1829,28 +1814,6 @@ func (prx *Proxy) consumeDupReq(
 		return errors.Wrap(err)
 	}
 	return errors.Wrap(errReqConsumed)
-}
-
-// prepareStatefulRouting runs routing policy only after ordinary admission
-// wins. Promotion already owns this result and never enters this path.
-func (prx *Proxy) prepareStatefulRouting(
-	ctx context.Context,
-	elm *sip.Element,
-	route *Route,
-	req *sip.RequestEnvelope,
-) (*sip.RequestEnvelope, TargetPlan, error) {
-	if err := prx.authorizeReq(ctx, route, req); err != nil {
-		return nil, TargetPlan{}, errors.Wrap(err)
-	}
-	work, err := prx.preprocessRouting(ctx, elm, route, req)
-	if err != nil {
-		return nil, TargetPlan{}, errors.Wrap(err)
-	}
-	plan, err := prx.resolveTargets(ctx, route, work)
-	if err != nil {
-		return nil, TargetPlan{}, errors.Wrap(err)
-	}
-	return work, plan, nil
 }
 
 // srvTpOf picks the server transport for an upstream transaction

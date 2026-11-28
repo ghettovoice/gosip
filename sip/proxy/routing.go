@@ -144,6 +144,28 @@ func adjustReqRejection(req *sip.RequestEnvelope, err error) error {
 	}
 }
 
+// prepareRouting runs authorization on the inbound request before preparing
+// the working request and resolving its targets. Promotion reuses this result.
+func (prx *Proxy) prepareRouting(
+	ctx context.Context,
+	elm *sip.Element,
+	route *Route,
+	req *sip.RequestEnvelope,
+) (*sip.RequestEnvelope, TargetPlan, error) {
+	if err := prx.authorizeReq(ctx, route, req); err != nil {
+		return nil, TargetPlan{}, errors.Wrap(err)
+	}
+	work, err := prx.preprocessRouting(ctx, elm, route, req)
+	if err != nil {
+		return nil, TargetPlan{}, errors.Wrap(err)
+	}
+	plan, err := prx.resolveTargets(ctx, route, work)
+	if err != nil {
+		return nil, TargetPlan{}, errors.Wrap(err)
+	}
+	return work, plan, nil
+}
+
 // preprocessRouting rewrites the inbound request routing information on an
 // owned working copy and returns it.
 // RFC 3261 Section 16.4.

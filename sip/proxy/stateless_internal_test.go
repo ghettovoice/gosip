@@ -527,37 +527,37 @@ func TestProxy_StatelessSendPolicy(t *testing.T) {
 		elm, prx, tp := newInternalTestProxy(t, slRoute, Options{StatelessKey: key})
 
 		invite := newInternalInviteReq(sip.MagicCookie + ".sls-policy-3")
-		err := prx.forwardStateless(ctx, elm, &slRoute, invite, statelessHostPolicyTarget())
+		_, _, err := prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: invite, working: invite}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.forwardStateless() error = nil, want destination failure")
+			t.Fatal("prx.prepareStatelessFwd() error = nil, want destination failure")
 		}
 		if !errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.forwardStateless() error = %v, want %v", err, errStatelessPromote)
+			t.Fatalf("prx.prepareStatelessFwd() error = %v, want %v", err, errStatelessPromote)
 		}
 		if !errors.Is(err, errNoStatelessDest) {
-			t.Fatalf("prx.forwardStateless() error = %v, want %v", err, errNoStatelessDest)
+			t.Fatalf("prx.prepareStatelessFwd() error = %v, want %v", err, errNoStatelessDest)
 		}
 
 		ack := statelessRelatedOf(invite, sip.RequestMethodAck, "tag-1")
-		err = prx.forwardStateless(ctx, elm, &slRoute, ack, statelessHostPolicyTarget())
+		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: ack, working: ack}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.forwardStateless() ACK error = nil, want routing failure")
+			t.Fatal("prx.prepareStatelessFwd() ACK error = nil, want routing failure")
 		}
 		if errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.forwardStateless() ACK error = %v, want no promotion marker", err)
+			t.Fatalf("prx.prepareStatelessFwd() ACK error = %v, want no promotion marker", err)
 		}
 
 		cancel := statelessRelatedOf(invite, sip.RequestMethodCancel, "")
-		err = prx.forwardStateless(ctx, elm, &slRoute, cancel, statelessHostPolicyTarget())
+		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: cancel, working: cancel}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.forwardStateless() CANCEL error = nil, want routing failure")
+			t.Fatal("prx.prepareStatelessFwd() CANCEL error = nil, want routing failure")
 		}
 		if errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.forwardStateless() CANCEL error = %v, want no promotion marker", err)
+			t.Fatalf("prx.prepareStatelessFwd() CANCEL error = %v, want no promotion marker", err)
 		}
 
 		if got := len(tp.sendReqCalls); got != 0 {
-			t.Fatalf("sends=%d, want 0 (no wire emit on policy failures)", got)
+			t.Fatalf("prepareStatelessFwd() sent %d requests, want no sends during preparation", got)
 		}
 	})
 

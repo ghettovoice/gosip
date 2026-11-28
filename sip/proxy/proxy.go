@@ -234,16 +234,7 @@ func (prx *Proxy) InterceptInboundRequest(
 	// Pre-send promotion to stateful admission continues from the accepted
 	// working request and complete target plan without repeating
 	// authorization, routing preprocessing, or target resolution.
-	if err := prx.authorizeReq(ctx, route, req); err != nil {
-		return prx.observedReqResult(ctx, elm, route, req, err)
-	}
-
-	wReq, err := prx.preprocessRouting(ctx, elm, route, req)
-	if err != nil {
-		return prx.observedReqResult(ctx, elm, route, req, err)
-	}
-
-	plan, err := prx.resolveTargets(ctx, route, wReq)
+	wReq, plan, err := prx.prepareRouting(ctx, elm, route, req)
 	if err != nil {
 		return prx.observedReqResult(ctx, elm, route, req, err)
 	}

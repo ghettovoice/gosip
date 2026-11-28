@@ -358,32 +358,6 @@ func (prx *Proxy) statelessPromoteErr(elm *sip.Element, req *sip.RequestEnvelope
 	return errors.Wrap(err)
 }
 
-// forwardStateless sends one stateless outbound copy of req toward a single
-// target.
-//
-// It commits to exactly one destination — a final remote address and a
-// bound client transport — resolved by [Proxy.prepareStatelessFwd] and
-// sends through the bound transport's own sender, which preserves the
-// element observation and preparation chain: [sip.RequestAttempt.DoStateless]
-// is never used because its implicit transport retries and size fallbacks
-// would break the one-destination guarantee. A failure before the send
-// carries the [errStatelessPromote] signal when the request is
-// response-eligible; a send failure reports the error with no
-// alternate-destination retry.
-func (prx *Proxy) forwardStateless(
-	ctx context.Context,
-	elm *sip.Element,
-	route *Route,
-	req *sip.RequestEnvelope,
-	target Target,
-) error {
-	out, bound, err := prx.prepareStatelessFwd(ctx, elm, route, requestInput{original: req, working: req}, target)
-	if err != nil {
-		return errors.Wrap(err)
-	}
-	return errors.Wrap(bound.Transport.SendRequest(ctx, out))
-}
-
 // resMark returns the proxy ownership mark embedded in the top Via
 // branch of res, reporting false when the response is outside this
 // proxy's branch namespace.
