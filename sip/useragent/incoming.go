@@ -305,6 +305,28 @@ func inviteToTagged(hdrs sip.Headers) bool {
 	return false
 }
 
+// startInboundTx registers and starts a claimed request's transaction. A nil
+// transaction with no error means an existing transaction owns the request.
+func startInboundTx(
+	ctx context.Context,
+	elm *sip.Element,
+	req *sip.RequestEnvelope,
+	tp sip.ServerTransport,
+	opts sip.ServerTransactionOptions,
+) (sip.ServerTransaction, error) {
+	tx, err := elm.NewServerTransaction(ctx, req, tp, opts)
+	if errors.Is(err, sip.ErrTransactionDuplicate) {
+		return nil, nil //nolint:nilnil // a duplicate is already consumed
+	}
+	if err != nil {
+		return nil, errors.Wrap(err)
+	}
+	if err := tx.Start(sip.ContextWithTransaction(ctx, tx)); err != nil {
+		return nil, errors.Wrap(err)
+	}
+	return tx, nil
+}
+
 // dispatchInbound answers a claimed request through the resolved claim
 // target: the configured handler, or the automatic OPTIONS capabilities
 // answer. It registers a real server transaction for the request, admits
@@ -318,20 +340,12 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}
 
-	// The server transaction is registered before the handler runs. A
-	// duplicate registration means a retransmission slipped past the
-	// manager's own match: it is absorbed here instead of redispatching
-	// the handler.
-	tx, err := elm.NewServerTransaction(ctx, req, tp, sip.ServerTransactionOptions{})
-	switch {
-	case err == nil:
-	case errors.Is(err, sip.ErrTransactionDuplicate):
-		return nil
-	default:
+	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{})
+	if err != nil {
 		return errors.Wrap(err)
 	}
-	if err := tx.Start(sip.ContextWithTransaction(ctx, tx)); err != nil {
-		return errors.Wrap(err)
+	if tx == nil {
+		return nil
 	}
 
 	in := &IncomingMessage{ua: ua, elm: elm, req: req}

@@ -30,7 +30,7 @@ type UserAgent struct {
 	mu        sync.Mutex
 	closed    bool
 	ops       map[*operation]context.CancelFunc
-	inviteOps map[*InviteOperation]context.CancelFunc
+	inviteOps map[*InviteOperation]struct{}
 	inbounds  map[inboundResponder]struct{}
 	drained   chan struct{}
 	workers   sync.WaitGroup

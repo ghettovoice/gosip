@@ -13,16 +13,12 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
-// sessState is the session's private lifecycle marker, held above the
-// dialog's own dialog FSM, which the session never mirrors: active while
-// the session is usable, closing once a local termination is admitted,
-// and closed once the dialog's terminal result committed — including a
-// remote termination that never passed through Terminate.
+// sessState distinguishes an active session from its committed terminal
+// result.
 type sessState uint8
 
 const (
 	sessActive sessState = iota + 1
-	sessClosing
 	sessClosed
 )
 
@@ -108,14 +104,6 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 	}
 	dlg := branch.dlg
 
-	s.mu.Lock()
-	if s.state == sessActive && (ctx == nil || ctx.Err() == nil) {
-		// An admitted local termination moves the open session to
-		// closing; a caller already canceled admits nothing.
-		s.state = sessClosing
-	}
-	s.mu.Unlock()
-
 	err := dlg.Terminate(ctx, cause)
 	if term, ok := dialogcore.TerminalResult(dlg); ok {
 		// The dialog committed — possibly to a remote or forced result
@@ -159,7 +147,7 @@ func (s *Session) BindTerminatedHandler(fn func(error)) (unbind func()) {
 // replaces the stored outcome.
 func (s *Session) finish(outcome error) bool {
 	s.mu.Lock()
-	if s.state != sessActive && s.state != sessClosing {
+	if s.state != sessActive {
 		s.mu.Unlock()
 		return false
 	}

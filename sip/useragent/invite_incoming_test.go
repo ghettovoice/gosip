@@ -319,6 +319,16 @@ func TestIncomingInvite_Claim(t *testing.T) {
 		if got, want := callIDOf(t, in.Request()), callIDOf(t, req); got != want {
 			t.Errorf("in.Request() Call-ID = %q, want %q", got, want)
 		}
+
+		if err := ua.InterceptInboundRequest(ctx, next, req); err != nil {
+			t.Fatalf("duplicate INVITE interception error = %v, want nil", err)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Errorf("OnInvite calls after duplicate = %d, want 1", got)
+		}
+		if got := nextCalls.Load(); got != 0 {
+			t.Errorf("next receiver calls after duplicate = %d, want 0", got)
+		}
 	})
 
 	t.Run("tagged invite falls through", func(t *testing.T) {

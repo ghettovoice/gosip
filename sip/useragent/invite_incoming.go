@@ -646,22 +646,14 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound INVITE"))
 	}
 
-	// The server transaction is registered before the handler runs. A
-	// duplicate registration means a retransmission slipped past the
-	// manager's own match: it is absorbed here instead of redispatching
-	// the handler.
-	tx, err := elm.NewServerTransaction(ctx, req, tp, sip.ServerTransactionOptions{
+	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
-	switch {
-	case err == nil:
-	case errors.Is(err, sip.ErrTransactionDuplicate):
-		return nil
-	default:
+	if err != nil {
 		return errors.Wrap(err)
 	}
-	if err := tx.Start(sip.ContextWithTransaction(ctx, tx)); err != nil {
-		return errors.Wrap(err)
+	if tx == nil {
+		return nil
 	}
 
 	in := &IncomingInvite{
@@ -784,19 +776,14 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 		return true, errors.Wrap(NewInvalidRequestError("no transport for inbound CANCEL"))
 	}
 
-	tx, err := elm.NewServerTransaction(ctx, req, tp, sip.ServerTransactionOptions{
+	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
-	switch {
-	case err == nil:
-	case errors.Is(err, sip.ErrTransactionDuplicate):
-		return true, nil
-	default:
+	if err != nil {
 		return true, errors.Wrap(err)
 	}
-
-	if err := tx.Start(sip.ContextWithTransaction(ctx, tx)); err != nil {
-		return true, errors.Wrap(err)
+	if tx == nil {
+		return true, nil
 	}
 	if err := tx.Respond(sip.ContextWithTransaction(ctx, tx), sip.ResponseStatusOK); err != nil {
 		return true, errors.Wrap(err)

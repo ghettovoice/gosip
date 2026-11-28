@@ -614,9 +614,9 @@ func (ua *UserAgent) startInviteOp(op *InviteOperation) error {
 		return errors.Wrap(NewClosedError())
 	}
 	if ua.inviteOps == nil {
-		ua.inviteOps = make(map[*InviteOperation]context.CancelFunc)
+		ua.inviteOps = make(map[*InviteOperation]struct{})
 	}
-	ua.inviteOps[op] = op.cancel
+	ua.inviteOps[op] = struct{}{}
 	ua.workers.Add(1)
 	ua.mu.Unlock()
 
