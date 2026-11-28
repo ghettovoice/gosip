@@ -315,10 +315,7 @@ func TestDefaultTargetSelector(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := proxy.DefaultTargetSelector(
-				t.Context(),
-				proxy.Selection{RemainingGroups: tt.groups},
-			)
+			got, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: tt.groups})
 			if err != nil {
 				t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
 			}
@@ -334,19 +331,13 @@ func TestDefaultTargetSelector(t *testing.T) {
 		groups := [][]proxy.Target{{{ID: "b"}, {ID: "a"}}, {{ID: "later"}}}
 		wantGroups := [][]proxy.Target{{{ID: "b"}, {ID: "a"}}, {{ID: "later"}}}
 
-		got, err := proxy.DefaultTargetSelector(
-			t.Context(),
-			proxy.Selection{RemainingGroups: groups},
-		)
+		got, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: groups})
 		if err != nil {
 			t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
 		}
 		got[0] = "mutated"
 
-		again, err := proxy.DefaultTargetSelector(
-			t.Context(),
-			proxy.Selection{RemainingGroups: groups},
-		)
+		again, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: groups})
 		if err != nil {
 			t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
 		}

@@ -53,12 +53,12 @@ func TestUserAgent_Capabilities(t *testing.T) {
 		{
 			name: "default options",
 			opts: useragent.Options{AOR: aor},
-			want: []sip.RequestMethod{sip.RequestMethodOptions},
+			want: []sip.RequestMethod{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name: "message handler",
 			opts: useragent.Options{AOR: aor, OnMessage: noopReqHandler},
-			want: []sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions},
+			want: []sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name: "message handler without options auto answer",
@@ -67,12 +67,12 @@ func TestUserAgent_Capabilities(t *testing.T) {
 				OnMessage:                noopReqHandler,
 				DisableOptionsAutoAnswer: true,
 			},
-			want: []sip.RequestMethod{sip.RequestMethodMessage},
+			want: []sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodBye},
 		},
 		{
 			name: "options auto answer disabled",
 			opts: useragent.Options{AOR: aor, DisableOptionsAutoAnswer: true},
-			want: nil,
+			want: []sip.RequestMethod{sip.RequestMethodBye},
 		},
 		{
 			name: "options handler without auto answer",
@@ -81,7 +81,7 @@ func TestUserAgent_Capabilities(t *testing.T) {
 				OnOptions:                noopReqHandler,
 				DisableOptionsAutoAnswer: true,
 			},
-			want: []sip.RequestMethod{sip.RequestMethodOptions},
+			want: []sip.RequestMethod{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 	}
 
@@ -109,7 +109,7 @@ func TestUserAgent_Capabilities(t *testing.T) {
 	caps := ua.Capabilities()
 	caps.Methods[0] = sip.RequestMethodInvite
 	if diff := cmp.Diff(
-		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions},
+		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		ua.Capabilities().Methods,
 	); diff != "" {
 		t.Fatalf("ua.Capabilities().Methods after mutation mismatch (-want +got):\n%s", diff)
@@ -153,7 +153,7 @@ func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 
 	// The user agent still reports only its own advertisement.
 	if diff := cmp.Diff(
-		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions},
+		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		ua.Capabilities().Methods,
 	); diff != "" {
 		t.Fatalf("ua.Capabilities().Methods mismatch (-want +got):\n%s", diff)

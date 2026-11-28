@@ -35,7 +35,7 @@ func TestDialog_RouteSet(t *testing.T) {
 	// The caller's early dialog reverses the response Record-Route and
 	// takes the remote target from the response Contact, not the request
 	// URI.
-	uac, err := dialog.NewUAC(invite, res180)
+	uac, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 	}
@@ -45,7 +45,8 @@ func TestDialog_RouteSet(t *testing.T) {
 	}
 	if uacView.RemoteTarget.Addr.Host() != "bob.example.test" {
 		t.Fatalf("uac.View().RemoteTarget host = %q, want %q (peer Contact, not request URI)",
-			uacView.RemoteTarget.Addr.Host(), "bob.example.test")
+			uacView.RemoteTarget.Addr.Host(), "bob.example.test",
+		)
 	}
 	assertRoutes(t, uacView.RouteSet, wantReversed)
 	if got, _ := uacView.RouteSet[2].Params.First("hop"); got != "a" {
@@ -54,14 +55,15 @@ func TestDialog_RouteSet(t *testing.T) {
 
 	// The callee's dialog keeps the request Record-Route in wire order and
 	// takes the remote target from the request Contact.
-	uas, err := dialog.NewUAS(invite, res200)
+	uas, err := dialog.NewUAS(newElem(t), invite, res200)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
 	uasView := uas.View()
 	if uasView.RemoteTarget == nil || uasView.RemoteTarget.Addr.Host() != "alice.example.test" {
 		t.Fatalf("uas.View().RemoteTarget = %+v, want request Contact host %q",
-			uasView.RemoteTarget, "alice.example.test")
+			uasView.RemoteTarget, "alice.example.test",
+		)
 	}
 	assertRoutes(t, uasView.RouteSet, wantWire)
 
@@ -117,14 +119,14 @@ func TestDialog_RouteSet(t *testing.T) {
 			req := routedInvite(t)
 			tt.mut(req.Headers)
 			res := newInviteRes(t, req, sip.ResponseStatusOK, "fork-b")
-			if _, err := dialog.NewUAS(req, res); !errors.Is(err, dialog.ErrInvalidMessage) {
+			if _, err := dialog.NewUAS(newElem(t), req, res); !errors.Is(err, dialog.ErrInvalidMessage) {
 				t.Errorf("dialog.NewUAS() error = %v, want %v", err, dialog.ErrInvalidMessage)
 			}
 
 			good := routedInvite(t)
 			res = newInviteRes(t, good, sip.ResponseStatusOK, "fork-b")
 			tt.mut(res.Headers)
-			if _, err := dialog.NewUAC(good, res); !errors.Is(err, dialog.ErrInvalidMessage) {
+			if _, err := dialog.NewUAC(newElem(t), good, res); !errors.Is(err, dialog.ErrInvalidMessage) {
 				t.Errorf("dialog.NewUAC() error = %v, want %v", err, dialog.ErrInvalidMessage)
 			}
 		})
@@ -144,7 +146,7 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 	})
 	setRecRoute(res180.Headers)
 
-	early, err := dialog.NewUAC(invite, res180)
+	early, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 	}
@@ -196,11 +198,14 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 	})
 	if confirmed.RemoteTarget == nil || confirmed.RemoteTarget.Addr.Host() != "bob-early.example.test" {
 		t.Fatalf("confirmed.View().RemoteTarget = %+v, want early target host %q",
-			confirmed.RemoteTarget, "bob-early.example.test")
+			confirmed.RemoteTarget, "bob-early.example.test",
+		)
 	}
 	if confirmed.LocalCSeq != before.LocalCSeq || confirmed.RemoteCSeq != before.RemoteCSeq {
 		t.Fatalf("confirmed.View() CSeq = (%d, %d), want (%d, %d)",
-			confirmed.LocalCSeq, confirmed.RemoteCSeq, before.LocalCSeq, before.RemoteCSeq)
+			confirmed.LocalCSeq, confirmed.RemoteCSeq,
+			before.LocalCSeq, before.RemoteCSeq,
+		)
 	}
 
 	// A replayed 200 leaves the installed routes untouched.
@@ -211,7 +216,7 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 
 	// A final response with no Record-Route empties the route set while
 	// preserving everything else.
-	early2, err := dialog.NewUAC(invite, res180)
+	early2, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 	}
@@ -231,7 +236,7 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 
 	// The callee keeps its request-derived routes when its own response
 	// confirms the dialog, regardless of the response's Record-Route.
-	uasEarly, err := dialog.NewUAS(invite, res180)
+	uasEarly, err := dialog.NewUAS(newElem(t), invite, res180)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS(180) error = %v, want nil", err)
 	}

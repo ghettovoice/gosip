@@ -37,7 +37,7 @@ type redirectState struct {
 	policy       RedirectPolicy
 	visited      []sip.AnyURI
 	pending      []redirectCandidate
-	currentDepth int
+	curDepth     int
 	sends        int
 	lastRedirect *sip.ResponseEnvelope
 	budgetHit    bool
@@ -48,10 +48,7 @@ type redirectState struct {
 // be deferred by the caller: the single deadline covers the initial send,
 // every authentication retry, and every redirect hop — it is created once
 // and never refreshed between hops.
-func newRedirectState(
-	ctx context.Context,
-	policy *RedirectPolicy,
-) (*redirectState, context.Context, context.CancelFunc) {
+func newRedirectState(ctx context.Context, policy *RedirectPolicy) (*redirectState, context.Context, context.CancelFunc) {
 	opCtx, cancel := context.WithTimeout(ctx, policy.Timeout)
 	return &redirectState{policy: *policy}, opCtx, cancel
 }
@@ -72,11 +69,7 @@ func (rs *redirectState) outcome(res *sip.ResponseEnvelope) *sip.ResponseEnvelop
 // response directly; a non-3xx response only pops pending siblings — it
 // never extracts contacts, advances their saved depths, or overwrites the
 // last redirect.
-func (rs *redirectState) nextTarget(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	res *sip.ResponseEnvelope,
-) (*sip.URI, error) {
+func (rs *redirectState) nextTarget(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) (*sip.URI, error) {
 	sts := res.Status()
 	rs.budgetHit = false
 	switch {
@@ -119,7 +112,7 @@ func (rs *redirectState) nextTarget(
 			continue
 		}
 
-		rs.currentDepth = cand.depth
+		rs.curDepth = cand.depth
 		rs.visited = append(rs.visited, cand.target.Clone())
 		return cand.target, nil
 	}
@@ -134,11 +127,7 @@ func (rs *redirectState) nextTarget(
 // most recent recorded redirect. A retargeted retry is a fresh send:
 // the request URI becomes the approved contact and the credential
 // header families never cross targets.
-func (rs *redirectState) redirectRetry(
-	ctx context.Context,
-	sent *sip.RequestEnvelope,
-	res *sip.ResponseEnvelope,
-) (*sip.RequestEnvelope, *sip.ResponseEnvelope, error) {
+func (rs *redirectState) redirectRetry(ctx context.Context, sent *sip.RequestEnvelope, res *sip.ResponseEnvelope) (*sip.RequestEnvelope, *sip.ResponseEnvelope, error) {
 	target, err := rs.nextTarget(ctx, sent, res)
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
@@ -212,7 +201,7 @@ func (rs *redirectState) collect(res *sip.ResponseEnvelope) {
 		return cmp.Compare(b.q, a.q)
 	})
 
-	depth := rs.currentDepth + 1
+	depth := rs.curDepth + 1
 	cands := make([]redirectCandidate, 0, len(surv)+len(rs.pending))
 	for _, s := range surv {
 		cands = append(cands, redirectCandidate{target: s.target, depth: depth})

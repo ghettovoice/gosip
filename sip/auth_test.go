@@ -61,20 +61,16 @@ const errBackendUnavailable errors.Error = "backend unavailable"
 func TestAuthenticationErrors(t *testing.T) {
 	t.Parallel()
 
-	challenge := &header.WWWAuthenticate{
+	chal := &header.WWWAuthenticate{
 		AuthChallenge: &header.DigestChallenge{Realm: "example.com", Nonce: "qwerty"},
 	}
 	resOpts := sip.RespondOptions{
 		ResponseOptions: sip.ResponseOptions{
-			Headers: make(sip.Headers).Append(challenge),
+			Headers: make(sip.Headers).Append(chal),
 		},
 	}
-	rejection := sip.NewRequestRejectedError(
-		errors.Join(sip.ErrAuthenticationRequired, sip.ErrInvalidCredentials),
-		slog.LevelDebug,
-		sip.ResponseStatusUnauthorized,
-		resOpts,
-	)
+	rejection := sip.NewRequestRejectedError(errors.Join(sip.ErrAuthenticationRequired, sip.ErrInvalidCredentials),
+		slog.LevelDebug, sip.ResponseStatusUnauthorized, resOpts)
 
 	wrapped := errors.Wrap(errors.Wrap(rejection))
 	if !errors.Is(wrapped, sip.ErrAuthenticationRequired) {
@@ -91,9 +87,9 @@ func TestAuthenticationErrors(t *testing.T) {
 	if rejErr.ResponseStatus() != sip.ResponseStatusUnauthorized {
 		t.Fatalf("rejection status = %v, want %v", rejErr.ResponseStatus(), sip.ResponseStatusUnauthorized)
 	}
-	gotChallenges := rejErr.RespondOptions().ResponseOptions.Headers.Get("WWW-Authenticate")
-	if len(gotChallenges) != 1 || !gotChallenges[0].Equal(challenge) {
-		t.Fatalf("challenge headers = %+v, want %v", gotChallenges, challenge)
+	gotChals := rejErr.RespondOptions().ResponseOptions.Headers.Get("WWW-Authenticate")
+	if len(gotChals) != 1 || !gotChals[0].Equal(chal) {
+		t.Fatalf("challenge headers = %+v, want %v", gotChals, chal)
 	}
 
 	if errors.Is(wrapped, errBackendUnavailable) {

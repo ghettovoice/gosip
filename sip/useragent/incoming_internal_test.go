@@ -17,11 +17,7 @@ type stubSendFailTransp struct {
 
 func (tp *stubSendFailTransp) Metadata() sip.TransportMetadata { return sip.UDPMetadata() }
 
-func (tp *stubSendFailTransp) SendResponse(
-	context.Context,
-	*sip.ResponseEnvelope,
-	...sip.SendResponseOptions,
-) error {
+func (tp *stubSendFailTransp) SendResponse(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error {
 	return errors.Wrap(tp.err)
 }
 
@@ -51,7 +47,7 @@ func newInboundReq(tb testing.TB) *sip.RequestEnvelope {
 func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 	elm := &sip.Element{}
 	t.Cleanup(func() { elm.Close() })
 
@@ -74,13 +70,11 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 		t.Fatal("ua.trackInbound() admitted = false, want true")
 	}
 	t.Cleanup(ua.workers.Done)
-	unbindState := tx.BindStateHandler(sip.TransactionStateHandlerFunc(
-		func(_ context.Context, _, to sip.TransactionState) {
-			if to == sip.TransactionStateTerminated {
-				release()
-			}
-		},
-	))
+	unbindState := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+		if to == sip.TransactionStateTerminated {
+			release()
+		}
+	}))
 	unbindErr := tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
 		in.sendErr.Store(&err)
 	}))
@@ -132,7 +126,7 @@ func TestUserAgent_SealReleasesRetainedInbound(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			ua := newLifecycleTestUserAgent(t)
+			ua := newLifecycleTestUA(t)
 			in := &IncomingMessage{ua: ua}
 			in.ctx, in.cancel = context.WithCancel(t.Context())
 			_, admitted := ua.trackInbound(in)
@@ -175,7 +169,7 @@ func TestUserAgent_SealReleasesRetainedInbound(t *testing.T) {
 func TestIncomingMessage_ReleasesLateUnbind(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 	in := &IncomingMessage{ua: ua}
 	in.ctx, in.cancel = context.WithCancel(t.Context())
 	_, admitted := ua.trackInbound(in)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/textproto"
+	"slices"
 	"sync"
 
 	"github.com/ghettovoice/abnf"
@@ -86,7 +87,7 @@ func (n Name) Equal(val any) bool {
 	})
 }
 
-var hdrAliasToName = map[string]Name{
+var hdrAliases = map[string]Name{
 	"c":                "Content-Type",
 	"e":                "Content-Encoding",
 	"f":                "From",
@@ -109,18 +110,19 @@ var hdrAliasToName = map[string]Name{
 // Also, any compact name is converted to its full canonical form. For example, "c" converts to "Content-Type".
 func CanonicName[T ~string](name T) Name {
 	name = util.TrimSpace(name)
-	if n, ok := hdrAliasToName[string(name)]; ok {
+	if n, ok := hdrAliases[string(name)]; ok {
 		return n
 	}
 
 	name = T(textproto.CanonicalMIMEHeaderKey(string(name)))
-	if n, ok := hdrAliasToName[string(name)]; ok {
+	if n, ok := hdrAliases[string(name)]; ok {
 		return n
 	}
 	return Name(name)
 }
 
 // Parser is a function type for parsing a custom SIP header.
+// The value is a private copy that the parser may retain or modify.
 type Parser func(name string, value []byte) (Header, error)
 
 var customParsers sync.Map // map[string]Parser
@@ -138,6 +140,7 @@ func UnregisterParser(name string) {
 // Parse parses a SIP header from the given input s (string or []byte) and
 // returns the parsed header as an instance of [Header].
 // If the parsing fails, an error is returned along with nil as the header value.
+// The input buffer may be reused after Parse returns.
 //
 // Example usage:
 //
@@ -259,7 +262,7 @@ func FromABNF(node *abnf.Node) (hdr Header, err error) {
 			//nolint:forcetypeassert // customParsers only stores Parser
 			return errors.Wrap2(prs.(Parser)(
 				node.Children[0].String(),
-				grammar.MustGetNode(node, "header-value").Value,
+				slices.Clone(grammar.MustGetNode(node, "header-value").Value),
 			))
 		}
 		return buildFromExtensionHeaderNode(node), nil

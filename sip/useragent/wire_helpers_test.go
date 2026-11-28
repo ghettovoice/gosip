@@ -63,19 +63,26 @@ func readReq(tb testing.TB, pc net.PacketConn) (*sip.RequestEnvelope, netip.Addr
 	if err := pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
 		tb.Fatalf("useragent: set read deadline: %v", err)
 	}
-	buf := make([]byte, 64*1024)
-	num, addr, err := pc.ReadFrom(buf)
-	if err != nil {
-		tb.Fatalf("useragent: read request: %v", err)
+	var msg sip.Message
+	var addr net.Addr
+	for {
+		buf := make([]byte, 64*1024)
+		num, src, err := pc.ReadFrom(buf)
+		if err != nil {
+			tb.Fatalf("useragent: read request: %v", err)
+		}
+		parsed, err := sip.ParseMessage(buf[:num])
+		if err != nil {
+			tb.Fatalf("useragent: parse request: %v", err)
+		}
+		// Skip in-flight responses: a retransmitted 2xx may still land
+		// while the reader waits for the next request datagram.
+		if _, ok := parsed.(*sip.Request); ok {
+			msg, addr = parsed, src
+			break
+		}
 	}
-	msg, err := sip.ParseMessage(buf[:num])
-	if err != nil {
-		tb.Fatalf("useragent: parse request: %v", err)
-	}
-	req, ok := msg.(*sip.Request)
-	if !ok {
-		tb.Fatalf("useragent: read %T, want *sip.Request", msg)
-	}
+	req := msg.(*sip.Request)
 
 	udpAddr, ok := addr.(*net.UDPAddr)
 	if !ok {
@@ -129,11 +136,18 @@ func expectNoDatagram(tb testing.TB, pc net.PacketConn) {
 // waitChan fails the test when ch is not closed within a bounded wait.
 func waitChan(tb testing.TB, ch <-chan struct{}, name string) {
 	tb.Helper()
+	waitChanIn(tb, ch, name, wireReadTimeout)
+}
+
+// waitChanIn is waitChan with a caller-chosen bound, for closures gated on
+// a transaction timer (Timer M/Timer D) rather than a wire round-trip.
+func waitChanIn(tb testing.TB, ch <-chan struct{}, name string, window time.Duration) {
+	tb.Helper()
 
 	select {
 	case <-ch:
-	case <-time.After(wireReadTimeout):
-		tb.Fatalf("useragent: %s not closed within %s", name, wireReadTimeout)
+	case <-time.After(window):
+		tb.Fatalf("useragent: %s not closed within %s", name, window)
 	}
 }
 

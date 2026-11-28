@@ -22,12 +22,10 @@ type Result struct {
 // OperationOptions configures a single operation.
 //
 // Callbacks are bound at operation creation, so there is no
-// subscribe-after-start race. OnProgress reports intermediate events:
-// in this slice it delivers each received provisional (101–199)
-// response as a deep clone — never a bare 100 Trying — and is
-// suppressed once the operation context is done; later slices emit
-// further progress events through the same callback. OnComplete fires
-// exactly once for every terminal outcome — success,
+// subscribe-after-start race. OnProgress delivers each received
+// provisional (101–199) response as a deep clone — never a bare
+// 100 Trying — and is suppressed once the operation context is done.
+// OnComplete fires exactly once for every terminal outcome — success,
 // failure, or cancellation — after the outcome is published, so the
 // callback may safely call [operation.Wait] or observe [operation.Done].
 // Callbacks never block waiters, and calling Cancel inside a callback is
@@ -61,14 +59,10 @@ type operation struct {
 	result Result
 }
 
-// newOperation creates an operation, derives its owned context from ctx,
+// newOper creates an operation, derives its owned context from ctx,
 // and spawns the worker that runs run to the terminal outcome. A
 // pre-canceled ctx publishes a canceled outcome without ever invoking run.
-func newOperation(
-	ctx context.Context,
-	opts OperationOptions,
-	run func(context.Context) (*sip.ResponseEnvelope, error),
-) *operation {
+func newOper(ctx context.Context, opts OperationOptions, run func(context.Context) (*sip.ResponseEnvelope, error)) *operation {
 	opCtx, cancel := context.WithCancel(ctx)
 	op := &operation{
 		cancel: cancel,
@@ -112,10 +106,7 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 	close(op.done)
 
 	if op.opts.OnComplete != nil {
-		op.opts.OnComplete(
-			opCtx,
-			Result{Response: cloneOpRes(published.Response), Err: published.Err},
-		)
+		op.opts.OnComplete(opCtx, Result{Response: cloneOpRes(published.Response), Err: published.Err})
 	}
 }
 
@@ -143,7 +134,6 @@ func (op *operation) Wait(ctx context.Context) (*sip.ResponseEnvelope, error) {
 func (op *operation) outcome() (*sip.ResponseEnvelope, error) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
-
 	return cloneOpRes(op.result.Response), errors.Wrap(op.result.Err)
 }
 

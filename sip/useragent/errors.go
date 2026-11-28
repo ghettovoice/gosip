@@ -155,3 +155,69 @@ func NewNoFinalResponseError() error {
 		ErrClass,
 	)
 }
+
+// ErrInviteDeclined reports an outgoing INVITE operation that reached its
+// terminal outcome with a non-2xx final response before any session was
+// published. The declining response stays inspectable through
+// [InviteOperation.Wait].
+const ErrInviteDeclined errors.Error = "invite declined"
+
+// NewInviteDeclinedError creates an [ErrInviteDeclined] error classified
+// as a user agent error.
+func NewInviteDeclinedError(args ...any) error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrInviteDeclined, args...),
+		ErrClass,
+	)
+}
+
+// ErrInviteNoUsableSession reports an outgoing INVITE operation whose
+// successful responses never produced a publishable branch: every fork
+// failed negotiation or its ACK never left the endpoint. The terminal
+// response stays inspectable through [InviteOperation.Wait].
+const ErrInviteNoUsableSession errors.Error = "no usable invite session"
+
+// NewInviteNoUsableSessionError creates an [ErrInviteNoUsableSession]
+// error classified as a user agent error.
+func NewInviteNoUsableSessionError(args ...any) error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrInviteNoUsableSession, args...),
+		ErrClass,
+	)
+}
+
+// ErrInviteAckTimeout reports an accepted inbound INVITE session whose
+// matching ACK never arrived before the initial INVITE server
+// transaction's Timer L expired: the dialog's close gate records it as
+// the preferred terminal result, and it sticks to the session outcome
+// and to callers waiting on a close already in flight.
+const ErrInviteAckTimeout errors.Error = "invite ACK timeout"
+
+// NewInviteAckTimeoutError creates an [ErrInviteAckTimeout] error
+// classified as a user agent error and as a timeout, keeping
+// [context.DeadlineExceeded] as the cause so deadline inspection still
+// matches the Timer L expiry the sentinel reports.
+func NewInviteAckTimeoutError() error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrInviteAckTimeout, context.DeadlineExceeded),
+		ErrClass,
+		errclass.ClassTimeout,
+	)
+}
+
+// ErrSessionByeFailed reports a session whose dialog close exchange
+// committed a failed BYE: the request was rejected or its transaction
+// ended without a successful final response. The exchange cause stays
+// attached to the constructed error.
+const ErrSessionByeFailed errors.Error = "session BYE failed"
+
+// NewSessionByeFailedError creates an [ErrSessionByeFailed] error
+// classified as a user agent error, keeping cause for [errors.Is]
+// inspection. A nil cause still yields a live [ErrSessionByeFailed]
+// error, never a typed nil.
+func NewSessionByeFailedError(cause error) error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrSessionByeFailed, cause),
+		ErrClass,
+	)
+}

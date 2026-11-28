@@ -34,11 +34,7 @@ type OptionsOperation struct{ *operation }
 // The returned handle resolves through [operation.Wait]: an ordinary final
 // response — success or failure — resolves the response outcome, while a
 // send failure, cancellation, or shutdown resolves the classified error.
-func (ua *UserAgent) Options(
-	ctx context.Context,
-	target sip.AnyURI,
-	opts ...OptionsOperationOptions,
-) (*OptionsOperation, error) {
+func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...OptionsOperationOptions) (*OptionsOperation, error) {
 	// A pre-canceled caller never reaches a worker.
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
@@ -51,7 +47,7 @@ func (ua *UserAgent) Options(
 		return nil, errors.Wrap(NewClosedError())
 	}
 
-	o := util.LastSliceElem(opts, OptionsOperationOptions{})
+	operOpts := util.LastSliceElem(opts, OptionsOperationOptions{})
 
 	// The URI scheme is deliberately not checked: the element's
 	// URIConverter owns non-SIP target conversion.
@@ -65,13 +61,9 @@ func (ua *UserAgent) Options(
 		return nil, errors.Wrap(err)
 	}
 
-	op, err := ua.startOp(
-		ctx,
-		o.OperationOptions,
-		func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
-			return ua.runOp(opCtx, elm, req, o.OperationOptions)
-		},
-	)
+	op, err := ua.startOp(ctx, operOpts.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
+		return ua.runOp(opCtx, elm, req, operOpts.OperationOptions)
+	})
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}

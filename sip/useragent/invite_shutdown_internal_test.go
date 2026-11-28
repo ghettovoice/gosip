@@ -1,0 +1,254 @@
+package useragent
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/testutil"
+	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/dialog"
+)
+
+// TestUserAgent_InviteShutdown covers a graceful shutdown racing three
+// live exchanges: the established session's drain BYE crosses a remote
+// BYE that wins the terminal commit, a pending outbound INVITE earns
+// exactly one eligible CANCEL, and the retained inbound responder gets
+// its best-effort final before sealing. The in-memory transport makes
+// the crossing ordering explicit — captured sends prove both exchanges
+// started — instead of relying on a real Timer F window the crossed
+// request had to fit inside.
+func TestUserAgent_InviteShutdown(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		timing := sip.TimingConfig{T1: 30 * time.Millisecond, T4: 50 * time.Millisecond, TimeD: 150 * time.Millisecond}
+		gotIn := make(chan *IncomingInvite, 1)
+		fx := newInviteMemFixture(t, Options{
+			OnInvite: func(_ context.Context, in *IncomingInvite) { gotIn <- in },
+		})
+		outCtx := sip.ContextWithElement(ctx, fx.elm)
+		peer, local := inviteAttemptTarget(memPeerAddr), inviteAttemptTarget(memLocAddr)
+
+		// Final server resCh — the drain's 480 for the retained
+		// INVITE and the in-dialog BYE answers — are captured at the
+		// chain's tail: the real interceptors commit the inbound
+		// responder's send slot around it, and an interceptor that
+		// fails early cannot satisfy a wire assertion.
+		resCh := make(chan *sip.ResponseEnvelope, 8)
+		type responseKey struct {
+			callID string
+			seq    uint
+			method sip.RequestMethod
+			status sip.ResponseStatus
+		}
+		var seenMu sync.Mutex
+		seen := make(map[responseKey]struct{})
+		capture := sip.ResponseSenderFunc(func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+			if !res.Status().IsFinal() {
+				return nil
+			}
+			if _, ok := sip.ServerTransactionFromContext(ctx); !ok {
+				return errors.Error("final response has no server transaction")
+			}
+			msg := res.Message()
+			cseq, _ := msg.Headers.CSeq()
+			callID, _ := msg.Headers.CallID()
+			if cseq == nil || callID == "" {
+				return errors.Error("invalid final response identity")
+			}
+			// The 480 is retransmitted until ACK or Timer H:
+			// dedupe by exchange identity.
+			key := responseKey{string(callID), cseq.SeqNum, cseq.Method, msg.Status}
+			seenMu.Lock()
+			_, duplicate := seen[key]
+			seen[key] = struct{}{}
+			seenMu.Unlock()
+			if !duplicate {
+				select {
+				case resCh <- res.Clone().(*sip.ResponseEnvelope):
+				default:
+					return errors.Error("test response capture queue full")
+				}
+			}
+			return nil
+		})
+		fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+			return sip.InterceptOutboundResponse(
+				slices.Collect(fx.base.OutboundResponseInterceptors.All()),
+				capture,
+			).SendResponse(ctx, res, opts...)
+		}
+		deliver := func(req *sip.RequestEnvelope) {
+			fx.deliver(t,
+				req.SetTransport(sip.UDPMetadata()).
+					SetLocalAddr(memLocAddr).
+					SetRemoteAddr(memPeerAddr),
+			)
+		}
+		expectFinal := func(mtd sip.RequestMethod, sts sip.ResponseStatus) {
+			res := testutil.WaitResult(t, resCh, "final for "+string(mtd))
+			cseq, ok := res.Message().Headers.CSeq()
+			if got := res.Message().Status; !got.Equal(sts) || !ok || cseq == nil || !cseq.Method.Equal(mtd) {
+				t.Fatalf("final response = %v (CSeq %v, %t), want %v for %s",
+					res.Message().Status,
+					cseq,
+					ok,
+					sts,
+					mtd,
+				)
+			}
+		}
+
+		// A separately mounted manager owns a standalone confirmed
+		// dialog: the user agent's drain must leave its route — and
+		// the borrowed element — usable.
+		sepMng := &dialog.Manager{}
+		t.Cleanup(fx.elm.UseComponent(sepMng))
+		t.Cleanup(func() { _ = sepMng.Close() })
+		sd, _ := newSessDiag(t, fx.elm, "shutdown-standalone@example.test", sip.ResponseStatusOK)
+		if err := sepMng.RegisterDialog(sd); err != nil {
+			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+		}
+
+		startInvite := func() (*InviteOperation, inviteWireReq) {
+			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
+			if err != nil {
+				t.Fatalf("ua.Invite() error = %v, want nil", err)
+			}
+			return op, fx.next(t, sip.RequestMethodInvite, "")
+		}
+
+		// An established session: the peer confirms the INVITE with a
+		// 200 and the operation publishes once its own ACK left.
+		op1, inv1 := startInvite()
+		feed(t, inv1, taggedRes(t, inv1, sip.ResponseStatusOK, "tagA", Body{}))
+		fx.next(t, sip.RequestMethodAck, "tagA")
+		synctest.Wait()
+		sessA, err := op1.First(ctx)
+		if err != nil {
+			t.Fatalf("op1.First() error = %v, want nil", err)
+		}
+
+		// A pending outbound INVITE whose only answer so far is a
+		// tagged provisional: the drain runs one eligible CANCEL and
+		// still covers a late successful fork through cleanup.
+		op2, inv2 := startInvite()
+		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusRinging, "tagB", Body{}))
+		synctest.Wait()
+
+		// A retained inbound INVITE responder with no committed final.
+		deliver(sip.NewRequestEnvelope(sessInvite(t, "shutdown-retained@example.test")))
+		in := testutil.WaitResult(t, gotIn, "retained inbound INVITE")
+
+		termCh := make(chan dialog.Termination, 1)
+		t.Cleanup(sessA.Dialog().BindTerminatedHandler(func(term dialog.Termination) { termCh <- term }))
+
+		shutDone := make(chan error, 1)
+		go func() { shutDone <- fx.ua.Shutdown(ctx) }()
+		synctest.Wait()
+
+		// The drain's best-effort final for the retained responder is
+		// observable before the crossed BYE ever goes in.
+		expectFinal(sip.RequestMethodInvite, sip.ResponseStatusTemporarilyUnavailable)
+
+		// The send barrier: the drain's CANCEL and session BYE are
+		// both captured while the virtual clock never reached Timer F
+		// — the crossed remote BYE wins the race by ordering, not by
+		// outrunning a shortened real timer.
+		var cnc, localBye inviteWireReq
+		for len(fx.out) > 0 {
+			got := <-fx.out
+			switch {
+			case got.env.Method().Equal(sip.RequestMethodCancel) && cnc.env == nil:
+				cnc = got
+			case got.env.Method().Equal(sip.RequestMethodBye) &&
+				memToTag(got.env.Message()) == "tagA" && localBye.env == nil:
+				localBye = got
+			default:
+				t.Fatalf("unexpected drain request %s (tag %q)", got.env.Method(), memToTag(got.env.Message()))
+			}
+		}
+		if cnc.env == nil || localBye.env == nil {
+			t.Fatal("drain did not emit both CANCEL and the session BYE")
+		}
+		if got := localBye.tx.State(); got != sip.TransactionStateTrying {
+			t.Fatalf("local BYE tx state = %v, want %v", got, sip.TransactionStateTrying)
+		}
+		select {
+		case err := <-shutDone:
+			t.Fatalf("ua.Shutdown() settled before the crossed BYE with %v", err)
+		default:
+		}
+
+		// The crossed remote BYE gets a stateful 200 through the kept
+		// ingress and wins the terminal commit: the dialog ends
+		// remotely, the local BYE exchange never needs an answer.
+		deliver(memInDiagBye(t, local, sessA.Dialog().ID(), 77))
+		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
+		term := testutil.WaitResult(t, termCh, "crossed BYE termination")
+		if term.Reason != dialog.TerminationRemoteBye || term.Err != nil {
+			t.Fatalf("sessA termination = %+v, want remote BYE with nil error", term)
+		}
+		testutil.WaitClosed(t, sessA.Done(), "session done")
+		feed(t, cnc, resOK(t, cnc))
+
+		// The retained responder is sealed: the 480 won and any
+		// further responder work reports ErrClosed.
+		if err := in.Ringing(ctx); !errors.Is(err, ErrClosed) {
+			t.Fatalf("in.Ringing() after seal error = %v, want ErrClosed", err)
+		}
+		if err := in.Decline(ctx, sip.ResponseStatusBusyHere); !errors.Is(err, ErrClosed) {
+			t.Fatalf("in.Decline() after seal error = %v, want ErrClosed", err)
+		}
+
+		// A late successful fork on the canceled operation is still
+		// ACKed and torn down through the cleanup path — never
+		// published.
+		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusOK, "tagC", Body{}))
+		fx.next(t, sip.RequestMethodAck, "tagC")
+		byeC := fx.next(t, sip.RequestMethodBye, "tagC")
+		feed(t, byeC, resOK(t, byeC))
+		if _, err := op2.Wait(ctx); !errors.Is(err, ErrCanceled) {
+			t.Fatalf("op2.Wait() error = %v, want ErrCanceled", err)
+		}
+		if got := len(op2.Sessions()); got != 0 {
+			t.Fatalf("op2.Sessions() len = %d, want 0 — a canceled operation publishes nothing", got)
+		}
+
+		// The drain settles once the exchanges' retained observation
+		// windows close — Timer M bounds the wait for the late-fork
+		// cleanup — on virtual time.
+		time.Sleep(timing.TimeM() + time.Millisecond)
+		synctest.Wait()
+		if err := testutil.WaitResult(t, shutDone, "graceful shutdown"); err != nil {
+			t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		}
+
+		// Nothing but the unanswered local BYE's retransmissions may
+		// remain on the wire: exactly one CANCEL and no second BYE for
+		// the session dialog ever left.
+		localSeq, _ := localBye.env.Message().Headers.CSeq()
+		for len(fx.out) > 0 {
+			got := <-fx.out
+			cseq, ok := got.env.Message().Headers.CSeq()
+			if !got.env.Method().Equal(sip.RequestMethodBye) ||
+				memToTag(got.env.Message()) != "tagA" || !ok || cseq.SeqNum != localSeq.SeqNum {
+				t.Fatalf("unexpected late wire request %s (tag %q)", got.env.Method(), memToTag(got.env.Message()))
+			}
+		}
+
+		// After the agent-only shutdown the separate manager's route
+		// still answers in-dialog requests, and the agent itself is
+		// sealed.
+		deliver(memInDiagBye(t, local, sd.ID(), 55))
+		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
+		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
+			t.Fatalf("ua.Invite() after shutdown error = %v, want ErrClosed", err)
+		}
+	})
+}

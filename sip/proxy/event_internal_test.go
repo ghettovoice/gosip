@@ -62,6 +62,7 @@ func TestProxy_Observers(t *testing.T) {
 
 				mu.Lock()
 				defer mu.Unlock()
+
 				*sink = append(*sink, name)
 				captured[name] = event
 			}

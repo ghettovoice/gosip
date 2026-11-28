@@ -1,6 +1,7 @@
-package dialog
+package dialogcore
 
 import (
+	"context"
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -55,23 +56,84 @@ type View struct {
 //
 // Create a Dialog only with [NewUAC] or [NewUAS]; a Dialog must not be
 // copied. Its identity, role, parties, initial INVITE CSeq number, and
-// transaction key are immutable after construction. All mutable state is
-// serialized by one mutex, and no method performs I/O, runs timers, or
-// invokes callbacks: state changes never send anything on the wire.
+// transaction keys are immutable after construction, as is the outbound
+// element it is bound to: the dialog uses it for sends but never owns or
+// closes it. All mutable state is serialized by one mutex; observers are
+// invoked through a serialized delivery queue outside that mutex, and no
+// FSM or registry lock is held across I/O.
 type Dialog struct {
 	id   ID
 	role Role
+	elm  *sip.Element
 
 	loc, rmt header.NameAddr
 	target   *sip.URI
 	cseqNum  uint
 	key      sip.ClientTransactionKey
+	srvKey   sip.ServerTransactionKey // UAS only: initial INVITE server transaction key
 
 	mu      sync.Mutex
 	state   State
 	routes  []header.RouteHop
 	locCSeq uint
 	rmtCSeq uint
+
+	// timing drives the close gate and send budgets; timingSet marks an
+	// explicit [SetTiming] override so transaction adoption cannot clobber it.
+	timing    sip.TimingConfig
+	timingSet bool
+
+	// Sticky lifecycle signals: done closes on the terminal commit,
+	// ackedCh on the first matching UAS ACK, gateCh when the BYE gate
+	// opens, and ackWait when an ACK-pending UAC's initial ACK is sent.
+	done       chan struct{}
+	ackedCh    chan struct{}
+	gateCh     chan struct{}
+	ackWait    chan struct{}
+	ackDone    bool
+	ackPending bool
+
+	// recvAck retains the detached first matching ACK; gateRes records
+	// the preferred terminal result a Timer L gate-open captured.
+	recvAck  *sip.RequestEnvelope
+	gateOpen bool
+	gateRes  *Termination
+	termSet  bool
+	term     Termination
+
+	// Lifecycle event topics; deliveries serialize through pending.
+	confirmedEv stickyTopic[View]
+	ackedEv     stickyTopic[*sip.RequestEnvelope]
+	termEv      stickyTopic[Termination]
+
+	// Delivery queue: holds pauses draining during branch setup, pending
+	// keeps commit order, draining marks the running worker. holdCh is a
+	// lazily created staging-boundary channel: a close exchange parked
+	// while a confirmation scope is staged waits on it until the
+	// outermost hold releases, then re-evaluates the real BYE gate.
+	holds    int
+	pending  []queuedDelivery
+	draining bool
+	holdCh   chan struct{}
+
+	// Registration ownership lease and the retire hook fired by Finish.
+	reg        *regLease
+	retireHook func()
+
+	// Shared close exchange: at most one is admitted per dialog, gated
+	// by the registration lease's claimed flag; closeCancel cancels the
+	// exchange worker's context and Finish invokes it on the terminal
+	// commit.
+	closeCancel context.CancelFunc
+
+	// UAS initial INVITE server transaction binding for ACK and Timer L
+	// observation; watchers are released on the terminal commit.
+	invWatches []*inviteWatch
+	ackCause   error
+
+	// sendGate serializes local CSeq allocation with first-wire-send
+	// admission for managed outbound requests.
+	sendGate chan struct{}
 }
 
 // ID returns the dialog's immutable identity.
@@ -82,25 +144,39 @@ func (d *Dialog) ID() ID { return d.id }
 // them does not affect the dialog.
 func (d *Dialog) View() View {
 	d.mu.Lock()
-	v := View{
-		ID:         d.id,
-		Role:       d.role,
-		State:      d.state,
-		LocalCSeq:  d.locCSeq,
-		RemoteCSeq: d.rmtCSeq,
-		RouteSet:   d.routes,
-	}
+	v := d.viewLocked()
 	d.mu.Unlock()
+	return v
+}
 
-	v.Local = d.loc.Clone()
-	v.Remote = d.rmt.Clone()
+// clone returns a detached copy of the snapshot: the party addresses,
+// remote target, and route hops are cloned so mutating the copy affects
+// neither the dialog nor other views built from the same commit.
+func (v View) clone() View {
+	v.Local = v.Local.Clone()
+	v.Remote = v.Remote.Clone()
 	v.RouteSet = cloneRouteSet(v.RouteSet)
-	if d.target != nil {
-		if u, ok := d.target.Clone().(*sip.URI); ok {
+	if v.RemoteTarget != nil {
+		if u, ok := v.RemoteTarget.Clone().(*sip.URI); ok {
 			v.RemoteTarget = u
 		}
 	}
 	return v
+}
+
+// viewLocked builds the detached snapshot and must be called with d.mu held.
+func (d *Dialog) viewLocked() View {
+	return View{
+		ID:           d.id,
+		Role:         d.role,
+		State:        d.state,
+		Local:        d.loc,
+		Remote:       d.rmt,
+		LocalCSeq:    d.locCSeq,
+		RemoteCSeq:   d.rmtCSeq,
+		RemoteTarget: d.target,
+		RouteSet:     d.routes,
+	}.clone()
 }
 
 // Confirm processes a response to the dialog's initial INVITE. The
@@ -122,16 +198,16 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 		return false, errors.Wrap(err)
 	}
 
-	localTag, remoteTag := est.fromTag, est.toTag
+	locTag, rmtTag := est.fromTag, est.toTag
 	if d.role == RoleUAS {
-		localTag, remoteTag = est.toTag, est.fromTag
+		locTag, rmtTag = est.toTag, est.fromTag
 	}
 	if est.callID != d.id.CallID ||
-		localTag != d.id.LocalTag ||
-		remoteTag != d.id.RemoteTag ||
+		locTag != d.id.LocalTag ||
+		rmtTag != d.id.RemoteTag ||
 		est.cseqNum != d.cseqNum ||
 		!est.key.Equal(d.key) {
-		return false, errors.PrefixWrap(ErrMismatch, "response does not match the dialog")
+		return false, errors.Wrap(newMismatchErr("response does not match the dialog"))
 	}
 
 	// Validate the final response's routes before changing state on either
@@ -146,31 +222,30 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if d.state == StateTerminated {
-		return false, errors.PrefixWrap(ErrTerminated)
+		return false, errors.Wrap(newTerminatedErr())
 	}
 	if est.early || d.state != StateEarly {
 		return false, nil
 	}
+
 	if d.role == RoleUAC {
 		d.routes = routes
 	}
-	d.state = StateConfirmed
+	d.confirmLocked()
+	d.maybeDrainLocked()
 	return true, nil
 }
 
-// Terminate ends the dialog. It is idempotent, sends nothing on the wire,
-// and leaves the immutable identity intact for later inspection. It
-// returns whether this call changed the state.
-func (d *Dialog) Terminate() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.state == StateTerminated {
-		return false
-	}
-	d.state = StateTerminated
-	return true
+// confirmLocked commits the Early-to-Confirmed transition: it flips the
+// dialog state and records the detached confirmation view on the
+// confirmed topic. It must be called with d.mu held on a StateEarly
+// dialog. It does not start delivery; each caller drains the pending
+// notifications at its own point.
+func (d *Dialog) confirmLocked() {
+	d.state = StateConfirmed
+	commitTopicLocked(d, &d.confirmedEv, d.viewLocked(), View.clone, false)
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog
@@ -181,18 +256,22 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 	if req == nil {
 		return ID{}, newInvalidMsgErr("nil request")
 	}
+
 	callID, err := singleCallID(req.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	from, err := singleFrom(req.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	to, err := singleTo(req.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	fromTag, present, err := tagParam(from.Params)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
@@ -200,6 +279,7 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 	if !present {
 		return ID{}, newInvalidMsgErr("missing From tag")
 	}
+
 	toTag, present, err := tagParam(to.Params)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
@@ -207,6 +287,7 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 	if !present {
 		return ID{}, newInvalidMsgErr("missing To tag")
 	}
+
 	return ID{CallID: callID, LocalTag: toTag, RemoteTag: fromTag}, nil
 }
 
@@ -218,18 +299,22 @@ func IDFromResponse(res *sip.Response) (ID, error) {
 	if res == nil {
 		return ID{}, newInvalidMsgErr("nil response")
 	}
+
 	callID, err := singleCallID(res.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	from, err := singleFrom(res.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	to, err := singleTo(res.Headers)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	fromTag, present, err := tagParam(from.Params)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
@@ -237,6 +322,7 @@ func IDFromResponse(res *sip.Response) (ID, error) {
 	if !present {
 		return ID{}, newInvalidMsgErr("missing From tag")
 	}
+
 	toTag, present, err := tagParam(to.Params)
 	if err != nil {
 		return ID{}, errors.Wrap(err)
@@ -244,8 +330,10 @@ func IDFromResponse(res *sip.Response) (ID, error) {
 	if !present {
 		return ID{}, newInvalidMsgErr("missing To tag")
 	}
+
 	if _, err := singleCSeq(res.Headers); err != nil {
 		return ID{}, errors.Wrap(err)
 	}
+
 	return ID{CallID: callID, LocalTag: fromTag, RemoteTag: toTag}, nil
 }

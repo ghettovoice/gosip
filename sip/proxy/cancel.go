@@ -26,12 +26,7 @@ import (
 // the deterministic stateless forwarding path like any other request. It
 // is never answered 481, never authentication-challenged, and never gains
 // a fabricated transaction or response context.
-func (prx *Proxy) handleCancel(
-	ctx context.Context,
-	elm *sip.Element,
-	route *Route,
-	req *sip.RequestEnvelope,
-) error {
+func (prx *Proxy) handleCancel(ctx context.Context, elm *sip.Element, route *Route, req *sip.RequestEnvelope) error {
 	key, err := cancelMatchKey(req)
 	if err != nil {
 		return errors.Wrap(err)
@@ -126,8 +121,7 @@ func (prx *Proxy) admitMatchedCancel(
 		// claim record — its child identity and live parent link —
 		// correlates the line.
 		md, _ := MetadataFrom(req.Metadata())
-		prx.logger(ctx).DebugContext(
-			ctx, "proxy cancel acknowledgement send failed",
+		prx.logger(ctx).DebugContext(ctx, "proxy cancel acknowledgement send failed",
 			slog.Any("proxy", md),
 			slog.Any("error", err),
 		)
@@ -171,12 +165,7 @@ func (prx *Proxy) forwardUnmatchedCancel(
 // without a transaction and without a provisional generation. A routing
 // failure is reported as an error; the method response rules at the
 // pipeline exit guarantee it never becomes a SIP response.
-func (prx *Proxy) forwardAck(
-	ctx context.Context,
-	elm *sip.Element,
-	route *Route,
-	req *sip.RequestEnvelope,
-) error {
+func (prx *Proxy) forwardAck(ctx context.Context, elm *sip.Element, route *Route, req *sip.RequestEnvelope) error {
 	key, err := sip.MakeServerTransactionKey(req)
 	if err != nil {
 		return errors.Wrap(err)
@@ -189,8 +178,7 @@ func (prx *Proxy) forwardAck(
 			// The hop-by-hop ACK is consumed on its own claim record;
 			// no related link is recorded for a dispatched ACK.
 			md, _ := MetadataFrom(req.Metadata())
-			prx.logger(ctx).DebugContext(
-				ctx, "proxy ack dispatch to the invite transaction failed",
+			prx.logger(ctx).DebugContext(ctx, "proxy ack dispatch to the invite transaction failed",
 				slog.Any("proxy", md),
 				slog.Any("error", err),
 			)

@@ -1213,3 +1213,48 @@ func TestParse_DigestRFC8760Malformed(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_CustomParserValueOwnership(t *testing.T) {
+	t.Parallel()
+
+	const name = "X-Gosip-Buffer-Ownership"
+	const value = "isolated-value"
+	const wire = name + ": " + value
+
+	var values [][]byte
+	header.RegisterParser(name, func(name string, value []byte) (header.Header, error) {
+		values = append(values, value)
+		return &header.Any{Name: name, Value: string(value)}, nil
+	})
+	t.Cleanup(func() { header.UnregisterParser(name) })
+
+	buf := []byte(wire + "!!")
+	if _, err := header.Parse(buf[:len(wire)]); err != nil {
+		t.Fatalf("header.Parse(buffer) error = %v", err)
+	}
+	if got := string(buf); got != wire+"!!" {
+		t.Errorf("input after parse = %q, want %q", got, wire+"!!")
+	}
+
+	buf[len(wire)-1] = '!'
+
+	if len(values) != 1 {
+		t.Fatalf("callback count = %d, want 1", len(values))
+	}
+	if got := string(values[0]); got != value {
+		t.Errorf("callback value after input reuse = %q, want %q", got, value)
+	}
+	if len(values[0]) != len(value) {
+		t.Fatalf("callback value length = %d, want %d", len(values[0]), len(value))
+	}
+
+	values[0][0] = '!'
+
+	parsed, err := header.Parse(wire)
+	if err != nil {
+		t.Fatalf("header.Parse(string) after mutation error = %v", err)
+	}
+	if got := parsed.RenderValue(); got != value {
+		t.Errorf("reparsed header value after mutation = %q, want %q", got, value)
+	}
+}

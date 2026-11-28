@@ -9,6 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/header"
 )
 
 // RequestHandler handles an inbound request claimed by the user agent. The
@@ -35,11 +36,11 @@ type IncomingMessage struct {
 	ctx    context.Context //nolint:containedctx // the inbound scope is owned by the handle for its retained-responder lifetime
 	cancel context.CancelFunc
 
-	// responseMu serializes every Respond call so provisional and final
+	// resMu serializes every Respond call so provisional and final
 	// responses can never interleave; final commits only under it, after
 	// a successful send.
-	responseMu sync.Mutex
-	final      bool
+	resMu sync.Mutex
+	final bool
 
 	// sendErr records the transaction error observed while a response
 	// send is in flight: transaction FSMs report transport failures only
@@ -61,6 +62,18 @@ type IncomingMessage struct {
 // never mutate the envelope still owned by the dispatching element.
 func (in *IncomingMessage) Request() *sip.RequestEnvelope {
 	return in.req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
+}
+
+// releaseInbound is the tracked-handle release for the lifecycle drain.
+func (in *IncomingMessage) releaseInbound() {
+	in.release()
+}
+
+// releaseInboundGraceful is the graceful-drain variant of
+// releaseInbound: a message responder has no graceful-drain final to
+// send, so the supplied context is ignored.
+func (in *IncomingMessage) releaseInboundGraceful(context.Context) {
+	in.release()
 }
 
 // release drops the inbound registration exactly once. It unregisters
@@ -117,11 +130,7 @@ func (in *IncomingMessage) setUnbind(unbind func()) {
 // outranks even a committed final. A 2xx response to a MESSAGE request
 // must not carry a body or a Contact header; such a call fails with
 // [ErrInvalidRequest] before anything is sent.
-func (in *IncomingMessage) Respond(
-	ctx context.Context,
-	status sip.ResponseStatus,
-	opts ...sip.ResponseOptions,
-) error {
+func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatus, opts ...sip.ResponseOptions) error {
 	// The agent's seal outranks a committed final: a retained responder
 	// reports closed after shutdown even when its earlier final already
 	// released the handle. Never hold ua.mu when acquiring responseMu:
@@ -130,8 +139,8 @@ func (in *IncomingMessage) Respond(
 		return errors.Wrap(NewClosedError())
 	}
 
-	in.responseMu.Lock()
-	defer in.responseMu.Unlock()
+	in.resMu.Lock()
+	defer in.resMu.Unlock()
 
 	// The final flag outranks the inbound scope check: the final release
 	// cancels in.ctx, so a second final must report ErrResponseFinal,
@@ -165,12 +174,7 @@ func (in *IncomingMessage) Respond(
 	// reports a transport failure only through the transaction's error
 	// pipeline, so observe it through the bound error handler.
 	in.sendErr.Store(nil)
-	_, err := in.elm.RespondStateful(
-		ctx,
-		in.req,
-		status,
-		sip.RespondStatefulOptions{ResponseOptions: resOpts},
-	)
+	_, err := in.elm.RespondStateful(ctx, in.req, status, sip.RespondStatefulOptions{ResponseOptions: resOpts})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -193,27 +197,60 @@ func (in *IncomingMessage) Respond(
 }
 
 // claimTarget describes how a claimed inbound request is answered: the
-// configured handler, or the automatic OPTIONS capabilities answer when
-// no handler claims the method.
+// configured handler, the automatic OPTIONS capabilities answer when no
+// handler claims the method, or the inbound INVITE dispatch with its own
+// retained responder.
 type claimTarget struct {
 	handler  RequestHandler
 	autoOpts bool
+	invite   bool
 }
 
 // InterceptInboundRequest intercepts an inbound request on the owning
 // element's receiver chain.
 //
-// A sealed user agent — or one that never passed [New] — claims nothing,
-// and an unclaimed request passes to the next interceptor unchanged. A
-// claimed request needs the receiving element to dispatch against: when
-// the context carries none the claim fails with [ErrMissingElement]
-// before reaching next or the handler.
-func (ua *UserAgent) InterceptInboundRequest(
-	ctx context.Context,
-	next sip.RequestReceiver,
-	req *sip.RequestEnvelope,
-) error {
+// A constructed user agent delegates to its private dialog manager
+// first: a request owned by a registered dialog stops at the manager,
+// while a miss continues through the agent's own claim path and then
+// the downstream receiver. The delegation runs outside the agent's
+// claim guard, so managed routes stay live during the graceful drain
+// that seals new agent work.
+func (ua *UserAgent) InterceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+	if ua.dlgMng != nil {
+		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(ctx,
+			sip.RequestReceiverFunc(func(ctx context.Context, req *sip.RequestEnvelope) error {
+				return ua.interceptOwnInReq(ctx, next, req)
+			}),
+			req,
+		))
+	}
+	return errors.Wrap(ua.interceptOwnInReq(ctx, next, req))
+}
+
+// interceptOwnInReq is the agent's own claim path, reached after the
+// private dialog manager misses — or directly on a user agent that never
+// passed [New]. A sealed or never-initialized agent claims nothing, and
+// an unclaimed request passes to next unchanged. A claimed request needs
+// the receiving element to dispatch against: when the context carries
+// none the claim fails with [ErrMissingElement] before reaching next or
+// the handler.
+func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	if ua.isClosed() || ua.opts.AOR == nil {
+		return errors.Wrap(next.RecvRequest(ctx, req))
+	}
+
+	// CANCEL correlation precedes method claims and generic tag
+	// filtering: only a CANCEL matching the receiving element's owned
+	// INVITE server transaction is claimed; every miss — including one
+	// arriving on a different element mounting the same agent — passes
+	// unchanged to the next receiver.
+	if req.Method().Equal(sip.RequestMethodCancel) {
+		if elm, ok := sip.ElementFromContext(ctx); ok {
+			claimed, err := ua.dispatchInviteCancel(ctx, elm, req)
+			if claimed {
+				return errors.Wrap(err)
+			}
+		}
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
 
@@ -226,14 +263,18 @@ func (ua *UserAgent) InterceptInboundRequest(
 	if !ok {
 		return errors.Wrap(NewMissingElementError())
 	}
+	if ct.invite {
+		return errors.Wrap(ua.dispatchInvite(ctx, elm, req))
+	}
 	return errors.Wrap(ua.dispatchInbound(ctx, elm, req, ct))
 }
 
 // claim reports whether the user agent claims req and, when it does, the
 // target that answers it: the [Options.OnMessage] handler for MESSAGE,
-// the [Options.OnOptions] handler for OPTIONS, or the auto answer for
-// OPTIONS when it is enabled and no handler is registered. Every other
-// method is left to the next interceptor.
+// the [Options.OnOptions] handler for OPTIONS, the auto answer for
+// OPTIONS when it is enabled and no handler is registered, or the
+// [Options.OnInvite] dispatch for an initial — To-untagged — INVITE.
+// Every other method is left to the next interceptor.
 func (ua *UserAgent) claim(req *sip.RequestEnvelope) (*claimTarget, bool) {
 	switch {
 	case ua.opts.OnMessage != nil && req.Method().Equal(sip.RequestMethodMessage):
@@ -242,8 +283,26 @@ func (ua *UserAgent) claim(req *sip.RequestEnvelope) (*claimTarget, bool) {
 		return &claimTarget{handler: ua.opts.OnOptions}, true
 	case !ua.opts.DisableOptionsAutoAnswer && req.Method().Equal(sip.RequestMethodOptions):
 		return &claimTarget{autoOpts: true}, true
+	case ua.opts.OnInvite != nil && req.Method().Equal(sip.RequestMethodInvite) &&
+		!inviteToTagged(req.Message().Headers):
+		return &claimTarget{invite: true}, true
 	}
 	return nil, false
+}
+
+// inviteToTagged reports whether the request's To header carries a tag:
+// only untagged INVITE requests are initial requests an agent may claim.
+func inviteToTagged(hdrs sip.Headers) bool {
+	for _, h := range hdrs.Get("To") {
+		to, ok := h.(*header.To)
+		if !ok || to == nil {
+			continue
+		}
+		if tag, _ := to.Tag(); tag != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // dispatchInbound answers a claimed request through the resolved claim
@@ -253,12 +312,7 @@ func (ua *UserAgent) claim(req *sip.RequestEnvelope) (*claimTarget, bool) {
 // with the transaction-bound inbound context before it returns —
 // retransmissions are absorbed by the transaction match and never reach
 // the target twice.
-func (ua *UserAgent) dispatchInbound(
-	ctx context.Context,
-	elm *sip.Element,
-	req *sip.RequestEnvelope,
-	ct *claimTarget,
-) error {
+func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, ct *claimTarget) error {
 	tp, ok := elm.TransportFromRequest(req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
@@ -297,13 +351,11 @@ func (ua *UserAgent) dispatchInbound(
 	// no-op. Transaction errors are reported to the responder through
 	// sendErr, so a failed send never commits the final gate. The handler
 	// itself runs without any user-agent lock held.
-	unbindState := tx.BindStateHandler(sip.TransactionStateHandlerFunc(
-		func(_ context.Context, _, to sip.TransactionState) {
-			if to == sip.TransactionStateTerminated {
-				release()
-			}
-		},
-	))
+	unbindState := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+		if to == sip.TransactionStateTerminated {
+			release()
+		}
+	}))
 	unbindErr := tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
 		in.sendErr.Store(&err)
 	}))

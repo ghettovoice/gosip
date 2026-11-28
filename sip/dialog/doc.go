@@ -2,17 +2,51 @@
 // SIP endpoints.
 //
 // A [Dialog] records one dialog leg: its role-relative identity, parties,
-// sequence baselines, and lifecycle state. The package only inspects and
-// transforms [sip] messages; it owns no transport, transaction, or timer,
-// sends nothing on the wire, and registers no callbacks. Consumers keep
-// their own lookup of dialogs by [ID] and drive all I/O themselves.
+// sequence baselines, and lifecycle state. Each constructor permanently
+// binds the dialog to the outbound [sip.Element] its sends will use; the
+// dialog never owns or closes it.
 //
 // Both endpoint roles are supported through role-specific constructors:
 // [NewUAC] establishes a caller-side dialog from the sent initial INVITE
 // and a dialog-establishing response, and [NewUAS] establishes the
 // callee-side dialog from the received INVITE and the endpoint's tagged
-// response. [Dialog.Confirm] promotes an early dialog to confirmed once,
-// and [Dialog.Terminate] ends it explicitly without wire effects.
+// response. Both require a non-nil outbound element and report a nil one
+// as [ErrMissingElement]. [Dialog.Confirm] promotes an early dialog to
+// confirmed once.
+//
+// A zero-value [Manager] registers constructed dialogs by [ID] and, when
+// mounted through [sip.Element.UseComponent], routes inbound in-dialog
+// requests to them: a recognized request reaches its registered dialog
+// regardless of the receiving element and is answered on a server
+// transaction created there, while unmatched, untagged, foreign, and
+// CANCEL requests fall through to the rest of the chain.
+// [Manager.RegisterDialog] accepts only live constructor-built dialogs
+// and rejects a second registration under an existing ID;
+// [Manager.UnregisterDialog] detaches only the current registration of
+// the exact object without sending anything or terminating it.
+// [Manager.Shutdown] seals registration and drains every owned dialog
+// through the shared close exchange — confirmed dialogs send their
+// bounded BYE, early ones finish locally — while [Manager.Close] is the
+// forced variant that finishes them all without SIP. Neither closes any
+// element.
+//
+// Dialog lifecycle is observable: [Dialog.BindConfirmedHandler],
+// [Dialog.BindAcknowledgedHandler], and [Dialog.BindTerminatedHandler]
+// subscribe to committed events that replay once to handlers bound after
+// the event, while the sticky [Dialog.Acknowledged], [Dialog.Done], and
+// [Dialog.ReceivedAck] signals expose the same points without a callback.
+// Observer delivery never holds dialog or manager locks, so a blocked
+// observer cannot stall protocol progress.
+//
+// [Dialog.Terminate] ends a dialog through a bounded close exchange: an
+// early or unregistered dialog finishes locally without SIP, while a
+// registered confirmed dialog sends one shared BYE after its initial-ACK
+// gate opens — released by the matching ACK, by normal Timer L expiry of
+// the bound INVITE server transaction, or not at all — and a remote BYE
+// or manager force-finish can still win the terminal commit. The call is
+// concurrency-safe and idempotent: all callers share exactly one
+// committed [Termination] result, and a canceled caller abandons only
+// its own wait. Termination never closes the bound element.
 //
 // Dialog support is limited to tagged RFC 3261 establishment; tagless
 // RFC 2543 dialogs are out of scope.
@@ -23,9 +57,7 @@
 // provisional, or an unsuccessful final response — reports
 // [ErrNotEstablishing] and is a normal no-dialog outcome, not an input
 // error. A well-formed response belonging to another fork or INVITE
-// attempt reports [ErrMismatch]. Lookup scope, response generation,
-// retention, and teardown stay with the caller; the package installs
-// nothing and sends nothing.
+// attempt reports [ErrMismatch].
 //
 // [Dialog.NewRequest] builds owned ordinary in-dialog request envelopes
 // with fresh endpoint headers and no inherited transport, address,
@@ -42,10 +74,10 @@
 // state. The caller answers a stale request (500 per RFC 3261 Section
 // 12.2.2) and keeps transaction-level deduplication separate.
 //
-// [Dialog.NewACK] builds the stateless ACK for a confirming 2xx on a
+// [Dialog.NewAck] builds the stateless ACK for a confirming 2xx on a
 // UAC dialog, reusing the INVITE's CSeq number and credentials; the
 // caller sends it through [sip.Element.SendRequest] and retains it per
 // fork/attempt until response observation ends, never logging the
-// copied credential values. [Dialog.MatchACK] recognizes a confirmed
+// copied credential values. [Dialog.MatchAck] recognizes a confirmed
 // UAS dialog's inbound ACK without touching sequence state.
 package dialog

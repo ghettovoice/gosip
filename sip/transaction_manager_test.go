@@ -368,7 +368,7 @@ func TestTransactionManager_InboundRequest_RFC2345RetransmitMatching(t *testing.
 	})
 }
 
-func TestTransactionManager_InboundRequest_ACKMatching_2xxResponse(t *testing.T) {
+func TestTransactionManager_InboundRequest_AckMatching_2xxResponse(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -423,7 +423,7 @@ func TestTransactionManager_InboundRequest_ACKMatching_2xxResponse(t *testing.T)
 	})
 }
 
-func TestTransactionManager_InboundRequest_ACKMatching_3xxResponse(t *testing.T) {
+func TestTransactionManager_InboundRequest_AckMatching_3xxResponse(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {

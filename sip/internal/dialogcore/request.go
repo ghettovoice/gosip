@@ -1,7 +1,8 @@
-package dialog
+package dialogcore
 
 import (
 	"bytes"
+	"context"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
@@ -17,6 +18,35 @@ type RequestOptions struct {
 	Body []byte
 	// ContentType describes Body and is required for a nonempty body.
 	ContentType *header.ContentType
+}
+
+// Request sends one ordinary managed in-dialog request through the
+// dialog's registered route: it shares first-send ordering and local CSeq
+// allocation with the close exchange's BYE and waits for the transaction's
+// detached final response. The dialog's bound element resolves and admits
+// the client transaction; the dialog never owns transport or transaction
+// lifetime.
+//
+// A detached, unconfirmed, closing, or terminated dialog rejects the send
+// before any CSeq is allocated, and a UAC dialog awaiting its initial ACK
+// rejects ordinary sends as well. ACK, CANCEL, BYE, INVITE, and UPDATE are
+// reserved: BYE goes through [Dialog.Terminate] and the session methods
+// through their own exchanges. It returns [ErrInvalidMessage] for an
+// invalid method token or options, [ErrUnsupportedMethod] for a reserved
+// method, [ErrInvalidState] on a detached or non-sendable dialog, and
+// [ErrTerminated] after the terminal commit.
+func (d *Dialog) Request(ctx context.Context, method sip.RequestMethod, opts ...RequestOptions) (*sip.ResponseEnvelope, error) {
+	if !method.IsValid() {
+		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", method))
+	}
+	if mtd := method.Canonic(); mtd == sip.RequestMethodAck ||
+		mtd == sip.RequestMethodCancel ||
+		mtd == sip.RequestMethodBye ||
+		mtd == sip.RequestMethodInvite ||
+		mtd == sip.RequestMethodUpdate {
+		return nil, errors.Wrap(newUnsupportedMethodErr("method %q", method))
+	}
+	return d.sendInDiag(ctx, method, opts...)
 }
 
 // NewRequest builds an ordinary in-dialog request and wraps it in a fresh
@@ -42,8 +72,9 @@ func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*
 		mtd == sip.RequestMethodCancel ||
 		mtd == sip.RequestMethodInvite ||
 		mtd == sip.RequestMethodUpdate {
-		return nil, errors.PrefixWrap(ErrUnsupportedMethod, "method %q", method)
+		return nil, errors.Wrap(newUnsupportedMethodErr("method %q", method))
 	}
+
 	req, err := d.prepareReq(method, util.LastSliceElem(opts, RequestOptions{}))
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -52,13 +83,15 @@ func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*
 	d.mu.Lock()
 	if d.state == StateTerminated {
 		d.mu.Unlock()
-		return nil, errors.PrefixWrap(ErrTerminated)
+		return nil, errors.Wrap(newTerminatedErr())
 	}
+
 	seq, err := d.nextLocCSeqLocked()
 	if err != nil {
 		d.mu.Unlock()
 		return nil, err
 	}
+
 	routes := d.routes
 	d.mu.Unlock()
 
@@ -92,6 +125,7 @@ func (d *Dialog) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip
 	if err != nil {
 		return nil, newInvalidMsgErr(err)
 	}
+
 	from := header.From(d.loc.Clone())
 	to := header.To(d.rmt.Clone())
 	req.Headers.Set(&from).Set(&to)

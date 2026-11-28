@@ -113,7 +113,7 @@ func TestUserAgent_OperationIntegration(t *testing.T) {
 		if got := ores.Status(); got != sip.ResponseStatusOK {
 			t.Fatalf("optOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
-		wantAllow := header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions}
+		wantAllow := header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye}
 		if diff := cmp.Diff(wantAllow, collectAllow(ores)); diff != "" {
 			t.Fatalf("OPTIONS Allow header mismatch (-want +got):\n%s", diff)
 		}
@@ -369,7 +369,7 @@ func TestUserAgent_OperationLifecycleLeak(t *testing.T) {
 	}
 }
 
-func TestNoCANCELForMessage(t *testing.T) {
+func TestNoCancelForMessage(t *testing.T) {
 	t.Parallel()
 
 	fx := newMsgSender(t)

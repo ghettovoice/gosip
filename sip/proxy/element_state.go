@@ -54,6 +54,7 @@ func (prx *Proxy) getElemState(elm *sip.Element, create bool) *elemState {
 
 	prx.reqsMu.Lock()
 	defer prx.reqsMu.Unlock()
+
 	if es, ok := prx.elms[elm]; ok {
 		return es
 	}

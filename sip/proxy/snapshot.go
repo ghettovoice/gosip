@@ -694,7 +694,7 @@ func (rq *Request) Start(ctx context.Context) error {
 			// timer retransmissions — back to the authoritative attempt.
 			txs = append(txs, startClnTx{
 				tx:    att.tx,
-				owner: &txOwner{rq: rq, targetID: att.targetID, gen: att.gen},
+				owner: &txOwner{rq: rq, trgtID: att.targetID, gen: att.gen},
 			})
 		}
 	}
@@ -1448,7 +1448,7 @@ func (rq *Request) installRestoredClnTx(
 	}
 	rq.mu.Unlock()
 
-	owner := &txOwner{rq: rq, targetID: att.TargetID, gen: runGen}
+	owner := &txOwner{rq: rq, trgtID: att.TargetID, gen: runGen}
 	rq.attachClnTx(tx, owner)
 	rq.commitTxAdmissions(ctx, owner, tx, att.Addr, attID)
 

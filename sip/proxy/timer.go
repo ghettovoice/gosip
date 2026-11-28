@@ -118,7 +118,7 @@ func (rq *Request) onTmrC(ctx context.Context, st *targetState) error {
 	case st.done,
 		st.timeC.IsZero() || st.timeC.After(time.Now()):
 	default:
-		ev = workEvent{kind: evtTmrC, targetID: st.target.ID, gen: st.gen, key: st.txKey}
+		ev = workEvent{kind: evtTmrC, trgtID: st.target.ID, gen: st.gen, key: st.txKey}
 	}
 	rq.mu.Unlock()
 
@@ -146,7 +146,7 @@ func (rq *Request) onTmrC(ctx context.Context, st *targetState) error {
 // attempt without any provisional it settles as a timeout outcome, as if
 // the branch transaction had received a 408.
 func (rq *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
-	st := rq.targets[ev.targetID]
+	st := rq.targets[ev.trgtID]
 	if rq.done || st == nil || st.done || st.gen != ev.gen ||
 		st.timeC.IsZero() || st.timeC.After(time.Now()) {
 		return nil
@@ -170,7 +170,7 @@ func (rq *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 	st.done = true
 	err := sip.NewTransactionTimedOutError()
 	oc := BranchOutcome{
-		TargetID:  ev.targetID,
+		TargetID:  ev.trgtID,
 		Error:     err,
 		Completed: true,
 	}

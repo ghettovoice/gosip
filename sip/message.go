@@ -44,6 +44,7 @@ type Message interface {
 }
 
 // ParseMessage parses a SIP message from a byte sequence.
+// The returned message is independent of the input buffer.
 func ParseMessage[T ~string | ~[]byte](s T) (msg Message, err error) {
 	node, err := grammar.ParseMessage(s)
 	if err != nil {
@@ -63,7 +64,6 @@ func MessageFromABNF(node *abnf.Node) (msg Message, err error) {
 			}
 		}
 	}()
-
 	return buildFromMessageNode(node), nil
 }
 
@@ -82,7 +82,7 @@ func buildFromMessageNode(node *abnf.Node) Message {
 func buildFromRequestNode(node *abnf.Node) *Request {
 	var body []byte
 	if n, ok := node.GetNode("message-body"); ok {
-		body = n.Value
+		body = slices.Clone(n.Value)
 	}
 	return &Request{
 		Method:  RequestMethod(grammar.MustGetNode(node, "Method").String()),
@@ -101,7 +101,7 @@ func buildFromResponseNode(node *abnf.Node) *Response {
 
 	var body []byte
 	if n, ok := node.GetNode("message-body"); ok {
-		body = n.Value
+		body = slices.Clone(n.Value)
 	}
 
 	return &Response{
@@ -683,13 +683,8 @@ func (m *MessageEnvelope[T]) LogValue() slog.Value {
 	m.msgMu.RLock()
 	defer m.msgMu.RUnlock()
 
-	return slog.GroupValue(
-		slog.Any("message", m.cloneMsg()),
-		slog.Time("message_time", m.msgTime),
-		slog.Any("transport", m.transp()),
-		slog.Any("local_addr", m.locAddr()),
-		slog.Any("remote_addr", m.rmtAddr()),
-	)
+	return slog.GroupValue(slog.Any("message", m.cloneMsg()), slog.Time("message_time", m.msgTime),
+		slog.Any("transport", m.transp()), slog.Any("local_addr", m.locAddr()), slog.Any("remote_addr", m.rmtAddr()))
 }
 
 func (m *MessageEnvelope[T]) UpdateFrom(other *MessageEnvelope[T]) *MessageEnvelope[T] {

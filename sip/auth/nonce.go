@@ -97,6 +97,7 @@ func (s *nonceStore) issue(ctx context.Context, realm string, algos []string, tt
 func (s *nonceStore) snapshot(nonce string) (nonceRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	rec, ok := s.recs[nonce]
 	if !ok {
 		return nonceRecord{}, false
@@ -114,11 +115,14 @@ func (s *nonceStore) commit(ctx context.Context, nonce, realm, algo, user string
 	if err := ctx.Err(); err != nil {
 		return nonceInvalid, errors.Wrap(err)
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if err := ctx.Err(); err != nil {
 		return nonceInvalid, errors.Wrap(err)
 	}
+
 	rec, ok := s.recs[nonce]
 	if !ok {
 		return nonceInvalid, nil

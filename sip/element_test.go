@@ -41,27 +41,45 @@ func (tx *cancelSubscriptionProbe) BindStateHandler(h sip.TransactionStateHandle
 
 func TestElement_NewCancelClientTransaction(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"deferred cancel plus close", "pre-cancelled context", "duplicate cancel", "nil invite", "proceeding success"} {
+
+	for _, name := range []string{
+		"deferred cancel plus close",
+		"pre-cancelled context",
+		"duplicate cancel",
+		"nil invite",
+		"proceeding success",
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			synctest.Test(t, func(t *testing.T) {
 				elm := &sip.Element{}
 				defer elm.Close()
+
 				ctx := t.Context()
+
 				if name == "nil invite" {
 					if _, err := elm.NewCancelClientTransaction(ctx, nil); err == nil {
 						t.Fatal("elm.NewCancelClientTransaction(nil) error = nil, want error")
 					}
 					return
 				}
+
 				tp := newStubClnTransp(false)
-				req := newOutInviteReq(t, "UDP", "", netip.MustParseAddrPort("192.0.2.1:5060"), netip.MustParseAddrPort("192.0.2.2:5060"))
+				req := newOutInviteReq(t,
+					"UDP",
+					"",
+					netip.MustParseAddrPort("192.0.2.1:5060"),
+					netip.MustParseAddrPort("192.0.2.2:5060"),
+				)
 				inv, err := elm.NewClientTransaction(ctx, req, tp)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				startClnTx(t, inv)
 				tp.waitSendReq(t)
+
 				if name == "pre-cancelled context" {
 					ctx, cancel := context.WithCancel(ctx)
 					cancel()
@@ -77,6 +95,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 					}
 					return
 				}
+
 				if name == "deferred cancel plus close" {
 					done := make(chan error, 1)
 					go func() { _, err := elm.NewCancelClientTransaction(ctx, inv); done <- err }()
@@ -97,6 +116,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 					}
 					return
 				}
+
 				if err := inv.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
 					t.Fatal(err)
 				}
@@ -104,6 +124,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 				if got := inv.State(); got != sip.TransactionStateProceeding {
 					t.Fatalf("state = %v, want Proceeding", got)
 				}
+
 				calls := 0
 				elm.UseComponent(sip.ClientTransactionHandlerFunc(func(ctx context.Context, tx sip.ClientTransaction) {
 					owner, ok := sip.ElementFromContext(ctx)
@@ -112,6 +133,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 					}
 					calls++
 				}))
+
 				cnc, err := elm.NewCancelClientTransaction(ctx, inv)
 				if err != nil {
 					t.Fatal(err)
@@ -122,6 +144,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 				if calls != 1 {
 					t.Fatalf("callbacks = %d, want 1", calls)
 				}
+
 				if name == "duplicate cancel" {
 					if _, err := elm.NewCancelClientTransaction(ctx, inv); !errors.Is(err, sip.ErrTransactionDuplicate) {
 						t.Fatalf("error = %v, want ErrTransactionDuplicate", err)
@@ -137,13 +160,11 @@ const asyncEvtTimeout = 5 * time.Second
 func newElemTestReq(tb testing.TB, laddr netip.AddrPort) *sip.Request {
 	tb.Helper()
 
-	req, err := sip.NewRequest(
-		sip.RequestMethodInvite,
+	req, err := sip.NewRequest(sip.RequestMethodInvite,
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
 		&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")},
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
-		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-	)
+		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"})
 	if err != nil {
 		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}
@@ -209,18 +230,14 @@ func TestElement_ReceiveRequestResponse(t *testing.T) {
 	resCh := make(chan *sip.ResponseEnvelope, 1)
 
 	elm.UseComponent(sip.StdMessageInterceptor{
-		InboundRequestInterceptor: sip.InboundRequestInterceptorFunc(
-			func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
-				reqCh <- req
-				return next.RecvRequest(ctx, req)
-			},
-		),
-		InboundResponseInterceptor: sip.InboundResponseInterceptorFunc(
-			func(ctx context.Context, next sip.ResponseReceiver, res *sip.ResponseEnvelope) error {
-				resCh <- res
-				return next.RecvResponse(ctx, res)
-			},
-		),
+		InboundRequestInterceptor: sip.InboundRequestInterceptorFunc(func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+			reqCh <- req
+			return next.RecvRequest(ctx, req)
+		}),
+		InboundResponseInterceptor: sip.InboundResponseInterceptorFunc(func(ctx context.Context, next sip.ResponseReceiver, res *sip.ResponseEnvelope) error {
+			resCh <- res
+			return next.RecvResponse(ctx, res)
+		}),
 	})
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -237,10 +254,7 @@ func TestElement_ReceiveRequestResponse(t *testing.T) {
 		}
 	})
 
-	if _, err := peer.WriteTo(
-		[]byte(newElemTestReq(t, lisAddr).Render()),
-		net.UDPAddrFromAddrPort(lisAddr),
-	); err != nil {
+	if _, err := peer.WriteTo([]byte(newElemTestReq(t, lisAddr).Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
 		t.Fatalf("peer.WriteTo(request) error = %v, want nil", err)
 	}
 
@@ -271,10 +285,7 @@ func TestElement_ReceiveRequestResponse(t *testing.T) {
 		t.Fatalf("inbound request remote addr = %v, want %v", got, peerAddr)
 	}
 
-	if _, err := peer.WriteTo(
-		[]byte(newElemTestRes(t, lisAddr).Render()),
-		net.UDPAddrFromAddrPort(lisAddr),
-	); err != nil {
+	if _, err := peer.WriteTo([]byte(newElemTestRes(t, lisAddr).Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
 		t.Fatalf("peer.WriteTo(response) error = %v, want nil", err)
 	}
 
@@ -340,6 +351,7 @@ func TestElement_SendRequest(t *testing.T) {
 			name: "with transport and address",
 			prepareReq: func(t *testing.T, peerAddr netip.AddrPort) *sip.RequestEnvelope {
 				t.Helper()
+
 				req := newElemTestReq(t, lisAddr)
 				return sip.NewRequestEnvelope(req).
 					SetTransport(sip.UDPMetadata()).
@@ -350,19 +362,20 @@ func TestElement_SendRequest(t *testing.T) {
 			name: "resolve target URI",
 			prepareReq: func(t *testing.T, peerAddr netip.AddrPort) *sip.RequestEnvelope {
 				t.Helper()
+
 				ruri := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostPortAddr("127.0.0.1", peerAddr.Port())}
 				furi := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
 				turi := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")}
-				req, err := sip.NewRequest(
-					sip.RequestMethodInvite,
-					ruri,
-					furi,
-					turi,
-					sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-				)
+				req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, furi, turi, sip.RequestOptions{
+					Transport: "UDP",
+					Branch:    sip.GenerateBranch(0),
+					LocalTag:  "from-tag",
+					CallID:    "call-id",
+				})
 				if err != nil {
 					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 				}
+
 				req.Headers.Set(header.Via{{
 					Proto:     sip.ProtoVer20(),
 					Transport: "UDP",
@@ -377,19 +390,20 @@ func TestElement_SendRequest(t *testing.T) {
 			name: "no auto user-agent header",
 			prepareReq: func(t *testing.T, peerAddr netip.AddrPort) *sip.RequestEnvelope {
 				t.Helper()
+
 				ruri := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostPortAddr("127.0.0.1", peerAddr.Port())}
 				furi := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
 				turi := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")}
-				req, err := sip.NewRequest(
-					sip.RequestMethodInvite,
-					ruri,
-					furi,
-					turi,
-					sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-				)
+				req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, furi, turi, sip.RequestOptions{
+					Transport: "UDP",
+					Branch:    sip.GenerateBranch(0),
+					LocalTag:  "from-tag",
+					CallID:    "call-id",
+				})
 				if err != nil {
 					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 				}
+
 				req.Headers.Set(header.Via{{
 					Proto:     sip.ProtoVer20(),
 					Transport: "UDP",
@@ -481,13 +495,12 @@ func TestElement_SendRequest_NoDestAddressResolved(t *testing.T) {
 	furi := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
 	turi := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")}
 
-	req, err := sip.NewRequest(
-		sip.RequestMethodInvite,
-		ruri,
-		furi,
-		turi,
-		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-	)
+	req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, furi, turi, sip.RequestOptions{
+		Transport: "UDP",
+		Branch:    sip.GenerateBranch(0),
+		LocalTag:  "from-tag",
+		CallID:    "call-id",
+	})
 	if err != nil {
 		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}
@@ -522,7 +535,9 @@ func TestElement_SendRequestStateful(t *testing.T) {
 
 	lisAddr := netip.MustParseAddrPort(lis.LocalAddr().String())
 
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port())})
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	})
 	if err != nil {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
@@ -553,6 +568,7 @@ func TestElement_SendRequestStateful(t *testing.T) {
 			name: "with transport and address",
 			prepareReq: func(t *testing.T, lisAddr, peerAddr netip.AddrPort) *sip.RequestEnvelope {
 				t.Helper()
+
 				req := newElemTestReq(t, lisAddr)
 				return sip.NewRequestEnvelope(req).
 					SetTransport(sip.UDPMetadata()).
@@ -563,19 +579,20 @@ func TestElement_SendRequestStateful(t *testing.T) {
 			name: "resolve target URI",
 			prepareReq: func(t *testing.T, lisAddr, peerAddr netip.AddrPort) *sip.RequestEnvelope {
 				t.Helper()
+
 				ruri := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostPortAddr("127.0.0.1", peerAddr.Port())}
 				furi := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
 				turi := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")}
-				req, err := sip.NewRequest(
-					sip.RequestMethodInvite,
-					ruri,
-					furi,
-					turi,
-					sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-				)
+				req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, furi, turi, sip.RequestOptions{
+					Transport: "UDP",
+					Branch:    sip.GenerateBranch(0),
+					LocalTag:  "from-tag",
+					CallID:    "call-id",
+				})
 				if err != nil {
 					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 				}
+
 				req.Headers.Set(header.Via{{
 					Proto:     sip.ProtoVer20(),
 					Transport: "UDP",
@@ -601,7 +618,7 @@ func TestElement_SendRequestStateful(t *testing.T) {
 			peerAddr := netip.MustParseAddrPort(peer.LocalAddr().String())
 			outReq := tt.prepareReq(t, lisAddr, peerAddr)
 
-			response, err := outReq.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: "to-tag"})
+			res, err := outReq.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: "to-tag"})
 			if err != nil {
 				t.Fatalf("outReq.NewResponse() error = %v, want nil", err)
 			}
@@ -615,7 +632,7 @@ func TestElement_SendRequestStateful(t *testing.T) {
 				if err != nil {
 					return
 				}
-				if _, err := peer.WriteTo([]byte(response.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
+				if _, err := peer.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
 					return
 				}
 				recvCh <- buf[:n]
@@ -657,11 +674,7 @@ type mockSrvLocator struct {
 	addrs []sip.ResolvedAddr
 }
 
-func (m *mockSrvLocator) LookupRequestAddrs(
-	ctx context.Context,
-	reqURI *sip.URI,
-	opts ...sip.LookupMessageAddrsOptions,
-) iter.Seq[sip.ResolvedAddr] {
+func (m *mockSrvLocator) LookupRequestAddrs(ctx context.Context, reqURI *sip.URI, opts ...sip.LookupMessageAddrsOptions) iter.Seq[sip.ResolvedAddr] {
 	return func(yield func(sip.ResolvedAddr) bool) {
 		for _, addr := range m.addrs {
 			if !yield(addr) {
@@ -722,7 +735,6 @@ func TestElement_ProduceRequestAttempts_Empty(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	req := newElemTestReq(t, netip.MustParseAddrPort("127.0.0.1:0"))
-
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
 		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
@@ -732,7 +744,6 @@ func TestElement_ProduceRequestAttempts_Empty(t *testing.T) {
 	for attempt := range attempts {
 		got = append(got, attempt)
 	}
-
 	if len(got) != 0 {
 		t.Errorf("elm.ProduceRequestAttempts() produced %d attempts, want 0", len(got))
 	}
@@ -758,7 +769,9 @@ func TestElement_ProduceRequestAttempts_Fallback(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	// The element needs a UDP transport so that the primary attempt can resolve the transport.
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{PublicAddr: sip.MakeHostPortAddr("127.0.0.1", 5060)})
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", 5060),
+	})
 	if err != nil {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
@@ -768,19 +781,16 @@ func TestElement_ProduceRequestAttempts_Fallback(t *testing.T) {
 	}
 
 	// Build a large request body to trigger ErrMessageTooLarge on UDP.
-	req, err := sip.NewRequest(
-		sip.RequestMethodInvite,
+	req, err := sip.NewRequest(sip.RequestMethodInvite,
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
 		&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")},
-		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
-		sip.RequestOptions{
+		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")}, sip.RequestOptions{
 			Transport: "UDP",
 			Branch:    sip.GenerateBranch(0),
 			LocalTag:  "from-tag",
 			CallID:    "call-id",
 			Body:      bytes.Repeat([]byte("x"), 2000),
-		},
-	)
+		})
 	if err != nil {
 		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}
@@ -833,7 +843,6 @@ func TestElement_ProduceRequestAttempts_Fallback(t *testing.T) {
 	go func() {
 		buf := make([]byte, 65535)
 		peer.SetReadDeadline(time.Now().Add(2 * time.Second))
-
 		n, _, err := peer.ReadFrom(buf)
 		if err != nil {
 			return
@@ -886,7 +895,9 @@ func TestRequestAttempt_DoStateless(t *testing.T) {
 	peerAddr := netip.MustParseAddrPort(peer.LocalAddr().String())
 
 	// Create transport bound to the listener.
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port())})
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	})
 	if err != nil {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
@@ -993,7 +1004,9 @@ func TestRequestAttempt_DoStateful(t *testing.T) {
 	peerAddr := netip.MustParseAddrPort(peer.LocalAddr().String())
 
 	// Create transport bound to the listener.
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port())})
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	})
 	if err != nil {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
@@ -1033,7 +1046,6 @@ func TestRequestAttempt_DoStateful(t *testing.T) {
 	go func() {
 		buf := make([]byte, 65535)
 		peer.SetReadDeadline(time.Now().Add(2 * time.Second))
-
 		n, _, err := peer.ReadFrom(buf)
 		if err != nil {
 			return
@@ -1160,8 +1172,7 @@ func TestElement_SendResponseStateful_Context(t *testing.T) {
 			t.Cleanup(func() { _ = elm.Close() })
 
 			transport := newPrxStubTransp()
-			customTx := newCustomSrvTransact(
-				t,
+			customTx := newCustomSrvTransact(t,
 				sip.MagicCookie+".stateful-context-"+tt.branch,
 				sip.TransactionStateProceeding,
 			)
@@ -1223,11 +1234,7 @@ type countingClnTransp struct {
 	sends atomic.Int32
 }
 
-func (tp *countingClnTransp) SendRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	opts ...sip.SendRequestOptions,
-) error {
+func (tp *countingClnTransp) SendRequest(ctx context.Context, req *sip.RequestEnvelope, opts ...sip.SendRequestOptions) error {
 	tp.sends.Add(1)
 	return tp.ClientTransport.SendRequest(ctx, req, opts...)
 }
@@ -1240,26 +1247,28 @@ func TestElement_SendRequestStateful_TerminateOnActive(t *testing.T) {
 
 	var counting *atomic.Int32
 	elm := &sip.Element{
-		ClientTransactionFactory: sip.ClientTransactionFactoryFunc(
-			func(req *sip.RequestEnvelope, tp sip.ClientTransport, opts ...sip.ClientTransactionOptions) (sip.ClientTransaction, error) {
-				ctp := &countingClnTransp{ClientTransport: tp}
-				tx, err := sip.NewClientTransaction(req, ctp, opts...)
-				if err != nil {
-					return nil, err
-				}
-				tx.BindStartHandler(sip.TransactionStartHandlerFunc(
-					func(hdlrCtx context.Context) {
-						_ = tx.Terminate(hdlrCtx, errors.ErrorWrap("terminated on start"))
-					},
-				))
-				counting = &ctp.sends
-				return tx, nil
-			},
-		),
+		ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
+			req *sip.RequestEnvelope,
+			tp sip.ClientTransport,
+			opts ...sip.ClientTransactionOptions,
+		) (sip.ClientTransaction, error) {
+			ctp := &countingClnTransp{ClientTransport: tp}
+			tx, err := sip.NewClientTransaction(req, ctp, opts...)
+			if err != nil {
+				return nil, err
+			}
+			tx.BindStartHandler(sip.TransactionStartHandlerFunc(func(hdlrCtx context.Context) {
+				_ = tx.Terminate(hdlrCtx, errors.ErrorWrap("terminated on start"))
+			}))
+			counting = &ctp.sends
+			return tx, nil
+		}),
 	}
 	t.Cleanup(func() { elm.Close() })
 
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port())})
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	})
 	if err != nil {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
@@ -1437,18 +1446,22 @@ func TestElement_ExplicitConfig(t *testing.T) {
 	elm := &sip.Element{
 		InstanceID: id,
 		BaseLogger: baseLogger,
-		ClientTransactionFactory: sip.ClientTransactionFactoryFunc(
-			func(req *sip.RequestEnvelope, tp sip.ClientTransport, opts ...sip.ClientTransactionOptions) (sip.ClientTransaction, error) {
-				clnFactoryCalls.Add(1)
-				return sip.NewClientTransaction(req, tp, opts...)
-			},
-		),
-		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(
-			func(req *sip.RequestEnvelope, tp sip.ServerTransport, opts ...sip.ServerTransactionOptions) (sip.ServerTransaction, error) {
-				srvFactoryCalls.Add(1)
-				return sip.NewServerTransaction(req, tp, opts...)
-			},
-		),
+		ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
+			req *sip.RequestEnvelope,
+			tp sip.ClientTransport,
+			opts ...sip.ClientTransactionOptions,
+		) (sip.ClientTransaction, error) {
+			clnFactoryCalls.Add(1)
+			return sip.NewClientTransaction(req, tp, opts...)
+		}),
+		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+			req *sip.RequestEnvelope,
+			tp sip.ServerTransport,
+			opts ...sip.ServerTransactionOptions,
+		) (sip.ServerTransaction, error) {
+			srvFactoryCalls.Add(1)
+			return sip.NewServerTransaction(req, tp, opts...)
+		}),
 		StaleTransactionTimeout: 123 * time.Second,
 	}
 	t.Cleanup(func() { elm.Close() })
@@ -1492,7 +1505,7 @@ func TestElement_LazyInit_DefaultLocatorUsesDNSResolver(t *testing.T) {
 	t.Parallel()
 
 	var ipLookups atomic.Int32
-	resolver := dnstest.StubResolver{
+	rslvr := dnstest.StubResolver{
 		LookupIPFunc: func(_ context.Context, _, host string) ([]net.IP, error) {
 			ipLookups.Add(1)
 			if host == "example.com" {
@@ -1502,7 +1515,7 @@ func TestElement_LazyInit_DefaultLocatorUsesDNSResolver(t *testing.T) {
 		},
 	}
 
-	elm := &sip.Element{DNSResolver: resolver}
+	elm := &sip.Element{DNSResolver: rslvr}
 	t.Cleanup(func() { elm.Close() })
 
 	tp := newPrxStubTransp()
@@ -1536,10 +1549,10 @@ func TestElement_LazyInit_DefaultLocatorUsesDNSResolver(t *testing.T) {
 func TestElement_LazyInit_ServerLocatorPrecedence(t *testing.T) {
 	t.Parallel()
 
-	var resolverCalls atomic.Int32
-	resolver := dnstest.StubResolver{
+	var rslvrCalls atomic.Int32
+	rslvr := dnstest.StubResolver{
 		LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) {
-			resolverCalls.Add(1)
+			rslvrCalls.Add(1)
 			return []net.IP{net.ParseIP("192.0.2.1")}, nil
 		},
 	}
@@ -1548,7 +1561,7 @@ func TestElement_LazyInit_ServerLocatorPrecedence(t *testing.T) {
 		Addr:      netip.MustParseAddrPort("198.51.100.1:5060"),
 	}}}
 
-	elm := &sip.Element{ServerLocator: lctr, DNSResolver: resolver}
+	elm := &sip.Element{ServerLocator: lctr, DNSResolver: rslvr}
 	t.Cleanup(func() { elm.Close() })
 
 	req := newElemTestReq(t, netip.MustParseAddrPort("127.0.0.1:5060"))
@@ -1565,7 +1578,7 @@ func TestElement_LazyInit_ServerLocatorPrecedence(t *testing.T) {
 	if !slices.Equal(got, lctr.addrs) {
 		t.Fatalf("resolved attempts = %v, want %v", got, lctr.addrs)
 	}
-	if got := resolverCalls.Load(); got != 0 {
+	if got := rslvrCalls.Load(); got != 0 {
 		t.Fatalf("DNS resolver called %d times, want 0 when ServerLocator is configured", got)
 	}
 }
@@ -1579,13 +1592,10 @@ func TestElement_LazyInit_URIConverter(t *testing.T) {
 	elm := &sip.Element{URIConverter: conv}
 	t.Cleanup(func() { elm.Close() })
 
-	req, err := sip.NewRequest(
-		sip.RequestMethodInvite,
-		&uri.Tel{Number: "+15550100"},
+	req, err := sip.NewRequest(sip.RequestMethodInvite, &uri.Tel{Number: "+15550100"},
 		&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")},
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
-		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"},
-	)
+		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"})
 	if err != nil {
 		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}
@@ -1710,13 +1720,11 @@ func TestElement_InterceptorsBoundBeforeUse(t *testing.T) {
 	})
 
 	var delivered atomic.Int32
-	sender := sip.InterceptOutboundRequest(
-		slices.Collect(tp.OutboundRequestInterceptors.All()),
+	sender := sip.InterceptOutboundRequest(slices.Collect(tp.OutboundRequestInterceptors.All()),
 		sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error {
 			delivered.Add(1)
 			return nil
-		}),
-	)
+		}))
 	if err := sender.SendRequest(ctx, req); err != nil {
 		t.Fatalf("outbound request pipeline error = %v, want nil", err)
 	}
@@ -1740,13 +1748,11 @@ func TestElement_InterceptorsBoundBeforeUse(t *testing.T) {
 	// An unmatched inbound request passes the transaction manager and element
 	// interceptors and is delivered once to the final receiver.
 	var received atomic.Int32
-	receiver := sip.InterceptInboundRequest(
-		slices.Collect(tp.InboundRequestInterceptors.All()),
+	receiver := sip.InterceptInboundRequest(slices.Collect(tp.InboundRequestInterceptors.All()),
 		sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
 			received.Add(1)
 			return nil
-		}),
-	)
+		}))
 	inReq := newInInviteReq(t, "UDP", "", laddr, raddr)
 	if err := receiver.RecvRequest(ctx, inReq); err != nil {
 		t.Fatalf("inbound request pipeline error = %v, want nil", err)
@@ -2157,11 +2163,7 @@ type lcGatedLocator struct {
 	addr sip.ResolvedAddr
 }
 
-func (l *lcGatedLocator) LookupRequestAddrs(
-	context.Context,
-	*sip.URI,
-	...sip.LookupMessageAddrsOptions,
-) iter.Seq[sip.ResolvedAddr] {
+func (l *lcGatedLocator) LookupRequestAddrs(context.Context, *sip.URI, ...sip.LookupMessageAddrsOptions) iter.Seq[sip.ResolvedAddr] {
 	return func(yield func(sip.ResolvedAddr) bool) {
 		l.gate.enter()
 		<-l.gate.release
@@ -2183,18 +2185,12 @@ func newLcRecordingTransp() *lcRecordingTransp {
 	}
 }
 
-func (tp *lcRecordingTransp) SendRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	opts ...sip.SendRequestOptions,
-) error {
-	sender := sip.InterceptOutboundRequest(
-		slices.Collect(tp.OutboundRequestInterceptors.All()),
+func (tp *lcRecordingTransp) SendRequest(ctx context.Context, req *sip.RequestEnvelope, opts ...sip.SendRequestOptions) error {
+	sender := sip.InterceptOutboundRequest(slices.Collect(tp.OutboundRequestInterceptors.All()),
 		sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error {
 			tp.sendReqCalls <- req
 			return nil
-		}),
-	)
+		}))
 	return errors.Wrap(sender.SendRequest(ctx, req, opts...))
 }
 
@@ -2305,18 +2301,16 @@ func TestElement_Close_CallbacksBeforeComponentClose(t *testing.T) {
 		closeFn: func() { events.add("component:closed") },
 	}
 	comp.clnFn = func(_ context.Context, tx sip.ClientTransaction) {
-		tx.BindStateHandler(sip.TransactionStateHandlerFunc(
-			func(_ context.Context, _, to sip.TransactionState) {
-				if to != sip.TransactionStateTerminated {
-					return
-				}
-				if comp.closed.Load() {
-					events.add("cb:terminated-after-close")
-					return
-				}
-				events.add("cb:terminated")
-			},
-		))
+		tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+			if to != sip.TransactionStateTerminated {
+				return
+			}
+			if comp.closed.Load() {
+				events.add("cb:terminated-after-close")
+				return
+			}
+			events.add("cb:terminated")
+		}))
 	}
 	elm.UseComponent(comp)
 
@@ -2367,18 +2361,16 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 		events := &lcEventLog{}
 
 		elm := &sip.Element{
-			ClientTransactionFactory: sip.ClientTransactionFactoryFunc(
-				func(
-					req *sip.RequestEnvelope,
-					tp sip.ClientTransport,
-					opts ...sip.ClientTransactionOptions,
-				) (sip.ClientTransaction, error) {
-					gate.enter()
-					<-gate.release
-					events.add("op:done")
-					return sip.NewClientTransaction(req, tp, opts...)
-				},
-			),
+			ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
+				req *sip.RequestEnvelope,
+				tp sip.ClientTransport,
+				opts ...sip.ClientTransactionOptions,
+			) (sip.ClientTransaction, error) {
+				gate.enter()
+				<-gate.release
+				events.add("op:done")
+				return sip.NewClientTransaction(req, tp, opts...)
+			}),
 		}
 		t.Cleanup(func() { _ = elm.Close() })
 		t.Cleanup(gate.open)
@@ -2446,18 +2438,16 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 		events := &lcEventLog{}
 
 		elm := &sip.Element{
-			ServerTransactionFactory: sip.ServerTransactionFactoryFunc(
-				func(
-					req *sip.RequestEnvelope,
-					tp sip.ServerTransport,
-					opts ...sip.ServerTransactionOptions,
-				) (sip.ServerTransaction, error) {
-					gate.enter()
-					<-gate.release
-					events.add("op:done")
-					return sip.NewServerTransaction(req, tp, opts...)
-				},
-			),
+			ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+				req *sip.RequestEnvelope,
+				tp sip.ServerTransport,
+				opts ...sip.ServerTransactionOptions,
+			) (sip.ServerTransaction, error) {
+				gate.enter()
+				<-gate.release
+				events.add("op:done")
+				return sip.NewServerTransaction(req, tp, opts...)
+			}),
 		}
 		t.Cleanup(func() { _ = elm.Close() })
 		t.Cleanup(gate.open)
@@ -2708,8 +2698,8 @@ func TestElement_Capabilities_ReentrantProvider(t *testing.T) {
 		}
 	}
 	elm.UseComponent(trigger)
-	assertElemMethods(
-		t, elm,
+	assertElemMethods(t,
+		elm,
 		sip.RequestMethodInvite,
 		sip.RequestMethodOptions,
 		sip.RequestMethodAck,
@@ -2816,8 +2806,8 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 
-	observer := &lcOutReqObserver{}
-	elm.UseComponent(observer)
+	obs := &lcOutReqObserver{}
+	elm.UseComponent(obs)
 
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
 	raddr := netip.MustParseAddrPort("10.0.0.5:5060")
@@ -2856,17 +2846,17 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 		t.Errorf("transport requests = %v, want a CANCEL among them", methods)
 	}
 
-	if got := observer.cancelCalls.Load(); got == 0 {
+	if got := obs.cancelCalls.Load(); got == 0 {
 		t.Error("CANCEL interceptions while the component was open = 0, want at least 1")
 	}
-	if got := observer.cancelAfterClose.Load(); got != 0 {
+	if got := obs.cancelAfterClose.Load(); got != 0 {
 		t.Errorf("CANCEL interceptions after component close = %d, want 0", got)
 	}
-	if got := observer.afterClose.Load(); got != 0 {
+	if got := obs.afterClose.Load(); got != 0 {
 		t.Errorf("interceptions after component close = %d, want 0", got)
 	}
-	if got := observer.closes.Load(); got != 1 {
-		t.Errorf("observer.closes = %d, want 1", got)
+	if got := obs.closes.Load(); got != 1 {
+		t.Errorf("obs.closes = %d, want 1", got)
 	}
 	if got := tx.State(); got != sip.TransactionStateTerminated {
 		t.Errorf("tx.State() = %v, want %v", got, sip.TransactionStateTerminated)
@@ -3081,7 +3071,7 @@ func TestElement_SendRequest_LookupDoesNotBlockClose(t *testing.T) {
 // recording both into a shared event log.
 type lcShutdownComponent struct {
 	name       string
-	events     *lcEventLog
+	evts       *lcEventLog
 	shutdowns  atomic.Int32
 	closes     atomic.Int32
 	shutdownFn func(ctx context.Context) error
@@ -3089,7 +3079,7 @@ type lcShutdownComponent struct {
 
 func (c *lcShutdownComponent) Shutdown(ctx context.Context) error {
 	c.shutdowns.Add(1)
-	c.events.add(c.name + ":shutdown")
+	c.evts.add(c.name + ":shutdown")
 	if c.shutdownFn != nil {
 		return errors.Wrap(c.shutdownFn(ctx))
 	}
@@ -3098,20 +3088,20 @@ func (c *lcShutdownComponent) Shutdown(ctx context.Context) error {
 
 func (c *lcShutdownComponent) Close() error {
 	c.closes.Add(1)
-	c.events.add(c.name + ":closed")
+	c.evts.add(c.name + ":closed")
 	return nil
 }
 
 // lcEventCloser records its Close into the shared event log.
 type lcEventCloser struct {
 	name   string
-	events *lcEventLog
+	evts   *lcEventLog
 	closes atomic.Int32
 }
 
 func (c *lcEventCloser) Close() error {
 	c.closes.Add(1)
-	c.events.add(c.name + ":closed")
+	c.evts.add(c.name + ":closed")
 	return nil
 }
 
@@ -3155,7 +3145,7 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 
-	events := &lcEventLog{}
+	evts := &lcEventLog{}
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
 	raddr := netip.MustParseAddrPort("10.0.0.5:5060")
 	req := newInInviteReq(t, "UDP", "", laddr, raddr)
@@ -3163,7 +3153,7 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 	// The first hook still uses the running element: it registers and starts
 	// a client transaction that the final Close must terminate.
 	var hookTx sip.ClientTransaction
-	compA := &lcShutdownComponent{name: "a", events: events}
+	compA := &lcShutdownComponent{name: "a", evts: evts}
 	compA.shutdownFn = func(ctx context.Context) error {
 		tx, err := elm.NewClientTransaction(ctx, req, tp)
 		if err != nil {
@@ -3175,8 +3165,8 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 		hookTx = tx
 		return nil
 	}
-	compB := &lcShutdownComponent{name: "b", events: events}
-	plain := &lcEventCloser{name: "plain", events: events}
+	compB := &lcShutdownComponent{name: "b", evts: evts}
+	plain := &lcEventCloser{name: "plain", evts: evts}
 
 	elm.UseComponent(compA)
 	elm.UseComponent(plain)
@@ -3187,11 +3177,11 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 	}
 
 	// Hooks ran once, in registration order, before any component closed.
-	sdA, sdB := events.index("a:shutdown"), events.index("b:shutdown")
+	sdA, sdB := evts.index("a:shutdown"), evts.index("b:shutdown")
 	if sdA < 0 || sdB <= sdA {
 		t.Fatalf("shutdown event order a=%d b=%d, want a before b", sdA, sdB)
 	}
-	firstClose := min(events.index("a:closed"), events.index("plain:closed"), events.index("b:closed"))
+	firstClose := min(evts.index("a:closed"), evts.index("plain:closed"), evts.index("b:closed"))
 	if firstClose < 0 || sdB >= firstClose {
 		t.Fatalf("last shutdown index = %d, first close index = %d, want all hooks before any close", sdB, firstClose)
 	}
@@ -3236,12 +3226,12 @@ func TestElement_Shutdown_CollectsErrors(t *testing.T) {
 	events := &lcEventLog{}
 	compA := &lcShutdownComponent{
 		name:       "a",
-		events:     events,
+		evts:       events,
 		shutdownFn: func(context.Context) error { return errors.Wrap(errShutdownA) },
 	}
 	compB := &lcShutdownComponent{
 		name:       "b",
-		events:     events,
+		evts:       events,
 		shutdownFn: func(context.Context) error { return errors.Wrap(errShutdownB) },
 	}
 	elm.UseComponent(compA)
@@ -3281,27 +3271,27 @@ func TestElement_Shutdown_Context(t *testing.T) {
 
 	// Hooks inherit caller values and cancellation along with the element;
 	// even a canceled context does not skip the later hook or final Close.
-	var sawValue atomic.Bool
+	var sawVal atomic.Bool
 	compA := &lcShutdownComponent{
-		name:   "a",
-		events: &lcEventLog{},
+		name: "a",
+		evts: &lcEventLog{},
 		shutdownFn: func(hookCtx context.Context) error {
 			assertElemOwner(t, hookCtx, elm)
 			if hookCtx.Done() != ctx.Done() {
 				t.Error("hook context does not inherit caller cancellation")
 			}
-			sawValue.Store(hookCtx.Value(lcShutdownCtxKey{}) == "probe")
+			sawVal.Store(hookCtx.Value(lcShutdownCtxKey{}) == "probe")
 			return errors.Wrap(hookCtx.Err())
 		},
 	}
-	compB := &lcShutdownComponent{name: "b", events: &lcEventLog{}}
+	compB := &lcShutdownComponent{name: "b", evts: &lcEventLog{}}
 	elm.UseComponent(compA)
 	elm.UseComponent(compB)
 
 	if err := elm.Shutdown(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("elm.Shutdown() error = %v, want %v", err, context.Canceled)
 	}
-	if !sawValue.Load() {
+	if !sawVal.Load() {
 		t.Error("hook did not observe the caller context value")
 	}
 	if got := compB.shutdowns.Load(); got != 1 {
@@ -3326,8 +3316,8 @@ func TestElement_Shutdown_ConcurrentCalls(t *testing.T) {
 	const errShutdown errors.Error = "shutdown error"
 
 	comp := &lcShutdownComponent{
-		name:   "a",
-		events: &lcEventLog{},
+		name: "a",
+		evts: &lcEventLog{},
 		shutdownFn: func(context.Context) error {
 			gate.enter()
 			<-gate.release
@@ -3370,7 +3360,7 @@ func TestElement_Shutdown_AfterClose(t *testing.T) {
 
 	elm := &sip.Element{}
 
-	comp := &lcShutdownComponent{name: "a", events: &lcEventLog{}}
+	comp := &lcShutdownComponent{name: "a", evts: &lcEventLog{}}
 	elm.UseComponent(comp)
 
 	if err := elm.Close(); err != nil {
@@ -3401,8 +3391,8 @@ func TestElement_Shutdown_ConcurrentClose(t *testing.T) {
 	t.Cleanup(gate.open)
 
 	comp := &lcShutdownComponent{
-		name:   "a",
-		events: &lcEventLog{},
+		name: "a",
+		evts: &lcEventLog{},
 		shutdownFn: func(context.Context) error {
 			gate.enter()
 			<-gate.release
@@ -3481,6 +3471,7 @@ func newStartStubTransact(typ sip.TransactionType, state sip.TransactionState) *
 func (tx *startStubTransact) Type() sip.TransactionType   { return tx.typ }
 func (tx *startStubTransact) State() sip.TransactionState { return tx.state }
 func (tx *startStubTransact) Started() bool               { return tx.started.Load() }
+
 func (*startStubTransact) BindStartHandler(sip.TransactionStartHandler) (unbind func()) {
 	return func() {}
 }
@@ -3531,7 +3522,6 @@ func (tx *startStubTransact) Start(ctx context.Context) error {
 type startStubClnTransact struct {
 	*startStubTransact
 	stubClnTxDefaults
-
 	key sip.ClientTransactionKey
 }
 
@@ -3548,7 +3538,6 @@ func (tx *startStubClnTransact) Key() sip.ClientTransactionKey { return tx.key }
 type startStubSrvTransact struct {
 	*startStubTransact
 	stubSrvTxDefaults
-
 	key sip.ServerTransactionKey
 	req *sip.RequestEnvelope
 }
@@ -3596,7 +3585,7 @@ type startStubListener struct {
 	closeErr error
 }
 
-func newStartStubListener() *startStubListener {
+func newStartStubLis() *startStubListener {
 	return &startStubListener{
 		md:        sip.UDPMetadata(),
 		laddr:     netip.MustParseAddrPort("127.0.0.1:5060"),
@@ -3752,9 +3741,9 @@ func TestElement_Start_ServesRetainedListeners(t *testing.T) {
 	gate := newLcGate()
 	t.Cleanup(gate.open)
 
-	lisBlocked := newStartStubListener()
+	lisBlocked := newStartStubLis()
 	lisBlocked.gate = gate
-	lisFailed := newStartStubListener()
+	lisFailed := newStartStubLis()
 	lisFailed.serveErr = errStubRun
 
 	liss := []*startStubListener{lisBlocked, lisFailed}
@@ -3775,8 +3764,8 @@ func TestElement_Start_ServesRetainedListeners(t *testing.T) {
 	}
 
 	// Binding prepares listeners without serving them.
-	for i, lis := range liss {
-		if got := lis.serveCalls.Load(); got != 0 {
+	for i, l := range liss {
+		if got := l.serveCalls.Load(); got != 0 {
 			t.Fatalf("listener %d serve calls after bind = %d, want 0", i, got)
 		}
 	}
@@ -3836,9 +3825,9 @@ func TestElement_BindErrorHandler(t *testing.T) {
 	gate := newLcGate()
 	t.Cleanup(gate.open)
 
-	lis := newStartStubListener()
+	lis := newStartStubLis()
 	lis.serveErr = errStubRun
-	lis2 := newStartStubListener()
+	lis2 := newStartStubLis()
 	lis2.gate = gate
 	lis2.serveErr = errStubRun
 
@@ -3933,7 +3922,7 @@ func TestElement_BindErrorHandler(t *testing.T) {
 
 	// Errors of listeners served manually outside the element are not
 	// reported to element handlers.
-	directLis := newStartStubListener()
+	directLis := newStartStubLis()
 	directLis.serveErr = errStubRun
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		return directLis, nil
@@ -3999,7 +3988,7 @@ func TestElement_ListenManaged_RejectedAfterStart(t *testing.T) {
 
 	tp := newStartStubTransp()
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		return newStartStubListener(), nil
+		return newStartStubLis(), nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
@@ -4078,7 +4067,7 @@ func TestElement_Start_StartupCancellationDoesNotStopRuntime(t *testing.T) {
 	gate := newLcGate()
 	t.Cleanup(gate.open)
 
-	lis := newStartStubListener()
+	lis := newStartStubLis()
 	lis.gate = gate
 	lis.serveErr = errStubRun
 	tp := newStartStubTransp()
@@ -4191,7 +4180,7 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 	comp := &lcStartCloser{closeFn: func() { events.add("comp:closed") }}
 	elm.UseComponent(comp)
 
-	lis := newStartStubListener()
+	lis := newStartStubLis()
 	lis.waitDone = make(chan struct{})
 	lis.resume = make(chan struct{})
 	lis.onReturn = func() { events.add("lis:done") }
@@ -4290,7 +4279,7 @@ func TestElement_Close_DrainsErrorCallbacksBeforeComponentClose(t *testing.T) {
 	comp := &lcStartCloser{closeFn: func() { events.add("comp:closed") }}
 	elm.UseComponent(comp)
 
-	lis := newStartStubListener()
+	lis := newStartStubLis()
 	lis.serveErr = errStubRun
 	tp := newStartStubTransp()
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
@@ -4355,7 +4344,7 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnStartRace(t *testing.T) 
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		bindGate.enter()
 		<-bindGate.release
-		lis := newStartStubListener()
+		lis := newStartStubLis()
 		bound.Store(lis)
 		return lis, nil
 	}
@@ -4406,7 +4395,7 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnCloseRace(t *testing.T) 
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		bindGate.enter()
 		<-bindGate.release
-		lis := newStartStubListener()
+		lis := newStartStubLis()
 		bound.Store(lis)
 		return lis, nil
 	}
@@ -4452,7 +4441,7 @@ func TestElement_Start_LateRegistrationsNotStarted(t *testing.T) {
 
 	tp := newStartStubTransp()
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		return newStartStubListener(), nil
+		return newStartStubLis(), nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
@@ -4617,11 +4606,8 @@ func TestElement_ListenManaged_LateBoundListenerDiscarded(t *testing.T) {
 
 	// The rolled-back listener was closed and dropped from the registry, so
 	// an exact local-address lookup must not resolve it anymore.
-	conn, err := udp.AcquireConn(
-		ctx,
-		netip.MustParseAddrPort("127.0.0.1:50999"),
-		transport.AcquireConnOptions{LocalAddr: lis.LocalAddr()},
-	)
+	conn, err := udp.AcquireConn(ctx, netip.MustParseAddrPort("127.0.0.1:50999"),
+		transport.AcquireConnOptions{LocalAddr: lis.LocalAddr()})
 	if !errors.Is(err, transport.ErrConnNotFound) {
 		t.Fatalf("udp.AcquireConn() = (%v, %v), want %v", conn, err, transport.ErrConnNotFound)
 	}
@@ -4658,7 +4644,7 @@ func TestElement_Close_CancelsRuntimeAfterProceedingInviteCancel(t *testing.T) {
 
 	ctx := t.Context()
 
-	stubLis := newStartStubListener()
+	stubLis := newStartStubLis()
 	stubLis.gate = newLcGate()
 	t.Cleanup(stubLis.gate.open)
 
@@ -4728,7 +4714,7 @@ func TestElement_UntrackTransport_ReadyPrunesPreparedListeners(t *testing.T) {
 
 	ctx := t.Context()
 
-	stubLis := newStartStubListener()
+	stubLis := newStartStubLis()
 	stubTp := newStartStubTransp()
 	stubTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		return stubLis, nil
@@ -4815,7 +4801,7 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 
 	stubTp := newStartStubTransp()
 	stubTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		lis := newStartStubListener()
+		lis := newStartStubLis()
 		bound <- lis
 		<-release
 		return lis, nil
@@ -4840,7 +4826,7 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 	if err := elm.UntrackTransport(stubTp); err != nil {
 		t.Fatalf("elm.UntrackTransport() error = %v, want nil", err)
 	}
-	stubLis2 := newStartStubListener()
+	stubLis2 := newStartStubLis()
 	newTp := newStartStubTransp()
 	newTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		return stubLis2, nil
@@ -4906,7 +4892,7 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 		gate:            newLcGate(),
 	}
 	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		return newStartStubListener(), nil
+		return newStartStubLis(), nil
 	}
 
 	elm := &sip.Element{}
@@ -4942,7 +4928,7 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 
 	// After the detachment finished, a replacement on the same protocol
 	// binds and retains listeners normally.
-	stubLis := newStartStubListener()
+	stubLis := newStartStubLis()
 	newTp := newStartStubTransp()
 	newTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		return stubLis, nil
@@ -4962,7 +4948,7 @@ func TestElement_Listen_NotManagedByStart(t *testing.T) {
 
 	ctx := t.Context()
 
-	stubLis := newStartStubListener()
+	stubLis := newStartStubLis()
 	stubLis.serveErr = errStubRun
 
 	bindCtxs := make(chan context.Context, 1)
@@ -5097,7 +5083,7 @@ func TestElement_GranularStartup(t *testing.T) {
 
 	ctx := t.Context()
 
-	stubLis := newStartStubListener()
+	stubLis := newStartStubLis()
 	stubTp := newStartStubTransp()
 	stubTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
 		return stubLis, nil
@@ -5303,33 +5289,25 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	res := newInRes(t, req, sip.ResponseStatusOK)
 	ctx := sip.ContextWithElement(context.WithValue(t.Context(), testCtxKey{}, "caller"), unrelated)
 
-	recvr := sip.InterceptInboundRequest(
-		slices.Collect(tp.InboundRequestInterceptors.All()),
-		sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }),
-	)
+	recvr := sip.InterceptInboundRequest(slices.Collect(tp.InboundRequestInterceptors.All()),
+		sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }))
 	if err := recvr.RecvRequest(ctx, req); err != nil {
 		t.Fatalf("receiver.RecvRequest() error = %v, want nil", err)
 	}
-	resRecvr := sip.InterceptInboundResponse(
-		slices.Collect(tp.InboundResponseInterceptors.All()),
-		sip.ResponseReceiverFunc(func(context.Context, *sip.ResponseEnvelope) error { return nil }),
-	)
+	resRecvr := sip.InterceptInboundResponse(slices.Collect(tp.InboundResponseInterceptors.All()),
+		sip.ResponseReceiverFunc(func(context.Context, *sip.ResponseEnvelope) error { return nil }))
 	if err := resRecvr.RecvResponse(ctx, res); err != nil {
 		t.Fatalf("responseReceiver.RecvResponse() error = %v, want nil", err)
 	}
 
 	outReq := newOutInviteReq(t, "UDP", sip.MagicCookie+".element-out", locAddr, rmtAddr)
-	reqSendr := sip.InterceptOutboundRequest(
-		slices.Collect(tp.OutboundRequestInterceptors.All()),
-		sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error { return nil }),
-	)
+	reqSendr := sip.InterceptOutboundRequest(slices.Collect(tp.OutboundRequestInterceptors.All()),
+		sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error { return nil }))
 	if err := reqSendr.SendRequest(ctx, outReq); err != nil {
 		t.Fatalf("requestSender.SendRequest() error = %v, want nil", err)
 	}
-	resSendr := sip.InterceptOutboundResponse(
-		slices.Collect(tp.OutboundResponseInterceptors.All()),
-		sip.ResponseSenderFunc(func(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error { return nil }),
-	)
+	resSendr := sip.InterceptOutboundResponse(slices.Collect(tp.OutboundResponseInterceptors.All()),
+		sip.ResponseSenderFunc(func(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error { return nil }))
 	if err := resSendr.SendResponse(ctx, res); err != nil {
 		t.Fatalf("responseSender.SendResponse() error = %v, want nil", err)
 	}
@@ -5355,8 +5333,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	if err := first.SendResponse(ctx, res); err != nil {
 		t.Fatalf("first.SendResponse() error = %v, want nil", err)
 	}
-	assertElemOwner(
-		t,
+	assertElemOwner(t,
 		testutil.WaitResult(t, tp.sendResCalls, "Element response send context").ctx,
 		first,
 	)
@@ -5393,8 +5370,9 @@ func TestElement_ProduceRequestAttempts_ContextOwner(t *testing.T) {
 	if err := elm.TrackTransport(tp); err != nil {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
-	req := newOutInviteReq(
-		t, "UDP", sip.MagicCookie+".attempt-owner",
+	req := newOutInviteReq(t,
+		"UDP",
+		sip.MagicCookie+".attempt-owner",
 		netip.MustParseAddrPort("11.11.11.11:5070"),
 		netip.MustParseAddrPort("55.55.55.55:5060"),
 	)
@@ -5511,13 +5489,7 @@ func TestElement_Start_ErrorHandler_ContextTransaction(t *testing.T) {
 	}
 }
 
-func assertManagedStartCtx(
-	t *testing.T,
-	ctx context.Context,
-	tx sip.Transaction,
-	typ string,
-	elm *sip.Element,
-) {
+func assertManagedStartCtx(t *testing.T, ctx context.Context, tx sip.Transaction, typ string, elm *sip.Element) {
 	t.Helper()
 
 	if got, ok := sip.TransactionFromContext(ctx); !ok || got != tx {
@@ -5539,4 +5511,258 @@ func assertManagedStartCtx(
 	if got := ctx.Value(testCtxKey{}); got != "caller" {
 		t.Errorf("context value = %v, want caller", got)
 	}
+}
+
+// cancelScopePeer is a raw loopback UDP peer: its read loop queues every
+// parsed request datagram with the datagram's source so test steps can
+// wait for the exact request they want and reply from that address.
+type cancelScopePeer struct {
+	conn *net.UDPConn
+	reqs chan cancelScopeReq
+}
+
+// cancelScopeReq is one received request datagram with its reply address.
+type cancelScopeReq struct {
+	req *sip.Request
+	src net.Addr
+}
+
+func newCancelScopePeer(tb testing.TB) *cancelScopePeer {
+	tb.Helper()
+
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		tb.Fatalf("net.ListenUDP() error = %v, want nil", err)
+	}
+
+	p := &cancelScopePeer{conn: conn, reqs: make(chan cancelScopeReq, 64)}
+	go p.readLoop()
+	tb.Cleanup(func() { conn.Close() })
+	return p
+}
+
+func (p *cancelScopePeer) readLoop() {
+	buf := make([]byte, 64*1024)
+	for {
+		n, src, err := p.conn.ReadFrom(buf)
+		if err != nil {
+			return
+		}
+
+		msg, err := sip.ParseMessage(buf[:n])
+		if err != nil {
+			continue
+		}
+
+		req, ok := msg.(*sip.Request)
+		if !ok {
+			continue
+		}
+
+		p.reqs <- cancelScopeReq{req: req, src: src}
+	}
+}
+
+func (p *cancelScopePeer) addr() netip.AddrPort {
+	return p.conn.LocalAddr().(*net.UDPAddr).AddrPort()
+}
+
+// next waits for a received request matching match, skipping other traffic.
+func (p *cancelScopePeer) next(tb testing.TB, match func(*sip.Request) bool) cancelScopeReq {
+	tb.Helper()
+
+	deadline := time.After(asyncEvtTimeout)
+	for {
+		select {
+		case wr := <-p.reqs:
+			if match(wr.req) {
+				return wr
+			}
+		case <-deadline:
+			tb.Fatalf("peer: expected request not received within %s", asyncEvtTimeout)
+		}
+	}
+}
+
+func (p *cancelScopePeer) send(tb testing.TB, wr cancelScopeReq, res *sip.Response) {
+	tb.Helper()
+
+	if _, err := p.conn.WriteTo([]byte(res.Render()), wr.src); err != nil {
+		tb.Fatalf("peer: send response: %v", err)
+	}
+}
+
+// assertNoCancel fails when a CANCEL request arrives during the window;
+// INVITE retransmissions are expected and ignored.
+func (p *cancelScopePeer) assertNoCancel(tb testing.TB, window time.Duration) {
+	tb.Helper()
+
+	tmr := time.NewTimer(window)
+	defer tmr.Stop()
+
+	for {
+		select {
+		case wr := <-p.reqs:
+			if wr.req.Method.Equal(sip.RequestMethodCancel) {
+				tb.Fatalf("peer: unexpected %s datagram", wr.req.Method)
+			}
+		case <-tmr.C:
+			return
+		}
+	}
+}
+
+// newCancelScopeElem builds an element on a loopback UDP transport plus
+// a scripted peer and the INVITE envelope addressed to it.
+func newCancelScopeElem(tb testing.TB) (*sip.Element, *cancelScopePeer, *sip.RequestEnvelope) {
+	tb.Helper()
+
+	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatalf("net.ListenPacket() error = %v, want nil", err)
+	}
+	tb.Cleanup(func() { lis.Close() })
+	lisAddr := netip.MustParseAddrPort(lis.LocalAddr().String())
+
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	})
+	if err != nil {
+		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+	}
+
+	elm := &sip.Element{}
+	tb.Cleanup(func() { elm.Close() })
+
+	if err := elm.TrackTransport(tp); err != nil {
+		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+	}
+
+	serveCtx, stopServe := context.WithCancel(context.WithoutCancel(tb.Context()))
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- tp.ServeListener(serveCtx, lis) }()
+	tb.Cleanup(func() {
+		stopServe()
+		if err := <-serveDone; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
+			tb.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		}
+	})
+
+	peer := newCancelScopePeer(tb)
+	req := sip.NewRequestEnvelope(newElemTestReq(tb, lisAddr)).
+		SetTransport(sip.UDPMetadata()).
+		SetRemoteAddr(peer.addr())
+	return elm, peer, req
+}
+
+// TestElement_SendRequestStateful_CancelContext covers the optional
+// cleanup context the caller supplies for automatic INVITE cancellation:
+// the element waits for pending-transaction eligibility and starts the
+// single wire CANCEL under that context's cancellation and deadline,
+// while values still come from the send context.
+func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
+	t.Parallel()
+
+	// The cleanup context owns only the automatic-CANCEL lifetime: once
+	// it ends, the send-canceled attempt can no longer turn a late
+	// provisional into a CANCEL.
+	t.Run("cleanup context end skips cancel", func(t *testing.T) {
+		t.Parallel()
+
+		elm, peer, req := newCancelScopeElem(t)
+		sendCtx, cancelSend := context.WithCancel(t.Context())
+		cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
+
+		sendDone := make(chan error, 1)
+		go func() {
+			_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
+				CancelContext: cleanupCtx,
+			})
+			sendDone <- err
+		}()
+
+		inv := peer.next(t, func(r *sip.Request) bool {
+			return r.Method.Equal(sip.RequestMethodInvite)
+		})
+		// Cancel the send while the INVITE transaction is still Calling:
+		// the CANCEL eligibility wait runs on the cleanup context — ending
+		// it aborts the wait before any provisional arrives.
+		cancelSend()
+		cancelCleanup()
+		select {
+		case err := <-sendDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
+			}
+		case <-time.After(asyncEvtTimeout):
+			t.Fatal("elm.SendRequestStateful() did not return after send and cleanup contexts ended")
+		}
+
+		// A provisional now arriving still moves the INVITE to
+		// Proceeding, but the dead cleanup context cannot start a CANCEL.
+		res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
+		if err != nil {
+			t.Fatalf("NewResponse(180) error = %v, want nil", err)
+		}
+		peer.send(t, inv, res)
+		peer.assertNoCancel(t, 400*time.Millisecond)
+	})
+
+	t.Run("live cleanup sends one cancel", func(t *testing.T) {
+		t.Parallel()
+
+		elm, peer, req := newCancelScopeElem(t)
+		sendCtx, cancelSend := context.WithCancel(t.Context())
+		cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
+		defer cancelCleanup()
+
+		progressed := make(chan struct{}, 1)
+		sendDone := make(chan error, 1)
+		go func() {
+			_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
+				CancelContext: cleanupCtx,
+				OnAttemptProgress: func(context.Context, *sip.RequestAttempt, *sip.ResponseEnvelope) {
+					progressed <- struct{}{}
+				},
+			})
+			sendDone <- err
+		}()
+
+		inv := peer.next(t, func(r *sip.Request) bool {
+			return r.Method.Equal(sip.RequestMethodInvite)
+		})
+		res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
+		if err != nil {
+			t.Fatalf("NewResponse(180) error = %v, want nil", err)
+		}
+		peer.send(t, inv, res)
+		select {
+		case <-progressed:
+		case <-time.After(asyncEvtTimeout):
+			t.Fatal("attempt never observed the provisional response")
+		}
+
+		// The send ends while the pending INVITE transaction is
+		// Proceeding: the live cleanup context drives exactly one CANCEL
+		// exchange, owned by the element.
+		cancelSend()
+		cnc := peer.next(t, func(r *sip.Request) bool {
+			return r.Method.Equal(sip.RequestMethodCancel)
+		})
+		cncRes, err := cnc.req.NewResponse(sip.ResponseStatusOK)
+		if err != nil {
+			t.Fatalf("NewResponse(200) error = %v, want nil", err)
+		}
+		peer.send(t, cnc, cncRes)
+
+		select {
+		case err := <-sendDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
+			}
+		case <-time.After(asyncEvtTimeout):
+			t.Fatal("elm.SendRequestStateful() did not return after the send context ended")
+		}
+		peer.assertNoCancel(t, 400*time.Millisecond)
+	})
 }

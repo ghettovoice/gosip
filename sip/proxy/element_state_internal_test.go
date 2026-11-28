@@ -15,6 +15,7 @@ func TestProxy_getElemState(t *testing.T) {
 
 	newScopeProxy := func(tb testing.TB, key []byte) *Proxy {
 		tb.Helper()
+
 		prx, err := New([]Route{{Name: "scope"}}, Options{StatelessKey: key})
 		if err != nil {
 			tb.Fatalf("proxy.New() error = %v, want nil", err)

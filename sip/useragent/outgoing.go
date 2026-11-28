@@ -18,12 +18,7 @@ import (
 // non-empty body always gets a Content-Type — the parsed contentType when
 // one was supplied so media-type parameters survive, otherwise the
 // text/plain default.
-func (ua *UserAgent) buildReq(
-	method sip.RequestMethod,
-	target sip.AnyURI,
-	body []byte,
-	contentType string,
-) (*sip.RequestEnvelope, error) {
+func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body []byte, contentType string) (*sip.RequestEnvelope, error) {
 	hdrs := make(sip.Headers)
 
 	if ua.opts.Contact != nil && method.Equal(sip.RequestMethodOptions) {
@@ -42,13 +37,11 @@ func (ua *UserAgent) buildReq(
 		hdrs.Set(ct)
 	}
 
-	req, err := sip.NewRequest(
-		method,
-		target,
-		ua.opts.AOR,
-		target,
-		sip.RequestOptions{RPort: true, Headers: hdrs, Body: body},
-	)
+	req, err := sip.NewRequest(method, target, ua.opts.AOR, target, sip.RequestOptions{
+		RPort:   true,
+		Headers: hdrs,
+		Body:    body,
+	})
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -70,12 +63,7 @@ func (ua *UserAgent) buildReq(
 // credentials, and an ordinary final failure from a selected contact falls
 // back to the redirect's next pending sibling while a 6xx global failure
 // ends the chain.
-func (ua *UserAgent) runOp(
-	ctx context.Context,
-	elm *sip.Element,
-	req *sip.RequestEnvelope,
-	opts OperationOptions,
-) (*sip.ResponseEnvelope, error) {
+func (ua *UserAgent) runOp(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, opts OperationOptions) (*sip.ResponseEnvelope, error) {
 	// The progress adapter reports only received 101-199 responses — the
 	// element cannot surface a bare 100 — and hands the application a deep
 	// clone. It is suppressed once the operation context is done: a
@@ -157,7 +145,7 @@ func (ua *UserAgent) nextSend(
 ) (*sip.RequestEnvelope, *sip.ResponseEnvelope, error) {
 	sts := res.Status()
 	switch {
-	case isAuthChallenge(sts):
+	case isAuthChal(sts):
 		return ua.authRetry(ctx, sent, res, rs, authSends)
 	case rs != nil && (sts.IsRedirection() || (!sts.IsSuccessful() && !sts.IsGlobalFailure())):
 		return rs.redirectRetry(ctx, sent, res)

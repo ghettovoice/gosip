@@ -2,6 +2,7 @@ package grammar
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/ghettovoice/abnf"
 
@@ -19,6 +20,15 @@ func newMalformedInputErr(args ...any) error {
 	return errors.Prefix(ErrMalformedInput, args...)
 }
 
+// cloneInput keeps caller-owned bytes out of the ABNF node cache.
+func cloneInput[T ~string | ~[]byte](s T) []byte {
+	return slices.Clone([]byte(s))
+}
+
+func cloneLineInput[T ~string | ~[]byte](s T) []byte {
+	return slices.Concat(bytes.Trim([]byte(s), "\r\n"), []byte("\r\n"))
+}
+
 func ParseSIPURI[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	if len(s) == 0 {
 		return nil, errors.Wrap(ErrEmptyInput)
@@ -27,7 +37,7 @@ func ParseSIPURI[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().SIPURI([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().SIPURI(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -47,7 +57,7 @@ func ParseSIPSURI[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().SIPSURI([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().SIPSURI(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -67,7 +77,7 @@ func ParseTelURI[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3966.Rules().TelephoneUri([]byte(s), ns); err != nil {
+	if err := rfc3966.Rules().TelephoneUri(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -87,7 +97,7 @@ func ParseRequest[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Request([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Request(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -107,7 +117,7 @@ func ParseResponse[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Response([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Response(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -127,7 +137,7 @@ func ParseMessage[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().SIPMessage([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().SIPMessage(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -147,7 +157,7 @@ func ParseMessageStart[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := MessageStart(append(bytes.Trim([]byte(s), "\r\n"), '\r', '\n'), ns); err != nil {
+	if err := messageStart(cloneLineInput(s), 0, ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -167,7 +177,7 @@ func ParseMessageHeader[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().MessageHeader(append(bytes.Trim([]byte(s), "\r\n"), '\r', '\n'), ns); err != nil {
+	if err := rfc3261.Rules().MessageHeader(cloneLineInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -187,7 +197,7 @@ func ParseHostport[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Hostport([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Hostport(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -207,7 +217,7 @@ func ParseEncoding[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Encoding([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Encoding(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -227,7 +237,7 @@ func ParseLanguage[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Language([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Language(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -247,7 +257,7 @@ func ParseMediaRange[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().MediaRange([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().MediaRange(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -267,7 +277,7 @@ func ParseAcceptRange[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().AcceptRange([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().AcceptRange(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -287,7 +297,7 @@ func ParseInfo[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Info([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Info(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -307,7 +317,7 @@ func ParseContactParam[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().ContactParam([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().ContactParam(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -327,7 +337,7 @@ func ParseViaParm[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().ViaParm([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().ViaParm(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 
@@ -347,7 +357,7 @@ func ParseWarningValue[T ~string | ~[]byte](s T) (*abnf.Node, error) {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().WarningValue([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().WarningValue(cloneInput(s), ns); err != nil {
 		return nil, errors.Wrap(newMalformedInputErr(err))
 	}
 

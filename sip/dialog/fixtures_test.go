@@ -16,6 +16,14 @@ const (
 	testInviteSeq = 42
 )
 
+// newElem returns a standalone fixture element for constructor-bound
+// dialogs. Tests never route traffic through it, so it is never started
+// and needs no shutdown.
+func newElem(tb testing.TB) *sip.Element {
+	tb.Helper()
+	return &sip.Element{}
+}
+
 // newInvite builds the fixture's initial INVITE from alice to bob with one
 // caller Contact header. It returns the request and the From URI so tests
 // can verify that a dialog owns a copy of the input identity.
@@ -45,13 +53,9 @@ func newInviteRes(tb testing.TB, invite *sip.Request, sts sip.ResponseStatus, ta
 
 	res, err := invite.NewResponse(sts, sip.ResponseOptions{
 		LocalTag: tag,
-		Headers: sip.Headers{
-			"Contact": {
-				header.Contact{
-					{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}},
-				},
-			},
-		},
+		Headers: make(sip.Headers).Set(header.Contact{
+			{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}},
+		}),
 	})
 	if err != nil {
 		tb.Fatalf("invite.NewResponse(%v) error = %v, want nil", sts, err)
@@ -113,6 +117,7 @@ type hdrMut func(sip.Headers)
 func resCase(sts sip.ResponseStatus, mut hdrMut) func(testing.TB, *sip.Request) *sip.Response {
 	return func(tb testing.TB, inv *sip.Request) *sip.Response {
 		tb.Helper()
+
 		res := newInviteRes(tb, inv, sts, "fork-b")
 		if mut != nil {
 			mut(res.Headers)
@@ -125,6 +130,7 @@ func resCase(sts sip.ResponseStatus, mut hdrMut) func(testing.TB, *sip.Request) 
 func invCase(mut func(*sip.Request)) func(testing.TB) *sip.Request {
 	return func(tb testing.TB) *sip.Request {
 		tb.Helper()
+
 		req, _ := newInvite(tb)
 		if mut != nil {
 			mut(req)
@@ -391,17 +397,18 @@ func calleeContactURI() *sip.URI {
 // built from.
 func diagWithRoutes(tb testing.TB, rr header.RecordRoute) (*dialog.Dialog, *sip.Request) {
 	tb.Helper()
+
 	invite, _ := newInvite(tb)
 	res := newInviteRes(tb, invite, sip.ResponseStatusOK, "fork-b")
 	res.Headers.Set(header.Contact{{URI: calleeContactURI()}})
 	if len(rr) > 0 {
 		res.Headers.Set(rr)
 	}
-	d, err := dialog.NewUAC(invite, res)
+	dlg, err := dialog.NewUAC(newElem(tb), invite, res)
 	if err != nil {
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
-	return d, invite
+	return dlg, invite
 }
 
 // routeHops collects the Route header hops of a message in order.
@@ -419,18 +426,14 @@ func routeHops(hdrs sip.Headers) []header.RouteHop {
 func newDiagReq(tb testing.TB, id dialog.ID, method sip.RequestMethod, seq uint) *sip.Request {
 	tb.Helper()
 
-	req, err := sip.NewRequest(
-		method,
-		&sip.URI{Addr: sip.MakeHostAddr("target.example.test")},
-		&sip.URI{Addr: sip.MakeHostAddr("from.example.test")},
-		&sip.URI{Addr: sip.MakeHostAddr("to.example.test")},
+	req, err := sip.NewRequest(method, &sip.URI{Addr: sip.MakeHostAddr("target.example.test")},
+		&sip.URI{Addr: sip.MakeHostAddr("from.example.test")}, &sip.URI{Addr: sip.MakeHostAddr("to.example.test")},
 		sip.RequestOptions{
 			CallID:    id.CallID,
 			LocalTag:  id.RemoteTag,
 			RemoteTag: id.LocalTag,
 			SeqNum:    seq,
-		},
-	)
+		})
 	if err != nil {
 		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}

@@ -79,12 +79,12 @@ func admitInviteAndSettle(
 	return srvTx
 }
 
-// TestProxy_ACK pins the ACK dispatch: a non-2xx ACK is absorbed by the
+// TestProxy_Ack pins the ACK dispatch: a non-2xx ACK is absorbed by the
 // matching INVITE server transaction, an end-to-end ACK routes through
 // the prepared-target path without a transaction or a provisional
 // generation, and an unroutable ACK fails with an error and never a SIP
 // response.
-func TestProxy_ACK(t *testing.T) {
+func TestProxy_Ack(t *testing.T) {
 	t.Parallel()
 
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
@@ -107,7 +107,6 @@ func TestProxy_ACK(t *testing.T) {
 
 	t.Run("non-2xx ack absorbed by the invite transaction", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -146,7 +145,6 @@ func TestProxy_ACK(t *testing.T) {
 
 	t.Run("end-to-end ack routed without a transaction", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 

@@ -711,6 +711,13 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 		return nil, errors.Wrap(err)
 	}
 
+	// A CANCEL under an already-ended scope can never start: the
+	// eligibility wait below honors ctx for a still-calling INVITE,
+	// and the already-proceeding fast path must honor it too.
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Wrap(err)
+	}
+
 	if util.IsNil(invTx) {
 		return nil, errors.ErrorWrap("nil transaction")
 	}

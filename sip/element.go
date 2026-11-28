@@ -201,10 +201,8 @@ func (elm *Element) init() {
 	elm.baseCapabils = ElementCapabilities{
 		Methods: slices.Clone(elm.BaseCapabilities.Methods),
 		Options: slices.Clone(elm.BaseCapabilities.Options),
-		MIMETypes: util.CloneSliceFunc(
-			elm.BaseCapabilities.MIMETypes,
-			func(m header.MIMERange) header.MIMERange { return m.Clone() },
-		),
+		MIMETypes: util.CloneSliceFunc(elm.BaseCapabilities.MIMETypes,
+			func(m header.MIMERange) header.MIMERange { return m.Clone() }),
 	}
 	elm.currCapabils.Store(elm.baseCapabils)
 
@@ -234,10 +232,7 @@ func (elm *Element) LogValue() slog.Value {
 // It only reads the already initialized runtime fields, so it can be used
 // while lazy initialization is in progress.
 func (elm *Element) logVal() slog.Value {
-	return slog.GroupValue(
-		slog.String("ptr", fmt.Sprintf("%p", elm)),
-		slog.Any("id", elm.id),
-	)
+	return slog.GroupValue(slog.String("ptr", fmt.Sprintf("%p", elm)), slog.Any("id", elm.id))
 }
 
 func (elm *Element) InterceptOutboundRequest(
@@ -294,19 +289,11 @@ func (elm *Element) InterceptOutboundResponse(
 	return errors.Wrap(next.SendResponse(ctx, res, opts...))
 }
 
-func (elm *Element) InterceptInboundRequest(
-	ctx context.Context,
-	next RequestReceiver,
-	req *RequestEnvelope,
-) error {
+func (elm *Element) InterceptInboundRequest(ctx context.Context, next RequestReceiver, req *RequestEnvelope) error {
 	return errors.Wrap(next.RecvRequest(ContextWithElement(ctx, elm), req))
 }
 
-func (elm *Element) InterceptInboundResponse(
-	ctx context.Context,
-	next ResponseReceiver,
-	res *ResponseEnvelope,
-) error {
+func (elm *Element) InterceptInboundResponse(ctx context.Context, next ResponseReceiver, res *ResponseEnvelope) error {
 	return errors.Wrap(next.RecvResponse(ContextWithElement(ctx, elm), res))
 }
 
@@ -445,11 +432,7 @@ func (elm *Element) Start(ctx context.Context) error {
 		lis := entry.lis
 		elm.runWg.Go(func() {
 			if err := lis.Serve(runCtx); err != nil {
-				elm.reportRunErr(runCtx, errors.Wrap(NewListenerServeError(
-					lis.LocalAddr(),
-					lis.Metadata(),
-					err,
-				)))
+				elm.reportRunErr(runCtx, errors.Wrap(NewListenerServeError(lis.LocalAddr(), lis.Metadata(), err)))
 			}
 		})
 	}
@@ -564,8 +547,7 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 					defer cnc()
 
 					if err = elm.sendReq(ctx, cncReq, true); err != nil {
-						elm.log.Warn(
-							"failed to cancel transaction",
+						elm.log.Warn("failed to cancel transaction",
 							slog.Any("error", err),
 							slog.Any("transaction", tx),
 						)
@@ -607,8 +589,7 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 		}
 		if c, ok := entry.comp.(io.Closer); ok {
 			if closeErr := c.Close(); closeErr != nil {
-				elm.log.Warn(
-					"failed to close component",
+				elm.log.Warn("failed to close component",
 					slog.Any("error", closeErr),
 					slog.Any("component", entry.comp),
 				)
@@ -1115,11 +1096,7 @@ func (ra *RequestAttempt) doStateless(ctx context.Context, opts ...SendRequestOp
 	return errors.Wrap(err)
 }
 
-func (ra *RequestAttempt) sendStateless(
-	ctx context.Context,
-	tp ClientTransport,
-	opts SendRequestOptions,
-) error {
+func (ra *RequestAttempt) sendStateless(ctx context.Context, tp ClientTransport, opts SendRequestOptions) error {
 	return errors.Wrap(tp.SendRequest(ctx, ra.Request, opts))
 }
 
@@ -1178,11 +1155,7 @@ func (ra *RequestAttempt) doStateful(ctx context.Context, opts ...ClientTransact
 	return tx, errors.Wrap(err)
 }
 
-func (ra *RequestAttempt) sendStateful(
-	ctx context.Context,
-	tp Transport,
-	opts ClientTransactionOptions,
-) (ClientTransaction, error) {
+func (ra *RequestAttempt) sendStateful(ctx context.Context, tp Transport, opts ClientTransactionOptions) (ClientTransaction, error) {
 	tx, err := ra.elm.NewClientTransaction(ctx, ra.Request.Clone().(*RequestEnvelope), tp, opts) //nolint:forcetypeassert // Clone preserves the concrete envelope type
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -1295,17 +1268,17 @@ func (elm *Element) ResolveRequestTarget(ctx context.Context, req *RequestEnvelo
 // resolveMsgTarget resolves the next-hop target URI from a request message.
 // The outbound Route set and Request-URI may be rewritten per RFC 3261 when
 // the top Route is a strict-routing hop (no lr parameter).
-func (elm *Element) resolveMsgTarget(ctx context.Context, r *Request) (*URI, error) {
+func (elm *Element) resolveMsgTarget(ctx context.Context, req *Request) (*URI, error) {
 	var secured bool
 
-	reqURI := r.URI
+	reqURI := req.URI
 	var trgt *URI
 	if u, ok := reqURI.(*URI); ok {
 		trgt = u.Clone().(*URI) //nolint:forcetypeassert // Clone preserves the concrete envelope type
 		secured = u.Secured
 	}
 
-	route, ok := r.Headers.FirstRoute()
+	route, ok := req.Headers.FirstRoute()
 	if !ok || !route.IsValid() {
 		if trgt == nil {
 			conv, err := elm.uriConv.ConvertURI(ctx, reqURI.Clone())
@@ -1328,10 +1301,10 @@ func (elm *Element) resolveMsgTarget(ctx context.Context, r *Request) (*URI, err
 	}
 
 	if !routeURI.LR() {
-		r.Headers.
+		req.Headers.
 			AppendRoute(header.RouteHop{URI: reqURI.Clone()}).
 			PopFirstRoute()
-		r.URI = CleanRequestURI(routeURI)
+		req.URI = CleanRequestURI(routeURI)
 	}
 	return trgt, nil
 }
@@ -1347,11 +1320,7 @@ func (elm *Element) resolveMsgTarget(ctx context.Context, r *Request) (*URI, err
 // that candidate is appended only after all primary candidates have been consumed.
 // Consequently callers should execute attempts as they iterate them rather than
 // collect the sequence before sending.
-func (elm *Element) ProduceRequestAttempts(
-	ctx context.Context,
-	req *RequestEnvelope,
-	opts ...LookupMessageAddrsOptions,
-) (iter.Seq[*RequestAttempt], error) {
+func (elm *Element) ProduceRequestAttempts(ctx context.Context, req *RequestEnvelope, opts ...LookupMessageAddrsOptions) (iter.Seq[*RequestAttempt], error) {
 	elm.ensureInit()
 	ctx = ContextWithElement(ctx, elm)
 
@@ -1484,12 +1453,7 @@ func (elm *Element) SendRequest(ctx context.Context, req *RequestEnvelope, opts 
 // attempt send is admitted; pass allowClosing when calling after admission
 // has already been sealed, e.g. for the best-effort transaction cancellation
 // performed while shutting down.
-func (elm *Element) sendReq(
-	ctx context.Context,
-	req *RequestEnvelope,
-	allowClosing bool,
-	opts ...SendRequestOptions,
-) error {
+func (elm *Element) sendReq(ctx context.Context, req *RequestEnvelope, allowClosing bool, opts ...SendRequestOptions) error {
 	ctx = ContextWithElement(ctx, elm)
 
 	sendOpts := util.LastSliceElem(opts, SendRequestOptions{})
@@ -1537,12 +1501,7 @@ func (elm *Element) SendResponse(ctx context.Context, res *ResponseEnvelope, opt
 }
 
 // Respond sends a SIP response statelessly using the element's transport manager.
-func (elm *Element) Respond(
-	ctx context.Context,
-	req *RequestEnvelope,
-	sts ResponseStatus,
-	opts ...RespondOptions,
-) error {
+func (elm *Element) Respond(ctx context.Context, req *RequestEnvelope, sts ResponseStatus, opts ...RespondOptions) error {
 	elm.ensureInit()
 	if elm.state.Load() >= elmStateClosing {
 		return errors.Wrap(NewElementClosedError())
@@ -1579,11 +1538,7 @@ type SendRequestStatelessOptions struct {
 // Stateless sending can retry local transport/write failures, but it cannot detect
 // SIP responses or transaction timeouts; those require [Element.SendRequestStateful]
 // and a [ClientTransaction].
-func (elm *Element) SendRequestStateless(
-	ctx context.Context,
-	req *RequestEnvelope,
-	opts ...SendRequestStatelessOptions,
-) error {
+func (elm *Element) SendRequestStateless(ctx context.Context, req *RequestEnvelope, opts ...SendRequestStatelessOptions) error {
 	elm.ensureInit()
 	if elm.state.Load() >= elmStateClosing {
 		return errors.Wrap(NewElementClosedError())
@@ -1594,10 +1549,7 @@ func (elm *Element) SendRequestStateless(
 	sendOpts.SendOptions.LookupOptions.StableDNSRecordsOrder = true
 
 	var successAttempt *RequestAttempt
-	err := elm.runReqAttempts(
-		ctx, req,
-		sendOpts.SendOptions.LookupOptions,
-		sendOpts.BeforeAttempt,
+	err := elm.runReqAttempts(ctx, req, sendOpts.SendOptions.LookupOptions, sendOpts.BeforeAttempt,
 		func(ctx context.Context, attempt *RequestAttempt) error {
 			if err := attempt.DoStateless(ctx, sendOpts.SendOptions); err != nil {
 				return errors.Wrap(&RequestAttemptError{
@@ -1608,12 +1560,8 @@ func (elm *Element) SendRequestStateless(
 			}
 
 			successAttempt = attempt
-
 			return nil
-		},
-		sendOpts.OnAttemptError,
-		sendOpts.UseRFC2543Fallback,
-	)
+		}, sendOpts.OnAttemptError, sendOpts.UseRFC2543Fallback)
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -1635,6 +1583,14 @@ type SendRequestStatefulOptions struct {
 	// BeforeAttempt can modify or reject a candidate before its transaction is created.
 	// A false result skips that candidate.
 	BeforeAttempt func(context.Context, *RequestAttempt) bool
+	// CancelContext optionally bounds the automatic CANCEL attempted when the
+	// send context ends while an INVITE candidate transaction is still
+	// pending: the element waits for the transaction to reach Proceeding —
+	// the only state in which a CANCEL may be sent — and starts the CANCEL
+	// under this context's cancellation and deadline, while values still
+	// resolve against the send context. Nil preserves the default behavior:
+	// a detached cleanup scope bounded by a one-minute timeout.
+	CancelContext context.Context //nolint:containedctx // options carry lifetimes by design
 	// OnAttemptProgress observes provisional 101-199 responses while [Element]
 	// confirms the current direction.
 	// The callback is informational; it does not transfer transaction ownership
@@ -1657,11 +1613,7 @@ type SendRequestStatefulOptions struct {
 // response may advance to the next candidate.
 // Once this method returns, the caller owns the transaction's application-level
 // response policy.
-func (elm *Element) SendRequestStateful(
-	ctx context.Context,
-	req *RequestEnvelope,
-	opts ...SendRequestStatefulOptions,
-) (ClientTransaction, error) {
+func (elm *Element) SendRequestStateful(ctx context.Context, req *RequestEnvelope, opts ...SendRequestStatefulOptions) (ClientTransaction, error) {
 	elm.ensureInit()
 	if elm.state.Load() >= elmStateClosing {
 		return nil, errors.Wrap(NewElementClosedError())
@@ -1671,9 +1623,7 @@ func (elm *Element) SendRequestStateful(
 	sendOpts := util.LastSliceElem(opts, SendRequestStatefulOptions{})
 
 	var successTx ClientTransaction
-	err := elm.runReqAttempts(
-		ctx, req, sendOpts.SendOptions.LookupOptions,
-		sendOpts.BeforeAttempt,
+	err := elm.runReqAttempts(ctx, req, sendOpts.SendOptions.LookupOptions, sendOpts.BeforeAttempt,
 		func(ctx context.Context, attempt *RequestAttempt) error {
 			tx, err := attempt.DoStateful(ctx, ClientTransactionOptions{
 				SendOptions: sendOpts.SendOptions,
@@ -1689,21 +1639,16 @@ func (elm *Element) SendRequestStateful(
 				})
 			}
 
-			if err := elm.confirmClnTx(ctx, attempt, tx, sendOpts.OnAttemptProgress); err != nil {
+			if err := elm.confirmClnTx(ctx, attempt, tx, sendOpts.OnAttemptProgress, sendOpts.CancelContext); err != nil {
 				return errors.Wrap(err)
 			}
 
 			successTx = tx
-
 			return nil
-		},
-		sendOpts.OnAttemptError,
-		sendOpts.UseRFC2543Fallback,
-	)
+		}, sendOpts.OnAttemptError, sendOpts.UseRFC2543Fallback)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	return successTx, nil
 }
 
@@ -1725,16 +1670,15 @@ func (elm *Element) confirmClnTx(
 	attempt *RequestAttempt,
 	tx ClientTransaction,
 	onProgress func(context.Context, *RequestAttempt, *ResponseEnvelope),
+	cancelCtx context.Context, //nolint:revive // the cleanup ctx bounds CANCEL only; the send ctx stays the primary scope
 ) error {
-	unbindResHndlr := tx.BindResponseHandler(InboundResponseHandlerFunc(
-		func(ctx context.Context, res *ResponseEnvelope) {
-			if onProgress != nil {
-				if sts := res.Status(); ResponseStatusTrying < sts && sts < shared.ResponseStatusOK {
-					onProgress(ContextWithElement(ctx, elm), attempt, res)
-				}
+	unbindResHndlr := tx.BindResponseHandler(InboundResponseHandlerFunc(func(ctx context.Context, res *ResponseEnvelope) {
+		if onProgress != nil {
+			if sts := res.Status(); ResponseStatusTrying < sts && sts < shared.ResponseStatusOK {
+				onProgress(ContextWithElement(ctx, elm), attempt, res)
 			}
-		},
-	))
+		}
+	}))
 	defer unbindResHndlr()
 
 	// RFC 3263 Section 4.3: keep the attempt until a final transaction
@@ -1746,22 +1690,18 @@ func (elm *Element) confirmClnTx(
 	// (e.g. to deliver an already pending error or state transition).
 	firstOf := syncutil.NewFirstOf[error]()
 	firstOf.
-		AddCancel(tx.BindErrorHandler(ErrorHandlerFunc(
-			func(_ context.Context, err error) {
+		AddCancel(tx.BindErrorHandler(ErrorHandlerFunc(func(_ context.Context, err error) {
+			unbindResHndlr()
+			firstOf.Resolve(errors.Wrap(err))
+		}))).
+		AddCancel(tx.BindStateHandler(TransactionStateHandlerFunc(func(_ context.Context, _, to TransactionState) {
+			//nolint:exhaustive // only the settled states matter here
+			switch to {
+			case TransactionStateAccepted, TransactionStateCompleted:
 				unbindResHndlr()
-				firstOf.Resolve(errors.Wrap(err))
-			},
-		))).
-		AddCancel(tx.BindStateHandler(TransactionStateHandlerFunc(
-			func(_ context.Context, _, to TransactionState) {
-				//nolint:exhaustive // only the settled states matter here
-				switch to {
-				case TransactionStateAccepted, TransactionStateCompleted:
-					unbindResHndlr()
-					firstOf.Resolve(nil)
-				}
-			},
-		)))
+				firstOf.Resolve(nil)
+			}
+		})))
 
 	select {
 	case err := <-firstOf.Chan():
@@ -1780,7 +1720,7 @@ func (elm *Element) confirmClnTx(
 		firstOf.Resolve(errors.Wrap(ctx.Err()))
 
 		if err := <-firstOf.Chan(); err != nil {
-			cncTx := elm.cancelAttemptTx(ctx, tx)
+			cncTx := elm.cancelAttemptTx(ctx, tx, cancelCtx)
 
 			return errors.Wrap(&RequestAttemptError{
 				Cause:             err,
@@ -1806,25 +1746,61 @@ func (elm *Element) confirmClnTx(
 	}
 }
 
+// cancelScope is the context the automatic CANCEL eligibility wait and
+// start run on when the caller supplies a cleanup context: cancellation
+// and deadline come from the supplied context while values resolve
+// against the original send context — the option swaps only the
+// cancellation lifetime, never the values attached to the send.
+type cancelScope struct {
+	context.Context                 //nolint:containedctx // embedding inherits the cleanup ctx's deadline and Done
+	vals            context.Context //nolint:containedctx // values resolve against the send context
+}
+
+// Value resolves against the send context, not the cleanup context.
+func (s cancelScope) Value(key any) any { return s.vals.Value(key) }
+
 // cancelAttemptTx spawns a CANCEL transaction for tx or reuses an existing
-// one. A fresh context without the caller's cancellation is used since the
-// caller context is already done when this is invoked.
-func (elm *Element) cancelAttemptTx(ctx context.Context, tx ClientTransaction) ClientTransaction {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+// one. The caller's send context is already done when this is invoked, so
+// the work runs on an independent scope: cancelCtx when the caller
+// supplied one, otherwise the default detached one-minute timeout.
+//
+//nolint:contextcheck // the send ctx is already done; cleanup needs a detached or caller-supplied scope
+func (elm *Element) cancelAttemptTx(
+	ctx context.Context,
+	tx ClientTransaction,
+	cancelCtx context.Context, //nolint:revive // the cleanup ctx bounds CANCEL only; the send ctx stays the primary scope
+) ClientTransaction {
+	var (
+		scope  context.Context
+		cancel context.CancelFunc
+	)
+	if cancelCtx != nil {
+		scope = cancelScope{Context: cancelCtx, vals: ctx}
+		cancel = func() {}
+	} else {
+		scope, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	}
 	defer cancel()
 
-	cncTx, cncErr := elm.txm.NewCancelClientTransaction(ctx, tx)
+	cncTx, cncErr := elm.txm.NewCancelClientTransaction(scope, tx)
 	switch {
 	case cncErr == nil:
-		cncErr = cncTx.Start(ContextWithTransaction(ctx, cncTx))
+		cncErr = cncTx.Start(ContextWithTransaction(scope, cncTx))
+		if cncErr != nil && scope.Err() != nil {
+			// The cleanup scope ended after the CANCEL registered but
+			// before it started: retire the unstarted registration
+			// locally rather than leaving it to the start watchdog.
+			_ = cncTx.Terminate(context.WithoutCancel(scope), errors.Wrap(scope.Err()))
+		}
 	case errors.Is(cncErr, ErrTransactionDuplicate):
 		if cncTx = elm.cancelTxOf(tx); cncTx != nil {
 			cncErr = nil
 		}
 	}
-	if cncErr != nil && !errors.Is(cncErr, ErrTransactionActionNotAllowed) && !errors.Is(cncErr, ErrTransactionManagerClosed) {
-		elm.log.WarnContext(
-			ctx, "failed to cancel transaction",
+	if cncErr != nil && scope.Err() == nil &&
+		!errors.Is(cncErr, ErrTransactionActionNotAllowed) &&
+		!errors.Is(cncErr, ErrTransactionManagerClosed) {
+		elm.log.WarnContext(scope, "failed to cancel transaction",
 			slog.Any("transaction", tx),
 			slog.Any("error", cncErr),
 		)
@@ -1912,8 +1888,7 @@ func (elm *Element) SendResponseStateful(
 	if err := tx.SendResponse(ctx, res, sendOpts.SendOptions); err != nil {
 		if !errors.Is(err, ErrTransactionActionNotAllowed) {
 			if err := tx.Terminate(ctx, errors.Wrap(err)); err != nil {
-				elm.log.WarnContext(
-					ctx, "failed to terminate transaction",
+				elm.log.WarnContext(ctx, "failed to terminate transaction",
 					slog.Any("transaction", tx),
 					slog.Any("error", err),
 				)
@@ -1942,8 +1917,8 @@ func (elm *Element) RespondStateful(
 	if elm.state.Load() >= elmStateClosing {
 		return nil, errors.Wrap(NewElementClosedError())
 	}
-	ctx = ContextWithElement(ctx, elm)
 
+	ctx = ContextWithElement(ctx, elm)
 	resOpts := util.LastSliceElem(opts, RespondStatefulOptions{})
 
 	res, err := req.NewResponse(sts, resOpts.ResponseOptions)

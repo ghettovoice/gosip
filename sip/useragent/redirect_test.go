@@ -101,11 +101,7 @@ func replyPeerRedirect(
 // newRedirectUA builds a sender user agent configured with the given
 // redirect policy and authenticator. It mirrors the sender setup of
 // newAuthSender.
-func newRedirectUA(
-	tb testing.TB,
-	policy *useragent.RedirectPolicy,
-	authn sip.ClientAuthenticator,
-) *useragent.UserAgent {
+func newRedirectUA(tb testing.TB, policy *useragent.RedirectPolicy, authn sip.ClientAuthenticator) *useragent.UserAgent {
 	tb.Helper()
 
 	contact, err := sip.ParseURI("sip:alice@pc.ua.test")
@@ -126,24 +122,20 @@ func newRedirectUA(
 
 // newRedirectSender builds a wire element and a redirect-enabled sender
 // user agent on it.
-func newRedirectSender(
-	tb testing.TB,
-	policy *useragent.RedirectPolicy,
-	authn sip.ClientAuthenticator,
-) *msgSenderFixture {
+func newRedirectSender(tb testing.TB, policy *useragent.RedirectPolicy, auth sip.ClientAuthenticator) *msgSenderFixture {
 	tb.Helper()
 
 	return &msgSenderFixture{
 		wireElement: newWireElem(tb),
-		ua:          newRedirectUA(tb, policy, authn),
+		ua:          newRedirectUA(tb, policy, auth),
 		aor:         msgAOR(tb),
 	}
 }
 
-// newSecureWireElement creates an element serving a loopback UDP socket whose
+// newSecureWireElem creates an element serving a loopback UDP socket whose
 // transport metadata is marked secured, so sips: operation targets resolve
 // over the same datagram peer without a real TLS stack.
-func newSecureWireElement(tb testing.TB) *wireElement {
+func newSecureWireElem(tb testing.TB) *wireElement {
 	tb.Helper()
 
 	meta := sip.UDPMetadata()
@@ -251,8 +243,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -342,8 +335,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 				}
 
 				captured, src := readReq(t, peer)
-				replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-					header.Contact{{URI: peerURI(t, peer, "carol")}})
+				replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+					{URI: peerURI(t, peer, "carol")},
+				})
 
 				// Carol answers an unsupported 3xx: the chain ends on her
 				// response itself, not on the earlier recorded redirect —
@@ -570,15 +564,17 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		// The second send exhausts the shared budget, so carol's own
 		// redirect is not followed: the operation resolves the most
 		// recent 3xx.
 		captured, src = readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "dave")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "dave")},
+		})
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -617,11 +613,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{
-				{URI: peerURI(t, peer, "carol")},
-				{URI: peerURI(t, peer, "dave")},
-			})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+			{URI: peerURI(t, peer, "dave")},
+		})
 
 		// Carol's send exhausts the shared budget, so when she answers
 		// an ordinary final failure the pending sibling hop is stopped:
@@ -654,7 +649,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		var gateCalls []*sip.URI
@@ -678,14 +673,15 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		// Carol's challenge cannot start a retry: the shared budget is
 		// already spent, so the most recent 3xx resolves the operation
 		// and the provider is never invoked.
 		captured, src = readReq(t, peer)
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -708,7 +704,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		var gateCalls []*sip.URI
@@ -732,22 +728,23 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 
 		// The credentialed retry counts against the same budget as
 		// redirect hops: send 2 is the retry, send 3 the hop.
 		captured, src = readReq(t, peer)
-		if got := countAuthHeaders(captured); got != 1 {
+		if got := countAuthHdrs(captured); got != 1 {
 			t.Errorf("auth retry carried %d credential headers, want 1", got)
 		}
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		captured, src = readReq(t, peer)
 		if got := reqURIUser(t, captured); got != "carol" {
 			t.Fatalf("redirected request URI user = %q, want carol", got)
 		}
-		if got := countAuthHeaders(captured); got != 0 {
+		if got := countAuthHdrs(captured); got != 0 {
 			t.Errorf("retargeted request carried %d credential headers, want 0", got)
 		}
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
@@ -791,14 +788,16 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		// Carol redirects back to the already visited initial target:
 		// the loop ends the operation with the classified error.
 		captured, src = readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "bob")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "bob")},
+		})
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -836,8 +835,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}, {URI: peerURI(t, peer, "dave")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+			{URI: peerURI(t, peer, "dave")},
+		})
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -857,7 +858,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 
 		var gateCalls []*sip.URI
 		fx := &msgSenderFixture{
-			wireElement: newSecureWireElement(t),
+			wireElement: newSecureWireElem(t),
 			ua: newRedirectUA(t, &useragent.RedirectPolicy{
 				Timeout:     10 * time.Second,
 				AllowTarget: approveAll(&gateCalls),
@@ -878,11 +879,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{
-				{URI: peerURI(t, peer, "down")},
-				{URI: securedPeerURI(t, peer, "up")},
-			})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "down")},
+			{URI: securedPeerURI(t, peer, "up")},
+		})
 
 		// The insecure contact never reaches the gate or the wire; only
 		// the secured one is approved and followed.
@@ -938,8 +938,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -985,10 +986,11 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 
 		// Two hops run under the same entry-time deadline: a per-hop
 		// timeout would give the second gate call a later deadline.
-		for _, user := range []string{"carol", "dave"} {
+		for _, usr := range []string{"carol", "dave"} {
 			captured, src := readReq(t, peer)
-			replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-				header.Contact{{URI: peerURI(t, peer, user)}})
+			replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+				{URI: peerURI(t, peer, usr)},
+			})
 		}
 		captured, src := readReq(t, peer)
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
@@ -1051,8 +1053,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			captured, src := readReq(t, peer)
 			switch reqURIUser(t, captured) {
 			case "i1", "i2":
-				replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-					header.Contact{{URI: sharedContact}})
+				replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+					{URI: sharedContact},
+				})
 			case "common":
 				replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
 			default:
@@ -1099,8 +1102,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}, {URI: peerURI(t, peer, "dave")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+			{URI: peerURI(t, peer, "dave")},
+		})
 
 		for _, script := range []struct {
 			user string
@@ -1151,8 +1156,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}, {URI: peerURI(t, peer, "dave")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+			{URI: peerURI(t, peer, "dave")},
+		})
 
 		// A 6xx global failure ends the operation without trying the
 		// pending sibling.
@@ -1244,7 +1251,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			res *sip.ResponseEnvelope,
 		) error {
 			events = append(events, "auth")
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newRedirectSender(t, &useragent.RedirectPolicy{
@@ -1269,8 +1276,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		// The new target's first send carries no credentials; its own
 		// challenge is answered only after the gate already approved it.
@@ -1278,16 +1286,16 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		if got := reqURIUser(t, captured); got != "carol" {
 			t.Fatalf("redirected request URI user = %q, want carol", got)
 		}
-		if got := countAuthHeaders(captured); got != 0 {
+		if got := countAuthHdrs(captured); got != 0 {
 			t.Errorf("retargeted request carried %d credential headers, want 0", got)
 		}
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 
 		captured, src = readReq(t, peer)
 		if got := reqURIUser(t, captured); got != "carol" {
 			t.Fatalf("retry request URI user = %q, want carol", got)
 		}
-		if got := countAuthHeaders(captured); got != 1 {
+		if got := countAuthHdrs(captured); got != 1 {
 			t.Errorf("credentialed retry carried %d credential headers, want 1", got)
 		}
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
@@ -1341,7 +1349,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 			if nonce == "nB" {
 				record("authB")
 			}
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			// A second credential family rides along on every
 			// authenticated leg, so the retargeted clone must drop
 			// Authorization and Proxy-Authorization alike — not just
@@ -1378,14 +1386,14 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		// A challenges the anonymous initial request; the authenticator
 		// stamps both credential families on the same-target retry.
 		capturedA, srcA := readReq(t, peerA)
-		if got := countAuthHeaders(capturedA); got != 0 {
+		if got := countAuthHdrs(capturedA); got != 0 {
 			t.Fatalf("initial request carried %d credential headers, want 0", got)
 		}
-		replyPeerChallenge(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized,
-			wwwChallenge("nA"), proxyChallenge("pA"))
+		replyPeerChal(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized,
+			wwwChal("nA"), proxyChal("pA"))
 
 		capturedA, srcA = readReq(t, peerA)
-		if got := countAuthHeaders(capturedA); got != 2 {
+		if got := countAuthHdrs(capturedA); got != 2 {
 			t.Fatalf("authenticated retry carried %d credential headers, want 2", got)
 		}
 		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily,
@@ -1399,7 +1407,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		if got := reqURIUser(t, capturedB); got != "B" {
 			t.Fatalf("request URI user = %q, want B", got)
 		}
-		replyPeerChallenge(t, peerB, capturedB, srcB, sip.ResponseStatusUnauthorized, wwwChallenge("nB"))
+		replyPeerChal(t, peerB, capturedB, srcB, sip.ResponseStatusUnauthorized, wwwChal("nB"))
 
 		// Only B's own challenge re-arms the authenticator; the retry
 		// clone stays on B and carries the fresh credentials.
@@ -1407,7 +1415,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		if got := reqURIUser(t, captured); got != "B" {
 			t.Fatalf("retry request URI user = %q, want B", got)
 		}
-		if got := countAuthHeaders(captured); got != 2 {
+		if got := countAuthHdrs(captured); got != 2 {
 			t.Errorf("credentialed retry to B carried %d credential headers, want 2", got)
 		}
 		replyPeerRes(t, peerB, captured, src, sip.ResponseStatusOK)
@@ -1425,7 +1433,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		if diff := cmp.Diff([]string{"validateB", "sendB", "authB"}, trace); diff != "" {
 			t.Fatalf("redirect trust ordering mismatch (-want +got):\n%s", diff)
 		}
-		if creds := countAuthHeaders(capturedB); creds != 0 {
+		if creds := countAuthHdrs(capturedB); creds != 0 {
 			t.Fatalf("first request to B carried %d credential headers, want 0", creds)
 		}
 		if diff := cmp.Diff([]string{"nA", "nB"}, nonces); diff != "" {
@@ -1445,7 +1453,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newRedirectSender(t, &useragent.RedirectPolicy{
@@ -1473,14 +1481,15 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		}
 
 		capturedA, srcA := readReq(t, peerA)
-		replyPeerChallenge(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized, wwwChallenge("nA"))
+		replyPeerChal(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized, wwwChal("nA"))
 
 		// A's credentialed retry redirects to B, but the gate denies the
 		// new target: B sees no packet and the authenticator is never
 		// re-armed for it.
 		capturedA, srcA = readReq(t, peerA)
-		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peerB, "B")}})
+		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peerB, "B")},
+		})
 		expectNoDatagram(t, peerB)
 		expectNoDatagram(t, peerA)
 
@@ -1513,7 +1522,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newRedirectSender(t, &useragent.RedirectPolicy{
@@ -1543,14 +1552,15 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		}
 
 		capturedA, srcA := readReq(t, peerA)
-		replyPeerChallenge(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized, wwwChallenge("nA"))
+		replyPeerChal(t, peerA, capturedA, srcA, sip.ResponseStatusUnauthorized, wwwChal("nA"))
 
 		// A's credentialed retry redirects to B; the gate approves while
 		// canceling the operation, so neither peer may see another
 		// datagram and B's challenge never reaches the authenticator.
 		capturedA, srcA = readReq(t, peerA)
-		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peerB, "B")}})
+		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peerB, "B")},
+		})
 		expectNoDatagram(t, peerB)
 		expectNoDatagram(t, peerA)
 

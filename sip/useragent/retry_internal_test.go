@@ -35,13 +35,8 @@ func newSentReq(tb testing.TB, seqNum uint, withCreds bool) *sip.RequestEnvelope
 			Set(&header.Authorization{AuthCredentials: &header.BearerCredentials{Token: "t1"}}).
 			Set(&header.ProxyAuthorization{AuthCredentials: &header.BearerCredentials{Token: "t2"}})
 	}
-	req, err := sip.NewRequest(
-		sip.RequestMethodMessage,
-		target,
-		aor,
-		target,
-		sip.RequestOptions{SeqNum: seqNum, Headers: hdrs},
-	)
+	req, err := sip.NewRequest(sip.RequestMethodMessage, target, aor, target,
+		sip.RequestOptions{SeqNum: seqNum, Headers: hdrs})
 	if err != nil {
 		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}
@@ -73,10 +68,10 @@ func TestMakeRetryReq(t *testing.T) {
 
 		retry, err := makeRetryReq(sent, nil)
 		if err != nil {
-			t.Fatalf("makeRetryReq() error = %v, want nil", err)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want nil", err)
 		}
 		if retry == nil {
-			t.Fatal("makeRetryReq() = nil, want non-nil")
+			t.Fatal("useragent.makeRetryReq() = nil, want non-nil")
 		}
 		retryHdrs := retry.Headers()
 
@@ -144,7 +139,7 @@ func TestMakeRetryReq(t *testing.T) {
 		sent := newSentReq(t, math.MaxInt32-1, false)
 		retry, err := makeRetryReq(sent, nil)
 		if err != nil {
-			t.Fatalf("makeRetryReq() error = %v, want nil", err)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want nil", err)
 		}
 		cseq, _ := retry.Headers().CSeq()
 		if cseq.SeqNum != math.MaxInt32 {
@@ -158,10 +153,10 @@ func TestMakeRetryReq(t *testing.T) {
 		sent = newSentReq(t, math.MaxInt32, false)
 		retry, err = makeRetryReq(sent, nil)
 		if retry != nil {
-			t.Errorf("makeRetryReq() = %v, want nil request", retry)
+			t.Errorf("useragent.makeRetryReq() = %v, want nil request", retry)
 		}
 		if !errors.Is(err, ErrCSeqExhausted) {
-			t.Fatalf("makeRetryReq() error = %v, want %v", err, ErrCSeqExhausted)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want %v", err, ErrCSeqExhausted)
 		}
 	})
 
@@ -173,7 +168,7 @@ func TestMakeRetryReq(t *testing.T) {
 
 		retry, err := makeRetryReq(sent, newTarget)
 		if err != nil {
-			t.Fatalf("makeRetryReq() error = %v, want nil", err)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want nil", err)
 		}
 		if !retry.URI().Equal(newTarget) {
 			t.Errorf("retry URI = %v, want %v", retry.URI(), newTarget)
@@ -215,10 +210,9 @@ func TestMakeRetryReq(t *testing.T) {
 		t.Parallel()
 
 		sent := newSentReq(t, 5, true)
-
 		retry, err := makeRetryReq(sent, nil)
 		if err != nil {
-			t.Fatalf("makeRetryReq() error = %v, want nil", err)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want nil", err)
 		}
 		retryHdrs := retry.Headers()
 		if got := len(retryHdrs.Get("Authorization")); got != 1 {
@@ -237,10 +231,10 @@ func TestMakeRetryReq(t *testing.T) {
 
 		retry, err := makeRetryReq(nil, nil)
 		if retry != nil {
-			t.Errorf("makeRetryReq() = %v, want nil request", retry)
+			t.Errorf("useragent.makeRetryReq() = %v, want nil request", retry)
 		}
 		if !errors.Is(err, ErrInvalidRequest) {
-			t.Fatalf("makeRetryReq() error = %v, want %v", err, ErrInvalidRequest)
+			t.Fatalf("useragent.makeRetryReq() error = %v, want %v", err, ErrInvalidRequest)
 		}
 	})
 }

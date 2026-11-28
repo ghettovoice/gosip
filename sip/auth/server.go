@@ -29,8 +29,7 @@ func authRejection(proxy bool, cause error, hdrs sip.Headers) error {
 	if proxy {
 		status = sip.ResponseStatusProxyAuthenticationRequired
 	}
-	return errors.Wrap(sip.NewRequestRejectedError(
-		cause, slog.LevelDebug, status,
-		sip.RespondOptions{ResponseOptions: sip.ResponseOptions{Headers: hdrs}},
-	))
+	return errors.Wrap(sip.NewRequestRejectedError(cause, slog.LevelDebug, status, sip.RespondOptions{
+		ResponseOptions: sip.ResponseOptions{Headers: hdrs},
+	}))
 }

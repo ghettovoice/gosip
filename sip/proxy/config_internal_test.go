@@ -17,7 +17,6 @@ func TestProxyTargetPlan_Clone(t *testing.T) {
 
 		uriA := &sip.URI{Addr: sip.MakeHostAddr("a.example.com")}
 		uriB := &sip.URI{Addr: sip.MakeHostAddr("b.example.com")}
-
 		plan := TargetPlan{Groups: [][]Target{
 			{
 				{
@@ -108,7 +107,6 @@ func TestProxyTargetPlan_Clone(t *testing.T) {
 		t.Parallel()
 
 		uriA := &sip.URI{Addr: sip.MakeHostAddr("a.example.com")}
-
 		plan := TargetPlan{Groups: [][]Target{
 			{
 				{ID: "a", URI: uriA},

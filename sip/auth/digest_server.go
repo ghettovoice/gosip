@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	// defaultDigestNonceTTL bounds how long an issued server nonce can
+	// defDigestNonceTTL bounds how long an issued server nonce can
 	// produce a valid proof.
-	defaultDigestNonceTTL = 5 * time.Minute
-	// defaultDigestServerNonceCapacity bounds issued server nonce records;
+	defDigestNonceTTL = 5 * time.Minute
+	// defDigestSrvNonceCap bounds issued server nonce records;
 	// the oldest issued record is evicted first.
-	defaultDigestServerNonceCapacity = 4096
+	defDigestSrvNonceCap = 4096
 )
 
 // DigestServerOptions configures a Digest server authenticator for one
@@ -101,14 +101,14 @@ func NewDigestServer[P any](opts DigestServerOptions[P]) (*DigestServer[P], erro
 	}
 	maxNonces := opts.MaxNonces
 	if maxNonces == 0 {
-		maxNonces = defaultDigestServerNonceCapacity
+		maxNonces = defDigestSrvNonceCap
 	}
 	if maxNonces < len(algos) {
 		return nil, errors.ErrorWrap("nonce capacity cannot hold the algorithm challenge set")
 	}
 	nonceTTL := opts.NonceTTL
 	if nonceTTL == 0 {
-		nonceTTL = defaultDigestNonceTTL
+		nonceTTL = defDigestNonceTTL
 	}
 	return &DigestServer[P]{
 		realm:       opts.Realm,

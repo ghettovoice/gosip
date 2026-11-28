@@ -10,9 +10,9 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// newLifecycleTestUserAgent builds a minimal user agent for lifecycle
+// newLifecycleTestUA builds a minimal user agent for lifecycle
 // tests: a valid address of record and no handlers.
-func newLifecycleTestUserAgent(tb testing.TB) *UserAgent {
+func newLifecycleTestUA(tb testing.TB) *UserAgent {
 	tb.Helper()
 
 	aor, err := sip.ParseURI("sip:alice@example.com")
@@ -21,7 +21,7 @@ func newLifecycleTestUserAgent(tb testing.TB) *UserAgent {
 	}
 	ua, err := New(Options{AOR: aor})
 	if err != nil {
-		tb.Fatalf("New() error = %v, want nil", err)
+		tb.Fatalf("useragent.New() error = %v, want nil", err)
 	}
 	return ua
 }
@@ -62,7 +62,7 @@ func (ua *UserAgent) opsLen() int {
 func TestUserAgent_Shutdown(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	started := make(chan struct{})
 	op, err := ua.startOp(t.Context(), OperationOptions{}, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
@@ -105,7 +105,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 	t.Run("drains held callback", func(t *testing.T) {
 		t.Parallel()
 
-		ua := newLifecycleTestUserAgent(t)
+		ua := newLifecycleTestUA(t)
 
 		entered := make(chan struct{})
 		release := make(chan struct{})
@@ -119,12 +119,15 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 
 		shutdownDone := make(chan error, 1)
 		go func() { shutdownDone <- ua.Shutdown(t.Context()) }()
+
 		select {
 		case err := <-shutdownDone:
-			t.Fatalf("ua.Shutdown returned %v while OnComplete still held", err)
+			t.Fatalf("ua.Shutdown() returned %v while OnComplete still held", err)
 		default:
 		}
+
 		close(release)
+
 		select {
 		case err := <-shutdownDone:
 			if err != nil {
@@ -133,6 +136,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("ua.Shutdown() did not return within 5s of OnComplete release")
 		}
+
 		if _, err := ua.startOp(t.Context(), OperationOptions{}, run200); !errors.Is(err, ErrClosed) {
 			t.Fatalf("ua.startOp() after shutdown error = %v, want ErrClosed", err)
 		}
@@ -142,7 +146,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 	t.Run("deadline releases the waiter", func(t *testing.T) {
 		t.Parallel()
 
-		ua := newLifecycleTestUserAgent(t)
+		ua := newLifecycleTestUA(t)
 
 		entered := make(chan struct{})
 		release := make(chan struct{})
@@ -173,7 +177,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 func TestUserAgent_StartShutdownRace(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	const callers = 8
 	gate := make(chan struct{})
@@ -227,7 +231,7 @@ func TestUserAgent_StartShutdownRace(t *testing.T) {
 func TestUserAgent_Close(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	elm := new(sip.Element)
 	t.Cleanup(func() { elm.Close() })
@@ -290,7 +294,7 @@ func TestUserAgent_Close(t *testing.T) {
 func TestUserAgent_ShutdownNoWaitRequired(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	op, err := ua.startOp(t.Context(), OperationOptions{}, run200)
 	if err != nil {
@@ -308,14 +312,14 @@ func TestUserAgent_ShutdownNoWaitRequired(t *testing.T) {
 		t.Fatal("op.Done() not closed after shutdown drain")
 	}
 	if n := ua.opsLen(); n != 0 {
-		t.Fatalf("ua.ops len after drain = %d, want 0", n)
+		t.Fatalf("ua.opsLen() after drain = %d, want 0", n)
 	}
 }
 
 func TestUserAgent_ShutdownTwice(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	if err := ua.Shutdown(t.Context()); err != nil {
 		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
@@ -348,7 +352,7 @@ func TestUserAgent_ShutdownTwice(t *testing.T) {
 func TestUserAgent_ShutdownAfterClose(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUserAgent(t)
+	ua := newLifecycleTestUA(t)
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -373,7 +377,7 @@ func TestUserAgent_ShutdownAfterClose(t *testing.T) {
 	go func() { shutdownDone <- ua.Shutdown(t.Context()) }()
 	select {
 	case err := <-shutdownDone:
-		t.Fatalf("ua.Shutdown after Close returned %v while the worker still held", err)
+		t.Fatalf("ua.Shutdown() after Close returned %v while the worker still held", err)
 	default:
 	}
 	close(release)

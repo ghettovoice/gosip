@@ -128,11 +128,7 @@ func digestAlgoPolicy(configured []string) ([]string, error) {
 // order, wire order only breaking same-algorithm ties. Challenges for other
 // realms, malformed challenges, unsupported/disabled algorithms, and qop
 // lists without auth are skipped.
-func selectDigestChal(
-	chals []*header.DigestChallenge,
-	realm string,
-	algos []string,
-) *header.DigestChallenge {
+func selectDigestChal(chals []*header.DigestChallenge, realm string, algos []string) *header.DigestChallenge {
 	allowed := make(map[string]struct{}, len(algos))
 	for _, name := range algos {
 		allowed[name] = struct{}{}
@@ -263,11 +259,11 @@ func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 		if err := ctx.Err(); err != nil {
 			return errors.Wrap(err)
 		}
-		credentials, err := c.prepareLeg(ctx, reqMsg, uriText, selected, proxy)
+		creds, err := c.prepareLeg(ctx, reqMsg, uriText, selected, proxy)
 		if err != nil {
 			return errors.Wrap(err)
 		}
-		prepared = append(prepared, preparedLeg{proxy: proxy, creds: credentials})
+		prepared = append(prepared, preparedLeg{proxy: proxy, creds: creds})
 	}
 	if len(prepared) == 0 {
 		return errors.Wrap(sip.ErrUnsupportedChallenge)
@@ -292,8 +288,11 @@ type preparedLeg struct {
 // renders the response proof. The provider gets detached clones; the selected
 // challenge and request snapshot stay immutable for calculation and commit.
 func (c *DigestClient) prepareLeg(
-	ctx context.Context, reqMsg *sip.Request, uriText string,
-	selected *header.DigestChallenge, proxy bool,
+	ctx context.Context,
+	reqMsg *sip.Request,
+	uriText string,
+	selected *header.DigestChallenge,
+	proxy bool,
 ) (*header.DigestCredentials, error) {
 	provReq, ok := reqMsg.Clone().(*sip.Request)
 	if !ok {

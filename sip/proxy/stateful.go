@@ -35,11 +35,11 @@ type txOwnerCtxKey struct{}
 // a reliable transport — so the runner can commit exactly one of them once
 // the outer send result is known.
 type txOwner struct {
-	rq       *Request
-	targetID string
-	gen      uint64
-	srv      bool
-	adms     []*admission
+	rq     *Request
+	trgtID string
+	gen    uint64
+	srv    bool
+	adms   []*admission
 }
 
 // ctxWithTxOwner returns a context carrying the ownership token.
@@ -102,9 +102,9 @@ const (
 // callbacks only copy data into an event and enqueue it; all payloads are
 // owned copies, never live protocol objects shared with a transaction.
 type workEvent struct {
-	kind     workEvtKind
-	targetID string
-	attID    string
+	kind   workEvtKind
+	trgtID string
+	attID  string
 	// relID carries the related child identity of an accepted CANCEL —
 	// the child's own claim identity — so the downstream CANCELs the
 	// cancellation spawns share its attribution.
@@ -498,7 +498,7 @@ func (rq *Request) applyEvtLocked(ctx context.Context, ev workEvent) []effect {
 		return nil
 	}
 	if adm, ok := rq.pendingAdms[ev.gen]; ok && ev.kind != evtFinalSelection {
-		adm.events = append(adm.events, ev)
+		adm.evts = append(adm.evts, ev)
 		return nil
 	}
 
@@ -644,7 +644,7 @@ func (rq *Request) rebuildAttemptRunner(ctx context.Context, targetID string, ge
 	}
 
 	next, stop := iter.Pull(attempts)
-	rn := &attemptRunner{targetID: targetID, gen: gen, stopFn: stop, errs: errs}
+	rn := &attemptRunner{trgtID: targetID, gen: gen, stopFn: stop, errs: errs}
 	rn.nextFn = func() (*sip.RequestAttempt, bool) {
 		for {
 			attempt, ok := next()
@@ -783,14 +783,14 @@ func (rq *Request) applySelectionLocked(ctx context.Context, ev workEvent) []eff
 // applyAttemptErrLocked settles an attempt whose initial send failed and
 // schedules continuation.
 func (rq *Request) applyAttemptErrLocked(_ context.Context, ev workEvent) []effect {
-	st := rq.targets[ev.targetID]
+	st := rq.targets[ev.trgtID]
 	if st == nil || st.done || st.gen != ev.gen {
 		return nil
 	}
 	st.done = true
 	disarmTmrCLocked(st)
 	rq.outcomes = append(rq.outcomes, BranchOutcome{
-		TargetID:  ev.targetID,
+		TargetID:  ev.trgtID,
 		Error:     ev.err,
 		Completed: true,
 	})
@@ -1314,7 +1314,7 @@ func (rq *Request) applySrvSendLocked(_ context.Context, ev workEvent) []effect 
 		rq.emitObs(ctx, Event{
 			Kind:       EventKindResponseForwarded,
 			StatusCode: sts,
-			TargetID:   ev.targetID,
+			TargetID:   ev.trgtID,
 			AttemptID:  ev.attID,
 		})
 	}}
@@ -1596,11 +1596,11 @@ func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 	}
 	admGen := rq.nextGenLocked()
 	adm := &admission{
-		targetID: owner.targetID,
-		runGen:   owner.gen,
-		gen:      admGen,
-		key:      key,
-		tx:       tx,
+		trgtID: owner.trgtID,
+		runGen: owner.gen,
+		gen:    admGen,
+		key:    key,
+		tx:     tx,
 	}
 	owner.adms = append(owner.adms, adm)
 	rq.pendingAdms[admGen] = adm
@@ -2009,7 +2009,7 @@ func (prx *Proxy) InterceptOutboundRequest(
 	if !rq.closed && rq.elm != nil {
 		if elm, ok := sip.ElementFromContext(ctx); ok && elm == rq.elm {
 			if key, err := sip.MakeClientTransactionKey(req); err == nil {
-				if rec := rq.attempts[key]; rec != nil && rec.targetID == owner.targetID && rec.gen == owner.gen {
+				if rec := rq.attempts[key]; rec != nil && rec.targetID == owner.trgtID && rec.gen == owner.gen {
 					md = rq.stageMetaLocked(StageForward, rec.targetID, rec.attID)
 					stamp = true
 				}
@@ -2131,7 +2131,7 @@ func (rq *Request) shutdown(ctx context.Context) {
 	for _, adm := range rq.pendingAdms {
 		if adm.tx != nil {
 			clnTxs = append(clnTxs, adm.tx)
-			txMDs = append(txMDs, rq.stageMetaLocked(StageForward, adm.targetID, ""))
+			txMDs = append(txMDs, rq.stageMetaLocked(StageForward, adm.trgtID, ""))
 		}
 	}
 	clear(rq.pendingAdms)

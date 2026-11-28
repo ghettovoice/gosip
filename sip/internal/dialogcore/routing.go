@@ -1,4 +1,4 @@
-package dialog
+package dialogcore
 
 import (
 	"github.com/ghettovoice/gosip/sip"

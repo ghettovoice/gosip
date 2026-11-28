@@ -45,7 +45,7 @@ func sendPeerRes(tb testing.TB, peer *net.UDPConn, dst netip.AddrPort, res *sip.
 	tb.Helper()
 
 	if _, err := peer.WriteToUDPAddrPort([]byte(shared.Render(res.Message())), dst); err != nil {
-		tb.Fatalf("useragent: send response: %v", err)
+		tb.Fatalf("send response: %v", err)
 	}
 }
 
@@ -301,10 +301,10 @@ func TestUserAgent_Message(t *testing.T) {
 
 		captured, src := readReq(t, peer)
 		if !captured.URI().Equal(wantURI) {
-			t.Errorf("captured URI = %v, want %v", captured.URI(), wantURI)
+			t.Errorf("captured.URI() = %v, want %v", captured.URI(), wantURI)
 		}
 		if !bytes.Equal(captured.Body(), []byte("ping")) {
-			t.Errorf("captured body = %q, want %q", captured.Body(), "ping")
+			t.Errorf("captured.Body() = %q, want %q", captured.Body(), "ping")
 		}
 
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)

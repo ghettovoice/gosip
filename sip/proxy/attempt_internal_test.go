@@ -15,7 +15,6 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 
 	t.Run("concurrent stops", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			var cleanups atomic.Int32
 			candidate := &sip.RequestAttempt{}
@@ -53,7 +52,6 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 
 	t.Run("stop during pull", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			var cleanups atomic.Int32
 			entered := make(chan struct{})
@@ -109,7 +107,6 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 
 	t.Run("stop before pull", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			var entered atomic.Bool
 			next, stop := iter.Pull(func(yield func(*sip.RequestAttempt) bool) {

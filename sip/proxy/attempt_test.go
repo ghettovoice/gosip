@@ -141,10 +141,7 @@ func attemptInviteSends(reqs []*sip.RequestEnvelope) []*sip.RequestEnvelope {
 
 // attemptRecSend returns a sendReqHook that records "send:<name>@<proto>"
 // actions for INVITE sends only; retransmitted ACKs are ignored.
-func attemptRecSend(
-	log *attemptActionLog,
-	names map[string]string,
-) func(sendReqCall, int) error {
+func attemptRecSend(log *attemptActionLog, names map[string]string) func(sendReqCall, int) error {
 	return func(call sendReqCall, _ int) error {
 		if !call.req.Method().Equal(sip.RequestMethodInvite) {
 			return nil
@@ -157,6 +154,7 @@ func attemptRecSend(
 
 func attemptTopBranch(tb testing.TB, req *sip.RequestEnvelope) string {
 	tb.Helper()
+
 	var branch string
 	req.WithMessage(func(r *sip.Request) {
 		if via, ok := r.Headers.FirstVia(); ok {
@@ -166,12 +164,9 @@ func attemptTopBranch(tb testing.TB, req *sip.RequestEnvelope) string {
 	return branch
 }
 
-func attemptClnTx(
-	tb testing.TB,
-	elm *sip.Element,
-	req *sip.RequestEnvelope,
-) sip.ClientTransaction {
+func attemptClnTx(tb testing.TB, elm *sip.Element, req *sip.RequestEnvelope) sip.ClientTransaction {
 	tb.Helper()
+
 	key, err := sip.MakeClientTransactionKey(req)
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -185,6 +180,7 @@ func attemptClnTx(
 
 func admitAttemptReq(ctx context.Context, tb testing.TB, elm *sip.Element, prx *proxy.Proxy, req *sip.RequestEnvelope) {
 	tb.Helper()
+
 	next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
 		return nil
 	})
@@ -195,7 +191,6 @@ func admitAttemptReq(ctx context.Context, tb testing.TB, elm *sip.Element, prx *
 
 func TestProxy_FinalResponseResolver_AddressRetry(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		log := &attemptActionLog{}
 		var lookups, calls atomic.Int32
@@ -218,13 +213,16 @@ func TestProxy_FinalResponseResolver_AddressRetry(t *testing.T) {
 			selection = input
 			return 0, nil
 		}
-		elm, prx, tp := newAttemptTestProxy(t, route,
-			proxy.Options{ServedDomains: []string{"alice.voip.com"}}, loc)
+		elm, prx, tp := newAttemptTestProxy(t, route, proxy.Options{ServedDomains: []string{"alice.voip.com"}}, loc)
 		tp.sendReqHook = attemptRecSend(log, map[string]string{
-			"10.0.0.9": "a-first", "10.0.0.10": "a-second",
+			"10.0.0.9":  "a-first",
+			"10.0.0.10": "a-second",
 		})
-		req := newInInviteReq(t, "UDP", sip.MagicCookie+".resolver-address-retry",
-			netip.MustParseAddrPort("192.168.1.100:5060"), netip.MustParseAddrPort("10.0.0.5:5060"))
+		req := newInInviteReq(t,
+			"UDP", sip.MagicCookie+".resolver-address-retry",
+			netip.MustParseAddrPort("192.168.1.100:5060"),
+			netip.MustParseAddrPort("10.0.0.5:5060"),
+		)
 		admitAttemptReq(t.Context(), t, elm, prx, req)
 		synctest.Wait()
 		var attempts [2]*sip.RequestEnvelope
@@ -272,7 +270,8 @@ func TestProxy_FinalResponseResolver_AddressRetry(t *testing.T) {
 		var attemptIDs [2]string
 		for i, out := range attempts {
 			md, ok := proxy.MetadataFrom(out.Metadata())
-			if !ok || md.RequestID != claim.RequestID || md.TargetID != "A" || md.AttemptID == "" ||
+			if !ok || md.RequestID != claim.RequestID ||
+				md.TargetID != "A" || md.AttemptID == "" ||
 				md.Stage != proxy.StageForward {
 				t.Fatalf("proxy attempt %d metadata = (%+v, %t), want known target A and attempt identity", i, md, ok)
 			}
@@ -313,7 +312,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("successful initial send pulls no further candidate", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -330,10 +328,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			names := map[string]string{"10.0.0.9": "first", "10.0.0.10": "second"}
 			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("lazy", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)),
-				prxOpts, loc,
+				attemptRoute("lazy", attemptPlan([]proxy.Target{attemptURITarget("A", "10.0.0.9")})),
+				prxOpts,
+				loc,
 			)
 			tp.sendReqHook = attemptRecSend(log, names)
 
@@ -371,7 +368,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("initial error and timeout advance through candidates", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -395,10 +391,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				"10.0.0.12": "fourth",
 			}
 			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("retry", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)),
-				prxOpts, loc,
+				attemptRoute("retry", attemptPlan([]proxy.Target{attemptURITarget("A", "10.0.0.9")})),
+				prxOpts,
+				loc,
 			)
 
 			var sentMu sync.Mutex
@@ -407,11 +402,14 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				if !call.req.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
+
 				name := attemptSendNamer(call, names)
 				log.add("send:" + name + "@UDP")
+
 				sentMu.Lock()
 				sentReqs = append(sentReqs, call.req)
 				sentMu.Unlock()
+
 				switch name {
 				case "first":
 					return &net.OpError{Op: "write", Net: "udp", Err: errors.ErrorWrap("refused")}
@@ -445,6 +443,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			sentMu.Lock()
 			req3 := sentReqs[2]
 			sentMu.Unlock()
+
 			tx3 := attemptClnTx(t, elm, req3)
 			if err := tx3.Terminate(ctx, sip.NewTransactionTimedOutError()); err != nil {
 				t.Fatalf("clnTx.Terminate() error = %v, want nil", err)
@@ -466,9 +465,11 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				branches = append(branches, attemptTopBranch(t, req))
 			}
 			sentMu.Unlock()
+
 			if got := len(branches); got != 4 {
 				t.Fatalf("recorded branch sends=%d, want 4", got)
 			}
+
 			seen := make(map[string]struct{}, len(branches))
 			for i, b := range branches {
 				if !strings.HasPrefix(b, sip.MagicCookie+".proxy-stateful.") {
@@ -484,6 +485,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			sentMu.Lock()
 			req4 := sentReqs[3]
 			sentMu.Unlock()
+
 			tx4 := attemptClnTx(t, elm, req4)
 			if err := tx4.RecvResponse(ctx, newInRes(t, req4, sip.ResponseStatusRinging)); err != nil {
 				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
@@ -500,7 +502,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("candidate-scoped finalize failure advances", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -526,10 +527,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			names := map[string]string{"10.0.0.10": "second"}
 			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("no-tp", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)),
-				prxOpts, loc,
+				attemptRoute("no-tp", attemptPlan([]proxy.Target{attemptURITarget("A", "10.0.0.9")})),
+				prxOpts,
+				loc,
 			)
 			tp.sendReqHook = attemptRecSend(log, names)
 
@@ -538,7 +538,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			want := []string{
 				"resolve:first",
-				"resolve:second", "send:second@UDP",
+				"resolve:second",
+				"send:second@UDP",
 			}
 			if diff := cmp.Diff(want, log.get()); diff != "" {
 				t.Fatalf("attempt order (-want +got): %s", diff)
@@ -551,7 +552,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("policy-scoped finalize failure aborts the runner", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -584,7 +584,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 					[]proxy.Target{sipsTrgt},
 					[]proxy.Target{attemptURITarget("C", "10.0.0.30")},
 				)),
-				prxOpts, loc,
+				prxOpts,
+				loc,
 			)
 			tp.sendReqHook = attemptRecSend(log, names)
 
@@ -593,7 +594,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			want := []string{
 				"resolve:a-first",
-				"resolve:c-first", "send:c-first@UDP",
+				"resolve:c-first",
+				"send:c-first@UDP",
 			}
 			if diff := cmp.Diff(want, log.get()); diff != "" {
 				t.Fatalf("attempt order (-want +got): %s", diff)
@@ -606,7 +608,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("503 advances through candidates then the next target", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -634,7 +635,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
 					[]proxy.Target{attemptURITarget("B", "10.0.0.20")},
 				)),
-				prxOpts, loc,
+				prxOpts,
+				loc,
 			)
 			tp.sendReqHook = attemptRecSend(log, names)
 
@@ -684,7 +686,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("size switch reuses branch and the discarded generation cannot settle", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -710,7 +711,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
 					[]proxy.Target{attemptURITarget("C", "10.0.0.30")},
 				)),
-				prxOpts, loc,
+				prxOpts,
+				loc,
 			)
 
 			tcp := newStubTransp()
@@ -725,7 +727,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				if !call.req.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
+
 				log.add("send:" + attemptSendNamer(call, names) + "@TCP")
+
 				sentMu.Lock()
 				tcpSends = append(tcpSends, call.req)
 				sentMu.Unlock()
@@ -738,10 +742,13 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				if !call.req.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
+
 				log.add("send:" + attemptSendNamer(call, names) + "@UDP")
+
 				sentMu.Lock()
 				udpSends = append(udpSends, call.req)
 				sentMu.Unlock()
+
 				if tooLarge.CompareAndSwap(true, false) {
 					return sip.ErrMessageTooLarge
 				}
@@ -816,10 +823,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			names := map[string]string{"10.0.0.9": "first", "10.0.0.10": "second"}
 			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("in-send", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)),
-				prxOpts, loc,
+				attemptRoute("in-send", attemptPlan([]proxy.Target{attemptURITarget("A", "10.0.0.9")})),
+				prxOpts,
+				loc,
 			)
 
 			tp.sendReqHook = func(call sendReqCall, _ int) error {
@@ -842,8 +848,10 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			// The in-send final outcome is observed only once the outer send
 			// result is committed: the second candidate starts afterwards.
 			want := []string{
-				"resolve:first", "send:first@UDP",
-				"resolve:second", "send:second@UDP",
+				"resolve:first",
+				"send:first@UDP",
+				"resolve:second",
+				"send:second@UDP",
 			}
 			if diff := cmp.Diff(want, log.get()); diff != "" {
 				t.Fatalf("attempt order (-want +got): %s", diff)
@@ -856,7 +864,6 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 	t.Run("bound delivery failure performs no DNS or dial", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			log := &attemptActionLog{}
@@ -884,7 +891,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 					[]proxy.Target{boundTrgt},
 					[]proxy.Target{attemptURITarget("C", "10.0.0.30")},
 				)),
-				prxOpts, loc,
+				prxOpts,
+				loc,
 			)
 			tp.sendReqHook = attemptRecSend(log, names)
 
@@ -937,10 +945,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			boundTrgt := attemptURITarget("A", "10.0.0.9")
 			boundTrgt.Delivery = proxy.DeliveryRef{Kind: "flow", Key: "f-1"}
 			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("bound-ok", attemptPlan(
-					[]proxy.Target{boundTrgt},
-				)),
-				opts, loc,
+				attemptRoute("bound-ok", attemptPlan([]proxy.Target{boundTrgt})),
+				opts,
+				loc,
 			)
 			boundTp = tp
 			_ = elm

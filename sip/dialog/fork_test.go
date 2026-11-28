@@ -29,14 +29,17 @@ func (tp *captureClientTransp) Metadata() sip.TransportMetadata { return sip.UDP
 func (tp *captureClientTransp) SendRequest(_ context.Context, req *sip.RequestEnvelope, _ ...sip.SendRequestOptions) error {
 	tp.mu.Lock()
 	defer tp.mu.Unlock()
+
 	tp.reqs = append(tp.reqs, req)
 	return nil
 }
 
 func (tp *captureClientTransp) last(tb testing.TB) *sip.RequestEnvelope {
 	tb.Helper()
+
 	tp.mu.Lock()
 	defer tp.mu.Unlock()
+
 	if len(tp.reqs) == 0 {
 		tb.Fatal("capture transport recorded no request")
 	}
@@ -46,6 +49,7 @@ func (tp *captureClientTransp) last(tb testing.TB) *sip.RequestEnvelope {
 // udpListener opens a raw UDP socket on a kernel-assigned loopback port.
 func udpListener(tb testing.TB) *net.UDPConn {
 	tb.Helper()
+
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		tb.Fatalf("net.ListenUDP() error = %v, want nil", err)
@@ -57,6 +61,7 @@ func udpListener(tb testing.TB) *net.UDPConn {
 // lisRouteURI is the loose Route hop pointing at the listener.
 func lisRouteURI(tb testing.TB, conn *net.UDPConn) *sip.URI {
 	tb.Helper()
+
 	addr, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok {
 		tb.Fatalf("listener addr type = %T, want *net.UDPAddr", conn.LocalAddr())
@@ -70,6 +75,7 @@ func lisRouteURI(tb testing.TB, conn *net.UDPConn) *sip.URI {
 // readWireReq reads one datagram and parses it as a SIP request.
 func readWireReq(tb testing.TB, conn *net.UDPConn) *sip.Request {
 	tb.Helper()
+
 	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		tb.Fatalf("conn.SetReadDeadline() error = %v, want nil", err)
 	}
@@ -94,19 +100,16 @@ func readWireReq(tb testing.TB, conn *net.UDPConn) *sip.Request {
 // loose hop at the fork's listener.
 func forkRes(tb testing.TB, invite *sip.Request, tag, user string, hop *sip.URI) *sip.Response {
 	tb.Helper()
+
 	res, err := invite.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
 		LocalTag: tag,
-		Headers: sip.Headers{
-			"Contact": {
-				header.Contact{{URI: &sip.URI{
-					User: sip.MakeUserInfo(user),
-					Addr: sip.MakeHostAddr("callee.example.test"),
-				}}},
-			},
-			"Record-Route": {
-				header.RecordRoute{{URI: hop}},
-			},
-		},
+		Headers: make(sip.Headers).Set(
+			header.Contact{{URI: &sip.URI{
+				User: sip.MakeUserInfo(user),
+				Addr: sip.MakeHostAddr("callee.example.test"),
+			}}},
+			header.RecordRoute{{URI: hop}},
+		),
 	})
 	if err != nil {
 		tb.Fatalf("invite.NewResponse() error = %v, want nil", err)
@@ -114,7 +117,7 @@ func forkRes(tb testing.TB, invite *sip.Request, tag, user string, hop *sip.URI)
 	return res
 }
 
-func TestDialog_ForkedInviteACKReplay(t *testing.T) {
+func TestDialog_ForkedInviteAckReplay(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
@@ -128,13 +131,11 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 		txMu      sync.Mutex
 		txMethods []sip.RequestMethod
 	)
-	unbindTxHndlr := elm.UseComponent(sip.ClientTransactionHandlerFunc(
-		func(_ context.Context, tx sip.ClientTransaction) {
-			txMu.Lock()
-			txMethods = append(txMethods, tx.Request().Method())
-			txMu.Unlock()
-		},
-	))
+	unbindTxHndlr := elm.UseComponent(sip.ClientTransactionHandlerFunc(func(_ context.Context, tx sip.ClientTransaction) {
+		txMu.Lock()
+		txMethods = append(txMethods, tx.Request().Method())
+		txMu.Unlock()
+	}))
 
 	invite := credentialedInvite(t)
 	invEnv := sip.NewRequestEnvelope(invite)
@@ -147,11 +148,9 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
 	}
 	resQue := make(chan *sip.Response, 4)
-	unbindResHndlr := tx.BindResponseHandler(sip.InboundResponseHandlerFunc(
-		func(_ context.Context, res *sip.ResponseEnvelope) {
-			resQue <- res.Message()
-		},
-	))
+	unbindResHndlr := tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
+		resQue <- res.Message()
+	}))
 	t.Cleanup(func() {
 		unbindResHndlr()
 		unbindTxHndlr()
@@ -184,11 +183,11 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 	resBReplay := resB.Clone().(*sip.Response)
 
 	type leg struct {
-		d   *dialog.Dialog
+		dlg *dialog.Dialog
 		ack *sip.RequestEnvelope
 	}
-	diagsByID := map[dialog.ID]*leg{}
-	sendACK := func(l *leg) {
+	dlgsByID := map[dialog.ID]*leg{}
+	sendAck := func(l *leg) {
 		t.Helper()
 		clone, ok := l.ack.Clone().(*sip.RequestEnvelope)
 		if !ok {
@@ -209,26 +208,26 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dialog.IDFromResponse() error = %v, want nil", err)
 		}
-		if l, ok := diagsByID[id]; ok {
+		if l, ok := dlgsByID[id]; ok {
 			// A repeated 2xx for a known leg resends the retained ACK
 			// without touching the dialog.
-			sendACK(l)
+			sendAck(l)
 			return l
 		}
-		d, err := dialog.NewUAC(captured, res)
+		dlg, err := dialog.NewUAC(elm, captured, res)
 		if err != nil {
 			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 		}
-		ack, err := d.NewACK(captured, res, dialog.RequestOptions{
+		ack, err := dlg.NewAck(captured, res, dialog.RequestOptions{
 			Body:        []byte{0, 1, 255},
 			ContentType: &header.ContentType{Type: "application", Subtype: "octet-stream"},
 		})
 		if err != nil {
-			t.Fatalf("d.NewACK() error = %v, want nil", err)
+			t.Fatalf("dlg.NewAck() error = %v, want nil", err)
 		}
-		l := &leg{d: d, ack: ack}
-		diagsByID[id] = l
-		sendACK(l)
+		l := &leg{dlg: dlg, ack: ack}
+		dlgsByID[id] = l
+		sendAck(l)
 		return l
 	}
 
@@ -236,14 +235,14 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 	// transaction and produces its own dialog, ACK, and route.
 	legB := deliver(resB)
 	legC := deliver(resC)
-	viewC := legC.d.View()
+	viewC := legC.dlg.View()
 
 	// Terminate the b leg, then replay its 2xx: the consumer still
 	// answers the repeated response with the retained ACK.
-	if changed := legB.d.Terminate(); !changed {
-		t.Fatal("legB.Terminate() = false, want true")
+	if err := legB.dlg.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("legB.Terminate() error = %v, want nil", err)
 	}
-	viewBTerminated := legB.d.View()
+	viewBTerminated := legB.dlg.View()
 	deliver(resBReplay)
 
 	// The wire order is b, c, replayed b at each fork's listener port.
@@ -273,8 +272,7 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 	for i, wantUser := range []string{"b", "c", "b"} {
 		u, ok := wires[i].URI.(*sip.URI)
 		if !ok || u == nil || u.Addr.Host() != "callee.example.test" || u.User.Username() != wantUser {
-			t.Errorf("wire[%d] Request-URI = %v, want sip:%s@callee.example.test (fork Contact)",
-				i, wires[i].URI, wantUser)
+			t.Errorf("wire[%d] Request-URI = %v, want sip:%s@callee.example.test (fork Contact)", i, wires[i].URI, wantUser)
 		}
 	}
 	if diff := cmp.Diff([]string{"fork-b", "fork-c", "fork-b"}, ackToTags); diff != "" {
@@ -302,14 +300,14 @@ func TestDialog_ForkedInviteACKReplay(t *testing.T) {
 		}
 	}
 
-	if got := len(diagsByID); got != 2 {
+	if got := len(dlgsByID); got != 2 {
 		t.Errorf("dialog count = %d, want 2", got)
 	}
 	if got := viewBTerminated.State; got != dialog.StateTerminated {
 		t.Errorf("fork-b dialog state = %v, want %v before replay", got, dialog.StateTerminated)
 	}
-	assertSameView(t, viewBTerminated, legB.d.View())
-	assertSameView(t, viewC, legC.d.View())
+	assertSameView(t, viewBTerminated, legB.dlg.View())
+	assertSameView(t, viewC, legC.dlg.View())
 
 	txMu.Lock()
 	gotTxMethods := slices.Clone(txMethods)

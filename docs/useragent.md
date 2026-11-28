@@ -6,11 +6,12 @@ endpoint roles: outgoing request operations (the UAC side) and incoming
 request handling (the UAS side). The core `sip` package does not depend
 on `sip/useragent`.
 
-This slice covers the operation skeleton: MESSAGE and OPTIONS
-operations, inbound MESSAGE/OPTIONS handling, authentication retry, and
-bounded redirect following. INVITE, dialogs, sessions, registration,
-and offer/answer negotiation are explicit non-goals — they belong to
-later slices of the upstream design in
+This covers the endpoint core: MESSAGE, OPTIONS, and INVITE operations,
+inbound handling for the same methods, authentication retry, bounded
+redirect following, managed dialogs and sessions behind an opaque
+offer/answer SPI, and a graceful drain that closes live sessions through
+BYE. Registration and session updates (re-INVITE, UPDATE) remain later
+phases of the upstream design in
 [useragent-design.md](useragent-design.md), which is a proposal, not a
 description of the shipped surface.
 
@@ -22,21 +23,27 @@ branching, and record-routing belong to `sip/proxy`, and answering with
 redirection belongs to `sip/redirector`.
 
 ```text
-outgoing: Message/Options -> operation -> send -> auth retry / redirect -> outcome
+outgoing: Message/Options/Invite -> operation -> send -> auth retry / redirect -> outcome
 incoming: inbound request -> claim -> server transaction -> handler respond
 ```
 
-- **Operations are per-request exchanges, not sessions.** An operation
-  resolves with the first final response (after any authentication
-  retries and redirect hops); nothing persists dialog state.
-- **Claiming stays inside the inbound interceptor chain.** A claimed
+- **Operations are per-request exchanges; INVITE additionally grows
+  sessions.** A MESSAGE or OPTIONS operation resolves with the first
+  final response (after any authentication retries and redirect hops)
+  and persists no dialog state. An INVITE operation tracks every fork
+  and publishes a `Session` for each usable confirmed branch — see
+  [INVITE and sessions](#invite-and-sessions).
+- **Claiming stays inside the inbound interceptor chain.** In-dialog
+  requests are offered to the agent's dialog manager first; a claimed
   request is dispatched to a handler through a per-request server
   transaction; an unclaimed request passes to the next interceptor
   unchanged and may end at the transport-level final receiver.
-- **Cancellation is local.** All operations in this slice are non-INVITE,
-  and a canceled operation context ends the exchange with a canceled
-  outcome — it never becomes a wire CANCEL, because there is none to
-  send for these methods.
+- **Cancellation follows the method.** A canceled non-INVITE operation
+  ends the exchange with a canceled outcome — it never becomes a wire
+  CANCEL, because there is none to send for these methods. Canceling an
+  INVITE operation commits the canceled outcome and lets the element's
+  CANCEL path end each still-pending INVITE transaction once; sessions
+  already published stay owned by the application.
 
 ## Constructing a UserAgent
 
@@ -60,13 +67,16 @@ no element.
 | Field | Meaning |
 | --- | --- |
 | `AOR` | Local identity URI carried into outgoing requests. Required; must be a valid SIP URI. |
-| `Contact` | URI carried in the Contact header of outgoing OPTIONS requests — the only place a contact is stamped; a MESSAGE request never carries Contact and inbound-request responses carry none. Nil emits no Contact header. |
+| `Contact` | URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. For INVITE the address of record is the fallback when Contact is nil — the supplied address must be reachable by the peer. Nil emits no Contact header on OPTIONS. |
 | `Authenticator` | `sip.ClientAuthenticator` answering 401/407 challenges. Nil disables authentication retry: a challenge response is the final outcome. |
 | `RedirectPolicy` | `*useragent.RedirectPolicy` bounding automatic 3xx following. Nil disables redirect following: a redirect response is the final outcome. |
 | `MaxAuthAttempts` | Bound on authentication retries per operation. Zero selects the default of 3; negative is invalid. |
 | `DisableOptionsAutoAnswer` | Turns off the automatic 200 capabilities answer to inbound OPTIONS requests no handler claims. |
 | `OnMessage` | `useragent.RequestHandler` for inbound MESSAGE requests. Nil means MESSAGE is not claimed and passes to the next interceptor. |
 | `OnOptions` | `useragent.RequestHandler` for inbound OPTIONS, overriding the auto-answer. Nil falls back to the auto-answer unless it is disabled. |
+| `OnInvite` | `useragent.InviteHandler` for inbound initial INVITE requests. Nil means INVITE is not claimed and passes to the next interceptor, and the method is not advertised. |
+| `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and matched CANCEL server transactions, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
+| `Negotiator` | `useragent.OfferAnswerNegotiator` consulted by the initial INVITE exchange over opaque `useragent.Body` values. Nil disables negotiation: an explicit body passes through unchanged and the stack never synthesizes offer or answer content. |
 | `Logger` | Logger handed to the exchange's client transactions; nil lets each transaction inherit the element's logger. |
 
 `useragent.RedirectPolicy` bounds redirect following by an operation.
@@ -103,9 +113,15 @@ context carries, and each inbound claim dispatches on the element that
 received the request.
 
 Close semantics follow the shared instance. `ua.Shutdown(ctx)` seals the
-lifecycle, cancels every admitted operation, and drains the handler and
-operation workers — completion callbacks included — until they finish
-or the context is done. `ua.Close()` is the non-graceful seal: it
+lifecycle, cancels every admitted operation — the eligible CANCEL of a
+pending INVITE included — releases inbound responders with one
+best-effort final, asks every admitted session to close through the
+shared dialog BYE path in parallel, and drains the handler and operation
+workers — completion callbacks and retained INVITE observers included —
+until they finish or the context is done; the agent-owned dialog
+manager's graceful sweep closes what is still live under the same
+budget. A caller without a deadline still bounds the whole drain by the
+default SIP Timer L. `ua.Close()` is the non-graceful seal: it
 cancels in-flight operations and returns without the drain. Both are
 idempotent and instance-wide. Closing an attached element invokes these
 component hooks, so shutting down one element seals the shared user
@@ -121,9 +137,12 @@ op, err := ua.Message(ctx, target, useragent.MessageOperationOptions{Body: []byt
 res, err := op.Wait(waitCtx)
 ```
 
-`ua.Message` and `ua.Options` start an exchange toward `target` and
-return a handle — `*MessageOperation` or `*OptionsOperation` — whose embedded
-operation exposes `Wait`, `Cancel`, and `Done`. Options is parameterless
+`ua.Message`, `ua.Options`, and `ua.Invite` start an exchange toward
+`target` and return a handle — `*MessageOperation`, `*OptionsOperation`,
+or `*InviteOperation`. The first two embed the operation whose `Wait`,
+`Cancel`, and `Done` are described below; the INVITE handle grows
+sessions and is described under
+[INVITE and sessions](#invite-and-sessions). Options is parameterless
 beyond the shared `OperationOptions`; `MessageOperationOptions` adds `Body`
 (copied before the operation starts and sent verbatim) and
 `ContentType` (validated as a MIME media type, `text/plain` by default).
@@ -177,7 +196,10 @@ failures (a transport error, or the 503 that ends the element's
 candidate confirmation), authentication-limit and redirect failures,
 cancellation, and shutdown. A canceled operation reports an
 `ErrCanceled` error that also matches `context.Canceled` or
-`context.DeadlineExceeded` according to its cause.
+`context.DeadlineExceeded` according to its cause. An INVITE operation's
+`Wait` additionally resolves `ErrInviteDeclined` for a non-2xx final
+response and `ErrInviteNoUsableSession` when no successful fork could
+publish a session.
 
 Classify errors — never string-match. Every user agent error carries
 `useragent.ErrClass` (`"useragent"`), so `useragent.IsError` recognizes
@@ -191,12 +213,16 @@ the broader categories through wrapped and joined errors.
 | `ErrCanceled` | Operation context canceled or deadline exceeded; classified canceled or, for a deadline cause, timeout. |
 | `ErrAuthenticationLimited` | A 401/407 challenge chain reached `MaxAuthAttempts`. |
 | `ErrRedirectLoop` | A redirect chain returned to an already visited target. |
-| `ErrClosed` | Operation attempted on a sealed user agent, or `Respond` after shutdown; classified `errclass.ClassClosed`. |
+| `ErrClosed` | Operation attempted on a sealed user agent, or an inbound responder call after shutdown; classified `errclass.ClassClosed`. |
 | `ErrMissingElement` | Operation context carries no processing element. |
 | `ErrInvalidRequest` | Request or response failed validation before any send. |
 | `ErrResponseFinal` | A second final response attempted on an answered inbound request; classified `errclass.ClassConflict`. |
 | `ErrCSeqExhausted` | A retry could not allocate a fresh CSeq: the sequence reached its maximum value. |
 | `ErrNoFinalResponse` | The exchange produced no final response. |
+| `ErrInviteDeclined` | An outgoing INVITE ended with a non-2xx final response before any session was published. |
+| `ErrInviteNoUsableSession` | An outgoing INVITE's successful responses produced no publishable branch: every fork failed negotiation or its ACK never left the endpoint. |
+| `ErrInviteACKTimeout` | An accepted inbound session's matching ACK never arrived before the initial INVITE server transaction's Timer L expired; classified `errclass.ClassTimeout` and wraps `context.DeadlineExceeded`. |
+| `ErrSessionBYEFailed` | A session's dialog close exchange committed a failed BYE; keeps the exchange cause for inspection. |
 
 ## Authentication retry
 
@@ -247,18 +273,92 @@ any other 3xx resolves the response directly.
 - A non-3xx final failure falls back to the redirect's pending sibling
   contacts; a 6xx global failure ends the chain.
 
+## INVITE and sessions
+
+```go
+op, err := ua.Invite(ctx, target, useragent.InviteOptions{Offer: offer})
+sess, err := op.First(ctx) // first confirmed session, ACK already sent
+res, err := op.Wait(ctx)   // response observation ended; sessions may stay open
+```
+
+`ua.Invite` shares the synchronous operation gate — element, target,
+options, and the generated or explicit offer are validated before any
+worker starts — and returns `*InviteOperation`. Keep-all is the only
+fork policy: every usable confirmed branch publishes its own `*Session`
+exactly once, after that branch's ACK left the endpoint, and no branch
+is canceled or terminated because a sibling succeeded. `First` waits
+for the first published session without picking a winner, `Sessions()`
+returns the publication history, and `Wait` resolves when response
+observation ends — published sessions may stay open. The
+`InviteOptions` callbacks are bound at creation, so there is no
+subscribe-after-start race: `OnProgress` for provisional responses,
+`OnEarlyMedia` for the first valid tagged 183 answer preview per branch,
+and `OnSession` for every published session.
+
+`op.Cancel(ctx)` commits the canceled outcome: the element's CANCEL path
+ends each still-pending INVITE transaction once — an already accepted
+transaction is never canceled — while sessions published before the
+commit stay owned by the application and a late successful fork is ACKed
+then closed with BYE instead of publishing.
+
+An inbound INVITE is claimed when `OnInvite` is configured; the handler
+receives an `IncomingInvite` responder it may retain past return:
+
+```go
+inv.Ringing(ctx)
+inv.Progress(ctx, useragent.ProgressOptions{Body: answer})
+sess, err := inv.Accept(ctx, useragent.AcceptOptions{Body: answer})
+inv.Decline(ctx, sip.ResponseStatusBusyHere)
+```
+
+- `Accept` commits the final decision with a 2xx, publishes the
+  confirmed session once its send committed — without waiting for the
+  peer's ACK — and the exchange retransmits the 2xx until a matching ACK
+  or the transaction's Timer L stops it. An ACK that never arrives ends
+  the session with `ErrInviteACKTimeout`.
+- `Decline` commits a non-2xx final; a second final of either kind fails
+  with `ErrResponseFinal`. A matching CANCEL is answered 200 on its own
+  transaction and ends the INVITE exchange with 487 when no final was
+  committed yet.
+
+Offer and answer content stays opaque: `useragent.Body` carries raw
+bytes plus a MIME content type the stack validates and detaches but
+never parses — SDP stays application-side. The
+`OfferAnswerNegotiator` SPI supplies the offer (`MakeOffer`), the answer
+to a remote offer (`MakeAnswer`), and answer validation (`OnAnswer`),
+per branch; a nil negotiator passes explicit bodies through and
+generates nothing.
+
+Each `Session` binds one established session to a confirmed dialog
+branch: `Dialog()` exposes the bound dialog (party identities and state
+through `Dialog().View()`), `Done()` closes on the terminal commit,
+`Terminate(ctx, cause)` shares one bounded BYE exchange across
+concurrent callers — a failed BYE reports `ErrSessionBYEFailed` — and
+`BindTerminatedHandler` delivers the committed outcome exactly once per
+subscription, even after the session already ended. A session does not
+implement inbound BYE: the peer's BYE is answered by the dialog, whose
+termination the session observes for its own commit.
+`ua.BindDialogHandler` runs a synchronous setup handler on each public
+branch before its route or events become visible.
+
 ## Inbound handling
 
 The user agent claims requests inside the element's inbound interceptor
-chain: MESSAGE when `OnMessage` is configured, OPTIONS when `OnOptions`
-is configured or — when it is nil and the auto-answer is not disabled —
-through the automatic capabilities answer. Every other request passes to
-the next interceptor unchanged, and an entirely unclaimed request ends
-at the transport-level final receiver answered 503.
+chain. In-dialog requests are offered to the agent-owned dialog manager
+first — it answers BYE and other in-dialog methods for its managed
+dialogs — then the agent's own claims: MESSAGE when `OnMessage` is
+configured, INVITE when `OnInvite` is configured, OPTIONS when
+`OnOptions` is configured or — when it is nil and the auto-answer is not
+disabled — through the automatic capabilities answer. Every other
+request passes to the next interceptor unchanged, and an entirely
+unclaimed request ends at the transport-level final receiver answered
+503.
 
-A claimed request is dispatched to the handler as an `IncomingMessage`
-bound to a freshly registered server transaction, so retransmissions are
-absorbed by the transaction match and never reach the handler twice.
+A claimed MESSAGE or OPTIONS request is dispatched to the handler as an
+`IncomingMessage` — a claimed INVITE as the `IncomingInvite` responder
+described above — bound to a freshly registered server transaction, so
+retransmissions are absorbed by the transaction match and never reach
+the handler twice.
 
 - `in.Request()` returns an immutable snapshot of the inbound request.
 - `in.Respond(ctx, status, opts...)` sends through the request's server
@@ -291,8 +391,10 @@ absorbed by the transaction match and never reach the handler twice.
   before anything is sent.
 - An OPTIONS request carries a Contact header only when a contact is
   configured.
-- Operation cancellation is local: for the non-INVITE methods of this
-  slice it never turns into a wire CANCEL — there is none to send.
+- Non-INVITE operation cancellation is local: it never turns into a wire
+  CANCEL — there is none to send for these methods. INVITE cancellation
+  maps to the element's single wire CANCEL per still-pending INVITE
+  transaction.
 
 ## Example
 
@@ -323,4 +425,6 @@ fmt.Println(int(res.Status()))
 
 See the example source for the complete compile-checked version,
 including element construction, cleanup, and the `// Output: 200`
-assertion.
+assertion. `ExampleUserAgent_Invite` in the same file shows the INVITE
+flow: a downstream forked into two usable sessions, `BindDialogHandler`
+lifecycle observation, and independent per-session teardown.

@@ -78,6 +78,32 @@ func TestErrors(t *testing.T) {
 			sentinel: useragent.ErrNoFinalResponse,
 			newErr:   useragent.NewNoFinalResponseError,
 		},
+		{
+			name:     "invite declined",
+			sentinel: useragent.ErrInviteDeclined,
+			newErr: func() error {
+				return useragent.NewInviteDeclinedError()
+			},
+		},
+		{
+			name:     "no usable invite session",
+			sentinel: useragent.ErrInviteNoUsableSession,
+			newErr: func() error {
+				return useragent.NewInviteNoUsableSessionError()
+			},
+		},
+		{
+			name:     "invite ACK timeout",
+			sentinel: useragent.ErrInviteAckTimeout,
+			newErr:   useragent.NewInviteAckTimeoutError,
+		},
+		{
+			name:     "session BYE failed",
+			sentinel: useragent.ErrSessionByeFailed,
+			newErr: func() error {
+				return useragent.NewSessionByeFailedError(context.DeadlineExceeded)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -122,5 +148,22 @@ func TestErrors(t *testing.T) {
 	}
 	if err := useragent.NewCanceledError(nil); err == nil || !errors.Is(err, useragent.ErrCanceled) {
 		t.Fatalf("useragent.NewCanceledError(nil) = %v, want a live %v error", err, useragent.ErrCanceled)
+	}
+
+	// An INVITE ACK timeout keeps both its timeout class and the
+	// deadline cause it reports.
+	ackTimeout := useragent.NewInviteAckTimeoutError()
+	if !errclass.IsTimeout(ackTimeout) {
+		t.Fatal("lost timeout class")
+	}
+	if !errors.Is(ackTimeout, context.DeadlineExceeded) || !errclass.IsDeadline(ackTimeout) {
+		t.Fatal("invite ACK timeout lost its deadline cause")
+	}
+
+	// A session BYE failure keeps both its sentinel and the exchange
+	// cause so callers can classify either way.
+	byeErr := useragent.NewSessionByeFailedError(context.DeadlineExceeded)
+	if !errors.Is(byeErr, useragent.ErrSessionByeFailed) || !errors.Is(byeErr, context.DeadlineExceeded) {
+		t.Fatal("session BYE error lost its sentinel or cause")
 	}
 }

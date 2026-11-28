@@ -102,45 +102,42 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 
 			req := sip.NewRequestEnvelope(newRetryReq(t))
 			beforeReq := req.Message()
-			res := chalRes(
-				status,
-				make(sip.Headers).
-					Set(&header.WWWAuthenticate{
-						AuthChallenge: &header.DigestChallenge{
-							Realm:     "example.com",
-							Nonce:     "www-md5",
-							Algorithm: "MD5",
-						},
-					}).
-					Append(&header.WWWAuthenticate{
-						AuthChallenge: &header.DigestChallenge{
-							Realm:     "example.com",
-							Nonce:     "www-sha",
-							Algorithm: "SHA-256",
-							Opaque:    "opaque-1",
-						},
-					}).
-					Append(&header.WWWAuthenticate{AuthChallenge: &header.BearerChallenge{Realm: "example.com"}}).
-					Append(&header.ProxyAuthenticate{
-						AuthChallenge: &header.DigestChallenge{
-							Realm:     "other.com",
-							Nonce:     "foreign",
-							Algorithm: "SHA-256",
-						},
-					}).
-					Append(&header.ProxyAuthenticate{
-						AuthChallenge: &header.DigestChallenge{
-							Realm:     "example.com",
-							Nonce:     "proxy-sha",
-							Algorithm: "SHA-256",
-						},
-					}),
-			)
+			res := chalRes(status, make(sip.Headers).
+				Set(&header.WWWAuthenticate{
+					AuthChallenge: &header.DigestChallenge{
+						Realm:     "example.com",
+						Nonce:     "www-md5",
+						Algorithm: "MD5",
+					},
+				}).
+				Append(&header.WWWAuthenticate{
+					AuthChallenge: &header.DigestChallenge{
+						Realm:     "example.com",
+						Nonce:     "www-sha",
+						Algorithm: "SHA-256",
+						Opaque:    "opaque-1",
+					},
+				}).
+				Append(&header.WWWAuthenticate{AuthChallenge: &header.BearerChallenge{Realm: "example.com"}}).
+				Append(&header.ProxyAuthenticate{
+					AuthChallenge: &header.DigestChallenge{
+						Realm:     "other.com",
+						Nonce:     "foreign",
+						Algorithm: "SHA-256",
+					},
+				}).
+				Append(&header.ProxyAuthenticate{
+					AuthChallenge: &header.DigestChallenge{
+						Realm:     "example.com",
+						Nonce:     "proxy-sha",
+						Algorithm: "SHA-256",
+					},
+				}))
 			beforeRes := res.Message()
 
 			// MD5 explicitly enabled so stronger-first selection is really
 			// exercised: the wire offers MD5 first, SHA-256 must still win.
-			client, err := auth.NewDigestClient(auth.DigestClientOptions{
+			cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 				Realm:       "example.com",
 				Credentials: provider,
 				Algorithms:  []string{"MD5", "SHA-256"},
@@ -148,8 +145,8 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			if err != nil {
 				t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
 			}
-			if err := client.AuthenticateRequest(t.Context(), req, res); err != nil {
-				t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+			if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
+				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 			}
 
 			msg := req.Message()
@@ -207,19 +204,16 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
-		res := chalRes(
-			sip.ResponseStatusProxyAuthenticationRequired,
-			make(sip.Headers).Set(&header.ProxyAuthenticate{
-				AuthChallenge: &header.DigestChallenge{
-					Realm:     "example.com",
-					Nonce:     "proxy-sha",
-					Algorithm: "SHA-256",
-				},
-			}),
-		)
+		res := chalRes(sip.ResponseStatusProxyAuthenticationRequired, make(sip.Headers).Set(&header.ProxyAuthenticate{
+			AuthChallenge: &header.DigestChallenge{
+				Realm:     "example.com",
+				Nonce:     "proxy-sha",
+				Algorithm: "SHA-256",
+			},
+		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
@@ -238,25 +232,22 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		const failErr errors.Error = "provider unavailable"
 		req := sip.NewRequestEnvelope(newRetryReq(t))
 		before := req.Message()
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "www-sha",
-						Algorithm: "SHA-256",
-					},
-				}).
-				Append(&header.ProxyAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "proxy-sha",
-						Algorithm: "SHA-256",
-					},
-				}),
-		)
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
+			Set(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "www-sha",
+					Algorithm: "SHA-256",
+				},
+			}).
+			Append(&header.ProxyAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "proxy-sha",
+					Algorithm: "SHA-256",
+				},
+			}))
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(_ context.Context, _ *sip.Request, _ *header.DigestChallenge, proxy bool) (string, string, error) {
 				if proxy {
@@ -269,9 +260,9 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
 		}
 
-		err = client.AuthenticateRequest(t.Context(), req, res)
+		err = cln.AuthenticateRequest(t.Context(), req, res)
 		if err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want provider failure")
+			t.Fatal("cln.AuthenticateRequest() error = nil, want provider failure")
 		}
 		if !errors.Is(err, failErr) {
 			t.Fatalf("error = %v, want it to identify provider failure %v", err, failErr)
@@ -285,7 +276,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		providerCalls := 0
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				providerCalls++
@@ -296,24 +287,21 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
 		}
 
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "other.com",
-						Nonce:     "foreign",
-						Algorithm: "SHA-256",
-					},
-				}).
-				Append(&header.WWWAuthenticate{
-					AuthChallenge: &header.BearerChallenge{Realm: "example.com"},
-				}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
+			Set(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "other.com",
+					Nonce:     "foreign",
+					Algorithm: "SHA-256",
+				},
+			}).
+			Append(&header.WWWAuthenticate{
+				AuthChallenge: &header.BearerChallenge{Realm: "example.com"},
+			}))
 
-		err = client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res)
+		err = cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res)
 		if err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want unsupported challenge")
+			t.Fatal("cln.AuthenticateRequest() error = nil, want unsupported challenge")
 		}
 		if !errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
@@ -327,7 +315,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		providerCalls := 0
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				providerCalls++
@@ -340,38 +328,35 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
 		before := req.Message()
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "bad-qop",
-						Algorithm: "SHA-256",
-						QOP:       []string{"auth", "bad token"},
-					},
-				}).
-				Append(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "bad-domain",
-						Algorithm: "SHA-256",
-						Domain:    []uri.URI{&uri.SIP{}},
-					},
-				}).
-				Append(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "bad-params",
-						Algorithm: "SHA-256",
-						Params:    header.Values{"not a token": {"v"}},
-					},
-				}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
+			Set(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "bad-qop",
+					Algorithm: "SHA-256",
+					QOP:       []string{"auth", "bad token"},
+				},
+			}).
+			Append(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "bad-domain",
+					Algorithm: "SHA-256",
+					Domain:    []uri.URI{&uri.SIP{}},
+				},
+			}).
+			Append(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "bad-params",
+					Algorithm: "SHA-256",
+					Params:    header.Values{"not a token": {"v"}},
+				},
+			}))
 
-		err = client.AuthenticateRequest(t.Context(), req, res)
+		err = cln.AuthenticateRequest(t.Context(), req, res)
 		if err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want unsupported challenge")
+			t.Fatal("cln.AuthenticateRequest() error = nil, want unsupported challenge")
 		}
 		if !errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
@@ -388,7 +373,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		providerCalls := 0
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				providerCalls++
@@ -400,28 +385,25 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "bad-qop",
-						Algorithm: "SHA-256",
-						QOP:       []string{"auth", "bad token"},
-					},
-				}).
-				Append(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "good-nonce",
-						Algorithm: "SHA-256",
-					},
-				}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
+			Set(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "bad-qop",
+					Algorithm: "SHA-256",
+					QOP:       []string{"auth", "bad token"},
+				},
+			}).
+			Append(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "good-nonce",
+					Algorithm: "SHA-256",
+				},
+			}))
 
-		if err := client.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if providerCalls != 1 {
 			t.Fatalf("provider called %d times, want 1 for the valid challenge only", providerCalls)
@@ -442,28 +424,25 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			&header.Authorization{AuthCredentials: &header.BearerCredentials{Token: "keep"}},
 		)
 		req := sip.NewRequestEnvelope(reqMsg)
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).Set(&header.WWWAuthenticate{
-				AuthChallenge: &header.DigestChallenge{
-					Realm:     "example.com",
-					Nonce:     "www-sha",
-					Algorithm: "SHA-256",
-				},
-			}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).Set(&header.WWWAuthenticate{
+			AuthChallenge: &header.DigestChallenge{
+				Realm:     "example.com",
+				Nonce:     "www-sha",
+				Algorithm: "SHA-256",
+			},
+		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
-		hdrValues := msg.Headers.Get(name)
-		if len(hdrValues) != 4 {
-			t.Fatalf("Authorization entries = %d, want 3 preserved + 1 applied", len(hdrValues))
+		hdrVals := msg.Headers.Get(name)
+		if len(hdrVals) != 4 {
+			t.Fatalf("Authorization entries = %d, want 3 preserved + 1 applied", len(hdrVals))
 		}
 		var bearerKept bool
-		for _, h := range hdrValues {
+		for _, h := range hdrVals {
 			if authHdr, ok := h.(*header.Authorization); ok && authHdr != nil {
 				if bearer, ok := authHdr.AuthCredentials.(*header.BearerCredentials); ok && bearer.Token == "keep" {
 					bearerKept = true
@@ -482,7 +461,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 	t.Run("empty username leaves request unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				return "", "pass", nil
@@ -493,19 +472,16 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}
 		req := sip.NewRequestEnvelope(newRetryReq(t))
 		before := req.Message()
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).Set(&header.WWWAuthenticate{
-				AuthChallenge: &header.DigestChallenge{
-					Realm:     "example.com",
-					Nonce:     "www-sha",
-					Algorithm: "SHA-256",
-				},
-			}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).Set(&header.WWWAuthenticate{
+			AuthChallenge: &header.DigestChallenge{
+				Realm:     "example.com",
+				Nonce:     "www-sha",
+				Algorithm: "SHA-256",
+			},
+		}))
 
-		if err := client.AuthenticateRequest(t.Context(), req, res); err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want empty username rejection")
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err == nil {
+			t.Fatal("cln.AuthenticateRequest() error = nil, want empty username rejection")
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed after invalid username (-want +got):\n%s", diff)
@@ -537,19 +513,16 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			}).
 			Append(&header.Authorization{AuthCredentials: &header.BearerCredentials{Token: "token-1"}})
 		req := sip.NewRequestEnvelope(reqMsg)
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).Set(&header.WWWAuthenticate{
-				AuthChallenge: &header.DigestChallenge{
-					Realm:     "example.com",
-					Nonce:     "www-sha",
-					Algorithm: "SHA-256",
-				},
-			}),
-		)
+		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).Set(&header.WWWAuthenticate{
+			AuthChallenge: &header.DigestChallenge{
+				Realm:     "example.com",
+				Nonce:     "www-sha",
+				Algorithm: "SHA-256",
+			},
+		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		var realms, users []string
@@ -579,7 +552,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	newClient := func(t *testing.T) *auth.DigestClient {
 		t.Helper()
 
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				return "uas-user", "uas-pass", nil
@@ -588,7 +561,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
 		}
-		return client
+		return cln
 	}
 	wwwChal := func() sip.Headers {
 		return make(sip.Headers).Set(&header.WWWAuthenticate{
@@ -603,7 +576,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("nil inputs are ordinary errors", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
 		for _, tc := range []struct {
@@ -619,8 +592,8 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
-				if err := client.AuthenticateRequest(t.Context(), tc.req, tc.res); err == nil {
-					t.Fatal("client.AuthenticateRequest() error = nil, want non-nil")
+				if err := cln.AuthenticateRequest(t.Context(), tc.req, tc.res); err == nil {
+					t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -629,11 +602,11 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("nil contained message", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 		req := &sip.RequestEnvelope{MessageEnvelope: &sip.MessageEnvelope[*sip.Request]{}}
-		if err := client.AuthenticateRequest(t.Context(), req, res); err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want non-nil")
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err == nil {
+			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
 		}
 	})
 
@@ -656,7 +629,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 				err := client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(tt.req), res)
 				if err == nil {
-					t.Fatal("client.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -665,7 +638,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("ack and cancel are not authenticated", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
 		for _, method := range []sip.RequestMethod{sip.RequestMethodAck, sip.RequestMethodCancel} {
@@ -674,9 +647,9 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 				req := newRetryReq(t)
 				req.Method = method
-				err := client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(req), res)
+				err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(req), res)
 				if err == nil {
-					t.Fatal("client.AuthenticateRequest() error = nil, want method rejection")
+					t.Fatal("cln.AuthenticateRequest() error = nil, want method rejection")
 				}
 				if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 					t.Fatalf("error = %v, want it to identify %v", err, sip.ErrRequestMethodNotAllowed)
@@ -688,31 +661,31 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("non-challenge response", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		res := chalRes(sip.ResponseStatusOK, nil)
-		if err := client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want non-nil")
+		if err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
+			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
 		}
 	})
 
 	t.Run("zero-value client", func(t *testing.T) {
 		t.Parallel()
 
-		var client auth.DigestClient
+		var cln auth.DigestClient
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
-		if err := client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want non-nil")
+		if err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
+			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
 		}
-		var nilClient *auth.DigestClient
-		if err := nilClient.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("nilClient.AuthenticateRequest() error = nil, want non-nil")
+		var nilCln *auth.DigestClient
+		if err := nilCln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
+			t.Fatal("nilCln.AuthenticateRequest() error = nil, want non-nil")
 		}
 	})
 
 	t.Run("transaction headers are not required", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		// A bare request: no Via/CSeq/To/From at all.
 		req := sip.NewRequestEnvelope(&sip.Request{
 			Method: "REGISTER",
@@ -720,8 +693,8 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		})
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
-		if err := client.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if digestCredsOf(t, req.Message(), false) == nil {
 			t.Fatal("credentials not applied to headerless request")
@@ -731,7 +704,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("nil header map allocated at commit", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		req := sip.NewRequestEnvelope(&sip.Request{
 			Method:  "REGISTER",
 			URI:     &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
@@ -739,8 +712,8 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		})
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
-		if err := client.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if req.Message().Headers == nil {
 			t.Fatal("header map not allocated on successful commit")
@@ -753,12 +726,12 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 	t.Run("canceled context before call", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t)
+		cln := newClient(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
-		if err := client.AuthenticateRequest(ctx, sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want cancellation")
+		if err := cln.AuthenticateRequest(ctx, sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
+			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
 		} else if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
 		}
@@ -769,7 +742,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		started := make(chan struct{})
 		release := make(chan struct{})
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				select {
@@ -792,7 +765,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		errCh := make(chan error, 1)
 		go func() {
-			errCh <- client.AuthenticateRequest(ctx, req, res)
+			errCh <- cln.AuthenticateRequest(ctx, req, res)
 		}()
 
 		<-started
@@ -801,7 +774,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		err = <-errCh
 		if err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want cancellation")
+			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
@@ -822,7 +795,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		providerEntered := make(chan struct{})
 		releaseProvider := make(chan struct{})
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(context.Context, *sip.Request, *header.DigestChallenge, bool) (string, string, error) {
 				select {
@@ -845,7 +818,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		errCh := make(chan error, 1)
 		go func() {
-			errCh <- client.AuthenticateRequest(ctx, req, res)
+			errCh <- cln.AuthenticateRequest(ctx, req, res)
 		}()
 		<-providerEntered
 
@@ -867,7 +840,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		err = <-errCh
 		if err == nil {
-			t.Fatal("client.AuthenticateRequest() error = nil, want cancellation")
+			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
@@ -884,7 +857,7 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 	t.Run("provider mutations do not affect applied credentials", func(t *testing.T) {
 		t.Parallel()
 
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(_ context.Context, req *sip.Request, ch *header.DigestChallenge, _ bool) (string, string, error) {
 				// Mutating the detached inputs must not change the selected
@@ -911,15 +884,13 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
-		res := chalRes(
-			sip.ResponseStatusUnauthorized,
+		res := chalRes(sip.ResponseStatusUnauthorized,
 			make(sip.Headers).Set(&header.WWWAuthenticate{AuthChallenge: &header.DigestChallenge{
 				Realm: "example.com", Nonce: "www-sha", Algorithm: "SHA-256", Opaque: "opaque-1",
-			}}),
-		)
+			}}))
 
-		if err := client.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
@@ -928,10 +899,8 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			t.Fatal("credentials not applied")
 		}
 		if creds.Nonce != "www-sha" || creds.Opaque != "opaque-1" || creds.Realm != "example.com" {
-			t.Fatalf(
-				"credentials nonce/opaque/realm = %q/%q/%q, want www-sha/opaque-1/example.com: provider mutation leaked",
-				creds.Nonce, creds.Opaque, creds.Realm,
-			)
+			t.Fatalf("credentials nonce/opaque/realm = %q/%q/%q, want www-sha/opaque-1/example.com: provider mutation leaked",
+				creds.Nonce, creds.Opaque, creds.Realm)
 		}
 		if creds.URIText() != "sip:alice@example.com" {
 			t.Fatalf("digest URI = %q, want sip:alice@example.com", creds.URIText())
@@ -944,28 +913,26 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 	t.Run("provider can read envelopes and reenter the client", func(t *testing.T) {
 		t.Parallel()
 
-		var client *auth.DigestClient
+		var cln *auth.DigestClient
 		var origReq *sip.RequestEnvelope
 		var origRes *sip.ResponseEnvelope
 		reentrantReq := sip.NewRequestEnvelope(newRetryReq(t))
 		var sawOriginalHeader bool
-		client, err := auth.NewDigestClient(auth.DigestClientOptions{
+		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 			Realm: "example.com",
 			Credentials: func(ctx context.Context, req *sip.Request, ch *header.DigestChallenge, proxy bool) (string, string, error) {
 				if proxy {
 					// Reentrant call through the same client: original
 					// envelopes are still readable and unmutated, and no
 					// session lock is held while we run.
-					if err := client.AuthenticateRequest(ctx, reentrantReq, chalRes(
-						sip.ResponseStatusUnauthorized,
+					if err := cln.AuthenticateRequest(ctx, reentrantReq, chalRes(sip.ResponseStatusUnauthorized,
 						make(sip.Headers).Set(&header.WWWAuthenticate{
 							AuthChallenge: &header.DigestChallenge{
 								Realm:     "example.com",
 								Nonce:     "reentrant-nonce",
 								Algorithm: "SHA-256",
 							},
-						}),
-					)); err != nil {
+						}))); err != nil {
 						return "", "", err
 					}
 					return "proxy-user", "proxy-pass", nil
@@ -995,27 +962,24 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			URI: &uri.SIP{Addr: uri.MakeHostAddr("example.com")}, Response: strings.Repeat("0", 32),
 		}})
 		origReq = sip.NewRequestEnvelope(reqMsg)
-		origRes = chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "www-sha",
-						Algorithm: "SHA-256",
-					},
-				}).
-				Append(&header.ProxyAuthenticate{
-					AuthChallenge: &header.DigestChallenge{
-						Realm:     "example.com",
-						Nonce:     "proxy-sha",
-						Algorithm: "SHA-256",
-					},
-				}),
-		)
+		origRes = chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
+			Set(&header.WWWAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "www-sha",
+					Algorithm: "SHA-256",
+				},
+			}).
+			Append(&header.ProxyAuthenticate{
+				AuthChallenge: &header.DigestChallenge{
+					Realm:     "example.com",
+					Nonce:     "proxy-sha",
+					Algorithm: "SHA-256",
+				},
+			}))
 
-		if err := client.AuthenticateRequest(t.Context(), origReq, origRes); err != nil {
-			t.Fatalf("client.AuthenticateRequest() error = %v, want nil", err)
+		if err := cln.AuthenticateRequest(t.Context(), origReq, origRes); err != nil {
+			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if !sawOriginalHeader {
 			t.Fatal("provider did not observe the original request credentials")

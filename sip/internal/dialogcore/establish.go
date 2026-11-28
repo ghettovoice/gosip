@@ -1,4 +1,4 @@
-package dialog
+package dialogcore
 
 import (
 	"math"
@@ -13,16 +13,21 @@ import (
 
 // NewUAC establishes a caller-side dialog from the sent initial INVITE and
 // the dialog-establishing response to it: a tagged provisional response
-// creates an early dialog and a valid tagged 2xx a confirmed one. The
-// dialog owns copies of the parties taken from the response From and To,
-// and the local sequence is seeded with the INVITE's CSeq number.
+// creates an early dialog and a valid tagged 2xx a confirmed one. elm is
+// the outbound element the dialog is permanently bound to; the dialog
+// never owns or closes it. The dialog owns copies of the parties taken
+// from the response From and To, and the local sequence is seeded with
+// the INVITE's CSeq number.
 //
-// It returns [ErrInvalidMessage] for a malformed INVITE or response,
-// [ErrNotEstablishing] for a response that cannot establish a dialog
-// (100 Trying, an untagged provisional, or an unsuccessful final
-// response), and [ErrMismatch] for a well-formed response that does not
-// correlate to the INVITE attempt.
-func NewUAC(invite *sip.Request, res *sip.Response) (*Dialog, error) {
+// It returns [ErrMissingElement] for a nil element, [ErrInvalidMessage]
+// for a malformed INVITE or response, [ErrNotEstablishing] for a
+// response that cannot establish a dialog (100 Trying, an untagged
+// provisional, or an unsuccessful final response), and [ErrMismatch] for
+// a well-formed response that does not correlate to the INVITE attempt.
+func NewUAC(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	if elm == nil {
+		return nil, newMissingElemErr()
+	}
 	inv, err := validInvite(invite)
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -36,26 +41,41 @@ func NewUAC(invite *sip.Request, res *sip.Response) (*Dialog, error) {
 	if est.early {
 		state = StateEarly
 	}
-	return &Dialog{
-		id:      ID{CallID: inv.callID, LocalTag: inv.fromTag, RemoteTag: est.toTag},
-		role:    RoleUAC,
-		loc:     est.from.Clone(),
-		rmt:     est.to.Clone(),
-		target:  est.target,
-		routes:  est.routes,
-		cseqNum: inv.cseqNum,
-		key:     inv.key,
-		state:   state,
-		locCSeq: inv.cseqNum,
-	}, nil
+	d := &Dialog{
+		id:       ID{CallID: inv.callID, LocalTag: inv.fromTag, RemoteTag: est.toTag},
+		role:     RoleUAC,
+		elm:      elm,
+		loc:      est.from.Clone(),
+		rmt:      est.to.Clone(),
+		target:   est.target,
+		routes:   est.routes,
+		cseqNum:  inv.cseqNum,
+		key:      inv.key,
+		state:    state,
+		locCSeq:  inv.cseqNum,
+		done:     make(chan struct{}),
+		ackedCh:  make(chan struct{}),
+		gateCh:   make(chan struct{}),
+		sendGate: make(chan struct{}, 1),
+	}
+	if state == StateConfirmed {
+		d.mu.Lock()
+		commitTopicLocked(d, &d.confirmedEv, d.viewLocked(), View.clone, false)
+		d.mu.Unlock()
+	}
+	return d, nil
 }
 
 // NewUAS establishes a callee-side dialog from the received initial INVITE
-// and the endpoint's tagged establishing response to it. The dialog owns
-// copies of the parties taken from the request To and From, with the
-// response's To tag installed on the local party, and the remote sequence
-// is seeded with the INVITE's CSeq number. Error semantics match [NewUAC].
-func NewUAS(invite *sip.Request, res *sip.Response) (*Dialog, error) {
+// and the endpoint's tagged establishing response to it, bound to elm as
+// its outbound element. The dialog owns copies of the parties taken from
+// the request To and From, with the response's To tag installed on the
+// local party, and the remote sequence is seeded with the INVITE's CSeq
+// number. Error semantics match [NewUAC].
+func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	if elm == nil {
+		return nil, newMissingElemErr()
+	}
 	inv, err := validInvite(invite)
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -75,18 +95,104 @@ func NewUAS(invite *sip.Request, res *sip.Response) (*Dialog, error) {
 	if est.early {
 		state = StateEarly
 	}
-	return &Dialog{
-		id:      ID{CallID: inv.callID, LocalTag: est.toTag, RemoteTag: inv.fromTag},
-		role:    RoleUAS,
-		loc:     loc,
-		rmt:     inv.from,
-		target:  inv.target,
-		routes:  inv.routes,
-		cseqNum: inv.cseqNum,
-		key:     inv.key,
-		state:   state,
-		rmtCSeq: inv.cseqNum,
-	}, nil
+	// The initial INVITE's server-transaction key lets a later
+	// registration bind the transaction for ACK and Timer L observation.
+	srvKey, _ := sip.MakeServerTransactionKey(invite)
+	d := &Dialog{
+		id:       ID{CallID: inv.callID, LocalTag: est.toTag, RemoteTag: inv.fromTag},
+		role:     RoleUAS,
+		elm:      elm,
+		loc:      loc,
+		rmt:      inv.from,
+		target:   inv.target,
+		routes:   inv.routes,
+		cseqNum:  inv.cseqNum,
+		key:      inv.key,
+		srvKey:   srvKey,
+		state:    state,
+		rmtCSeq:  inv.cseqNum,
+		done:     make(chan struct{}),
+		ackedCh:  make(chan struct{}),
+		gateCh:   make(chan struct{}),
+		sendGate: make(chan struct{}, 1),
+	}
+	if state == StateConfirmed {
+		d.mu.Lock()
+		commitTopicLocked(d, &d.confirmedEv, d.viewLocked(), View.clone, false)
+		d.mu.Unlock()
+	}
+	return d, nil
+}
+
+// ConfirmUAS stages the callee-side confirmation of an accepted initial
+// INVITE exchange and runs exposeAndSend around it.
+//
+// For an early dialog it promotes the dialog to the confirmed state and
+// commits the confirmed snapshot inside a notification hold — the
+// enclosing scope keeps every lifecycle delivery buffered until the
+// accepting send commits, so setup, routing, the transaction binding,
+// and ingress ACK or BYE handling may all run inside exposeAndSend
+// while the 2xx is still in flight. exposeAndSend runs outside every
+// FSM lock; on its success the captured notifications release in commit
+// order, before any notification a raced ACK or termination queued on
+// top.
+//
+// A nil early marks the direct first-2xx path: no staged dialog exists
+// yet, so the callback owns construction and may run this same scope
+// itself on the dialog it creates.
+//
+// On exposeAndSend's failure every still-queued confirmation and
+// acknowledgment delivery — the staged notifications and any replays
+// queued before the hold — is discarded and the staged dialog is
+// finished locally with [TerminationExplicit]: never the graceful close
+// path, which could emit a bogus BYE, so the manager retires its exact
+// route. Timer L evidence recorded inside the scope does not mask the
+// send error as the committed cause and outcome. A terminal result
+// already committed inside the scope is not overwritten, and its queued
+// deliveries still release.
+func ConfirmUAS(invite *sip.Request, res *sip.Response, early *Dialog, exposeAndSend func(*Dialog) error) error {
+	if invite == nil {
+		return newInvalidMsgErr("nil request")
+	}
+	if res == nil || !res.Status.IsSuccessful() {
+		return errors.Wrap(newNotEstablishingErr("non-2xx response cannot confirm a dialog"))
+	}
+	if exposeAndSend == nil {
+		return errors.Error("missing expose-and-send callback")
+	}
+	if early == nil {
+		return errors.Wrap(exposeAndSend(nil))
+	}
+
+	early.mu.Lock()
+	if early.termSet || early.state == StateTerminated {
+		early.mu.Unlock()
+		return errors.Wrap(newTerminatedErr())
+	}
+	early.holds++
+	if early.state == StateEarly {
+		early.confirmLocked()
+	}
+	early.mu.Unlock()
+
+	err := exposeAndSend(early)
+
+	early.mu.Lock()
+	var cleanup func()
+	if err != nil {
+		early.discardStagedLocked()
+		// A failed acceptance is not an ACK timeout.
+		early.gateRes = nil
+		cleanup = early.finishLocked(TerminationExplicit, err, err)
+	}
+	early.holds--
+	early.releaseHoldLocked()
+	early.maybeDrainLocked()
+	early.mu.Unlock()
+	if cleanup != nil {
+		cleanup()
+	}
+	return errors.Wrap(err)
 }
 
 // invitePeer carries the validated, owned fields extracted from the
@@ -114,18 +220,22 @@ func validInvite(invite *sip.Request) (invitePeer, error) {
 	if invite.Method != sip.RequestMethodInvite {
 		return peer, newInvalidMsgErr("non-INVITE request method %q", invite.Method)
 	}
+
 	callID, err := singleCallID(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
+
 	from, err := singleFrom(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
+
 	to, err := singleTo(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
+
 	fromTag, present, err := tagParam(from.Params)
 	if err != nil {
 		return peer, errors.Wrap(err)
@@ -133,6 +243,7 @@ func validInvite(invite *sip.Request) (invitePeer, error) {
 	if !present {
 		return peer, newInvalidMsgErr("missing From tag")
 	}
+
 	_, present, err = tagParam(to.Params)
 	if err != nil {
 		return peer, errors.Wrap(err)
@@ -140,21 +251,26 @@ func validInvite(invite *sip.Request) (invitePeer, error) {
 	if present {
 		return peer, newInvalidMsgErr("initial INVITE To carries a tag")
 	}
+
 	cseq, err := singleCSeq(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
+
 	if via, ok := invite.Headers.FirstVia(); !ok || via == nil {
 		return peer, newInvalidMsgErr("missing usable Via hop")
 	}
+
 	key, err := sip.MakeClientTransactionKey(invite)
 	if err != nil {
 		return peer, newInvalidMsgErr(err)
 	}
+
 	target, err := singleContact(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
+
 	routes, err := recRouteSet(invite.Headers, false)
 	if err != nil {
 		return peer, errors.Wrap(err)
@@ -202,7 +318,7 @@ func validEstablishing(inv invitePeer, res *sip.Response) (establishing, error) 
 		est.fromTag != inv.fromTag ||
 		est.cseqNum != inv.cseqNum ||
 		!est.key.Equal(inv.key) {
-		return est, errors.PrefixWrap(ErrMismatch, "response does not match the initial INVITE")
+		return est, errors.Wrap(newMismatchErr("response does not match the initial INVITE"))
 	}
 	est.routes, err = recRouteSet(res.Headers, true)
 	if err != nil {
@@ -220,31 +336,35 @@ func validRes(res *sip.Response) (establishing, error) {
 	if res == nil {
 		return est, newInvalidMsgErr("nil response")
 	}
+
 	switch {
 	case !res.Status.IsValid():
 		return est, newInvalidMsgErr("invalid status %v", res.Status)
 	case res.Status.Equal(sip.ResponseStatusTrying):
-		return est, errors.PrefixWrap(ErrNotEstablishing, "status %v", res.Status)
+		return est, errors.Wrap(newNotEstablishingErr("status %v", res.Status))
 	case res.Status.IsProvisional():
 		if !toTagged(res.Headers) {
-			return est, errors.PrefixWrap(ErrNotEstablishing, "untagged provisional response")
+			return est, errors.Wrap(newNotEstablishingErr("untagged provisional response"))
 		}
 	case !res.Status.IsSuccessful():
-		return est, errors.PrefixWrap(ErrNotEstablishing, "status %v", res.Status)
+		return est, errors.Wrap(newNotEstablishingErr("status %v", res.Status))
 	}
 
 	callID, err := singleCallID(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
+
 	from, err := singleFrom(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
+
 	to, err := singleTo(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
+
 	fromTag, present, err := tagParam(from.Params)
 	if err != nil {
 		return est, errors.Wrap(err)
@@ -252,6 +372,7 @@ func validRes(res *sip.Response) (establishing, error) {
 	if !present {
 		return est, newInvalidMsgErr("missing From tag")
 	}
+
 	toTag, present, err := tagParam(to.Params)
 	if err != nil {
 		return est, errors.Wrap(err)
@@ -259,17 +380,21 @@ func validRes(res *sip.Response) (establishing, error) {
 	if !present {
 		return est, newInvalidMsgErr("missing To tag")
 	}
+
 	cseq, err := singleCSeq(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
+
 	if via, ok := res.Headers.FirstVia(); !ok || via == nil {
 		return est, newInvalidMsgErr("missing usable Via hop")
 	}
+
 	key, err := sip.MakeClientTransactionKey(res)
 	if err != nil {
 		return est, newInvalidMsgErr(err)
 	}
+
 	target, err := singleContact(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
@@ -321,6 +446,7 @@ func singleCallID(hdrs sip.Headers) (string, error) {
 	if len(hs) != 1 {
 		return "", newInvalidMsgErr("Call-ID header count %d, want 1", len(hs))
 	}
+
 	var callID string
 	switch cid := hs[0].(type) {
 	case header.CallID:
@@ -335,6 +461,7 @@ func singleCallID(hdrs sip.Headers) (string, error) {
 	if callID == "" {
 		return "", newInvalidMsgErr("empty Call-ID")
 	}
+
 	if strings.IndexFunc(callID, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) >= 0 {
@@ -350,6 +477,7 @@ func singleCSeq(hdrs sip.Headers) (*header.CSeq, error) {
 	if len(hs) != 1 {
 		return nil, newInvalidMsgErr("CSeq header count %d, want 1", len(hs))
 	}
+
 	cseq, ok := hs[0].(*header.CSeq)
 	if !ok || cseq == nil {
 		return nil, newInvalidMsgErr("invalid CSeq header type %T", hs[0])
@@ -373,6 +501,7 @@ func tagParam(params header.Values) (string, bool, error) {
 	if len(vals) != 1 {
 		return "", true, newInvalidMsgErr("tag parameter count %d, want 1", len(vals))
 	}
+
 	tag := vals[0]
 	if tag == "" {
 		return "", true, newInvalidMsgErr("empty tag parameter")
@@ -414,6 +543,7 @@ func singleContact(hdrs sip.Headers) (*sip.URI, error) {
 		if len(addrs) == 0 {
 			return nil, newInvalidMsgErr("empty or wildcard Contact header")
 		}
+
 		for i := range addrs {
 			u, ok := addrs[i].URI.(*sip.URI)
 			if !ok || u == nil || !u.IsValid() {
@@ -428,6 +558,7 @@ func singleContact(hdrs sip.Headers) (*sip.URI, error) {
 	if target == nil {
 		return nil, newInvalidMsgErr("missing Contact header")
 	}
+
 	cloned, _ := target.Clone().(*sip.URI)
 	return cloned, nil
 }

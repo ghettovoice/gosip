@@ -36,8 +36,20 @@
 // followed, cleaned to request URIs, and a secured operation never follows
 // a downgrade from SIPS to plain SIP.
 //
-// This slice covers the operation skeleton only: MESSAGE and OPTIONS
-// operations, inbound handler dispatch, authentication retry, and redirect
-// following. INVITE, dialogs, sessions, and registration are explicit
-// non-goals here and arrive in later slices of the upstream design.
+// Every constructed user agent also owns a private [sip/dialog.Manager]:
+// inbound requests on each mounted element are offered to registered
+// dialog branches before the agent's own claims, and the agent advertises
+// INVITE with an [Options.OnInvite] handler and BYE for its managed
+// dialogs. [UserAgent.Invite] starts an outgoing INVITE operation whose
+// keep-all fork policy publishes a [Session] for every usable confirmed
+// branch once that branch's ACK left the endpoint; an inbound INVITE
+// claimed through the [Options.OnInvite] handler answers through its
+// [IncomingInvite] responder, whose accept path publishes the confirmed
+// session the same way. A [Session] binds one established session to a
+// confirmed branch: it exposes the bound dialog, a sticky Done signal, a
+// concurrency-safe shared-BYE Terminate, and once-only termination
+// subscriptions. Offer and answer content stays application-owned: the
+// exchange negotiates through the configured [OfferAnswerNegotiator]
+// over opaque [Body] values and never interprets them. Registration is
+// an explicit non-goal.
 package useragent

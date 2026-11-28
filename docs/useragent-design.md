@@ -1,22 +1,25 @@
 # UserAgent Design
 
 - Date: 2026-11-17
-- Status: proposed, awaiting approval
+- Status: phases 1 and 2 implemented; phase 3 planned in
+  [add-useragent-invite-sessions](../openspec/changes/add-useragent-invite-sessions/proposal.md)
 - Scope: new packages `sip/dialog` and `sip/useragent`, and their integration
   with `sip.Element`
 - Source discussion: [future-architecture.md](future-architecture.md)
   sections 3, 7, and 8; this document turns the recorded direction into a
   concrete design. It does not finalize anything else recorded there.
 
-All type, function, and field names in this document are illustrative; the
-builder chooses final names within the repo naming rules.
+The active OpenSpec change and its plans are authoritative for phase 3.
+Names outside those contracts remain illustrative.
 
 ## 1. Intent and why
 
-gosip today stops at protocol mechanics: messages, transports, transactions,
-and the `Element` composition root. Applications can build a proxy or a
-redirect server, but there is no endpoint role. The endpoint stack closes that
-gap: the UserAgent (UA) combines outgoing client operations (UAC) with incoming
+Before the endpoint work, gosip provided protocol mechanics: messages,
+transports, transactions, and the `Element` composition root. Applications
+could build a proxy or a redirect server, but there was no endpoint role.
+Phase 1 added MESSAGE/OPTIONS; phase 2 added the passive dialog core.
+Phase 3 adds managed INVITE and session lifecycle. The endpoint stack closes
+that gap: the UserAgent (UA) combines outgoing client operations (UAC) with incoming
 server handling (UAS), a reusable dialog manager handles in-dialog dispatch,
 and the UA's session layer provides high-level session operations.
 
@@ -43,8 +46,8 @@ about seams more than about feature count.
 5. Session as the primary public abstraction, fully implemented and managed
    by the UA, with offer/answer generation behind an SPI and media entirely
    outside.
-6. Replaceable policies: authentication, redirect following, disposition of
-   extra forked dialogs; hooks for application handling of in-dialog methods.
+6. Replaceable authentication and redirect policies, application ownership
+   of published forks, and event subscriptions for dialog lifecycle.
 7. Architectural readiness for the extension list (100rel, Replaces, tdialog,
    timer, outbound, GRUU, RFC 3840) without implementing any of them now.
 
@@ -71,8 +74,9 @@ about seams more than about feature count.
   operation-over-transactions stays internal to the UA (future-architecture
   section 3).
 - Policy defaults that cannot be replaced or disabled.
-- Privileged access: `sip/useragent` and `sip/dialog` are written against the
-  same public surface an external consumer gets.
+- Remounting or privileged access to Element internals: the UA and dialog
+  manager use Element's public transaction/transport APIs. Dialog and UA may
+  coordinate through the narrow `sip/internal/dialogcore` hooks.
 - Any automatic commitment to a media engine.
 
 ## 5. Constraints
@@ -81,10 +85,12 @@ about seams more than about feature count.
   registration; the component borrows the element and never starts, shuts
   down, or closes it; one instance may serve several elements with
   unambiguous per-request element binding (future-architecture section 1).
-- Transactions: existing FSMs absorb retransmissions and handle CANCEL and
-  non-2xx ACK internally; ACK for 2xx responses to INVITE is end-to-end and
-  becomes dialog-layer responsibility; `Element.Close` already sends
-  best-effort CANCELs for proceeding INVITE client transactions.
+- Transactions absorb retransmissions and consume non-2xx ACKs. The UA
+  matches inbound CANCEL to its initial INVITE; the UAS dialog records
+  end-to-end 2xx ACK. The Element send path handles eligible outbound
+  CANCEL. Even with a shared UA, CANCEL must reach the Element owning the
+  INVITE transaction. Existing transaction matching and retransmission
+  handling stay per Element.
 - Send path: `Element.SendRequestStateful` provides RFC 3263 candidate
   resolution, failover, and transaction confirmation; operations build on it.
 - Authentication: `sip.ClientAuthenticator` supplies credentials only; the
@@ -159,7 +165,7 @@ INVITE from day one (op handles, creation-time event callbacks,
 ### 7.1 Package layout
 
 ```text
-sip/dialog       Passive Dialog core and optional Manager component.
+sip/dialog       Dialog FSM and Manager; usable standalone or owned by a UA.
 sip/useragent    UserAgent component: operations, endpoint policy, sessions.
 ```
 
@@ -168,11 +174,10 @@ Import direction is strictly downward: core `sip` never imports `dialog`;
 and Replaces target `dialog`; outbound targets transport plus the UA
 registration hooks).
 
-`Dialog` itself is never registered with `UseComponent`. In phase 3 the
-optional `dialog.Manager` is a separate component implementing
-`sip.InboundRequestInterceptor`. The UA uses the same public manager API
-as a standalone consumer. `SessionManager` starts as an internal UA
-consumer, not as another `Element` interceptor.
+`Dialog` itself is never registered with `UseComponent`. In phase 3 a UA
+creates and owns its `dialog.Manager` and its internal session coordination.
+The manager owns registered dialogs; a separate manager can also be used as
+an `Element` component without a UA. Neither owns the Element it uses.
 
 ### 7.2 `sip/dialog`: scope
 
@@ -195,40 +200,63 @@ The passive phase 2 dialog core implements RFC 3261 section 12:
 What `dialog` deliberately does not do: forking policy, authentication,
 redirect handling, offer/answer, registration. Those are UA concerns.
 
-#### Phase 3: Dialog manager
+#### Phase 3: Dialog FSM and manager
 
-- Register each early or confirmed branch and its handler explicitly. The
-  manager owns lookup and removal, keyed by receiving `Element` and
-  role-relative `dialog.ID` (Call-ID and tags). It can conclude and remove
-  a branch without sending BYE; the caller decides when to end it.
-- The existing transaction layer gets the request first. The manager
-  claims a request only if it finds an owned dialog, checks ordinary
-  request CSeq through `Dialog.ValidateRequest`, and hands the matched
-  dialog and request to the branch handler. A stale CSeq on an owned
-  dialog gets the RFC 3261 500 response; retransmission deduplication
-  stays with the transaction layer.
-- ACK for an INVITE 2xx uses `Dialog.MatchACK` and notifies the owner of
-  the UAS INVITE exchange without creating a transaction, advancing CSeq,
-  or sending a response. CANCEL and non-2xx ACK stay with the transaction
-  path. The manager does not intercept INVITE responses.
-- Requests without a matching dialog pass to the next component unchanged,
-  including requests with a To tag. A proxy on the same Element may own
-  them. Return 481 only when the endpoint has established ownership, never
-  solely because lookup missed. Branch handlers run outside registry locks.
+- The manager registers dialogs by role-relative `dialog.ID`. One UA's
+  registry is shared by all Elements it is mounted on; a standalone
+  manager also shares its registry across its attachments. Separate
+  managers have separate registries.
+- After transaction lookup, an owned request reaches `Dialog.RecvRequest`
+  using a server transaction on the receiving Element, or no transaction
+  for a matching 2xx ACK. Responses use that same server transaction.
+  CANCEL, mismatched ACK, and lookup misses fall through unchanged.
+- Dialogs are constructed with their required outbound Element:
+  `dialog.NewUAC(elm, invite, res)` and `dialog.NewUAS(elm, invite, res)`;
+  `NewRequest` and `NewACK` remain passive builders. `RegisterDialog(d)`
+  admits the already bound object — it never supplies or changes the
+  Element, and ingress on a different Element never rebinds it.
+  `UnregisterDialog(d)` detaches the exact live object without ending the
+  dialog or sending SIP; it cannot take a route already claimed for
+  closing, and re-registering preserves the Element. `LookupDialog(id)`
+  finds a dialog by ID in that manager. `Dialog.Request` uses that
+  binding.
+- The dialog validates CSeq and handles protocol actions. It sends 200 for
+  BYE and terminates, 500 for lower CSeq, 405 with Allow for known unsupported
+  methods, and 501 for unknown methods.
+- `Dialog.Terminate(ctx, cause)` is the single public termination action.
+  It attempts one bounded BYE on a registered confirmed dialog and
+  otherwise ends locally. It never sends CANCEL or decides an initial
+  INVITE response. The optional cause is recorded separately from the
+  outcome error. Cancellation after admission stops only the caller's
+  wait; forced shutdown uses a private local transition.
+- Bind observers on `Dialog` for confirmation, first matching ACK, and
+  termination. Observers see committed outcomes and do not answer requests
+  or block protocol work. A late `BindTerminatedHandler` observer receives
+  the committed terminal result once. Provisional progress belongs to the
+  INVITE exchange; refresh events arrive with session updates in phase 4.
+- The manager automatically retires terminated dialogs without waiting for
+  application observers. On shutdown it requests graceful BYE for confirmed
+  dialogs and ends any remaining dialogs locally; initial INVITE policy
+  stays with its owner. UAS local BYE waits for matching ACK or observed
+  normal Timer L expiry of the initial INVITE server transaction; there is
+  no separate idle watchdog. A UA-managed UAC dialog awaiting its initial
+  ACK admits no ordinary send or BYE until ACK.
 
 ### 7.3 `sip/useragent`: component shape
 
-UserAgent construction and attachment (the manager is registered separately):
+UserAgent construction and attachment (only the UA is registered):
 
 ```go
 ua, err := useragent.New(useragent.Options{
     AOR:            aor,   // required, the local identity
-    Contact:        contact, // optional; derived when unset
+    Contact:        contact, // optional; INVITE falls back to AOR
     Authenticator:  auth,    // optional, sip.ClientAuthenticator
     RedirectPolicy: policy,  // optional, bounded 3xx follower
     Negotiator:     neg,     // optional, default offer/answer SPI
     OnInvite:       func(ctx context.Context, inv *useragent.IncomingInvite) {},
-    OnMessage:      func(ctx context.Context, msg *useragent.IncomingMessage) {},
+    OnMessage:      func(ctx context.Context, msg *useragent.IncomingMessage) error {
+        return msg.Respond(ctx, sip.ResponseStatusOK)
+    },
 })
 elm.UseComponent(ua)
 ```
@@ -240,23 +268,27 @@ elm.UseComponent(ua)
   belong to it; responses to operation transactions arrive through the client
   transactions' response handlers), `Capabilities()` (advertising handled
   methods), `Shutdown(ctx)`, and `io.Closer`.
-- In phase 3, explicitly register the shared `dialog.Manager` before the
-  UA on each Element. The UA registers branches with that manager and
-  receives requests for them through branch handlers. Its own interceptor
-  claims initial and standalone requests it is configured to serve and
-  passes other traffic to the next interceptor. It does not duplicate the
-  manager's dialog lookup. Standalone consumers can register the manager
-  without registering a UA.
-- `Shutdown(ctx)` cancels in-flight operations, drains UA-owned sessions
-  with best-effort BYE, and stops the registration manager if active.
-  Keep dialog dispatch available during that drain; `Element.Shutdown`
-  runs hooks in registration order, so the dialog manager must not clear
-  the registry in an earlier shutdown hook. Unregister remaining entries
-  during final cleanup without sending BYE.
+- The UA delegates to its private manager after transaction dispatch and
+  before its own claim rules. There is no second component attachment.
+  Without `OnInvite`, it does not claim initial INVITE; MESSAGE/OPTIONS
+  behavior on dialog misses stays unchanged. Standalone dialog consumers
+  can mount a separate manager directly. `BindDialogHandler` runs once
+  per public branch before its route or events become visible, not again
+  on early-to-confirmed promotion.
+- `Shutdown(ctx)` stops new work, drains INVITE exchanges and closes
+  confirmed dialogs through the manager while their routes still work.
+  Late 2xx cleanup remains with the INVITE owner. At the deadline or on
+  `Close()`, end remaining dialogs locally without starting another BYE.
+  Neither path closes an Element or a separate standalone manager.
+- Phase 3 does not take a manager in `Options`. If replacement becomes
+  useful, prefer a factory creating one fresh implementation per owner,
+  behind a small host-defined SPI; do not borrow a shared live manager
+  implicitly. See [framework integration contracts](future-architecture.md#7-framework-and-public-integration-contracts).
 
 ### 7.4 Operations (UAC)
 
 ```go
+ctx = sip.ContextWithElement(ctx, elm)
 op, err := ua.Message(ctx, target, useragent.MessageOperationOptions{
     Body:        []byte("hello"),
     ContentType: "text/plain",
@@ -268,8 +300,10 @@ res, err := op.Wait(ctx) // final response envelope, or error
   callbacks are set in those options, so there is no subscribe-after-start
   race. `Wait(ctx)` resolves with the final outcome; `Cancel(ctx)` maps to
   CANCEL where the method allows it.
-- Context cancellation aborts the operation: outstanding client transactions
-  are canceled, partial state is cleaned up.
+- Canceling the operation context ends application waiting. Its INVITE owner
+  still completes bounded CANCEL and late-2xx cleanup; non-INVITE
+  cancellation never sends CANCEL. Canceling only a Wait/First context does
+  not cancel the operation.
 - One logical operation may chain several transactions: the initial request,
   an authentication retry after 401/407 (fresh branch, incremented CSeq, new
   credentials from the authenticator), and redirect hops within the
@@ -282,20 +316,39 @@ INVITE additionally exposes forking:
 
 ```go
 op, err := ua.Invite(ctx, target, useragent.InviteOptions{
+    Offer: offer,                               // useragent.Body for early-media calls
     Negotiator: myNeg,                          // optional; falls back to UA default
-    OnDialog:   func(ev useragent.DialogEvent) {},   // early dialogs, provisionals
-    OnSession:  func(ev useragent.SessionEvent) {},  // every confirmed session
+    OnProgress: func(ctx context.Context, res *sip.ResponseEnvelope) {},
+    OnEarlyMedia: func(ctx context.Context, d *dialog.Dialog, answer useragent.Body) {},
+    OnSession: func(ctx context.Context, s *useragent.Session) {},
 })
 sess, err := op.First(ctx) // first confirmed session, ACK already sent
-err = op.Wait(ctx)         // operation complete: every fork resolved
+res, err := op.Wait(ctx)   // response observation ended; sessions may stay open
 ```
 
-- One INVITE operation tracks N early dialogs and, legally, up to N
-  confirmed sessions (each 2xx creates a separate dialog).
-- Disposition of extra forks (my call, a policy option): once `First`
-  confirms, the op CANCELs remaining early dialogs and sends BYE for late
-  confirmations; a "keep all" option disables this for applications that
-  want every confirmed session.
+- One INVITE operation may observe zero or more early dialogs and publish
+  zero or more sessions. An early dialog has no Session. A usable 2xx
+  confirms the same Dialog if it already exists, or creates a confirmed
+  Dialog directly; a repeated 2xx for that fork does not create another
+  dialog. Only after sending ACK does the operation publish its Session.
+- An offered INVITE may exchange media before confirmation. `OnEarlyMedia`
+  exposes the first eligible tagged 183 answer preview and the same
+  `Dialog` per branch. Attach application resources to that branch and
+  observe its sticky `Done`. A conversation can end through `Cancel` on
+  the original INVITE and never create a Session, or continue on the same
+  Dialog once 2xx and ACK complete. Do not restart media on repeated
+  responses, and do not inherit another fork's resources. Delivery is
+  asynchronous: the preview can be queued while the branch is early and
+  handled later. Check `Dialog.Done` before starting media. For this slice
+  use bodyless `Ringing` followed by `Progress` for the preview; an earlier
+  provisional carrying a different session description is outside the
+  tagged-183-only contract.
+- Keep every usable confirmed fork; `First` only observes the first session
+  and does not cancel branches. The application can inspect `Sessions()` and
+  close any leg independently. Cancelling the operation does not close
+  published sessions: a newly confirmed late branch is ACKed then closed
+  with BYE without being published. No CANCEL is sent for an accepted
+  transaction.
 - The UA retains each prepared 2xx ACK for the lifetime of the INVITE
   response observer, keyed by INVITE attempt and `dialog.ID`. Retransmitted
   2xx responses replay it even after the manager has removed the dialog.
@@ -303,32 +356,34 @@ err = op.Wait(ctx)         // operation complete: every fork resolved
 ### 7.5 Incoming handling (UAS)
 
 ```go
-// ua.OnInvite(...) or Options.OnInvite, receiving *useragent.IncomingInvite:
-inv.Ringing(ctx, opts...)               // 180, optionally with a body
-inv.OnCancel(func() {})                 // caller sent CANCEL
-sess, err := inv.Accept(ctx, opts...)   // 2xx; body via SPI or options
-inv.Decline(ctx, useragent.DeclineBusy) // 486 and similar
+// Inside the handler passed as Options.OnInvite:
+inv.Ringing(ctx)                                    // 180
+inv.Progress(ctx, useragent.ProgressOptions{Body: answer}) // 183 before Accept
+inv.OnCancel(func() {})                             // caller sent CANCEL
+sess, err := inv.Accept(ctx, opts...)               // 2xx; body via SPI or options
+inv.Decline(ctx, sip.ResponseStatusBusyHere)        // alternative: 486 and similar
 ```
 
-- `Accept` creates or confirms the branch and associates it with a
-  session. Make the branch routable before the establishing response can
-  be observed by the peer. The UA's UAS INVITE exchange owns 2xx
-  retransmissions and stops them when the manager reports a matched ACK.
-- CANCEL after `Accept` produces the transaction-level 481 from the
-  transaction layer (RFC 3261 section 13.3.1.4). The symmetric caller-side
-  race (a late 2xx racing our CANCEL) is covered by the extra-fork
-  disposition in 7.4.
+- `Accept` stages the branch and session before sending 2xx. Confirmation
+  is observable after a successful send, not after ACK. The INVITE exchange
+  retransmits 2xx until the dialog records matching ACK or the window ends.
+  An immediate ACK followed by BYE can close the session before `Accept`
+  returns; `Session.Done()` still exposes that closure.
+- `Progress` with a body requires an offer in INVITE. `Accept` reuses the
+  answer from the first successful preview send on this branch, not a
+  second negotiation.
+- A CANCEL matching a live INVITE transaction receives 200 independently.
+  If it wins before the final response, INVITE receives 487. After a final
+  response it does not change the INVITE result or close a session.
 - OnMessage and OnOptions handlers receive the request plus a responder
   that can send any status. OPTIONS is auto-answered from advertised
-  capabilities unless OnOptions is set (my call).
-- The UA's internal SessionManager receives matched requests from the
-  dialog manager and dispatches by session:
-  - BYE terminates the session and raises OnClosed.
-  - re-INVITE and UPDATE run through the offer/answer SPI and raise
-    OnUpdated (phase 4).
-  - other methods reach a per-session hook; the default response follows
-    RFC 3261 section 8.2.1: 501 for methods unknown to the stack, 405 for
-    recognized methods with no handler (builder settles the exact table).
+  capabilities unless `OnOptions` overrides it or `DisableOptionsAutoAnswer`
+  is enabled; handlers take the existing `RequestHandler` signature and a
+  retained responder.
+- The session observes dialog termination to commit its own result; it
+  does not implement inbound BYE. Custom outbound requests use the dialog's
+  routing and CSeq. Event subscriptions do not override inbound responses.
+  Re-INVITE and UPDATE are deferred to phase 4.
 
 ### 7.6 Sessions and the offer/answer SPI
 
@@ -343,36 +398,44 @@ type OfferAnswerNegotiator interface {
     // MakeOffer is called when the session must attach an offer
     // (INVITE, re-INVITE, UPDATE).
     MakeOffer(ctx context.Context) (Body, error)
-    // MakeAnswer is called when a remote offer arrives and a response or
-    // update must carry the answer.
-    MakeAnswer(ctx context.Context, offer Body) (Body, error)
-    // OnAnswer validates a remote answer to our offer.
-    OnAnswer(ctx context.Context, answer Body) error
+    // MakeAnswer supplies the answer to a remote offer on this branch.
+    MakeAnswer(ctx context.Context, id dialog.ID, offer Body) (Body, error)
+    // OnAnswer validates a remote answer on this branch.
+    OnAnswer(ctx context.Context, id dialog.ID, answer Body) error
 }
 ```
 
-- `SessionManager` owns the association between the dialog branch and its
-  session, including closure and application callbacks. It does not
-  perform SIP dialog lookup or intercept Element traffic directly.
+- Each Session wraps the same Dialog throughout its lifetime, starting
+  from a confirmed branch.
+  An INVITE can create zero or many early dialogs and zero or many
+  independent sessions; a dialog can exist without a session.
+  `SessionManager` owns active associations and retires closed sessions;
+  it does not look up SIP requests or replace Dialog routing.
 - The session layer knows when the protocol requires an offer or answer;
   the provider decides the content. Bodies stay opaque to gosip.
 - A pass-through negotiator ships as the default: it carries application
   bodies unchanged and requires the app to supply offer/answer content per
-  operation (my call).
-- Glare (simultaneous re-INVITE) is protocol correctness, not policy: the
-  session layer implements RFC 3261 section 14.1 behavior (491 handling
-  with backoff).
-- Session public surface: `Close` (BYE, waits for the final with a timeout),
-  `Request` (in-dialog custom method), `Local`/`Remote` views, `OnClosed`/
-  `OnUpdated` events. The `Dialog` stays reachable underneath for advanced
-  use.
+  operation.
+- In phase 3, `Session.Terminate(ctx, cause)` forwards the cause to
+  `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.Request`
+  delegates to `Dialog.Request`. Inspect party identities and dialog
+  state through `Session.Dialog().View()`. `Done()` stays closed after
+  termination. After completion, `Terminate` returns the committed
+  result. To observe it, use
+  `Session.BindTerminatedHandler(func(error)) (unbind func())`; each
+  subscription receives the result once, even if the session already
+  ended before `Accept` returned. Ordinary closure reports nil. `Done` is
+  closed before callback delivery. A canceled waiter returns its context
+  error without changing that result. There is no public result getter.
+- Phase 4 adds session updates, `OnUpdated`, and glare handling for
+  simultaneous re-INVITEs (RFC 3261 section 14.1).
 
 ### 7.7 Registration manager
 
 - `ua.Register(ctx, opts)` is a one-shot REGISTER operation (op handle,
   auth and redirect policies included).
 - `useragent.RegistrationManager` optionally drives it: refreshes at a
-  configurable fraction of the expiry (default half, my call), retries with
+  configurable fraction of the expiry (default half), retries with
   backoff, optional deregistration on shutdown.
 - No Service-Route consumption, instance-id, or reg-id in these phases;
   those arrive with the Path and outbound extensions.
@@ -384,6 +447,10 @@ Where each planned extension plugs in:
 - 100rel (RFC 3262): reliable provisional state lives with the INVITE
   operation and early dialogs in `sip/dialog`; PRACK runs as in-dialog
   transactions; offers in reliable 1xx surface at the negotiator SPI.
+  Phase 3 boundary: 100rel/PRACK is the dedicated next early-media
+  follow-up for reliable provisional offer/answer and offerless calls;
+  phase 3 supports only previews for offered INVITEs, not advertised
+  100rel. RTP/SDP stay with the app.
 - Replaces (RFC 3891): dialog matching by header in `sip/dialog`; early
   versus confirmed rules; an authorization hook; teardown coordination on
   the accepting side.
@@ -413,7 +480,36 @@ Where each planned extension plugs in:
   over loopback using the existing `siptest` utilities.
 - Table-driven cases; race scenarios (forking, CANCEL versus 2xx, glare,
   late 2xx) with deterministic timing injection.
-- Dialog snapshot/restore is a later concern, not part of these phases.
+
+### 7.11 Dialog and session recovery (follow-up)
+
+Plan a separate OpenSpec change after phase 3. Start with confirmed
+sessions whose initial INVITE exchange is complete, with no in-flight BYE
+or other unfinished dialog exchange. Do not include early dialogs or
+resumption of INVITE operations in the first slice.
+
+- The dialog snapshot owns the SIP state: role, Call-ID and tags, party
+  identities, route set, remote target, both CSeq counters, and
+  confirmation and acknowledgment state. A restored dialog must preserve
+  inbound matching and use the next valid local CSeq for a new request.
+- Session recovery binds to the restored dialog rather than duplicating
+  its protocol state. The application supplies live bindings again
+  (callbacks, negotiator, and any media resources); they are not serialized.
+- The manager validates the snapshot and bindings before exposing the
+  restored entry in its ID registry. The application supplies the
+  outbound Element when reconstructing the Dialog, before registering it
+  by ID; no Element is part of the snapshot. Restore must not
+  send a new INVITE or replay session creation or confirmation events.
+  The application owns storage and coordinates the handoff so the old
+  and restored instances cannot both act on the same dialog.
+- The first end-to-end test should establish and checkpoint a session,
+  restore it on a replacement Element, and verify inbound BYE and, in a
+  separate case, outbound BYE with the correct CSeq.
+
+Recovering an in-flight initial INVITE requires a separate design for
+correlating transaction snapshots, preserving retransmission deadlines,
+and restoring prepared ACKs for forked 2xx responses. See the
+[recovery contract](future-architecture.md#snapshot-and-restore-contracts).
 
 ## 8. Phases
 
@@ -426,12 +522,17 @@ Where each planned extension plugs in:
    requests, 2xx ACK. Exit: dialog tests against the transaction layer;
    the extension hook surface pressure-checked against 100rel and
    Replaces on paper.
-3. **INVITE vertical and component composition.** Add the optional
-   `dialog.Manager` for inbound dialog dispatch and registry lifecycle.
-   Compose it with InviteOp (OnDialog/OnSession/First/Wait/Cancel), OnInvite
-   (Ringing/Accept/Decline/OnCancel), and the UA's internal SessionManager.
+3. **INVITE vertical and component composition.** Add the UA-owned,
+   standalone-capable `dialog.Manager` for inbound dialog dispatch and
+   registry lifecycle.
+   Drive dialog events from the FSM, add BindDialogHandler, and compose it
+   with `InviteOperation` (`OnSession`/`OnEarlyMedia`/`First`/`Wait`/`Cancel`),
+   `OnInvite` (`Ringing`/`Progress`/`Accept`/`Decline`/`OnCancel`), and the
+   UA's internal SessionManager.
    Include BYE in both directions, the SPI and pass-through negotiator,
-   fork disposition, UAS 2xx retransmissions and late-2xx ACK replay.
+   keep-all fork publication, UAS 2xx retransmissions and late-2xx ACK
+   replay, and tagged 183 early media with CANCEL-only and same-branch
+   confirmation coverage.
    Exit: standalone dialog dispatch without a UA, fallthrough on a lookup
    miss, and a two-element UA call flow with ACK/BYE, fork, decline,
    CANCEL and late-2xx coverage.
@@ -451,23 +552,21 @@ repo's plan-first workflow with its own task breakdown.
 - Dialog FSM granularity and any timers beyond the transaction timers.
 - The dialog-level host contract surface (views, events, actions) validated
   against 100rel, Replaces, and tdialog needs.
-- Forking details: per-fork provisional correlation, CANCEL scope on First,
-  late-2xx bookkeeping.
-- The 405 versus 501 response table for in-dialog methods.
+- Detailed per-fork provisional correlation and late-2xx bookkeeping.
+- Additional method support and extension-specific policies beyond phase 3.
 - Error sentinels and classes per phase.
 - The concurrency contract per public interface: state scope, ownership,
   callback reentrancy, deadlines, and cleanup, following the
   future-architecture section 7 minimums.
 - The test plan per phase, including deterministic timing for race cases.
-- Whether `Session.Close` waits for the BYE final (leaning yes, with a
-  timeout; settle while building).
+- Later session updates and extension-specific timeout policy.
 
 ## 10. Calls made without the user, review these
 
 1. `OfferAnswerNegotiator` operates on opaque bytes plus content type; a
    pass-through negotiator is the default.
-2. Extra-fork disposition after `First`: CANCEL remaining early dialogs,
-   BYE late confirmations; a "keep all" option disables it.
+2. Fan-out is keep-all: the application owns each published fork; First
+   does not choose a winning leg.
 3. OPTIONS is auto-answered from advertised capabilities unless an
    OnOptions handler is set.
 4. Registration refresh defaults to half the expiry.

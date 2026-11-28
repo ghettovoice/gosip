@@ -50,9 +50,9 @@ func authInbound(tb testing.TB, tp *stubTransp) sip.RequestReceiver {
 	)
 }
 
-// drainAuthChallenge drains one upstream response and asserts it is a proxy
+// drainAuthChal drains one upstream response and asserts it is a proxy
 // challenge without forwarding or user-agent headers.
-func drainAuthChallenge(tb testing.TB, tp *stubTransp) *sip.ResponseEnvelope {
+func drainAuthChal(tb testing.TB, tp *stubTransp) *sip.ResponseEnvelope {
 	tb.Helper()
 
 	ress := drainRess(tp)
@@ -72,7 +72,7 @@ func drainAuthChallenge(tb testing.TB, tp *stubTransp) *sip.ResponseEnvelope {
 	return res
 }
 
-func digestProxyChallenge(tb testing.TB, res *sip.ResponseEnvelope) *header.DigestChallenge {
+func digestProxyChal(tb testing.TB, res *sip.ResponseEnvelope) *header.DigestChallenge {
 	tb.Helper()
 
 	for _, h := range res.Message().Headers.Get("Proxy-Authenticate") {
@@ -86,7 +86,7 @@ func digestProxyChallenge(tb testing.TB, res *sip.ResponseEnvelope) *header.Dige
 	return nil
 }
 
-func bearerProxyChallenge(tb testing.TB, res *sip.ResponseEnvelope) *header.BearerChallenge {
+func bearerProxyChal(tb testing.TB, res *sip.ResponseEnvelope) *header.BearerChallenge {
 	tb.Helper()
 
 	for _, h := range res.Message().Headers.Get("Proxy-Authenticate") {
@@ -100,12 +100,10 @@ func bearerProxyChallenge(tb testing.TB, res *sip.ResponseEnvelope) *header.Bear
 	return nil
 }
 
-func appendBearerCredentials(tb testing.TB, req *sip.RequestEnvelope, token string) {
+func appendBearerCreds(tb testing.TB, req *sip.RequestEnvelope, token string) {
 	tb.Helper()
 	req.WithMessage(func(msg *sip.Request) {
-		msg.Headers.Append(&header.ProxyAuthorization{
-			AuthCredentials: &header.BearerCredentials{Token: token},
-		})
+		msg.Headers.Append(&header.ProxyAuthorization{AuthCredentials: &header.BearerCredentials{Token: token}})
 	})
 }
 
@@ -118,13 +116,13 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 
 	t.Run("digest", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
 			var lookups atomic.Int32
 			srv, err := auth.NewDigestServer(auth.DigestServerOptions[authPrincipal]{
-				ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
+				Realm: "alice.voip.com",
+				Proxy: true,
 				LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, authPrincipal, error) {
 					lookups.Add(1)
 					ha1, err := auth.DigestHA1(username, realm, "auth-password", algorithm)
@@ -148,8 +146,8 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
-			res407 := drainAuthChallenge(t, tp)
-			ch := digestProxyChallenge(t, res407)
+			res407 := drainAuthChal(t, tp)
+			ch := digestProxyChal(t, res407)
 			if ch.Realm != "alice.voip.com" || ch.Nonce == "" || ch.Algorithm == "" {
 				t.Fatalf("challenge = %+v, want realm, issued nonce, and algorithm", ch)
 			}
@@ -176,7 +174,7 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
-			digestProxyChallenge(t, drainAuthChallenge(t, tp))
+			digestProxyChal(t, drainAuthChal(t, tp))
 			if got := lookups.Load(); got != 1 {
 				t.Fatalf("credential lookups = %d, want 1", got)
 			}
@@ -185,7 +183,6 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 
 	t.Run("bearer", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -195,8 +192,9 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			}
 			var validations atomic.Int32
 			srv, err := auth.NewBearerServer(auth.BearerServerOptions[authPrincipal]{
-				ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
-				AuthzServer:   as,
+				Realm:       "alice.voip.com",
+				Proxy:       true,
+				AuthzServer: as,
 				ValidateToken: func(_ context.Context, _ *sip.Request, token string) (authPrincipal, error) {
 					validations.Add(1)
 					if token == "valid-token" {
@@ -220,7 +218,7 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
-			ch := bearerProxyChallenge(t, drainAuthChallenge(t, tp))
+			ch := bearerProxyChal(t, drainAuthChal(t, tp))
 			if ch.Realm != "alice.voip.com" || ch.Error != "" {
 				t.Fatalf("challenge = %+v, want realm and no error parameter", ch)
 			}
@@ -231,12 +229,12 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			// A syntactically valid but unacceptable token is challenged with
 			// error="invalid_token" after one backend call.
 			retry := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-bearer-invalid", laddr, raddr)
-			appendBearerCredentials(t, retry, "invalid-token")
+			appendBearerCreds(t, retry, "invalid-token")
 			if err := authInbound(t, tp).RecvRequest(ctx, retry); err != nil {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
-			ch = bearerProxyChallenge(t, drainAuthChallenge(t, tp))
+			ch = bearerProxyChal(t, drainAuthChal(t, tp))
 			if ch.Error != "invalid_token" {
 				t.Fatalf("challenge error = %q, want %q", ch.Error, "invalid_token")
 			}
@@ -256,13 +254,13 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 
 	t.Run("digest", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			outage := errors.New("credential backend outage")
 
 			srv, err := auth.NewDigestServer(auth.DigestServerOptions[authPrincipal]{
-				ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
+				Realm: "alice.voip.com",
+				Proxy: true,
 				LookupHA1: func(context.Context, string, string, string) (string, authPrincipal, error) {
 					return "", authPrincipal{}, outage
 				},
@@ -282,7 +280,7 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
-			res407 := drainAuthChallenge(t, tp)
+			res407 := drainAuthChal(t, tp)
 
 			cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 				Realm: "alice.voip.com",
@@ -317,7 +315,6 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 
 	t.Run("bearer", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			outage := errors.New("token backend outage")
@@ -327,8 +324,9 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 				t.Fatalf("uri.Parse() error = %v, want nil", err)
 			}
 			srv, err := auth.NewBearerServer(auth.BearerServerOptions[authPrincipal]{
-				ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
-				AuthzServer:   as,
+				Realm:       "alice.voip.com",
+				Proxy:       true,
+				AuthzServer: as,
 				ValidateToken: func(context.Context, *sip.Request, string) (authPrincipal, error) {
 					return authPrincipal{}, outage
 				},
@@ -342,7 +340,7 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 			}), proxy.Options{ServedDomains: served})
 
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-bearer-outage", laddr, raddr)
-			appendBearerCredentials(t, req, "valid-token")
+			appendBearerCreds(t, req, "valid-token")
 			err = authInbound(t, tp).RecvRequest(ctx, req)
 			if !errors.Is(err, outage) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want backend outage", err)
@@ -367,7 +365,6 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 // server transaction rather than re-authenticated.
 func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		served := []string{"alice.voip.com"}
@@ -376,7 +373,8 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 
 		var lookups atomic.Int32
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[authPrincipal]{
-			ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
+			Realm: "alice.voip.com",
+			Proxy: true,
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, authPrincipal, error) {
 				lookups.Add(1)
 				ha1, err := auth.DigestHA1(username, realm, "auth-password", algorithm)
@@ -413,7 +411,7 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 			t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 		}
 		synctest.Wait()
-		res407 := drainAuthChallenge(t, tp)
+		res407 := drainAuthChal(t, tp)
 
 		// A real client signs the retry against the issued nonce.
 		cln, err := auth.NewDigestClient(auth.DigestClientOptions{
@@ -496,7 +494,11 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 		return nil
 	})
 
-	newBearerFixture := func(tb testing.TB, validations *atomic.Int32, validate func(context.Context, *sip.Request, string) (authPrincipal, error)) (*sip.Element, *proxy.Proxy, *stubTransp) {
+	newBearerFixture := func(
+		tb testing.TB,
+		validations *atomic.Int32,
+		validate func(context.Context, *sip.Request, string) (authPrincipal, error),
+	) (*sip.Element, *proxy.Proxy, *stubTransp) {
 		tb.Helper()
 
 		as, err := uri.Parse("https://as.example/token")
@@ -504,8 +506,9 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			tb.Fatalf("uri.Parse() error = %v, want nil", err)
 		}
 		srv, err := auth.NewBearerServer(auth.BearerServerOptions[authPrincipal]{
-			ServerOptions: auth.ServerOptions{Realm: "alice.voip.com", Proxy: true}, //nolint:modernize // embedded field must stay keyed alongside other fields
-			AuthzServer:   as,
+			Realm:       "alice.voip.com",
+			Proxy:       true,
+			AuthzServer: as,
 			ValidateToken: func(ctx context.Context, req *sip.Request, token string) (authPrincipal, error) {
 				validations.Add(1)
 				if validate != nil {
@@ -548,7 +551,6 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 
 	t.Run("matched cancel and acks are never authenticated", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -556,7 +558,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			elm, prx, tp := newBearerFixture(t, &validations, nil)
 
 			invite := newInInviteReq(t, "UDP", sip.MagicCookie+".auth-cancel", laddr, raddr)
-			appendBearerCredentials(t, invite, "valid-token")
+			appendBearerCreds(t, invite, "valid-token")
 			admitInviteAndSettle(t, prx, elm, tp, silentNext, invite, sip.ResponseStatusRinging)
 			drainReqs(tp)
 			if got := validations.Load(); got != 1 {
@@ -583,9 +585,10 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 
 			// An unmatched CANCEL follows the existing stateless method
 			// rules without authentication.
-			unmatched, err := sip.NewCancelRequestEnvelope(
-				newInInviteReq(t, "UDP", sip.MagicCookie+".auth-cancel-unmatched", laddr, raddr),
-			)
+			unmatched, err := sip.NewCancelRequestEnvelope(newInInviteReq(t,
+				"UDP", sip.MagicCookie+".auth-cancel-unmatched",
+				laddr, raddr,
+			))
 			if err != nil {
 				t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 			}
@@ -608,7 +611,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			// proxy or the hook sees it. It needs its own INVITE that
 			// completed with a final failure response.
 			rejected := newInInviteReq(t, "UDP", sip.MagicCookie+".auth-ack-nack", laddr, raddr)
-			appendBearerCredentials(t, rejected, "valid-token")
+			appendBearerCreds(t, rejected, "valid-token")
 			admitInviteAndSettle(t, prx, elm, tp, silentNext, rejected, sip.ResponseStatusNotFound)
 			if got := resStatuses(t, drainRess(tp), sip.RequestMethodInvite); !slices.Equal(got, []int{404}) {
 				t.Fatalf("rejected INVITE responses = %v, want [404]", got)
@@ -632,7 +635,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			// A 2xx ACK routes downstream without a transaction or another
 			// authorization pass.
 			established := newInInviteReq(t, "UDP", sip.MagicCookie+".auth-ack-2xx", laddr, raddr)
-			appendBearerCredentials(t, established, "valid-token")
+			appendBearerCreds(t, established, "valid-token")
 			admitInviteAndSettle(t, prx, elm, tp, silentNext, established, sip.ResponseStatusOK)
 			drainRess(tp)
 			drainReqs(tp)
@@ -659,7 +662,6 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 
 	t.Run("validator method error on an authenticated method propagates", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -672,7 +674,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			})
 
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-mtd-err", laddr, raddr)
-			appendBearerCredentials(t, req, "valid-token")
+			appendBearerCreds(t, req, "valid-token")
 			err := authInbound(t, tp).RecvRequest(ctx, req)
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
@@ -692,7 +694,6 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 
 	t.Run("authenticated principal can still be denied", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -700,7 +701,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			_, _, tp := newBearerFixture(t, &validations, nil)
 
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-denied", laddr, raddr)
-			appendBearerCredentials(t, req, "denied-token")
+			appendBearerCreds(t, req, "denied-token")
 			if err := authInbound(t, tp).RecvRequest(ctx, req); err != nil {
 				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}

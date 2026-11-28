@@ -50,11 +50,11 @@ func sendFromCtx(ctx context.Context) (*send, bool) {
 func (s *send) settle(ctx context.Context, err error) {
 	s.once.Do(func() {
 		s.rq.enqueue(ctx, workEvent{
-			kind:     evtSrvSend,
-			res:      s.res,
-			err:      err,
-			targetID: s.targetID,
-			attID:    s.attID,
+			kind:   evtSrvSend,
+			res:    s.res,
+			err:    err,
+			trgtID: s.targetID,
+			attID:  s.attID,
 		})
 	})
 }

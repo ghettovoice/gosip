@@ -1449,7 +1449,7 @@ func TestProxyRequestSnapshot_UnstableTransition(t *testing.T) {
 		// decision: capture and publication are refused while it is
 		// unresolved.
 		rq2.mu.Lock()
-		rq2.pendingAdms[42] = &admission{targetID: "A", gen: 42}
+		rq2.pendingAdms[42] = &admission{trgtID: "A", gen: 42}
 		rq2.mu.Unlock()
 
 		if _, err := rq2.Snapshot(); !errors.Is(err, errSnapshotUnstable) {

@@ -8,11 +8,10 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// isAuthChallenge reports whether sts is a 401/407 authentication
+// isAuthChal reports whether sts is a 401/407 authentication
 // challenge response status.
-func isAuthChallenge(sts sip.ResponseStatus) bool {
-	return sts.Equal(sip.ResponseStatusUnauthorized) ||
-		sts.Equal(sip.ResponseStatusProxyAuthenticationRequired)
+func isAuthChal(sts sip.ResponseStatus) bool {
+	return sts.Equal(sip.ResponseStatusUnauthorized) || sts.Equal(sip.ResponseStatusProxyAuthenticationRequired)
 }
 
 // makeRetryReq builds the request an outgoing operation sends on a

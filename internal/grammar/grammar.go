@@ -50,7 +50,7 @@ func IsToken[T ~string | ~[]byte](s T) bool {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Token([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Token(cloneInput(s), ns); err != nil {
 		return false
 	}
 
@@ -65,7 +65,7 @@ func IsHost[T ~string | ~[]byte](s T) bool {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().Host([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().Host(cloneInput(s), ns); err != nil {
 		return false
 	}
 
@@ -80,7 +80,7 @@ func IsQuoted[T ~string | ~[]byte](s T) bool {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().QuotedString([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().QuotedString(cloneInput(s), ns); err != nil {
 		return false
 	}
 
@@ -109,9 +109,9 @@ func IsPhoneNumber[T ~string | ~[]byte](s T) bool {
 
 	var err error
 	if s[0] == '+' {
-		err = rfc3966.Rules().GlobalNumberDigits([]byte(s), ns)
+		err = rfc3966.Rules().GlobalNumberDigits(cloneInput(s), ns)
 	} else {
-		err = rfc3966.Rules().LocalNumberDigits([]byte(s), ns)
+		err = rfc3966.Rules().LocalNumberDigits(cloneInput(s), ns)
 	}
 
 	if err != nil {
@@ -140,7 +140,7 @@ func IsTelURIParamName[T ~string | ~[]byte](s T) bool {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3966.Rules().Pname([]byte(s), ns); err != nil {
+	if err := rfc3966.Rules().Pname(cloneInput(s), ns); err != nil {
 		return false
 	}
 
@@ -155,7 +155,7 @@ func IsUsername[T ~string | ~[]byte](s T) bool {
 	ns := abnf.NewNodes()
 	defer ns.Free()
 
-	if err := rfc3261.Rules().User([]byte(s), ns); err != nil {
+	if err := rfc3261.Rules().User(cloneInput(s), ns); err != nil {
 		return false
 	}
 

@@ -105,7 +105,7 @@ func TestNewDigestClient(t *testing.T) {
 		t.Parallel()
 
 		configured := []string{"MD5", "SHA-256"}
-		client, err := NewDigestClient(DigestClientOptions{
+		cln, err := NewDigestClient(DigestClientOptions{
 			Realm:       "example.com",
 			Credentials: stubDigestCreds,
 			Algorithms:  configured,
@@ -115,11 +115,11 @@ func TestNewDigestClient(t *testing.T) {
 			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
 		}
 		configured[0] = "SHA-512-256"
-		if client.algos[0] != "MD5" {
-			t.Fatalf("client.algorithms = %v, want copied policy", client.algos)
+		if cln.algos[0] != "MD5" {
+			t.Fatalf("cln.algos = %v, want copied policy", cln.algos)
 		}
-		if client.maxNonces != 2 {
-			t.Fatalf("client.maxNonces = %d, want 2", client.maxNonces)
+		if cln.maxNonces != 2 {
+			t.Fatalf("cln.maxNonces = %d, want 2", cln.maxNonces)
 		}
 
 		zero, err := NewDigestClient(DigestClientOptions{Realm: "example.com", Credentials: stubDigestCreds})
@@ -141,7 +141,7 @@ func TestSelectDigestChallenge(t *testing.T) {
 	digest := func(realm, nonce, algorithm string, qop ...string) *header.DigestChallenge {
 		return &header.DigestChallenge{Realm: realm, Nonce: nonce, Algorithm: algorithm, QOP: qop}
 	}
-	algorithms := []string{"MD5", "SHA-256"}
+	algos := []string{"MD5", "SHA-256"}
 
 	tests := []struct {
 		name       string
@@ -274,7 +274,7 @@ func TestSelectDigestChallenge(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			allowed := algorithms
+			allowed := algos
 			if tt.name == "disabled algorithm skipped" {
 				allowed = []string{"MD5"}
 			}
@@ -294,24 +294,24 @@ func TestSelectDigestChallenge(t *testing.T) {
 	t.Run("nil challenge and no match", func(t *testing.T) {
 		t.Parallel()
 
-		if got := selectDigestChal(nil, "example.com", algorithms); got != nil {
-			t.Fatalf("auth.selectDigestChallenge(nil) = %+v, want nil", got)
+		if got := selectDigestChal(nil, "example.com", algos); got != nil {
+			t.Fatalf("auth.selectDigestChal(nil) = %+v, want nil", got)
 		}
 		foreign := []*header.DigestChallenge{digest("other.com", "n", "SHA-256"), nil}
-		if got := selectDigestChal(foreign, "example.com", algorithms); got != nil {
-			t.Fatalf("auth.selectDigestChallenge() = %+v, want nil", got)
+		if got := selectDigestChal(foreign, "example.com", algos); got != nil {
+			t.Fatalf("auth.selectDigestChal() = %+v, want nil", got)
 		}
 	})
 
 	t.Run("malformed only selects nothing", func(t *testing.T) {
 		t.Parallel()
 
-		challenges := []*header.DigestChallenge{
+		chals := []*header.DigestChallenge{
 			{Realm: "example.com", Nonce: "bad-qop", Algorithm: "SHA-256", QOP: []string{"auth", "bad token"}},
 			{Realm: "example.com", Nonce: "bad-domain", Algorithm: "SHA-256", Domain: []uri.URI{&uri.SIP{}}},
 		}
-		if got := selectDigestChal(challenges, "example.com", algorithms); got != nil {
-			t.Fatalf("auth.selectDigestChallenge() = %+v, want nil for malformed challenges", got)
+		if got := selectDigestChal(chals, "example.com", algos); got != nil {
+			t.Fatalf("auth.selectDigestChal() = %+v, want nil for malformed challenges", got)
 		}
 	})
 }
@@ -336,23 +336,23 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 	t.Run("counts start at one and are scoped by leg and nonce", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 0)
+		cln := newClient(t, 0)
 
-		cnonce1, first, err := client.nextNonceCount(false, "nonce-1")
+		cnonce1, first, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		_, second, err := client.nextNonceCount(false, "nonce-1")
+		_, second, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		_, otherLeg, err := client.nextNonceCount(true, "nonce-1")
+		_, otherLeg, err := cln.nextNonceCount(true, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		_, otherNonce, err := client.nextNonceCount(false, "nonce-2")
+		_, otherNonce, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
 
 		if first != 1 || second != 2 || otherLeg != 1 || otherNonce != 1 {
@@ -371,14 +371,15 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 	t.Run("session keeps its cnonce", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 0)
-		cnonce1, _, err := client.nextNonceCount(false, "nonce-1")
+		cln := newClient(t, 0)
+
+		cnonce1, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		cnonce2, _, err := client.nextNonceCount(false, "nonce-1")
+		cnonce2, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
 		if cnonce1 != cnonce2 {
 			t.Fatalf("session cnonce changed: %q then %q", cnonce1, cnonce2)
@@ -388,34 +389,34 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 	t.Run("capacity evicts the least recent session", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 2)
+		cln := newClient(t, 2)
 
-		oldCnonce, _, err := client.nextNonceCount(false, "nonce-1")
+		oldCnonce, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		oldCnonce2, _, err := client.nextNonceCount(false, "nonce-2")
+		oldCnonce2, _, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
 		// Refresh nonce-1 so nonce-2 becomes the oldest.
-		if _, _, err := client.nextNonceCount(false, "nonce-1"); err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+		if _, _, err := cln.nextNonceCount(false, "nonce-1"); err != nil {
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		if _, _, err := client.nextNonceCount(false, "nonce-3"); err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+		if _, _, err := cln.nextNonceCount(false, "nonce-3"); err != nil {
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
-		if len(client.sess) != 2 {
-			t.Fatalf("sessions = %d, want capacity 2", len(client.sess))
+		if len(cln.sess) != 2 {
+			t.Fatalf("sessions = %d, want capacity 2", len(cln.sess))
 		}
-		if _, ok := client.sess[digestNonceSessKey{proxy: false, nonce: "nonce-2"}]; ok {
+		if _, ok := cln.sess[digestNonceSessKey{proxy: false, nonce: "nonce-2"}]; ok {
 			t.Fatal("least recent session was not evicted")
 		}
 
 		// An evicted session restarts with a fresh cnonce at count 1.
-		newCnonce, count, err := client.nextNonceCount(false, "nonce-2")
+		newCnonce, count, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 		}
 		if count != 1 || newCnonce == oldCnonce2 || newCnonce == oldCnonce {
 			t.Fatalf("evicted session restarted with count %d cnonce %q, want 1 and fresh", count, newCnonce)
@@ -425,29 +426,31 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 	t.Run("default capacity stays bounded", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 0)
+		cln := newClient(t, 0)
+
 		for i := 0; i <= defDigestNonceCap; i++ {
-			if _, _, err := client.nextNonceCount(false, fmt.Sprintf("nonce-%d", i)); err != nil {
-				t.Fatalf("client.nextNonceCount() error = %v, want nil", err)
+			if _, _, err := cln.nextNonceCount(false, fmt.Sprintf("nonce-%d", i)); err != nil {
+				t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
 			}
 		}
-		if len(client.sess) != defDigestNonceCap {
-			t.Fatalf("sessions = %d, want bounded %d", len(client.sess), defDigestNonceCap)
+		if len(cln.sess) != defDigestNonceCap {
+			t.Fatalf("sessions = %d, want bounded %d", len(cln.sess), defDigestNonceCap)
 		}
 	})
 
 	t.Run("parallel reservations produce unique counts", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 0)
+		cln := newClient(t, 0)
+
 		const workers = 16
 		var wg sync.WaitGroup
 		counts := make(chan uint32, workers)
 		for range workers {
 			wg.Go(func() {
-				_, count, err := client.nextNonceCount(false, "nonce-1")
+				_, count, err := cln.nextNonceCount(false, "nonce-1")
 				if err != nil {
-					t.Errorf("client.nextNonceCount() error = %v, want nil", err)
+					t.Errorf("cln.nextNonceCount() error = %v, want nil", err)
 					return
 				}
 				counts <- count
@@ -471,15 +474,16 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 	t.Run("exhaustion is an ordinary failure without wrap", func(t *testing.T) {
 		t.Parallel()
 
-		client := newClient(t, 0)
-		key := digestNonceSessKey{proxy: false, nonce: "nonce-1"}
-		sess := &digestNonceSess{cnonce: "seeded", elem: client.lru.PushFront(key)}
-		sess.count.Store(math.MaxUint32)
-		client.sess[key] = sess
+		cln := newClient(t, 0)
 
-		_, _, err := client.nextNonceCount(false, "nonce-1")
+		key := digestNonceSessKey{proxy: false, nonce: "nonce-1"}
+		sess := &digestNonceSess{cnonce: "seeded", elem: cln.lru.PushFront(key)}
+		sess.count.Store(math.MaxUint32)
+		cln.sess[key] = sess
+
+		_, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err == nil {
-			t.Fatal("client.nextNonceCount() error = nil, want non-nil")
+			t.Fatal("cln.nextNonceCount() error = nil, want non-nil")
 		}
 		if errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("exhaustion error = %v, want ordinary failure not unsupported challenge", err)

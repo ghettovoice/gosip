@@ -28,11 +28,11 @@ func TestDialog_NewRequest_LocalCSeq(t *testing.T) {
 	invite, _ := newInvite(t)
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
 
-	uac, err := dialog.NewUAC(invite, res200B)
+	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
-	uas, err := dialog.NewUAS(invite, res200B)
+	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
@@ -82,7 +82,9 @@ func TestDialog_NewRequest_LocalCSeq(t *testing.T) {
 	if got := uac.View().LocalCSeq; got != testInviteSeq+1 {
 		t.Errorf("uac.View().LocalCSeq = %d, want 43 (refused builds consume nothing)", got)
 	}
-	uac.Terminate()
+	if err := uac.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("uac.Terminate() error = %v, want nil", err)
+	}
 	if _, err := uac.NewRequest(sip.RequestMethodBye); !errors.Is(err, dialog.ErrTerminated) {
 		t.Errorf("uac.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}
@@ -95,7 +97,7 @@ func TestDialog_NewRequest_ConcurrentCSeq(t *testing.T) {
 	t.Parallel()
 
 	invite, _ := newInvite(t)
-	d, err := dialog.NewUAC(invite, newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b"))
+	dlg, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b"))
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
@@ -114,9 +116,9 @@ func TestDialog_NewRequest_ConcurrentCSeq(t *testing.T) {
 	)
 	for i := range n {
 		wg.Go(func() {
-			env, err := d.NewRequest(methods[i%len(methods)])
+			env, err := dlg.NewRequest(methods[i%len(methods)])
 			if err != nil {
-				t.Errorf("d.NewRequest(%v) error = %v, want nil", methods[i%len(methods)], err)
+				t.Errorf("dlg.NewRequest(%v) error = %v, want nil", methods[i%len(methods)], err)
 				return
 			}
 			mu.Lock()
@@ -150,7 +152,7 @@ func TestDialog_ValidateRequest(t *testing.T) {
 
 	invite, _ := newInvite(t)
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
-	uas, err := dialog.NewUAS(invite, res200B)
+	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
@@ -177,7 +179,7 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	}
 
 	// On a UAC dialog the remote baseline starts unset.
-	uac, err := dialog.NewUAC(invite, res200B)
+	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
@@ -189,7 +191,11 @@ func TestDialog_ValidateRequest(t *testing.T) {
 		t.Errorf("uac.ValidateRequest(mismatched CSeq method) error = %v, want %v", err, dialog.ErrInvalidMessage)
 	}
 	// A well-formed request from another fork is not ours.
-	if err := uac.ValidateRequest(newDiagReq(t, dialog.ID{CallID: testCallID, LocalTag: "alice", RemoteTag: "fork-x"}, sip.RequestMethodBye, 900)); !errors.Is(err, dialog.ErrMismatch) {
+	if err := uac.ValidateRequest(newDiagReq(t, dialog.ID{
+		CallID:    testCallID,
+		LocalTag:  "alice",
+		RemoteTag: "fork-x",
+	}, sip.RequestMethodBye, 900)); !errors.Is(err, dialog.ErrMismatch) {
 		t.Errorf("uac.ValidateRequest(foreign tag) error = %v, want %v", err, dialog.ErrMismatch)
 	}
 	// The first valid matched number initializes the baseline.
@@ -242,7 +248,9 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	}
 
 	// A valid matched request after termination is refused.
-	uac.Terminate()
+	if err := uac.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("uac.Terminate() error = %v, want nil", err)
+	}
 	if err := uac.ValidateRequest(newDiagReq(t, uac.ID(), sip.RequestMethodBye, 6)); !errors.Is(err, dialog.ErrTerminated) {
 		t.Errorf("uac.ValidateRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}

@@ -19,26 +19,22 @@ func credentialedInvite(tb testing.TB) *sip.Request {
 	invite, _ := newInvite(tb)
 	digestURI := &sip.URI{Addr: sip.MakeHostAddr("example.test")}
 	invite.Headers.Append(
-		&header.Authorization{
-			AuthCredentials: &header.DigestCredentials{
-				Username: "alice",
-				Realm:    "example.test",
-				Nonce:    "n1",
-				URI:      digestURI,
-				Response: "0123456789abcdef0123456789abcdef",
-			},
-		},
+		&header.Authorization{AuthCredentials: &header.DigestCredentials{
+			Username: "alice",
+			Realm:    "example.test",
+			Nonce:    "n1",
+			URI:      digestURI,
+			Response: "0123456789abcdef0123456789abcdef",
+		}},
 		&header.Authorization{AuthCredentials: &header.BearerCredentials{Token: "bearer-1"}},
 		&header.ProxyAuthorization{AuthCredentials: &header.BearerCredentials{Token: "proxy-1"}},
-		&header.ProxyAuthorization{
-			AuthCredentials: &header.DigestCredentials{
-				Username: "alice",
-				Realm:    "proxy.test",
-				Nonce:    "n2",
-				URI:      digestURI,
-				Response: "fedcba9876543210fedcba9876543210",
-			},
-		},
+		&header.ProxyAuthorization{AuthCredentials: &header.DigestCredentials{
+			Username: "alice",
+			Realm:    "proxy.test",
+			Nonce:    "n2",
+			URI:      digestURI,
+			Response: "fedcba9876543210fedcba9876543210",
+		}},
 	)
 	return invite
 }
@@ -54,25 +50,25 @@ func hdrVals(tb testing.TB, hdrs sip.Headers, name string) []string {
 	return vals
 }
 
-func TestDialog_NewACK(t *testing.T) {
+func TestDialog_NewAck(t *testing.T) {
 	t.Parallel()
 
 	invite := credentialedInvite(t)
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
-	d, err := dialog.NewUAC(invite, res200B)
+	dlg, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 	// Advance the local counter: the ACK must not consume a number.
-	if _, err := d.NewRequest(sip.RequestMethodBye); err != nil {
-		t.Fatalf("d.NewRequest(BYE) error = %v, want nil", err)
+	if _, err := dlg.NewRequest(sip.RequestMethodBye); err != nil {
+		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
 	}
 
 	body := []byte{0, 1, 255}
 	ctype := &header.ContentType{Type: "application", Subtype: "octet-stream"}
-	ack, err := d.NewACK(invite, res200B, dialog.RequestOptions{Body: body, ContentType: ctype})
+	ack, err := dlg.NewAck(invite, res200B, dialog.RequestOptions{Body: body, ContentType: ctype})
 	if err != nil {
-		t.Fatalf("d.NewACK() error = %v, want nil", err)
+		t.Fatalf("dlg.NewAck() error = %v, want nil", err)
 	}
 
 	if got := ack.Method(); got != sip.RequestMethodAck {
@@ -126,8 +122,8 @@ func TestDialog_NewACK(t *testing.T) {
 		t.Error("ack envelope carries inherited transport metadata")
 	}
 	// Counters unchanged: the ACK allocates nothing.
-	if got := d.View().LocalCSeq; got != 43 {
-		t.Errorf("d.View().LocalCSeq = %d, want 43 (ACK consumes nothing)", got)
+	if got := dlg.View().LocalCSeq; got != 43 {
+		t.Errorf("dlg.View().LocalCSeq = %d, want 43 (ACK consumes nothing)", got)
 	}
 
 	// Mutating the INVITE's credentials and the caller options after
@@ -155,13 +151,13 @@ func TestDialog_NewACK(t *testing.T) {
 		{URI: looseRouteURI()},
 		{URI: strictRouteURI()},
 	})
-	sd, err := dialog.NewUAC(invite2, res2)
+	sdlg, err := dialog.NewUAC(newElem(t), invite2, res2)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(strict) error = %v, want nil", err)
 	}
-	sack, err := sd.NewACK(invite2, res2)
+	sack, err := sdlg.NewAck(invite2, res2)
 	if err != nil {
-		t.Fatalf("sd.NewACK() error = %v, want nil", err)
+		t.Fatalf("sdlg.NewAck() error = %v, want nil", err)
 	}
 	elm := &sip.Element{}
 	t.Cleanup(func() { elm.Close() })
@@ -189,27 +185,29 @@ func TestDialog_NewACK(t *testing.T) {
 
 		okInvite, _ := newInvite(t)
 		okRes := newInviteRes(t, okInvite, sip.ResponseStatusOK, "fork-b")
-		base, err := dialog.NewUAC(okInvite, okRes)
+		base, err := dialog.NewUAC(newElem(t), okInvite, okRes)
 		if err != nil {
 			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 		}
-		early, err := dialog.NewUAC(okInvite, newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"))
+		early, err := dialog.NewUAC(newElem(t), okInvite, newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"))
 		if err != nil {
 			t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 		}
-		uas, err := dialog.NewUAS(okInvite, okRes)
+		uas, err := dialog.NewUAS(newElem(t), okInvite, okRes)
 		if err != nil {
 			t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 		}
-		term, err := dialog.NewUAC(okInvite, okRes)
+		term, err := dialog.NewUAC(newElem(t), okInvite, okRes)
 		if err != nil {
 			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 		}
-		term.Terminate()
+		if err := term.Terminate(t.Context(), nil); err != nil {
+			t.Fatalf("term.Terminate() error = %v, want nil", err)
+		}
 
 		cases := []struct {
 			name   string
-			d      *dialog.Dialog
+			dlg    *dialog.Dialog
 			invite *sip.Request
 			res    *sip.Response
 			want   error
@@ -220,13 +218,15 @@ func TestDialog_NewACK(t *testing.T) {
 				"non-2xx",
 				base,
 				okInvite,
-				newInviteRes(t, okInvite, sip.ResponseStatusBusyHere, "fork-b"), dialog.ErrNotEstablishing,
+				newInviteRes(t, okInvite, sip.ResponseStatusBusyHere, "fork-b"),
+				dialog.ErrNotEstablishing,
 			},
 			{
 				"provisional",
 				base,
 				okInvite,
-				newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"), dialog.ErrNotEstablishing,
+				newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"),
+				dialog.ErrNotEstablishing,
 			},
 			{"wrong INVITE branch", base, invHdrs(newBranch)(t), okRes, dialog.ErrMismatch},
 			{"wrong INVITE From tag", base, invHdrs(setFromTag("alice-x"))(t), okRes, dialog.ErrMismatch},
@@ -235,42 +235,44 @@ func TestDialog_NewACK(t *testing.T) {
 				"mismatched 2xx",
 				base,
 				okInvite,
-				resCase(sip.ResponseStatusOK, setToTag("fork-c"))(t, okInvite), dialog.ErrMismatch,
+				resCase(sip.ResponseStatusOK, setToTag("fork-c"))(t, okInvite),
+				dialog.ErrMismatch,
 			},
 			{
 				"early dialog",
 				early,
 				okInvite,
-				newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"), dialog.ErrNotEstablishing,
+				newInviteRes(t, okInvite, sip.ResponseStatusRinging, "fork-b"),
+				dialog.ErrNotEstablishing,
 			},
 			{"early dialog 2xx", early, okInvite, okRes, dialog.ErrInvalidState},
 			{"UAS dialog", uas, okInvite, okRes, dialog.ErrInvalidState},
 			{"terminated dialog", term, okInvite, okRes, dialog.ErrTerminated},
 		}
 		for _, tt := range cases {
-			if _, err := tt.d.NewACK(tt.invite, tt.res); !errors.Is(err, tt.want) {
-				t.Errorf("%s: tt.d.NewACK() error = %v, want %v", tt.name, err, tt.want)
+			if _, err := tt.dlg.NewAck(tt.invite, tt.res); !errors.Is(err, tt.want) {
+				t.Errorf("%s: tt.dlg.NewAck() error = %v, want %v", tt.name, err, tt.want)
 			}
 		}
 	})
 }
 
-func TestDialog_MatchACK(t *testing.T) {
+func TestDialog_MatchAck(t *testing.T) {
 	t.Parallel()
 
 	invite, _ := newInvite(t)
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
-	uac, err := dialog.NewUAC(invite, res200B)
+	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
-	uas, err := dialog.NewUAS(invite, res200B)
+	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
-	ack, err := uac.NewACK(invite, res200B)
+	ack, err := uac.NewAck(invite, res200B)
 	if err != nil {
-		t.Fatalf("uac.NewACK() error = %v, want nil", err)
+		t.Fatalf("uac.NewAck() error = %v, want nil", err)
 	}
 
 	// The UAS remote baseline advances past the INVITE number; the ACK
@@ -278,8 +280,8 @@ func TestDialog_MatchACK(t *testing.T) {
 	if err := uas.ValidateRequest(newDiagReq(t, uas.ID(), sip.RequestMethodBye, 50)); err != nil {
 		t.Fatalf("uas.ValidateRequest() error = %v, want nil", err)
 	}
-	if !uas.MatchACK(ack.Message()) {
-		t.Fatal("uas.MatchACK() = false, want true after remote CSeq advanced")
+	if !uas.MatchAck(ack.Message()) {
+		t.Fatal("uas.MatchAck() = false, want true after remote CSeq advanced")
 	}
 
 	uasID := uas.ID()
@@ -287,22 +289,18 @@ func TestDialog_MatchACK(t *testing.T) {
 	badCSeqMethod.Headers.Set(&header.CSeq{SeqNum: testInviteSeq, Method: sip.RequestMethodBye})
 	cases := []struct {
 		name string
-		d    *dialog.Dialog
+		dlg  *dialog.Dialog
 		req  *sip.Request
 	}{
 		{"nil request", uas, nil},
 		{
 			"wrong Call-ID",
 			uas,
-			newDiagReq(t,
-				dialog.ID{
-					CallID:    "other@example.test",
-					LocalTag:  uasID.LocalTag,
-					RemoteTag: uasID.RemoteTag,
-				},
-				sip.RequestMethodAck,
-				testInviteSeq,
-			),
+			newDiagReq(t, dialog.ID{
+				CallID:    "other@example.test",
+				LocalTag:  uasID.LocalTag,
+				RemoteTag: uasID.RemoteTag,
+			}, sip.RequestMethodAck, testInviteSeq),
 		},
 		{"swapped tags", uas, newDiagReq(t, uac.ID(), sip.RequestMethodAck, testInviteSeq)},
 		{"wrong CSeq number", uas, newDiagReq(t, uasID, sip.RequestMethodAck, testInviteSeq+1)},
@@ -312,26 +310,28 @@ func TestDialog_MatchACK(t *testing.T) {
 		{"UAC dialog", uac, ack.Message()},
 	}
 	for _, tt := range cases {
-		if tt.d.MatchACK(tt.req) {
-			t.Errorf("%s: MatchACK() = true, want false", tt.name)
+		if tt.dlg.MatchAck(tt.req) {
+			t.Errorf("%s: MatchAck() = true, want false", tt.name)
 		}
 	}
 
 	// Early and terminated UAS dialogs do not recognize an ACK either.
-	early, err := dialog.NewUAS(invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b"))
+	early, err := dialog.NewUAS(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b"))
 	if err != nil {
 		t.Fatalf("dialog.NewUAS(180) error = %v, want nil", err)
 	}
-	if early.MatchACK(ack.Message()) {
-		t.Error("early uas.MatchACK() = true, want false")
+	if early.MatchAck(ack.Message()) {
+		t.Error("early uas.MatchAck() = true, want false")
 	}
-	uas.Terminate()
-	if uas.MatchACK(ack.Message()) {
-		t.Error("terminated uas.MatchACK() = true, want false")
+	if err := uas.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("uas.Terminate() error = %v, want nil", err)
+	}
+	if uas.MatchAck(ack.Message()) {
+		t.Error("terminated uas.MatchAck() = true, want false")
 	}
 
 	// Recognition never touches sequence state.
 	if got := uas.View().RemoteCSeq; got != 50 {
-		t.Errorf("uas.View().RemoteCSeq = %d, want 50 (MatchACK mutates nothing)", got)
+		t.Errorf("uas.View().RemoteCSeq = %d, want 50 (MatchAck mutates nothing)", got)
 	}
 }

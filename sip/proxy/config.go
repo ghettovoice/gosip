@@ -162,10 +162,7 @@ func (r *Route) validate() error {
 		return errors.ErrorfWrap("invalid proxy route %q forward mode %d", r.Name, r.ForwardMode)
 	}
 	if b := r.ServerTransactionOptions.NonInviteServerTransactionBehavior; !ninvSrvTxBehaviorSupported(b) {
-		return errors.ErrorfWrap(
-			"invalid proxy route %q non-INVITE server transaction behavior %d",
-			r.Name, b,
-		)
+		return errors.ErrorfWrap("invalid proxy route %q non-INVITE server transaction behavior %d", r.Name, b)
 	}
 	return nil
 }
@@ -491,11 +488,7 @@ func (*Proxy) authorizeReq(ctx context.Context, route *Route, req *sip.RequestEn
 // targets produces the documented no-contact rejection. Every resolved plan
 // is normalized by [cloneTargetPlan], so the stored plan is independent
 // of the resolver's returned value.
-func (prx *Proxy) resolveTargets(
-	ctx context.Context,
-	route *Route,
-	req *sip.RequestEnvelope,
-) (TargetPlan, error) {
+func (prx *Proxy) resolveTargets(ctx context.Context, route *Route, req *sip.RequestEnvelope) (TargetPlan, error) {
 	var (
 		plan     TargetPlan
 		resolved bool
@@ -602,11 +595,7 @@ func DefaultTargetSelector(_ context.Context, selection Selection) ([]string, er
 // active targets it means wait for their progress, without them it declines
 // the remaining targets and completes selection. The caller distinguishes
 // the two cases through [Selection.ActiveTargetIDs].
-func (*Proxy) selectTargets(
-	ctx context.Context,
-	route *Route,
-	selection Selection,
-) ([]string, error) {
+func (*Proxy) selectTargets(ctx context.Context, route *Route, selection Selection) ([]string, error) {
 	if route == nil || route.SelectTargets == nil {
 		return errors.Wrap2(DefaultTargetSelector(ctx, selection))
 	}
@@ -666,10 +655,7 @@ func (prx *Proxy) bindDelivery(ctx context.Context, ref DeliveryRef) (BoundDeliv
 	}
 
 	if prx.opts.ResolveDelivery == nil {
-		return BoundDelivery{}, errors.PrefixWrap(
-			errNoDeliveryResolver,
-			"kind %q key %q", ref.Kind, ref.Key,
-		)
+		return BoundDelivery{}, errors.PrefixWrap(errNoDeliveryResolver, "kind %q key %q", ref.Kind, ref.Key)
 	}
 
 	return errors.Wrap2(prx.opts.ResolveDelivery(ctx, ref))

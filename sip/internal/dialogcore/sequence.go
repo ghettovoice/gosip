@@ -1,4 +1,4 @@
-package dialog
+package dialogcore
 
 import (
 	"math"
@@ -29,53 +29,64 @@ func (d *Dialog) ValidateRequest(req *sip.Request) error {
 	if req == nil {
 		return newInvalidMsgErr("nil request")
 	}
+
 	cseq, err := reqCSeq(req)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	callID, err := singleCallID(req.Headers)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	from, err := singleFrom(req.Headers)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	to, err := singleTo(req.Headers)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	fromTag, fromTagged, err := tagParam(from.Params)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	toTag, toTagged, err := tagParam(to.Params)
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	// An inbound request in this dialog carries the remote party's tag
 	// in From and the local tag in To; absent or foreign tags mean it is
 	// well formed but belongs elsewhere.
 	if callID != d.id.CallID || !fromTagged || !toTagged ||
 		fromTag != d.id.RemoteTag || toTag != d.id.LocalTag {
-		return errors.PrefixWrap(ErrMismatch, "request of another dialog")
+		return errors.Wrap(newMismatchErr("request of another dialog"))
 	}
+
 	if mtd := req.Method.Canonic(); mtd == sip.RequestMethodAck || mtd == sip.RequestMethodCancel {
-		return errors.PrefixWrap(ErrUnsupportedMethod, "method %q", req.Method)
+		return errors.Wrap(newUnsupportedMethodErr("method %q", req.Method))
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if d.state == StateTerminated {
-		return errors.PrefixWrap(ErrTerminated)
+		return errors.Wrap(newTerminatedErr())
 	}
+
 	if cseq.SeqNum > d.rmtCSeq {
 		d.rmtCSeq = cseq.SeqNum
 		return nil
 	}
 	if cseq.SeqNum < d.rmtCSeq {
-		return errors.PrefixWrap(ErrCSeqOutOfOrder, "remote CSeq %d below %d", cseq.SeqNum, d.rmtCSeq)
+		return errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d below %d", cseq.SeqNum, d.rmtCSeq))
 	}
+
 	return nil
 }
 
@@ -85,7 +96,7 @@ func (d *Dialog) ValidateRequest(req *sip.Request) error {
 // 12.2.1.1).
 func (d *Dialog) nextLocCSeqLocked() (uint, error) {
 	if d.locCSeq >= math.MaxUint32 {
-		return 0, errors.PrefixWrap(ErrCSeqExhausted)
+		return 0, errors.Wrap(newCSeqExhaustedErr())
 	}
 	d.locCSeq++
 	return d.locCSeq, nil
@@ -100,10 +111,12 @@ func reqCSeq(req *sip.Request) (*header.CSeq, error) {
 	if !req.Method.IsValid() {
 		return nil, newInvalidMsgErr("invalid request method %q", req.Method)
 	}
+
 	hs := req.Headers.Get("CSeq")
 	if len(hs) != 1 {
 		return nil, newInvalidMsgErr("CSeq header count %d, want 1", len(hs))
 	}
+
 	cseq, ok := hs[0].(*header.CSeq)
 	if !ok || cseq == nil {
 		return nil, newInvalidMsgErr("invalid CSeq header type %T", hs[0])

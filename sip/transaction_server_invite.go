@@ -27,6 +27,11 @@ type InviteServerTransaction struct {
 	tmrI   atomic.Pointer[timeutil.Timer]
 	tmrL   atomic.Pointer[timeutil.Timer]
 
+	// acceptedExpired records that the transaction reached Terminated by
+	// normal Timer L expiry in Accepted; explicit and error termination
+	// never set it.
+	acceptedExpired atomic.Bool
+
 	onAck       shared.CallbackManager[InboundRequestHandler]
 	pendingAcks shared.Queue[pendingTxAck]
 }
@@ -210,6 +215,7 @@ func (tx *InviteServerTransaction) initFSM(start TransactionState) error {
 	tx.fsm.Configure(TransactionStateAccepted).
 		OnEntry(tx.actAccepted).
 		OnEntryFrom(txEvtSend2xx, tx.actSendRes).
+		OnExitWith(txEvtTmrL, tx.actAcceptedExpired).
 		InternalTransition(txEvtRecvReq, tx.actNoop).
 		InternalTransition(txEvtRecvAck, tx.actPassAck).
 		InternalTransition(txEvtSend2xx, tx.actSendRes).
@@ -240,6 +246,18 @@ func (tx *InviteServerTransaction) initFSM(start TransactionState) error {
 		OnEntryFrom(txEvtTerminate, tx.actTermErr).
 		InternalTransition(txEvtTerminate, tx.actNoop)
 
+	return nil
+}
+
+// AcceptedExpired reports whether the transaction terminated by normal
+// Timer L expiry in Accepted: the marker is sticky and set only by the
+// timer-driven transition, never by explicit or error termination.
+func (tx *InviteServerTransaction) AcceptedExpired() bool {
+	return tx.acceptedExpired.Load()
+}
+
+func (tx *InviteServerTransaction) actAcceptedExpired(_ context.Context, _ ...any) error {
+	tx.acceptedExpired.Store(true)
 	return nil
 }
 

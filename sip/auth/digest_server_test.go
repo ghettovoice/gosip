@@ -300,7 +300,13 @@ func refRes(ha1, method, uriText, nonce, cnonce string, count uint32, algorithm 
 
 // chalNonce authenticates a credential-less request and extracts the
 // issued nonce for the given algorithm.
-func chalNonce[P any](t *testing.T, srv *auth.DigestServer[P], req *sip.RequestEnvelope, proxy bool, algorithm string) string {
+func chalNonce[P any](
+	t *testing.T,
+	srv *auth.DigestServer[P],
+	req *sip.RequestEnvelope,
+	proxy bool,
+	algorithm string,
+) string {
 	t.Helper()
 
 	_, err := srv.AuthenticateRequest(t.Context(), req)
@@ -320,8 +326,12 @@ func chalNonce[P any](t *testing.T, srv *auth.DigestServer[P], req *sip.RequestE
 // proofCreds builds a valid-by-construction credential for the
 // request using the independent reference calculation.
 func proofCreds( //nolint:revive // test helper mirrors the wire credential fields
-	t *testing.T, req *sip.Request, credsURI uri.URI, username, password,
-	nonce, cnonce, algorithm string, count uint,
+	t *testing.T,
+	req *sip.Request,
+	credsURI uri.URI,
+	username, password,
+	nonce, cnonce, algorithm string,
+	count uint,
 ) *header.DigestCredentials {
 	t.Helper()
 
@@ -396,7 +406,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 		}
 	}
-	requestURI := func() *uri.SIP {
+	reqURI := func() *uri.SIP {
 		return &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")}
 	}
 
@@ -406,7 +416,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
+			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
 			false,
 		)
 
@@ -433,7 +443,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
+			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
 			false,
 		)
 		principal, err := srv.AuthenticateRequest(t.Context(), req)
@@ -449,7 +459,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			o.Algorithms = []string{"MD5"}
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "MD5")
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "MD5", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "MD5", 1)
 		creds.Algorithm = "" // omitted wire algorithm means MD5
 		req := reqWithDigest(t, creds, false)
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err != nil {
@@ -461,7 +471,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		srv := newVerifyingServer(t, nil)
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, "invented", "cn-1", "MD5", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, "invented", "cn-1", "MD5", 1)
 		req := reqWithDigest(t, creds, false)
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err == nil {
 			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
@@ -474,7 +484,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		validCreds := func() *header.DigestCredentials {
-			return proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+			return proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		}
 
 		t.Run("bad proof is a fresh challenge", func(t *testing.T) {
@@ -500,7 +510,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		t.Run("absent user keeps negative cause", func(t *testing.T) {
 			t.Parallel()
 
-			creds := proofCreds(t, reqMsg(), requestURI(), "mallory", testPassword, nonce, "cn-2", "SHA-256", 1)
+			creds := proofCreds(t, reqMsg(), reqURI(), "mallory", testPassword, nonce, "cn-2", "SHA-256", 1)
 			_, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 			if !errors.Is(err, sip.ErrAuthenticationRequired) || !errors.Is(err, sip.ErrInvalidCredentials) {
 				t.Fatalf("error = %v, want joined auth-required + invalid-credentials", err)
@@ -590,7 +600,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
 		for _, badURI := range []uri.URI{&uri.SIP{}, nil} {
-			creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+			creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 			creds.URI = badURI
 			principal, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 			if principal != (testAccount{}) {
@@ -601,10 +611,10 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			}
 		}
 		if got := validatorCalls.Load(); got != 0 {
-			t.Fatalf("ValidateURI called %d times on invalid URI, want 0", got)
+			t.Fatalf("opts.ValidateURI called %d times on invalid URI, want 0", got)
 		}
 		if got := lookupCalls.Load(); got != 0 {
-			t.Fatalf("LookupHA1 called %d times on invalid URI, want 0", got)
+			t.Fatalf("opts.LookupHA1 called %d times on invalid URI, want 0", got)
 		}
 	})
 
@@ -624,7 +634,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			}
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		principal, err := srv.AuthenticateRequest(ctx, reqWithDigest(t, creds, false))
 		if principal != (testAccount{}) {
 			t.Fatalf("canceled validator released principal %+v", principal)
@@ -637,7 +647,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			t.Fatal("canceled validator produced a challenge")
 		}
 		if got := lookupCalls.Load(); got != 0 {
-			t.Fatalf("LookupHA1 called %d times after validator cancellation, want 0", got)
+			t.Fatalf("opts.LookupHA1 called %d times after validator cancellation, want 0", got)
 		}
 	})
 
@@ -655,7 +665,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		_, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if err == nil {
 			t.Fatal("srv.AuthenticateRequest() error = nil, want outage")
@@ -685,7 +695,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		_, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if err == nil {
 			t.Fatal("srv.AuthenticateRequest() error = nil, want operational failure")
@@ -704,9 +714,9 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		bad := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		bad := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		bad.Response = strings.Repeat("0", 64)
-		good := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
+		good := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
 		req := newAuthReq(t)
 		req.WithMessage(func(msg *sip.Request) {
 			msg.Headers = msg.Headers.
@@ -738,8 +748,8 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		downCreds := proofCreds(t, reqMsg(), requestURI(), "down", "x", nonce, "cn-1", "SHA-256", 1)
-		goodCreds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
+		downCreds := proofCreds(t, reqMsg(), reqURI(), "down", "x", nonce, "cn-1", "SHA-256", 1)
+		goodCreds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
 		req := newAuthReq(t)
 		req.WithMessage(func(msg *sip.Request) {
 			msg.Headers = msg.Headers.
@@ -760,7 +770,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
-		forged := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 0xffffffff)
+		forged := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 0xffffffff)
 		forged.Response = strings.Repeat("f", 64) // forged proof, forged count
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, forged, false)); err == nil {
 			t.Fatal("forged proof authenticated")
@@ -768,7 +778,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		// The legitimate count-1 proof still succeeds: the forged attempt
 		// must not have advanced the nonce's accepted count.
-		legit := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 1)
+		legit := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 1)
 		principal, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, legit, false))
 		if err != nil || principal.ID != "account-1" {
 			t.Fatalf("legitimate count-1 proof rejected: %v", err)
@@ -781,11 +791,11 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
-		high := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 7)
+		high := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 7)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, high, false)); err != nil {
 			t.Fatalf("valid count-7 proof rejected: %v", err)
 		}
-		low := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 1)
+		low := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 1)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, low, false)); !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("error = %v, want auth-required for reordered count", err)
 		}
@@ -797,15 +807,15 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
-		first := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		first := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, first, false)); err != nil {
 			t.Fatalf("first proof rejected: %v", err)
 		}
-		second := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
+		second := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 2)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, second, false)); err != nil {
 			t.Fatalf("count-2 proof with new cnonce rejected: %v", err)
 		}
-		replay := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-3", "SHA-256", 1)
+		replay := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-3", "SHA-256", 1)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, replay, false)); !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("error = %v, want auth-required for regressed count", err)
 		}
@@ -821,12 +831,12 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
-		first := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		first := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, first, false)); err != nil {
 			t.Fatalf("first proof rejected: %v", err)
 		}
 		// A different valid account must not reuse the bound nonce.
-		second := proofCreds(t, reqMsg(), requestURI(), "bob", testPassword, nonce, "cn-2", "SHA-256", 2)
+		second := proofCreds(t, reqMsg(), reqURI(), "bob", testPassword, nonce, "cn-2", "SHA-256", 2)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, second, false)); !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("error = %v, want auth-required for swapped username", err)
 		}
@@ -919,12 +929,8 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		denied := proofCreds(t,
 			reqMsg(),
 			&uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("untrusted.example.com")},
-			testUser,
-			testPassword,
-			nonce,
-			"cn-2",
-			"SHA-256",
-			2,
+			testUser, testPassword, nonce,
+			"cn-2", "SHA-256", 2,
 		)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, denied, false)); !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("error = %v, want auth-required for validator-denied target", err)
@@ -939,7 +945,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			o.ValidateURI = func(context.Context, *sip.Request, uri.URI) error { return outage }
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		if _, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false)); !errors.Is(err, outage) {
 			t.Fatalf("error = %v, want it to identify %v", err, outage)
 		}
@@ -960,10 +966,11 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			}
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword, nonce,
+			"cn-1", "SHA-256", 1,
+		), false)
 		before := req.Message()
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err != nil {
 			t.Fatalf("srv.AuthenticateRequest() error = %v, want principal", err)
@@ -977,10 +984,11 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		srv := newVerifyingServer(t, nil)
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, "invented", "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword,
+			"invented", "cn-1", "SHA-256", 1,
+		), false)
 		before := req.Message()
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err == nil {
 			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
@@ -997,14 +1005,10 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		// The proof signs INVITE while the request is REGISTER.
 		creds := proofCreds(t,
-			&sip.Request{Method: "INVITE", URI: requestURI()},
-			requestURI(),
-			testUser,
-			testPassword,
-			nonce,
-			"cn-1",
-			"SHA-256",
-			1,
+			&sip.Request{Method: "INVITE", URI: reqURI()},
+			reqURI(),
+			testUser, testPassword, nonce,
+			"cn-1", "SHA-256", 1,
 		)
 		_, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if !errors.Is(err, sip.ErrAuthenticationRequired) {
@@ -1025,7 +1029,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		})
 		md5Nonce := chalNonce(t, srv, newAuthReq(t), false, "MD5")
 		// A correctly-signed SHA-256 proof over the nonce issued for MD5.
-		creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, md5Nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, md5Nonce, "cn-1", "SHA-256", 1)
 		_, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("error = %v, want auth-required", err)
@@ -1049,7 +1053,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			}
 		})
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		creds := proofCreds(t, reqMsg(), requestURI(), "ALICE", testPassword, nonce, "cn-1", "SHA-256", 1)
+		creds := proofCreds(t, reqMsg(), reqURI(), "ALICE", testPassword, nonce, "cn-1", "SHA-256", 1)
 		_, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if !errors.Is(err, sip.ErrInvalidCredentials) {
 			t.Fatalf("error = %v, want it to identify %v", err, sip.ErrInvalidCredentials)
@@ -1079,7 +1083,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 					o.Proxy = tt.proxy
 				})
 				nonce := chalNonce(t, srv, newAuthReq(t), tt.proxy, "SHA-256")
-				creds := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+				creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 				principal, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, tt.credsLeg))
 				if tt.wantError {
 					if principal != (testAccount{}) || !errors.Is(err, sip.ErrAuthenticationRequired) {
@@ -1112,14 +1116,14 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
-		bad := proofCreds(t, reqMsg(), requestURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
+		bad := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		bad.Response = strings.Repeat("0", 64)
 		principal, err := srv.AuthenticateRequest(t.Context(), reqWithDigest(t, bad, false))
 		if principal != nil || !errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatalf("principal = %+v, err = %v, want nil + auth-required", principal, err)
 		}
 
-		down := proofCreds(t, reqMsg(), requestURI(), "down", "x", nonce, "cn-2", "SHA-256", 1)
+		down := proofCreds(t, reqMsg(), reqURI(), "down", "x", nonce, "cn-2", "SHA-256", 1)
 		principal, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, down, false))
 		if principal != nil || !errors.Is(err, outage) {
 			t.Fatalf("principal = %+v, err = %v, want nil + outage", principal, err)

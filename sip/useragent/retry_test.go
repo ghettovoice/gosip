@@ -24,11 +24,7 @@ type stubAuthenticator struct {
 	fn    func(context.Context, *sip.RequestEnvelope, *sip.ResponseEnvelope) error
 }
 
-func (s *stubAuthenticator) AuthenticateRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	res *sip.ResponseEnvelope,
-) error {
+func (s *stubAuthenticator) AuthenticateRequest(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) error {
 	s.calls.Add(1)
 	if s.fn == nil {
 		return nil
@@ -51,14 +47,14 @@ var noRetransmitTiming = sip.TimingConfig{T1: time.Minute}
 func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixture {
 	tb.Helper()
 
-	contact, err := sip.ParseURI("sip:alice@pc.ua.test")
+	cnt, err := sip.ParseURI("sip:alice@pc.ua.test")
 	if err != nil {
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
 	aor := msgAOR(tb)
 	ua, err := useragent.New(useragent.Options{
 		AOR:           aor,
-		Contact:       contact,
+		Contact:       cnt,
 		Authenticator: auth,
 	})
 	if err != nil {
@@ -67,30 +63,30 @@ func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixtur
 	return &msgSenderFixture{wireElement: newWireElem(tb), ua: ua, aor: aor}
 }
 
-// countAuthHeaders counts the Authorization and Proxy-Authorization
+// countAuthHdrs counts the Authorization and Proxy-Authorization
 // headers a captured request carries.
-func countAuthHeaders(req *sip.RequestEnvelope) int {
+func countAuthHdrs(req *sip.RequestEnvelope) int {
 	hdrs := req.Headers()
 	return len(hdrs.Get("Authorization")) + len(hdrs.Get("Proxy-Authorization"))
 }
 
-// wwwChallenge and proxyChallenge build the two challenge header families a
+// wwwChal and proxyChal build the two challenge header families a
 // peer sends in a 401/407 response.
-func wwwChallenge(nonce string) *header.WWWAuthenticate {
+func wwwChal(nonce string) *header.WWWAuthenticate {
 	return &header.WWWAuthenticate{
 		AuthChallenge: &header.DigestChallenge{Realm: "ua.test", Nonce: nonce},
 	}
 }
 
-func proxyChallenge(nonce string) *header.ProxyAuthenticate {
+func proxyChal(nonce string) *header.ProxyAuthenticate {
 	return &header.ProxyAuthenticate{
 		AuthChallenge: &header.DigestChallenge{Realm: "proxy.test", Nonce: nonce},
 	}
 }
 
-// replyPeerChallenge answers a captured raw-peer request with sts and the
+// replyPeerChal answers a captured raw-peer request with sts and the
 // given authentication challenge headers.
-func replyPeerChallenge(
+func replyPeerChal(
 	tb testing.TB,
 	peer *net.UDPConn,
 	captured *sip.RequestEnvelope,
@@ -127,9 +123,9 @@ func firstDigestNonce(res *sip.ResponseEnvelope) string {
 	return ""
 }
 
-// challengeNonce is the fatal-on-missing variant of firstDigestNonce for
+// chalNonce is the fatal-on-missing variant of firstDigestNonce for
 // assertions on the test goroutine.
-func challengeNonce(tb testing.TB, res *sip.ResponseEnvelope) string {
+func chalNonce(tb testing.TB, res *sip.ResponseEnvelope) string {
 	tb.Helper()
 
 	if nonce := firstDigestNonce(res); nonce != "" {
@@ -139,10 +135,10 @@ func challengeNonce(tb testing.TB, res *sip.ResponseEnvelope) string {
 	return ""
 }
 
-// stampAuthCredentials applies a Bearer credential header to req in the
+// stampAuthCreds applies a Bearer credential header to req in the
 // family matching the received challenge status: Authorization answers a
 // 401 challenge and Proxy-Authorization a 407 challenge.
-func stampAuthCredentials(req *sip.RequestEnvelope, res *sip.ResponseEnvelope) {
+func stampAuthCreds(req *sip.RequestEnvelope, res *sip.ResponseEnvelope) {
 	req.WithMessage(func(msg *sip.Request) {
 		creds := &header.BearerCredentials{Token: "stub-token"}
 		if res.Status().Equal(sip.ResponseStatusProxyAuthenticationRequired) {
@@ -164,7 +160,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newAuthSender(t, stub)
@@ -186,7 +182,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		// authenticator may mutate only the retry clone, never the
 		// transaction's request.
 		initial, src := readReq(t, peer)
-		if got := countAuthHeaders(initial); got != 0 {
+		if got := countAuthHdrs(initial); got != 0 {
 			t.Fatalf("initial request carried %d credential headers, want 0", got)
 		}
 		initHdrs := initial.Headers()
@@ -200,7 +196,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		initTag, _ := initFrom.Tag()
 		initTo, _ := initHdrs.To()
 
-		replyPeerChallenge(t, peer, initial, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, initial, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 
 		retry, src2 := readReq(t, peer)
 		retryHdrs := retry.Headers()
@@ -268,7 +264,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 			res *sip.ResponseEnvelope,
 		) error {
 			gotChallenges = append(gotChallenges, res.Status())
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newAuthSender(t, stub)
@@ -287,7 +283,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}
 
 		initial, src := readReq(t, peer)
-		replyPeerChallenge(t, peer, initial, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, initial, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 
 		// The first retry answers the 401 challenge and carries only the
 		// Authorization family.
@@ -299,8 +295,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		if got := len(retry1Hdrs.Get("Proxy-Authorization")); got != 0 {
 			t.Errorf("first retry carried %d Proxy-Authorization headers, want 0", got)
 		}
-		replyPeerChallenge(t, peer, retry1, src1, sip.ResponseStatusProxyAuthenticationRequired,
-			proxyChallenge("p1"))
+		replyPeerChal(t, peer, retry1, src1, sip.ResponseStatusProxyAuthenticationRequired, proxyChal("p1"))
 
 		// The second retry answers the 407 challenge; the same-target
 		// retry clone keeps the first leg's credentials.
@@ -345,7 +340,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 			req *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		) error {
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newAuthSender(t, stub)
@@ -369,8 +364,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		const sends = 4
 		for i := range sends {
 			captured, src := readReq(t, peer)
-			replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized,
-				wwwChallenge(fmt.Sprintf("n%d", i+1)))
+			replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal(fmt.Sprintf("n%d", i+1)))
 		}
 		expectNoDatagram(t, peer)
 
@@ -383,7 +377,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		if res == nil || res.Status() != sip.ResponseStatusUnauthorized {
 			t.Fatalf("op.Wait() response = %v, want last 401 challenge alongside the error", res)
 		}
-		if got := challengeNonce(t, res); got != "n4" {
+		if got := chalNonce(t, res); got != "n4" {
 			t.Errorf("final challenge nonce = %q, want %q", got, "n4")
 		}
 		if got := stub.calls.Load(); got != 3 {
@@ -410,7 +404,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 		expectNoDatagram(t, peer)
 
 		res, err := op.Wait(t.Context())
@@ -448,8 +442,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
-
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 		// A provider failure is terminal: no retry packet is queued.
 		expectNoDatagram(t, peer)
 
@@ -494,8 +487,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChallenge("n1"))
-
+		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 		// The cancellation lands while the provider runs; the operation
 		// context is re-checked after it returns, so no retry is queued.
 		waitChan(t, entered, "authenticator entry")
@@ -527,7 +519,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 				msg.Status = sip.ResponseStatusOK
 				msg.Headers.Delete("WWW-Authenticate")
 			})
-			stampAuthCredentials(req, res)
+			stampAuthCreds(req, res)
 			return nil
 		}}
 		fx := newAuthSender(t, stub)
@@ -548,8 +540,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		const sends = 4
 		for i := range sends {
 			captured, src := readReq(t, peer)
-			replyPeerChallenge(t, peer, captured, src, sip.ResponseStatusUnauthorized,
-				wwwChallenge(fmt.Sprintf("n%d", i+1)))
+			replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal(fmt.Sprintf("n%d", i+1)))
 		}
 		expectNoDatagram(t, peer)
 
@@ -560,7 +551,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		if res == nil || res.Status() != sip.ResponseStatusUnauthorized {
 			t.Fatalf("op.Wait() response = %v, want last 401 challenge alongside the error", res)
 		}
-		if got := challengeNonce(t, res); got != "n4" {
+		if got := chalNonce(t, res); got != "n4" {
 			t.Errorf("final challenge nonce = %q, want %q", got, "n4")
 		}
 

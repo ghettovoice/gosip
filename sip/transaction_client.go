@@ -377,14 +377,14 @@ func (tx *baseClnTransact) deliverPendingRess() {
 }
 
 func (tx *baseClnTransact) actProceeding(ctx context.Context, _ ...any) error {
-	tx.log.DebugContext(ctx, "transaction proceeding", slog.Any("transaction", tx))
+	tx.log.DebugContext(ctx, "transaction proceeding", slog.Any("transaction", tx.impl))
 
 	return nil
 }
 
 //nolint:unparam // uniform signature with the other FSM actions
 func (tx *baseClnTransact) actCompleted(ctx context.Context, _ ...any) error {
-	tx.log.DebugContext(ctx, "transaction completed", slog.Any("transaction", tx))
+	tx.log.DebugContext(ctx, "transaction completed", slog.Any("transaction", tx.impl))
 
 	return nil
 }

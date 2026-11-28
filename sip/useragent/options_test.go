@@ -46,12 +46,10 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 		// observes the OPTIONS request and still passes it to the
 		// auto answer.
 		reqCh := make(chan *sip.RequestEnvelope, 1)
-		if unbind := wB.elm.UseComponent(sip.InboundRequestInterceptorFunc(
-			func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
-				reqCh <- req
-				return next.RecvRequest(ctx, req)
-			},
-		)); unbind == nil {
+		if unbind := wB.elm.UseComponent(sip.InboundRequestInterceptorFunc(func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+			reqCh <- req
+			return next.RecvRequest(ctx, req)
+		})); unbind == nil {
 			t.Fatal("wB.elm.UseComponent() unbind = nil, want non-nil")
 		}
 
@@ -109,7 +107,7 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 
 		// The auto answer advertises uaB's own methods: the MESSAGE
 		// handler and the OPTIONS auto answer.
-		wantAllow := header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions}
+		wantAllow := header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye}
 		if diff := cmp.Diff(wantAllow, collectAllow(res)); diff != "" {
 			t.Fatalf("Allow header mismatch (-want +got):\n%s", diff)
 		}
@@ -229,7 +227,7 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 				t.Fatalf("progress status = %v, want %v", sts, sip.ResponseStatusSessionProgress)
 			}
 		case <-time.After(wireReadTimeout):
-			t.Fatal("OnProgress not called for the provisional response")
+			t.Fatal("opts.OnProgress not called for the provisional response")
 		}
 
 		// The provisional response is progress only: the operation
@@ -251,10 +249,10 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 		select {
 		case <-complete:
 		case <-time.After(2 * time.Second):
-			t.Fatal("OnComplete never fired")
+			t.Fatal("opts.OnComplete never fired")
 		}
 		if got := progressCalls.Load(); got != 1 {
-			t.Fatalf("OnProgress calls = %d, want 1", got)
+			t.Fatalf("opts.OnProgress calls = %d, want 1", got)
 		}
 	})
 
@@ -289,7 +287,7 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got := progressCalls.Load(); got != 0 {
-			t.Fatalf("OnProgress calls = %d, want 0", got)
+			t.Fatalf("opts.OnProgress calls = %d, want 0", got)
 		}
 	})
 

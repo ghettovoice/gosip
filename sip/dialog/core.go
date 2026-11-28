@@ -1,0 +1,112 @@
+package dialog
+
+import (
+	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+)
+
+// Public dialog types forwarded from the shared dialog core.
+type (
+	// ID identifies a SIP dialog by its Call-ID and role-relative endpoint
+	// tags: the local tag belongs to the endpoint holding the [Dialog] and
+	// the remote tag to its peer. Tags compare byte for byte.
+	ID = dialogcore.ID
+	// Role is the endpoint role of the local party in a dialog.
+	Role = dialogcore.Role
+	// State is the lifecycle state of a [Dialog].
+	State = dialogcore.State
+	// View is a detached snapshot of a [Dialog]. Mutating a view does not
+	// affect the dialog it was taken from.
+	View = dialogcore.View
+	// Dialog is a single SIP dialog leg created by an INVITE exchange.
+	Dialog = dialogcore.Dialog
+	// RequestOptions carries the optional payload of an ordinary
+	// in-dialog request built by [Dialog.NewRequest].
+	RequestOptions = dialogcore.RequestOptions
+	// Termination is the committed terminal result of a [Dialog].
+	Termination = dialogcore.Termination
+	// TerminationReason identifies how a [Dialog] ended.
+	TerminationReason = dialogcore.TerminationReason
+)
+
+const (
+	// RoleUAC is the caller side that sent the initial INVITE.
+	RoleUAC = dialogcore.RoleUAC
+	// RoleUAS is the callee side that received the initial INVITE.
+	RoleUAS = dialogcore.RoleUAS
+)
+
+const (
+	// StateEarly is a dialog established by a tagged provisional response.
+	StateEarly = dialogcore.StateEarly
+	// StateConfirmed is a dialog established or confirmed by a 2xx response.
+	StateConfirmed = dialogcore.StateConfirmed
+	// StateTerminated is a dialog explicitly ended by its consumer.
+	StateTerminated = dialogcore.StateTerminated
+)
+
+const (
+	// TerminationExplicit marks a dialog ended by explicit local
+	// termination without a completed wire exchange.
+	TerminationExplicit = dialogcore.TerminationExplicit
+	// TerminationRemoteBye marks a dialog ended by a remote BYE request.
+	TerminationRemoteBye = dialogcore.TerminationRemoteBye
+	// TerminationLocalBye marks a dialog ended by its own BYE exchange.
+	TerminationLocalBye = dialogcore.TerminationLocalBye
+	// TerminationTimeout marks a dialog ended after the initial INVITE
+	// server transaction's Timer L expired without an ACK.
+	TerminationTimeout = dialogcore.TerminationTimeout
+	// TerminationManagerClosed marks a dialog force-finished by manager
+	// teardown.
+	TerminationManagerClosed = dialogcore.TerminationManagerClosed
+)
+
+// NewUAC establishes a caller-side dialog from the sent initial INVITE
+// and the dialog-establishing response to it: a tagged provisional
+// response creates an early dialog and a valid tagged 2xx a confirmed
+// one. elm is the outbound element the dialog is permanently bound to;
+// the dialog never owns or closes it. The dialog owns copies of the
+// parties taken from the response From and To, and the local sequence is
+// seeded with the INVITE's CSeq number.
+//
+// It returns [ErrMissingElement] for a nil element,
+// [ErrInvalidMessage] for a malformed INVITE or response,
+// [ErrNotEstablishing] for a response that cannot establish a dialog
+// (100 Trying, an untagged provisional, or an unsuccessful final
+// response), and [ErrMismatch] for a well-formed response that does not
+// correlate to the INVITE attempt.
+func NewUAC(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	d, err := dialogcore.NewUAC(elm, invite, res)
+	return d, errors.Wrap(err)
+}
+
+// NewUAS establishes a callee-side dialog from the received initial
+// INVITE and the endpoint's tagged establishing response to it, bound to
+// elm as its outbound element. The dialog owns copies of the parties
+// taken from the request To and From, with the response's To tag
+// installed on the local party, and the remote sequence is seeded with
+// the INVITE's CSeq number. Error semantics match [NewUAC].
+func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	d, err := dialogcore.NewUAS(elm, invite, res)
+	return d, errors.Wrap(err)
+}
+
+// IDFromRequest extracts the dialog identity of an incoming in-dialog
+// request: the To tag is local and the From tag remote. It returns
+// [ErrInvalidMessage] when the required headers or tags are unusable. It
+// only reads the identity fields; Contact, Via, and CSeq are not
+// required.
+func IDFromRequest(req *sip.Request) (ID, error) {
+	id, err := dialogcore.IDFromRequest(req)
+	return id, errors.Wrap(err)
+}
+
+// IDFromResponse extracts the dialog identity of a response to the
+// local initial INVITE: the From tag is local and the To tag remote.
+// It returns [ErrInvalidMessage] when the required headers or tags are
+// unusable or the response is not for an INVITE.
+func IDFromResponse(res *sip.Response) (ID, error) {
+	id, err := dialogcore.IDFromResponse(res)
+	return id, errors.Wrap(err)
+}

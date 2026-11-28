@@ -45,7 +45,7 @@ func TestOperation_Wait(t *testing.T) {
 	t.Parallel()
 
 	res200 := newOpTestRes()
-	op := newOperation(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		return res200, nil
 	})
 
@@ -112,7 +112,7 @@ func TestOperation_Cancel(t *testing.T) {
 	t.Parallel()
 
 	started := make(chan struct{})
-	op := newOperation(t.Context(), OperationOptions{}, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(t.Context(), OperationOptions{}, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -140,7 +140,7 @@ func TestOperation_CancelAfterComplete(t *testing.T) {
 	t.Parallel()
 
 	res200 := newOpTestRes()
-	op := newOperation(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		return res200, nil
 	})
 
@@ -172,7 +172,7 @@ func TestOperation_CancelWinsBeforePublish(t *testing.T) {
 	started := make(chan struct{})
 	barrier := make(chan struct{})
 	res200 := newOpTestRes()
-	op := newOperation(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		close(started)
 		<-barrier
 		return res200, nil
@@ -201,7 +201,7 @@ func TestOperation_WaitContextCancel(t *testing.T) {
 	started := make(chan struct{})
 	barrier := make(chan struct{})
 	res200 := newOpTestRes()
-	op := newOperation(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(t.Context(), OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		close(started)
 		<-barrier
 		return res200, nil
@@ -234,25 +234,21 @@ func TestOperation_CallbackOnce(t *testing.T) {
 	res200 := newOpTestRes()
 	cbResults := make(chan Result, 1)
 	var cbCalls atomic.Int32
-	op := newOperation(
-		t.Context(),
-		OperationOptions{
-			OnComplete: func(_ context.Context, res Result) {
-				cbCalls.Add(1)
-				// Publication precedes the callback: mutating the delivered
-				// clone must not change the stored outcome.
-				if res.Response != nil {
-					res.Response = res.Response.WithMessage(func(msg *sip.Response) {
-						msg.Headers.Set(header.Contact{{URI: opTestContactURI}})
-					})
-				}
-				cbResults <- res
-			},
+	op := newOper(t.Context(), OperationOptions{
+		OnComplete: func(_ context.Context, res Result) {
+			cbCalls.Add(1)
+			// Publication precedes the callback: mutating the delivered
+			// clone must not change the stored outcome.
+			if res.Response != nil {
+				res.Response = res.Response.WithMessage(func(msg *sip.Response) {
+					msg.Headers.Set(header.Contact{{URI: opTestContactURI}})
+				})
+			}
+			cbResults <- res
 		},
-		func(context.Context) (*sip.ResponseEnvelope, error) {
-			return res200, nil
-		},
-	)
+	}, func(context.Context) (*sip.ResponseEnvelope, error) {
+		return res200, nil
+	})
 
 	var cbResult Result
 	select {
@@ -303,7 +299,7 @@ func TestOperation_PreCanceled(t *testing.T) {
 	// Pre-canceled construction: the runner must never run.
 	canceledCtx, stop := context.WithCancel(t.Context())
 	stop()
-	op := newOperation(canceledCtx, OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op := newOper(canceledCtx, OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		runnerCalls.Add(1)
 		return res200.Clone().(*sip.ResponseEnvelope), nil
 	})
@@ -317,7 +313,7 @@ func TestOperation_PreCanceled(t *testing.T) {
 
 	// The worker owns its lifecycle end even when Wait is never called:
 	// done and exited both close and no goroutine is stranded.
-	op2 := newOperation(canceledCtx, OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
+	op2 := newOper(canceledCtx, OperationOptions{}, func(context.Context) (*sip.ResponseEnvelope, error) {
 		runnerCalls.Add(1)
 		return res200, nil
 	})

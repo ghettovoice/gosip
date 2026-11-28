@@ -84,7 +84,7 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 		}
 	}
 	ownerCtx := func(ctx context.Context, rq *Request, targetID string, gen uint64) context.Context {
-		return ctxWithTxOwner(ctx, &txOwner{rq: rq, targetID: targetID, gen: gen})
+		return ctxWithTxOwner(ctx, &txOwner{rq: rq, trgtID: targetID, gen: gen})
 	}
 
 	base := sip.ContextWithElement(t.Context(), elm)

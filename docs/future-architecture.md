@@ -16,9 +16,11 @@ Status of the pieces discussed below:
 
 - **Exists today**: `sip/proxy`, `sip/redirector`, `sip/stats`, `sip/auth`,
   and the `sip.ClientAuthenticator` / `sip.ServerAuthenticator[P]`
-  contracts.
-- **Future work**: `UserAgent`, `Registrar`, and an explicit forwarding
-  entry on the proxy (`ForwardRequest`). None of these are implemented.
+  contracts. `UserAgent` MESSAGE/OPTIONS and the passive `sip/dialog`
+  core are implemented; the INVITE/session slice is planned in
+  `add-useragent-invite-sessions`.
+- **Future work**: `Registrar` and an explicit forwarding entry on the
+  proxy (`ForwardRequest`). Neither is implemented.
 - `Registrar` is recorded only as an unexplored future feature; it has not
   been designed or discussed beyond its name.
 - **Agreed framework direction**: gosip is intended to be a composable SIP
@@ -133,16 +135,12 @@ Four distinct scopes matter:
 - **session** -- the higher-level session abstraction associated with
   dialogs; its relationship to SDP and media is still open.
 
-Design concerns to address (open, not committed):
-
-- provisional responses and early dialog tracking;
-- CANCEL races and late 2xx arrival;
-- ACK ownership differences between non-2xx and 2xx INVITE finals;
-- in-dialog requests: CSeq ordering, target/routing, and BYE handling.
-
-Unchosen boundaries: the SDP offer-answer model, the session abstraction,
-and how far RTP/media integration goes. The UA design makes no automatic
-commitment to a media engine.
+The phase 3 design fixes dialog/session ownership: the UA owns the
+manager and internal session associations. Each published Session is
+bound to one confirmed Dialog; early dialogs belong to their INVITE
+exchange. Offer/answer uses opaque bodies and applications own SDP/RTP.
+See [UserAgent design](useragent-design.md) for the phase-specific
+contract.
 
 ### Authentication and redirect policies
 
@@ -275,6 +273,32 @@ universal event bus. Interfaces stay consumer-owned in their host layers
 depend on the host or core, and hosts never import concrete
 implementations. Exact package and interface boundaries are undecided.
 
+### Manager ownership and future factories
+
+`Element` creates and owns its transport and transaction managers; a
+`UserAgent` follows the same model for its dialog manager and internal
+session coordination. The owner orders graceful shutdown and forced close
+of its managers. A role borrowing an `Element` never closes that Element.
+A standalone `dialog.Manager` remains usable without a UA: it owns the
+dialogs registered with it, not the Elements carrying their traffic.
+Dialog identity is local to that manager's registry, not to an Element.
+A Dialog receives its required outbound Element at construction.
+Sharing a UA or standalone dialog manager shares dialog lookup across its
+attachments, but not transaction registries. A receiving Element owns its
+inbound server transaction; the manager never chooses or changes the
+binding.
+
+Prefer narrower extension points first, such as transport implementations
+and transaction factories. If replacing an entire manager becomes useful,
+add a factory at its owner boundary. The factory returns a fresh instance
+and transfers lifecycle responsibility to that owner. Define the smallest
+interface the host needs at that boundary, including its lifecycle methods;
+do not accept a shared live manager without an explicit ownership model.
+These are possible future SPIs, not phase 3 APIs. Likewise, consumers that
+need a substitute for `Element` should define a narrow interface for the
+operations they use, rather than require a public interface mirroring all
+of `Element`.
+
 A SIP extension is a protocol feature and may span several role adapters
 (UA, registrar, proxy, transport); it is not necessarily one
 `ElementComponent` or one middleware, and there should be no giant
@@ -298,6 +322,26 @@ these contracts. There is no implementation or test plan yet, and the
 goal excludes a generic plugin or DI framework and speculative hooks for
 every RFC.
 
+### Snapshot and restore contracts
+
+Follow the transaction and proxy recovery model: expose detached,
+serializable checkpoints of committed protocol state and keep storage
+policy with the application. Rebind live dependencies explicitly on
+restore; a restored dialog takes an explicit outbound Element before
+`RegisterDialog` — never serialize an Element or rebind on ingress.
+Validate snapshot versions, bindings, and ownership before exposing
+routes or activating work; a failed restore must leave existing
+registrations unchanged. A snapshot is not atomic with network sends and
+does not by itself provide a lossless handoff or coordinate active owners.
+
+For dialogs and sessions, first restore confirmed sessions after the
+initial INVITE exchange, with no unfinished dialog exchanges. Restore
+signaling state without a new INVITE or replay of creation events;
+application and media bindings are supplied separately. Recovering early
+dialogs or in-flight INVITE exchanges needs coordinated transaction
+checkpoints, deadlines, and ACK replay state. This is a follow-up to
+phase 3; see [dialog and session recovery](useragent-design.md#711-dialog-and-session-recovery-follow-up).
+
 ## 8. SIP extensions (future work)
 
 Extensions come after the main components (see the status notes). The
@@ -310,7 +354,16 @@ first future group, in no committed order:
 | outbound | [RFC 5626](https://www.rfc-editor.org/rfc/rfc5626) | UA, Registrar, edge proxy, transport | UA flow registration and recovery; registrar instance-id/reg-id bindings; edge-proxy token and exact-flow routing; transport keepalive and liveness |
 | Replaces | [RFC 3891](https://www.rfc-editor.org/rfc/rfc3891) | UA | match an existing INVITE-created dialog and coordinate authorized replacement by a new INVITE |
 
-100rel and outbound carry the highest importance in this group. Later
+100rel and outbound carry the highest importance in this group.
+
+Phase 3 handles basic early media on tagged 183 for offered INVITEs,
+including conversations that never receive 2xx. 100rel/PRACK is a
+dedicated follow-up to that work: per-branch reliable provisional state,
+RSeq/RAck validation, retransmission and offer/answer on the reliable
+exchange (including offerless INVITE). It reuses the branch lifecycle and
+opaque body SPI, not an RTP or SDP implementation.
+
+Later
 candidates are recorded, not scheduled: tdialog
 ([RFC 4538](https://www.rfc-editor.org/rfc/rfc4538)) -- target-dialog
 knowledge used to authorize a new dialog-creating request outside that
@@ -371,8 +424,8 @@ The next round of discussion should settle, in no particular order:
 - operation results: handles vs events vs result objects for explicit
   entries such as `ForwardRequest`;
 - dispatch: how inbound messages are routed between coexisting components;
-- session scope: where dialog/session state lives inside the UA and who may
-  touch it;
+- session scope: future extension seams only; phase 3 dialog/session
+  ownership is settled by the active OpenSpec change;
 - SPI stability: versioning and compatibility expectations for the
   integration contracts;
 - minimum host contracts: the smallest interface surface each host must

@@ -9,6 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/ghettovoice/gosip/internal/grammar"
+	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/uri"
 )
 
@@ -191,5 +192,66 @@ func TestParse(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParse_InputBufferReuse(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		wire string
+	}{
+		{"sip", "sip:parser@buffer-sip-ownership.example"},
+		{"sips", "sips:parser@buffer-sips-ownership.example"},
+		{"tel", "tel:+17205552347"},
+		{"other", "https://buffer-uri-ownership.example/path"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			buf := []byte(tt.wire)
+
+			first, err := uri.Parse(buf)
+			if err != nil {
+				t.Fatalf("uri.Parse(buffer) error = %v", err)
+			}
+
+			buf[len(buf)-1] = '!'
+			if got := shared.Render(first); got != tt.wire {
+				t.Errorf("first URI after input reuse = %q, want %q", got, tt.wire)
+			}
+
+			parsed, err := uri.Parse(tt.wire)
+			if err != nil {
+				t.Fatalf("uri.Parse(string) after input reuse error = %v", err)
+			}
+			if got := shared.Render(parsed); got != tt.wire {
+				t.Errorf("reparsed URI after input reuse = %q, want %q", got, tt.wire)
+			}
+		})
+	}
+}
+
+func TestParseAddr_InputBufferReuse(t *testing.T) {
+	t.Parallel()
+
+	const wire = "buffer-addr-ownership.example:51377"
+
+	buf := []byte(wire)
+	if _, err := uri.ParseAddr(buf); err != nil {
+		t.Fatalf("uri.ParseAddr(buffer) error = %v", err)
+	}
+
+	buf[len(buf)-1] = '8'
+
+	parsed, err := uri.ParseAddr(wire)
+	if err != nil {
+		t.Fatalf("uri.ParseAddr(string) after input reuse error = %v", err)
+	}
+	if got := parsed.String(); got != wire {
+		t.Errorf("reparsed address after input reuse = %q, want %q", got, wire)
 	}
 }

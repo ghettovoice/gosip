@@ -24,7 +24,7 @@ func TestDialog_Lifecycle(t *testing.T) {
 	wantSeq := uint(testInviteSeq)
 
 	// A direct tagged 2xx establishes a confirmed UAC dialog.
-	uac, err := dialog.NewUAC(invite, res200B)
+	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
@@ -52,7 +52,7 @@ func TestDialog_Lifecycle(t *testing.T) {
 	}
 
 	// The same exchange establishes the reversed UAS identity, confirmed.
-	uas, err := dialog.NewUAS(invite, res200B)
+	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
@@ -74,7 +74,7 @@ func TestDialog_Lifecycle(t *testing.T) {
 	}
 
 	// A tagged provisional on the same leg establishes an early dialog.
-	early, err := dialog.NewUAC(invite, res180B)
+	early, err := dialog.NewUAC(newElem(t), invite, res180B)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 	}
@@ -110,7 +110,7 @@ func TestDialog_Lifecycle(t *testing.T) {
 	assertSameView(t, confirmedView, early.View())
 
 	// The other fork is an independent confirmed dialog.
-	forkC, err := dialog.NewUAC(invite, res200C)
+	forkC, err := dialog.NewUAC(newElem(t), invite, res200C)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(fork-c 2xx) error = %v, want nil", err)
 	}
@@ -123,11 +123,11 @@ func TestDialog_Lifecycle(t *testing.T) {
 	}
 
 	// Termination is idempotent, sends nothing, and is local to the object.
-	if changed := early.Terminate(); !changed {
-		t.Fatal("early.Terminate() = false, want true")
+	if err := early.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("early.Terminate() error = %v, want nil", err)
 	}
-	if changed := early.Terminate(); changed {
-		t.Fatal("early.Terminate() = true, want false")
+	if err := early.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("early.Terminate() again error = %v, want nil (idempotent)", err)
 	}
 	if got := early.View().State; got != dialog.StateTerminated {
 		t.Fatalf("early.View().State = %v, want %v", got, dialog.StateTerminated)
@@ -141,8 +141,8 @@ func TestDialog_Lifecycle(t *testing.T) {
 	if got := forkC.View().State; got != dialog.StateConfirmed {
 		t.Fatalf("forkC.View().State = %v, want %v (sibling unaffected)", got, dialog.StateConfirmed)
 	}
-	if changed := forkC.Terminate(); !changed {
-		t.Fatal("forkC.Terminate() = false, want true (sibling unaffected)")
+	if err := forkC.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("forkC.Terminate() error = %v, want nil (sibling unaffected)", err)
 	}
 
 	// In-dialog requests and the establishing response map back to the
@@ -205,7 +205,7 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 
 	// An early dialog is the fixed endpoint for rejected confirmations:
 	// every rejected Confirm must leave its whole view untouched.
-	early, err := dialog.NewUAC(invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b"))
+	early, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b"))
 	if err != nil {
 		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
 	}
@@ -268,10 +268,10 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 				t.Parallel()
 
 				req := tt.build(t)
-				if _, err := dialog.NewUAC(req, res200B); !errors.Is(err, tt.want) {
+				if _, err := dialog.NewUAC(newElem(t), req, res200B); !errors.Is(err, tt.want) {
 					t.Errorf("dialog.NewUAC() error = %v, want %v", err, tt.want)
 				}
-				if _, err := dialog.NewUAS(req, res200B); !errors.Is(err, tt.want) {
+				if _, err := dialog.NewUAS(newElem(t), req, res200B); !errors.Is(err, tt.want) {
 					t.Errorf("dialog.NewUAS() error = %v, want %v", err, tt.want)
 				}
 			})
@@ -327,10 +327,10 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 				t.Parallel()
 
 				res := tt.build(t, invite)
-				if _, err := dialog.NewUAC(invite, res); !errors.Is(err, tt.want) {
+				if _, err := dialog.NewUAC(newElem(t), invite, res); !errors.Is(err, tt.want) {
 					t.Errorf("dialog.NewUAC() error = %v, want %v", err, tt.want)
 				}
-				if _, err := dialog.NewUAS(invite, res); !errors.Is(err, tt.want) {
+				if _, err := dialog.NewUAS(newElem(t), invite, res); !errors.Is(err, tt.want) {
 					t.Errorf("dialog.NewUAS() error = %v, want %v", err, tt.want)
 				}
 

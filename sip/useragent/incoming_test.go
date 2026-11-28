@@ -641,13 +641,13 @@ func TestUserAgent_Options(t *testing.T) {
 		{
 			name:       "auto answer",
 			wantStatus: sip.ResponseStatusOK,
-			wantAllow:  header.Allow{sip.RequestMethodOptions},
+			wantAllow:  header.Allow{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name:       "auto answer advertises message handler",
 			onMessage:  true,
 			wantStatus: sip.ResponseStatusOK,
-			wantAllow:  header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions},
+			wantAllow:  header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name:            "options handler controls response",
@@ -675,13 +675,13 @@ func TestUserAgent_Options(t *testing.T) {
 				}},
 			},
 			wantStatus: sip.ResponseStatusOK,
-			wantAllow:  header.Allow{sip.RequestMethodOptions},
+			wantAllow:  header.Allow{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name:          "second element answers identically",
 			secondElement: true,
 			wantStatus:    sip.ResponseStatusOK,
-			wantAllow:     header.Allow{sip.RequestMethodOptions},
+			wantAllow:     header.Allow{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 	}
 

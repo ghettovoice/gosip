@@ -53,10 +53,10 @@ func TestDialog_NewRequest_Routing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			d, invite := diagWithRoutes(t, tt.resRoutes)
-			out, err := d.NewRequest(sip.RequestMethodBye)
+			dlg, invite := diagWithRoutes(t, tt.resRoutes)
+			out, err := dlg.NewRequest(sip.RequestMethodBye)
 			if err != nil {
-				t.Fatalf("d.NewRequest(BYE) error = %v, want nil", err)
+				t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
 			}
 
 			// Logical form before any resolution: Request-URI is the
@@ -168,16 +168,16 @@ func TestDialog_NewRequest_Ownership(t *testing.T) {
 	res.Headers.Set(header.Contact{{URI: calleeContactURI()}})
 	res.Headers.Set(header.RecordRoute{{URI: looseRouteURI()}})
 
-	d, err := dialog.NewUAC(invite, res)
+	dlg, err := dialog.NewUAC(newElem(t), invite, res)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 
 	body := []byte("v=0")
 	ctype := &header.ContentType{Type: "application", Subtype: "sdp"}
-	out, err := d.NewRequest(sip.RequestMethodBye, dialog.RequestOptions{Body: body, ContentType: ctype})
+	out, err := dlg.NewRequest(sip.RequestMethodBye, dialog.RequestOptions{Body: body, ContentType: ctype})
 	if err != nil {
-		t.Fatalf("d.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
 	}
 
 	if out.Forwarded() {
@@ -209,9 +209,9 @@ func TestDialog_NewRequest_Ownership(t *testing.T) {
 			}
 		}
 	})
-	later, err := d.NewRequest(sip.RequestMethodBye)
+	later, err := dlg.NewRequest(sip.RequestMethodBye)
 	if err != nil {
-		t.Fatalf("d.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
 	}
 	assertRoutes(t, routeHops(later.Headers()), []wantRoute{
 		{host: "192.0.2.20", port: 5060, flags: []string{"lr"}},
@@ -255,28 +255,25 @@ func TestDialog_NewRequest(t *testing.T) {
 		},
 	}
 
-	d, _ := diagWithRoutes(t, nil)
+	dlg, _ := diagWithRoutes(t, nil)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if _, err := d.NewRequest(tt.method, tt.opts...); !errors.Is(err, tt.want) {
-				t.Errorf("d.NewRequest(%q) error = %v, want %v", tt.method, err, tt.want)
+			if _, err := dlg.NewRequest(tt.method, tt.opts...); !errors.Is(err, tt.want) {
+				t.Errorf("dlg.NewRequest(%q) error = %v, want %v", tt.method, err, tt.want)
 			}
 		})
 	}
 
 	// The last whole options value wins: the empty trailing value drops
 	// the body and Content-Type of the earlier one.
-	out, err := d.NewRequest(sip.RequestMethodBye,
-		dialog.RequestOptions{
-			Body:        []byte("v=0"),
-			ContentType: &header.ContentType{Type: "application", Subtype: "sdp"},
-		},
-		dialog.RequestOptions{},
-	)
+	out, err := dlg.NewRequest(sip.RequestMethodBye, dialog.RequestOptions{
+		Body:        []byte("v=0"),
+		ContentType: &header.ContentType{Type: "application", Subtype: "sdp"},
+	}, dialog.RequestOptions{})
 	if err != nil {
-		t.Fatalf("d.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
 	}
 	if got := out.Message().Body; len(got) != 0 {
 		t.Errorf("out body = %q, want empty (last options wins)", got)
@@ -286,10 +283,10 @@ func TestDialog_NewRequest(t *testing.T) {
 	}
 
 	// A terminated dialog refuses new requests.
-	if changed := d.Terminate(); !changed {
-		t.Fatal("d.Terminate() = false, want true")
+	if err := dlg.Terminate(t.Context(), nil); err != nil {
+		t.Fatalf("dlg.Terminate() error = %v, want nil", err)
 	}
-	if _, err := d.NewRequest(sip.RequestMethodBye); !errors.Is(err, dialog.ErrTerminated) {
-		t.Fatalf("d.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
+	if _, err := dlg.NewRequest(sip.RequestMethodBye); !errors.Is(err, dialog.ErrTerminated) {
+		t.Fatalf("dlg.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}
 }

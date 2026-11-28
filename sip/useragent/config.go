@@ -8,6 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/dialog"
 )
 
 // Default bounds applied by [New] when the corresponding option is left at
@@ -32,10 +33,11 @@ type Options struct {
 	// AOR is the local identity URI carried into outgoing
 	// requests. It is required and must be a valid SIP URI.
 	AOR *sip.URI
-	// Contact is the URI carried in the Contact header of outgoing
-	// OPTIONS requests — the only place this slice stamps one: a
-	// MESSAGE request never carries Contact, and inbound-request
-	// responses carry none. Nil emits no Contact header.
+	// Contact supplies the Contact header for outgoing OPTIONS and INVITE
+	// requests and for inbound INVITE responses that establish a dialog.
+	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. For
+	// INVITE, the address of record is the fallback when Contact is nil;
+	// this address must be reachable by the peer. Nil omits Contact on OPTIONS.
 	Contact *sip.URI
 	// Authenticator supplies credentials answering 401/407 challenges.
 	// Nil disables authentication retry: a challenge response is the
@@ -56,6 +58,21 @@ type Options struct {
 	// OnOptions handles inbound OPTIONS requests, overriding the
 	// auto-answer. Nil falls back to the auto-answer unless disabled.
 	OnOptions RequestHandler
+	// OnInvite handles initial INVITE requests offered to the user
+	// agent. Nil means INVITE is not claimed: an untagged INVITE falls
+	// through to the next interceptor and the agent does not advertise
+	// the method.
+	OnInvite InviteHandler
+	// InviteServerTiming configures the server transactions for inbound INVITE
+	// and matched CANCEL requests, including the 2xx retransmission schedule
+	// and ACK timeout. The zero value uses the standard SIP defaults.
+	InviteServerTiming sip.TimingConfig
+	// Negotiator is the offer/answer SPI consulted by the initial INVITE
+	// exchange, per branch, with opaque [Body] values the stack never
+	// interprets. Nil disables negotiation: an explicitly supplied body
+	// passes through unchanged and the agent never synthesizes SDP or
+	// any other offer or answer content.
+	Negotiator OfferAnswerNegotiator
 	// Logger is the logger handed to the exchange's client
 	// transactions. Nil lets each transaction inherit the element's
 	// logger.
@@ -100,7 +117,7 @@ func New(opts ...Options) (*UserAgent, error) {
 	}
 	o.normalize()
 
-	return &UserAgent{opts: o}, nil
+	return &UserAgent{opts: o, dlgMng: &dialog.Manager{}}, nil
 }
 
 // validate reports whether the options describe a usable user agent.

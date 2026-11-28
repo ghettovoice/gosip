@@ -265,3 +265,55 @@ func TestParseMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestParseMessage_BodyOwnership(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		start string
+		body  string
+	}{
+		{"request", "MESSAGE sip:ownership-request@buffer.example SIP/2.0\r\n", "request-body"},
+		{"response", "SIP/2.0 200 Buffer Ownership\r\n", "response-body"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			wire := fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", tt.start, len(tt.body), tt.body)
+
+			type buffer []byte
+
+			input := buffer(wire)
+
+			first, err := sip.ParseMessage(input)
+			if err != nil {
+				t.Fatalf("sip.ParseMessage(buffer) error = %v", err)
+			}
+
+			input[len(input)-1] = '!'
+
+			firstBody, _ := sip.GetMessageBody(first)
+			if got := string(firstBody); got != tt.body {
+				t.Errorf("first body after input reuse = %q, want %q", got, tt.body)
+			}
+			if len(firstBody) != len(tt.body) {
+				t.Fatalf("first body length = %d, want %d", len(firstBody), len(tt.body))
+			}
+
+			firstBody[0] = '!'
+
+			second, err := sip.ParseMessage(wire)
+			if err != nil {
+				t.Fatalf("sip.ParseMessage(string) after mutation error = %v", err)
+			}
+
+			secondBody, _ := sip.GetMessageBody(second)
+			if got := string(secondBody); got != tt.body {
+				t.Errorf("reparsed body after mutation = %q, want %q", got, tt.body)
+			}
+		})
+	}
+}

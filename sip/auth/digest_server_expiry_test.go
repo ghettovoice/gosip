@@ -195,7 +195,6 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 
 	t.Run("expiry while lookup is blocked produces stale", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			release := make(chan struct{})
 			lookupStarted := make(chan struct{})
@@ -212,10 +211,11 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 				t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 			}
 			nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-			req := reqWithDigest(t,
-				proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-				false,
-			)
+			req := reqWithDigest(t, proofCreds(t,
+				reqMsg(), reqURI(),
+				testUser, testPassword, nonce,
+				"cn-1", "SHA-256", 1,
+			), false)
 
 			done := make(chan error, 1)
 			go func() {
@@ -301,10 +301,11 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword, nonce,
+			"cn-1", "SHA-256", 1,
+		), false)
 
 		done := make(chan error, 1)
 		go func() {

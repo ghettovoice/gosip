@@ -12,21 +12,21 @@ import (
 func TestClientMessages(t *testing.T) {
 	t.Parallel()
 
-	newRequest := func() *sip.Request {
+	newReq := func() *sip.Request {
 		return &sip.Request{
 			Method: "REGISTER",
 			URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 		}
 	}
-	newResponse := func(status sip.ResponseStatus) *sip.Response {
+	newRes := func(status sip.ResponseStatus) *sip.Response {
 		return &sip.Response{Status: status, Reason: status.Reason()}
 	}
 
 	t.Run("detached snapshots", func(t *testing.T) {
 		t.Parallel()
 
-		req := sip.NewRequestEnvelope(newRequest())
-		res := sip.NewResponseEnvelope(newResponse(sip.ResponseStatusUnauthorized))
+		req := sip.NewRequestEnvelope(newReq())
+		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized))
 
 		reqMsg, resMsg, err := clientMsgs(t.Context(), req, res)
 		if err != nil {
@@ -50,8 +50,8 @@ func TestClientMessages(t *testing.T) {
 	t.Run("transaction headers not required", func(t *testing.T) {
 		t.Parallel()
 
-		req := sip.NewRequestEnvelope(newRequest())
-		res := sip.NewResponseEnvelope(newResponse(sip.ResponseStatusProxyAuthenticationRequired))
+		req := sip.NewRequestEnvelope(newReq())
+		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusProxyAuthenticationRequired))
 		if _, _, err := clientMsgs(t.Context(), req, res); err != nil {
 			t.Fatalf("auth.clientMessages() error = %v, want nil for bare request", err)
 		}
@@ -60,16 +60,16 @@ func TestClientMessages(t *testing.T) {
 	t.Run("invalid inputs", func(t *testing.T) {
 		t.Parallel()
 
-		res := sip.NewResponseEnvelope(newResponse(sip.ResponseStatusUnauthorized))
+		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized))
 		for _, tc := range []struct {
 			name string
 			req  *sip.RequestEnvelope
 			res  *sip.ResponseEnvelope
 		}{
 			{"nil request envelope", nil, res},
-			{"nil response envelope", sip.NewRequestEnvelope(newRequest()), nil},
+			{"nil response envelope", sip.NewRequestEnvelope(newReq()), nil},
 			{"empty request envelope", &sip.RequestEnvelope{}, res},
-			{"empty response envelope", sip.NewRequestEnvelope(newRequest()), &sip.ResponseEnvelope{}},
+			{"empty response envelope", sip.NewRequestEnvelope(newReq()), &sip.ResponseEnvelope{}},
 			{"nil contained message", &sip.RequestEnvelope{MessageEnvelope: &sip.MessageEnvelope[*sip.Request]{}}, res},
 			{
 				"invalid method",
@@ -79,8 +79,8 @@ func TestClientMessages(t *testing.T) {
 			{"missing uri", sip.NewRequestEnvelope(&sip.Request{Method: "REGISTER"}), res},
 			{
 				"non-challenge status",
-				sip.NewRequestEnvelope(newRequest()),
-				sip.NewResponseEnvelope(newResponse(sip.ResponseStatusOK)),
+				sip.NewRequestEnvelope(newReq()),
+				sip.NewResponseEnvelope(newRes(sip.ResponseStatusOK)),
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -96,9 +96,9 @@ func TestClientMessages(t *testing.T) {
 	t.Run("ack and cancel rejected", func(t *testing.T) {
 		t.Parallel()
 
-		res := sip.NewResponseEnvelope(newResponse(sip.ResponseStatusUnauthorized))
+		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized))
 		for _, method := range []sip.RequestMethod{sip.RequestMethodAck, sip.RequestMethodCancel} {
-			req := newRequest()
+			req := newReq()
 			req.Method = method
 			_, _, err := clientMsgs(t.Context(), sip.NewRequestEnvelope(req), res)
 			if err == nil {
@@ -116,8 +116,8 @@ func TestClientMessages(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, _, err := clientMsgs(ctx,
-			sip.NewRequestEnvelope(newRequest()),
-			sip.NewResponseEnvelope(newResponse(sip.ResponseStatusUnauthorized)),
+			sip.NewRequestEnvelope(newReq()),
+			sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized)),
 		)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("auth.clientMessages() error = %v, want %v", err, context.Canceled)
@@ -128,7 +128,7 @@ func TestClientMessages(t *testing.T) {
 func TestWithRequestCommit(t *testing.T) {
 	t.Parallel()
 
-	newEnvelope := func() *sip.RequestEnvelope {
+	newEnv := func() *sip.RequestEnvelope {
 		return sip.NewRequestEnvelope(&sip.Request{
 			Method: "REGISTER",
 			URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
@@ -138,7 +138,7 @@ func TestWithRequestCommit(t *testing.T) {
 	t.Run("commits under the envelope lock", func(t *testing.T) {
 		t.Parallel()
 
-		req := newEnvelope()
+		req := newEnv()
 		var ran bool
 		err := withReqCommit(t.Context(), req, func(msg *sip.Request) {
 			ran = true
@@ -158,7 +158,7 @@ func TestWithRequestCommit(t *testing.T) {
 	t.Run("precanceled context commits nothing", func(t *testing.T) {
 		t.Parallel()
 
-		req := newEnvelope()
+		req := newEnv()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		var ran bool
@@ -174,7 +174,7 @@ func TestWithRequestCommit(t *testing.T) {
 	t.Run("cancel while waiting for the lock commits nothing", func(t *testing.T) {
 		t.Parallel()
 
-		req := newEnvelope()
+		req := newEnv()
 		lockHeld := make(chan struct{})
 		releaseLock := make(chan struct{})
 		go func() {

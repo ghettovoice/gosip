@@ -33,11 +33,7 @@ func resCSeqMethod(tb testing.TB, res *sip.ResponseEnvelope) sip.RequestMethod {
 
 // resStatuses returns the statuses of the sent responses that belong to the
 // request context of mtd, in arrival order.
-func resStatuses(
-	tb testing.TB,
-	ress []*sip.ResponseEnvelope,
-	mtd sip.RequestMethod,
-) []int {
+func resStatuses(tb testing.TB, ress []*sip.ResponseEnvelope, mtd sip.RequestMethod) []int {
 	tb.Helper()
 
 	var out []int
@@ -104,7 +100,6 @@ func cancelFromTag(tb testing.TB, req *sip.RequestEnvelope) (tag string, ok bool
 
 func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		var calls atomic.Int32
 		route := &proxy.Route{
@@ -122,8 +117,11 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 			},
 		}
 		elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: []string{"alice.voip.com"}})
-		req := newInInviteReq(t, "UDP", sip.MagicCookie+".resolver-cancel-no-finals",
-			netip.MustParseAddrPort("192.168.1.100:5060"), netip.MustParseAddrPort("10.0.0.5:5060"))
+		req := newInInviteReq(t,
+			"UDP", sip.MagicCookie+".resolver-cancel-no-finals",
+			netip.MustParseAddrPort("192.168.1.100:5060"),
+			netip.MustParseAddrPort("10.0.0.5:5060"),
+		)
 		fwdIntercept(t, elm, prx, req)
 		synctest.Wait()
 		key, err := sip.MakeServerTransactionKey(req)
@@ -177,7 +175,11 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 		}
 		if !snap.Completed || !snap.Cancelled || snap.Outcome != proxy.OutcomeCancelled || !snap.FinalForwarded {
 			t.Errorf("proxy cancelled completed/cancelled/outcome/forwarded = %t/%t/%v/%t, want true/true/cancelled/true",
-				snap.Completed, snap.Cancelled, snap.Outcome, snap.FinalForwarded)
+				snap.Completed,
+				snap.Cancelled,
+				snap.Outcome,
+				snap.FinalForwarded,
+			)
 		}
 		if got := len(snap.Candidates); got != 0 {
 			t.Errorf("proxy cancelled candidates = %d, want 0", got)
@@ -225,7 +227,6 @@ func TestProxy_Cancel(t *testing.T) {
 
 	t.Run("matched cancel acknowledged and branches cancelled", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -300,8 +301,7 @@ func TestProxy_Cancel(t *testing.T) {
 			}
 			if got := provider.NonInviteServerTransactionBehavior(); got != sip.NonInviteServerTransactionBehaviorRFC4320 {
 				t.Fatalf("cancel transaction behavior = %v, want %v (route options pass through)",
-					got,
-					sip.NonInviteServerTransactionBehaviorRFC4320,
+					got, sip.NonInviteServerTransactionBehaviorRFC4320,
 				)
 			}
 
@@ -348,7 +348,6 @@ func TestProxy_Cancel(t *testing.T) {
 
 	t.Run("final-first race never cancels", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -429,7 +428,6 @@ func TestProxy_Cancel(t *testing.T) {
 
 	t.Run("duplicate cancel absorbed by its own transaction", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -494,9 +492,7 @@ func TestProxy_Cancel(t *testing.T) {
 			Name:        "cancel-unmatched",
 			ForwardMode: proxy.ForwardModeStateful,
 			ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
-				return proxy.TargetPlan{Groups: [][]proxy.Target{{
-					statelessLitTarget("A", "10.0.0.9"),
-				}}}, nil
+				return proxy.TargetPlan{Groups: [][]proxy.Target{{statelessLitTarget("A", "10.0.0.9")}}}, nil
 			},
 		}
 		elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
@@ -548,9 +544,7 @@ func TestProxy_Cancel(t *testing.T) {
 				))
 			},
 			ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
-				return proxy.TargetPlan{Groups: [][]proxy.Target{{
-					statelessLitTarget("A", "10.0.0.9"),
-				}}}, nil
+				return proxy.TargetPlan{Groups: [][]proxy.Target{{statelessLitTarget("A", "10.0.0.9")}}}, nil
 			},
 		}
 		elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
@@ -578,7 +572,6 @@ func TestProxy_Cancel(t *testing.T) {
 
 	t.Run("tagless from invite cancelled downstream", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -587,9 +580,7 @@ func TestProxy_Cancel(t *testing.T) {
 				Name:        "cancel-tagless",
 				ForwardMode: proxy.ForwardModeStateful,
 				ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
-					return proxy.TargetPlan{Groups: [][]proxy.Target{{
-						statelessLitTarget("A", "10.0.0.9"),
-					}}}, nil
+					return proxy.TargetPlan{Groups: [][]proxy.Target{{statelessLitTarget("A", "10.0.0.9")}}}, nil
 				},
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})

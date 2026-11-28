@@ -374,7 +374,7 @@ func TestProxy_Close(t *testing.T) {
 			rq.mu.Lock()
 			gen := rq.targets["A"].gen
 			rq.mu.Unlock()
-			rq.attachClnTx(pendTx, &txOwner{rq: rq, targetID: "A", gen: gen})
+			rq.attachClnTx(pendTx, &txOwner{rq: rq, trgtID: "A", gen: gen})
 			rq.mu.Lock()
 			pending := len(rq.pendingAdms)
 			rq.mu.Unlock()

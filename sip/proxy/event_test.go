@@ -26,20 +26,20 @@ import (
 
 // evtRecorder captures every emitted [proxy.Event] for assertions.
 type evtRecorder struct {
-	mu     sync.Mutex
-	events []proxy.Event
+	mu   sync.Mutex
+	evts []proxy.Event
 }
 
 func (r *evtRecorder) record(_ context.Context, ev proxy.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.events = append(r.events, ev)
+	r.evts = append(r.evts, ev)
 }
 
 func (r *evtRecorder) get() []proxy.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.events)
+	return slices.Clone(r.evts)
 }
 
 func (r *evtRecorder) counts() map[proxy.EventKind]int {
@@ -63,7 +63,9 @@ func (r *evtRecorder) kindSeqs(kind proxy.EventKind) []proxy.Event {
 // obsLitPlan builds one flat fork plan of literal-IP targets.
 func obsLitPlan(ids ...string) proxy.TargetPlan {
 	hosts := map[string]string{
-		"A": "10.0.0.9", "B": "10.0.0.10", "C": "10.0.0.11",
+		"A": "10.0.0.9",
+		"B": "10.0.0.10",
+		"C": "10.0.0.11",
 	}
 	targets := make([]proxy.Target, 0, len(ids))
 	for _, id := range ids {
@@ -87,7 +89,6 @@ func obsRoute(name string, plan proxy.TargetPlan) *proxy.Route {
 
 func TestProxy_promotion_observations(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		f := newPromotionFixture()
@@ -99,8 +100,11 @@ func TestProxy_promotion_observations(t *testing.T) {
 		prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 		prx.BindEventHandler(rcdr)
 		before := rcdr.Report().Proxy
-		req := newInInviteReq(t, "UDP", sip.MagicCookie+".promotion-observations",
-			netip.MustParseAddrPort("192.168.1.100:5060"), netip.MustParseAddrPort("10.0.0.5:5060"))
+		req := newInInviteReq(t,
+			"UDP", sip.MagicCookie+".promotion-observations",
+			netip.MustParseAddrPort("192.168.1.100:5060"),
+			netip.MustParseAddrPort("10.0.0.5:5060"),
+		)
 		fwdIntercept(t, elm, prx, req)
 		synctest.Wait()
 		sends := drainReqs(tp)
@@ -131,12 +135,12 @@ func TestProxy_promotion_observations(t *testing.T) {
 		if diff := cmp.Diff(wantCounts, counts); diff != "" {
 			t.Fatalf("promotion observations (-want +got): %s", diff)
 		}
-		events := rec.get()
-		if events[0].Kind != proxy.EventKindRequestHandled || events[0].RequestID == "" {
-			t.Fatalf("first observation = %+v, want handled with request ID", events[0])
+		evts := rec.get()
+		if evts[0].Kind != proxy.EventKindRequestHandled || evts[0].RequestID == "" {
+			t.Fatalf("first observation = %+v, want handled with request ID", evts[0])
 		}
-		for i, ev := range events {
-			if ev.Mode != proxy.ForwardModeStateful || ev.RequestID != events[0].RequestID ||
+		for i, ev := range evts {
+			if ev.Mode != proxy.ForwardModeStateful || ev.RequestID != evts[0].RequestID ||
 				ev.Sequence != uint64(i+1) || ev.Error != nil {
 				t.Fatalf("promotion event %d = %+v, want one stateful stream with unique monotonic sequences and no failed attempt", i, ev)
 			}
@@ -166,7 +170,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("handled once at winning admission, absorbed duplicate emits nothing", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -209,15 +212,12 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("early matched rejection emits handled, rejected completion and the send", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
 			route := obsRoute("obs-reject", obsLitPlan("A"))
 			route.AuthorizeRequest = func(context.Context, *sip.RequestEnvelope) error {
-				return sip.NewRequestRejectedError(
-					errors.ErrorWrap("policy denied"), 0, sip.ResponseStatusForbidden,
-				)
+				return sip.NewRequestRejectedError(errors.ErrorWrap("policy denied"), 0, sip.ResponseStatusForbidden)
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, opts)
 			prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
@@ -256,7 +256,8 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			if len(rf) != 1 {
 				t.Fatalf("response-forwarded events=%d, want 1", len(rf))
 			}
-			if rf[0].StatusCode != http.StatusForbidden || rf[0].Method != sip.RequestMethodInvite ||
+			if rf[0].StatusCode != http.StatusForbidden ||
+				rf[0].Method != sip.RequestMethodInvite ||
 				rf[0].RequestID != compl.RequestID {
 				t.Fatalf("response event=%+v, want correlated 403 INVITE", rf[0])
 			}
@@ -265,7 +266,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("failed initial send is one failed attempt, no request forward", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			rec := &evtRecorder{}
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-fail", obsLitPlan("A")), opts)
@@ -296,7 +296,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("three successful forks: handled=1 attempts=3 forwarded=1", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -380,7 +379,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("dns retry failure plus success are distinct attempts", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -397,10 +395,9 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				},
 			}
 			names := map[string]string{"10.0.0.9": "first", "10.0.0.10": "second"}
-			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("obs-retry", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)), opts, loc)
+			elm, prx, tp := newAttemptTestProxy(t, attemptRoute("obs-retry", attemptPlan(
+				[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
+			)), opts, loc)
 			prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 			injErr := errors.ErrorWrap("first candidate write failed")
 			var failed atomic.Bool
@@ -441,7 +438,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("size switch settles the generation once", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -455,10 +451,9 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				},
 			}
 			names := map[string]string{"10.0.0.9": "a-first"}
-			elm, prx, tp := newAttemptTestProxy(t,
-				attemptRoute("obs-switch", attemptPlan(
-					[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
-				)), opts, loc)
+			elm, prx, tp := newAttemptTestProxy(t, attemptRoute("obs-switch", attemptPlan(
+				[]proxy.Target{attemptURITarget("A", "10.0.0.9")},
+			)), opts, loc)
 			prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 
 			tcp := newStubTransp()
@@ -506,11 +501,12 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 		t.Run("timer C expiry commits timeout", func(t *testing.T) {
 			t.Parallel()
-
 			synctest.Test(t, func(t *testing.T) {
 				rec := &evtRecorder{}
-				elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-tmo", obsLitPlan("A")),
-					proxy.Options{ServedDomains: []string{"alice.voip.com"}, TimerC: 4 * time.Minute})
+				elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-tmo", obsLitPlan("A")), proxy.Options{
+					ServedDomains: []string{"alice.voip.com"},
+					TimerC:        4 * time.Minute,
+				})
 				prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 
 				fwdIntercept(t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".obs-tmo", laddr, raddr))
@@ -539,7 +535,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 		t.Run("accepted cancellation does not beat a winning 2xx", func(t *testing.T) {
 			t.Parallel()
-
 			synctest.Test(t, func(t *testing.T) {
 				ctx := t.Context()
 				rec := &evtRecorder{}
@@ -578,7 +573,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("transaction retransmissions emit no attempt observations", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -626,7 +620,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("two stateless traversals are two operations", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			rec := &evtRecorder{}
 			route := obsRoute("obs-sl", obsLitPlan("A"))
@@ -668,7 +661,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("stateless pre-send failure emits a failed attempt", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			rec := &evtRecorder{}
 			route := &proxy.Route{
@@ -737,7 +729,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("standalone stateless response fabricates no association", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			rec := &evtRecorder{}
@@ -753,10 +744,8 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 					Proto:     sip.ProtoVer20(),
 					Transport: tp.Metadata().Proto,
 					Addr:      sip.MakeHostPortAddr("192.0.2.1", 5060),
-					Params: make(sip.Values).Set(
-						"branch",
-						sip.MagicCookie+".proxy-stateless.0123456789abcdef0123456789abcdef.token",
-					),
+					Params: make(sip.Values).
+						Set("branch", sip.MagicCookie+".proxy-stateless.0123456789abcdef0123456789abcdef.token"),
 				})
 			})
 			res := newInRes(t, out, sip.ResponseStatusOK)
@@ -783,7 +772,6 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 
 	t.Run("ack and unmatched cancel allocate nothing extra", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			rec := &evtRecorder{}
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-ack", obsLitPlan("A")), opts)
@@ -845,7 +833,6 @@ func TestProxy_RestoreObservations(t *testing.T) {
 
 	t.Run("completed request replays no historical observations", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			route := obsRoute("rest-obs-done", obsLitPlan("A"))
@@ -899,9 +886,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 			}
 			if !attA.InitialSendSettled || !attA.InitialSendSucceeded ||
 				attA.InitialSendErrorClass != "" {
-				t.Fatalf(
-					"attempt A initial send=(settled=%t, succeeded=%t, class=%q), "+
-						"want a settled success without a class",
+				t.Fatalf("attempt A initial send=(settled=%t, succeeded=%t, class=%q), want a settled success without a class",
 					attA.InitialSendSettled,
 					attA.InitialSendSucceeded,
 					attA.InitialSendErrorClass,
@@ -1037,9 +1022,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 				)
 			}
 			if !snap.FirstForwardCommitted || snap.CompletionCommitted || snap.Completed {
-				t.Fatalf(
-					"snapshot flags=(forward=%t, completion=%t, done=%t), "+
-						"want a committed forward and an open request",
+				t.Fatalf("snapshot flags=(forward=%t, completion=%t, done=%t), want a committed forward and an open request",
 					snap.FirstForwardCommitted,
 					snap.CompletionCommitted,
 					snap.Completed,
@@ -1234,15 +1217,19 @@ func (s *ctxSpy) record(ctx context.Context) obsCtx {
 
 func (s *ctxSpy) HandleEvent(ctx context.Context, _ proxy.Event) {
 	rec := s.record(ctx)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.evts = append(s.evts, rec)
 }
 
 func (s *ctxSpy) HandleRequestSnapshot(ctx context.Context, _ *proxy.RequestSnapshot) {
 	rec := s.record(ctx)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.snaps = append(s.snaps, rec)
 }
 
@@ -1262,8 +1249,10 @@ type txCtxSpy struct {
 func (s *txCtxSpy) record(ctx context.Context) {
 	rec := obsCtx{marker: ctx.Value(obsCtxKey{})}
 	rec.elm, rec.hasElm = sip.ElementFromContext(ctx)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.ctxs = append(s.ctxs, rec)
 }
 
@@ -1277,6 +1266,7 @@ func (s *txCtxSpy) get() []obsCtx {
 // processing element and preserved the unrelated caller value.
 func checkObsCtxs(tb testing.TB, what string, ctxs []obsCtx, owner *sip.Element, marker any) {
 	tb.Helper()
+
 	for i, c := range ctxs {
 		if !c.hasElm || c.elm != owner {
 			tb.Errorf("%s context %d element = (%p, %t), want owner %p present", what, i, c.elm, c.hasElm, owner)
@@ -1315,7 +1305,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("admission", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-elm-adm", obsLitPlan("A")), opts)
@@ -1374,7 +1363,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("early rejection answering send", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			route := obsRoute("obs-elm-rej", obsLitPlan("A"))
@@ -1422,7 +1410,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("stateless response", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			elm, prx, _ := newConfiguredTestProxy(t, obsRoute("obs-elm-slres", obsLitPlan("A")), opts)
@@ -1469,7 +1456,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("queue drain", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-elm-drain", obsLitPlan("A")), opts)
@@ -1510,7 +1496,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("timer c", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			tmrOpts := proxy.Options{
@@ -1554,7 +1539,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("cleanup", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-elm-shut", obsLitPlan("A")), opts)
@@ -1624,7 +1608,6 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 
 	t.Run("restored activation", func(t *testing.T) {
 		t.Parallel()
-
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			route := obsRoute("obs-elm-rest", obsLitPlan("A"))
@@ -1700,13 +1683,13 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 			// element, never the caller's conflicting one.
 			startSpy := &txCtxSpy{}
 			srvTx2.BindStartHandler(sip.TransactionStartHandlerFunc(startSpy.record))
-			srvTx2.BindStateHandler(sip.TransactionStateHandlerFunc(
-				func(hctx context.Context, _, _ sip.TransactionState) { startSpy.record(hctx) },
-			))
+			srvTx2.BindStateHandler(sip.TransactionStateHandlerFunc(func(hctx context.Context, _, _ sip.TransactionState) {
+				startSpy.record(hctx)
+			}))
 			clnTx2.BindStartHandler(sip.TransactionStartHandlerFunc(startSpy.record))
-			clnTx2.BindStateHandler(sip.TransactionStateHandlerFunc(
-				func(hctx context.Context, _, _ sip.TransactionState) { startSpy.record(hctx) },
-			))
+			clnTx2.BindStateHandler(sip.TransactionStateHandlerFunc(func(hctx context.Context, _, _ sip.TransactionState) {
+				startSpy.record(hctx)
+			}))
 
 			startCtx := mark(sip.ContextWithElement(ctx, elmB), "start")
 			if err := rq2.Start(startCtx); err != nil {

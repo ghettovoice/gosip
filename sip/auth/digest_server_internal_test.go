@@ -173,8 +173,8 @@ func TestNewDigestServer(t *testing.T) {
 		if zero.maxNonces != 4096 {
 			t.Fatalf("default maxNonces = %d, want 4096", zero.maxNonces)
 		}
-		if zero.nonceTTL != defaultDigestNonceTTL {
-			t.Fatalf("default nonceTTL = %v, want %v", zero.nonceTTL, defaultDigestNonceTTL)
+		if zero.nonceTTL != defDigestNonceTTL {
+			t.Fatalf("default nonceTTL = %v, want %v", zero.nonceTTL, defDigestNonceTTL)
 		}
 	})
 
