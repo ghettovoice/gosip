@@ -1031,6 +1031,53 @@ func TestInviteServerTransaction_SendResponse_ProvisionalSuppressesTimer100(t *t
 	})
 }
 
+func TestInviteServerTransaction_ReplaysLastSuccessfulProvisional(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		tp := newStubSrvTransp(false)
+		sendErr := errors.New("transport test error")
+		failed := false
+		tp.setSendResHook(func(call sendResCall, _ int) error {
+			if call.res.Status() == sip.ResponseStatusSessionProgress && !failed {
+				failed = true
+				return sendErr
+			}
+			return nil
+		})
+		req := newInInviteReq(t, "UDP", sip.MagicCookie+".replay-provisional",
+			netip.MustParseAddrPort("11.11.11.11:5070"), netip.MustParseAddrPort("55.55.55.55:5060"))
+		tx, err := sip.NewInviteServerTransaction(req, tp)
+		if err != nil {
+			t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+		}
+		registerTxCleanup(t, tx)
+		startSrvTx(t, tx)
+
+		if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
+			t.Fatalf("tx.Respond(180) error = %v, want nil", err)
+		}
+		if got := tp.waitSendRes(t).res.Status(); got != sip.ResponseStatusRinging {
+			t.Fatalf("first response status = %v, want 180", got)
+		}
+		errCh := make(chan error, 1)
+		tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) { errCh <- errors.Wrap(err) }))
+		if err := tx.Respond(ctx, sip.ResponseStatusSessionProgress); err != nil {
+			t.Fatalf("tx.Respond(183) error = %v, want nil", err)
+		}
+		if got := testutil.WaitResult(t, errCh, "provisional transport error"); !errors.Is(got, sendErr) {
+			t.Fatalf("transport error = %v, want %v", got, sendErr)
+		}
+		if err := tx.RecvRequest(ctx, tx.Request()); err != nil {
+			t.Fatalf("tx.RecvRequest(duplicate INVITE) error = %v, want nil", err)
+		}
+		if got := tp.waitSendRes(t).res.Status(); got != sip.ResponseStatusRinging {
+			t.Fatalf("response to duplicate INVITE = %v, want 180", got)
+		}
+	})
+}
+
 func TestInviteServerTransaction_SnapshotNotifications(t *testing.T) {
 	t.Parallel()
 

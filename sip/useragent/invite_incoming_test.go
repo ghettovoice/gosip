@@ -894,11 +894,16 @@ func TestIncomingInvite_Progress(t *testing.T) {
 		sendReq(t, fx.peer, fx.addr, invite)
 		in := waitIncoming(t, gotIn)
 
-		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err == nil {
-			t.Fatal("in.Progress() error = nil, want the injected send failure")
+		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); !errors.Is(err, injected) {
+			t.Fatalf("in.Progress() error = %v, want %v", err, injected)
 		}
 		failed := waitDiag(t, dlgCh)
 		waitChan(t, failed.Done(), "failed early dialog termination")
+
+		// A retransmitted INVITE must not expose the failed preview.
+		sendReq(t, fx.peer, fx.addr, invite)
+		drainWire(t, fx.peer, sip.ResponseStatusTrying)
+
 		// The failed send committed no preview, so a different answer is
 		// still allowed.
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswerAlt}); err != nil {

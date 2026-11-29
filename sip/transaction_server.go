@@ -485,21 +485,24 @@ func (tx *baseSrvTransact) initFSM(start TransactionState) error {
 	return nil
 }
 
+//nolint:unparam // FSM action signature; sendRes reports failures through the transport-error event.
 func (tx *baseSrvTransact) actSendRes(ctx context.Context, args ...any) error {
 	res := args[0].(*ResponseEnvelope)                                                 //nolint:forcetypeassert // the concrete type is fixed by construction
 	opts := util.LastSliceElem(args[1].([]SendResponseOptions), SendResponseOptions{}) //nolint:forcetypeassert // the concrete type is fixed by construction
-
-	defer func() {
-		tx.lastRes.Store(res)
-		tx.sendOpts.Store(opts)
-	}()
 
 	tx.log.DebugContext(ctx, "send response",
 		slog.Any("transaction", tx.impl),
 		slog.Any("response", res),
 	)
 
-	_ = tx.sendRes(ctx, res, opts)
+	// An INVITE provisional that failed to send must not replace the
+	// last response a retransmitted INVITE can replay. Finals still
+	// need to be retained for retransmission and transaction recovery.
+	if err := tx.sendRes(ctx, res, opts); err != nil && tx.typ == TransactionTypeServerInvite && res.Status().IsProvisional() {
+		return nil
+	}
+	tx.lastRes.Store(res)
+	tx.sendOpts.Store(opts)
 	return nil
 }
 
