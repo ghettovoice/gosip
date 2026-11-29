@@ -231,11 +231,13 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 		}
 
 		// The provisional response is progress only: the operation
-		// stays pending until the final response arrives.
+		// stays pending until the final response arrives. The
+		// provisional's progress callback already ran, so nothing is
+		// left that could resolve the operation.
 		select {
 		case <-op.Done():
 			t.Fatal("op.Done() closed after a provisional response")
-		case <-time.After(wireNoResponseWindow):
+		default:
 		}
 
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
@@ -296,6 +298,9 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		// The tap counts every send attempt: a synchronous rejection
+		// must start no worker, so the count stays at zero.
+		tap := newWireTap(t, fx.elm)
 		elmCtx := sip.ContextWithElement(t.Context(), fx.elm)
 		target := uriFor(msgPeerAddr(t, peer))
 
@@ -380,7 +385,9 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 
 		// No synchronous rejection may reach the wire: every failing
 		// case returns before an operation worker is started.
-		expectNoDatagram(t, peer)
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("pre-canceled context", func(t *testing.T) {
@@ -388,6 +395,7 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 		ctx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
 		cancel()
 
@@ -398,6 +406,8 @@ func TestUserAgent_OptionsOperation(t *testing.T) {
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
 			t.Fatalf("ua.Options() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
-		expectNoDatagram(t, peer)
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 }

@@ -291,6 +291,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		})
 
 		req := newMessageReq(t, uriFor(fx.addr))
+		tap := newWireTap(t, fx.elm)
+
 		sendReq(t, fx.peer, fx.addr, req)
 
 		res := readRes(t, fx.peer)
@@ -312,7 +314,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		if got := calls.Load(); got != 1 {
 			t.Errorf("handler calls = %d, want 1", got)
 		}
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 2 {
+			t.Fatalf("outbound responses = %d, want 2", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("typed rejection answers once", func(t *testing.T) {
@@ -331,6 +338,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 			},
 		})
 
+		tap := newWireTap(t, fx.elm)
+
 		sendReq(t, fx.peer, fx.addr, newMessageReq(t, uriFor(fx.addr)))
 
 		res := readRes(t, fx.peer)
@@ -341,7 +350,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 			t.Errorf("X-Test headers = %v, want exactly one with value %q", got, "rejected")
 		}
 		// The dispatcher consumed the rejection, so no other layer answers.
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 1 {
+			t.Fatalf("outbound responses = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("handler error sends 500 once", func(t *testing.T) {
@@ -357,6 +371,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		})
 
 		req := newMessageReq(t, uriFor(fx.addr))
+		tap := newWireTap(t, fx.elm)
+
 		sendReq(t, fx.peer, fx.addr, req)
 
 		// The dispatcher reports the failure as a rejection, and the
@@ -378,7 +394,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		if got := calls.Load(); got != 1 {
 			t.Errorf("handler calls = %d, want 1", got)
 		}
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 2 {
+			t.Fatalf("outbound responses = %d, want 2", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("request returns isolated clone", func(t *testing.T) {
@@ -469,6 +490,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 			},
 		})
 
+		tap := newWireTap(t, fx.elm)
+
 		sendReq(t, fx.peer, fx.addr, newMessageReq(t, uriFor(fx.addr)))
 
 		res := readRes(t, fx.peer)
@@ -483,7 +506,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		if err := waitResCh(t, resCh, "third Respond() result"); !errors.Is(err, useragent.ErrResponseFinal) {
 			t.Fatalf("in.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 2 {
+			t.Fatalf("outbound responses = %d, want 2", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("concurrent finals send once", func(t *testing.T) {
@@ -496,6 +524,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 				return nil
 			},
 		})
+
+		tap := newWireTap(t, fx.elm)
 
 		sendReq(t, fx.peer, fx.addr, newMessageReq(t, uriFor(fx.addr)))
 
@@ -530,7 +560,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		if got := res.Message().Status; got != sip.ResponseStatusOK && got != sip.ResponseStatusBusyHere {
 			t.Fatalf("response status = %v, want %v or %v", got, sip.ResponseStatusOK, sip.ResponseStatusBusyHere)
 		}
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 1 {
+			t.Fatalf("outbound responses = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("message 2xx with body or contact rejected", func(t *testing.T) {
@@ -554,6 +589,8 @@ func TestIncomingMessage_Respond(t *testing.T) {
 			},
 		})
 
+		tap := newWireTap(t, fx.elm)
+
 		sendReq(t, fx.peer, fx.addr, newMessageReq(t, uriFor(fx.addr)))
 
 		for range 2 {
@@ -573,7 +610,12 @@ func TestIncomingMessage_Respond(t *testing.T) {
 		if got := len(res.Message().Body); got != 0 {
 			t.Errorf("response body length = %d, want 0", got)
 		}
-		expectNoDatagram(t, fx.peer)
+		if got := len(tap.getOutRess()); got != 1 {
+			t.Fatalf("outbound responses = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 }
 
@@ -596,6 +638,8 @@ func TestIncomingMessage_ShutdownCancelsHandlerContext(t *testing.T) {
 		},
 	})
 
+	tap := newWireTap(t, fx.elm)
+
 	sendReq(t, fx.peer, fx.addr, newMessageReq(t, uriFor(fx.addr)))
 	waitChan(t, entered, "handler enter")
 
@@ -612,7 +656,12 @@ func TestIncomingMessage_ShutdownCancelsHandlerContext(t *testing.T) {
 	if err := in.Respond(t.Context(), sip.ResponseStatusOK); !errors.Is(err, useragent.ErrClosed) {
 		t.Errorf("in.Respond() after ua.Shutdown() error = %v, want %v", err, useragent.ErrClosed)
 	}
-	expectNoDatagram(t, fx.peer)
+	if got := len(tap.getOutRess()); got != 0 {
+		t.Fatalf("outbound responses = %d, want 0", got)
+	}
+	if got := len(tap.getReqs()); got != 0 {
+		t.Fatalf("outbound request attempts = %d, want 0", got)
+	}
 }
 
 // advCapsStub is a component stub advertising a fixed capability set,
@@ -734,6 +783,7 @@ func TestUserAgent_Options(t *testing.T) {
 				peer = newRawPeer(t)
 			}
 
+			tap := newWireTap(t, w.elm)
 			sendReq(t, peer, w.addr, newOptionsReq(t, uriFor(w.addr)))
 
 			res := readRes(t, peer)
@@ -773,7 +823,12 @@ func TestUserAgent_Options(t *testing.T) {
 			if got := probeCalls.Load(); got != tt.wantProbeCalls {
 				t.Errorf("probe calls = %d, want %d", got, tt.wantProbeCalls)
 			}
-			expectNoDatagram(t, peer)
+			if got := len(tap.getOutRess()); got != 1 {
+				t.Fatalf("outbound responses = %d, want 1", got)
+			}
+			if got := len(tap.getReqs()); got != 0 {
+				t.Fatalf("outbound request attempts = %d, want 0", got)
+			}
 		})
 	}
 }

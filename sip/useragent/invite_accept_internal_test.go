@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -403,93 +402,130 @@ func TestIncomingInvite_AcceptOnClosedExchange(t *testing.T) {
 	}
 }
 
+// earlySetupRoute wraps a Record-Route header so the moment the
+// accepting response build clones it is observable: newRes copies the
+// request Record-Route only after the final response is committed.
+type earlySetupRoute struct {
+	sip.Header
+	cloned func()
+}
+
+// Clone signals the hook and defers to the wrapped header.
+func (h earlySetupRoute) Clone() sip.Header {
+	h.cloned()
+	return h.Header.Clone()
+}
+
 func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 	t.Parallel()
 
-	invCh := make(chan *IncomingInvite, 1)
-	ua, err := New(Options{
-		AOR:      sessAOR(t),
-		OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
-	})
-	if err != nil {
-		t.Fatalf("New() error = %v, want nil", err)
-	}
-	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	// Force-close the live session before the element's graceful cleanup.
-	t.Cleanup(func() { _ = ua.Close() })
-	elm.UseComponent(ua)
-	peer := newSessPeer(t)
+	synctest.Test(t, func(t *testing.T) {
+		invCh := make(chan *IncomingInvite, 1)
+		fx := newInviteMemFixture(t, Options{
+			AOR:      sessAOR(t),
+			OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
+		})
+		ua := fx.ua
 
-	setup := make(chan *dialog.Dialog, 1)
-	hold := make(chan struct{})
-	openSetup := sync.OnceFunc(func() { close(hold) })
-	t.Cleanup(openSetup)
-	var setups atomic.Int32
-	ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-		if setups.Add(1) == 1 {
-			setup <- d
-			<-hold
+		setup := make(chan *dialog.Dialog, 1)
+		hold := make(chan struct{})
+		openSetup := sync.OnceFunc(func() { close(hold) })
+		t.Cleanup(openSetup)
+		var setups atomic.Int32
+		ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+			if setups.Add(1) == 1 {
+				setup <- d
+				<-hold
+			}
+		})
+
+		// Every non-Trying send attempt lands in the capture: the
+		// accepting 200 proves the final went out.
+		resCh := make(chan *sip.ResponseEnvelope, 16)
+		fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+			return sip.InterceptOutboundResponse(
+				slices.Collect(fx.base.OutboundResponseInterceptors.All()),
+				sip.ResponseSenderFunc(func(_ context.Context, r *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+					if !r.Status().Equal(sip.ResponseStatusTrying) {
+						resCh <- r
+					}
+					return nil
+				}),
+			).SendResponse(ctx, res, opts...)
+		}
+
+		const callID = "accept-during-early-setup@example.test"
+		fx.deliver(t, sip.NewRequestEnvelope(wireInvite(t, &sessPeer{addr: memPeerAddr}, callID)).
+			SetTransport(sip.UDPMetadata()).
+			SetLocalAddr(memLocAddr).
+			SetRemoteAddr(memPeerAddr))
+		in := testutil.WaitResult(t, invCh, "incoming INVITE")
+		ringCh := make(chan error, 1)
+		go func() { ringCh <- errors.Wrap(in.Ringing(t.Context())) }()
+		dlg := testutil.WaitResult(t, setup, "early dialog setup")
+
+		// The accepting 200's build clones the request Record-Route
+		// headers after the final is committed, so the clone hook proves
+		// the reservation without parking on estMu — a mutex wait is not
+		// durably blocking under synctest. The early dialog's Ringing
+		// response was already built before the setup handler parked, so
+		// only the accept path can observe this clone.
+		finalRes := make(chan struct{})
+		in.req.WithMessage(func(r *sip.Request) {
+			r.Headers.Set(earlySetupRoute{
+				Header: header.RecordRoute{{URI: &sip.URI{
+					Addr:   sip.MakeHostAddr("route.example.test"),
+					Params: make(sip.Values).Set("lr", ""),
+				}}},
+				cloned: sync.OnceFunc(func() { close(finalRes) }),
+			})
+		})
+
+		type result struct {
+			sess *Session
+			err  error
+		}
+		acceptCh := make(chan result, 1)
+		go func() {
+			sess, err := in.Accept(t.Context())
+			acceptCh <- result{sess: sess, err: errors.Wrap(err)}
+		}()
+
+		// The Accept reserves its final while the dialog setup handler is
+		// still held: the reservation must not wait on the staged dialog.
+		testutil.WaitClosed(t, finalRes, "accepting response build")
+		if !in.finalDecided() {
+			t.Fatal("Accept did not reserve the final response")
+		}
+		openSetup()
+
+		if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
+			t.Fatalf("Ringing() error = %v, want ErrResponseFinal", err)
+		}
+		got := testutil.WaitResult(t, acceptCh, "Accept result")
+		if got.err != nil || got.sess == nil {
+			t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
+		}
+		if got.sess.Dialog() != dlg {
+			t.Fatalf("Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
+		}
+		if got := setups.Load(); got != 1 {
+			t.Fatalf("dialog setups = %d, want 1", got)
+		}
+		in.estMu.Lock()
+		branch := in.branch
+		in.estMu.Unlock()
+		if branch == nil || branch.dlg != dlg {
+			t.Fatalf("provisional cleanup detached the accepted branch: %p", branch)
+		}
+		if got, ok := ua.dlgMng.LookupDialog(dlg.ID()); !ok || got != dlg {
+			t.Fatalf("LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
+		}
+		res := testutil.WaitResult(t, resCh, "accepting response")
+		if res.Status() != sip.ResponseStatusOK {
+			t.Fatalf("first non-Trying response = %v, want 200", res.Status())
 		}
 	})
-
-	const callID = "accept-during-early-setup@example.test"
-	peer.send(t, wireInvite(t, peer, callID), addr)
-	in := testutil.WaitResult(t, invCh, "incoming INVITE")
-	ringCh := make(chan error, 1)
-	go func() { ringCh <- errors.Wrap(in.Ringing(t.Context())) }()
-	dlg := testutil.WaitResult(t, setup, "early dialog setup")
-
-	type result struct {
-		sess *Session
-		err  error
-	}
-	acceptCh := make(chan result, 1)
-	go func() {
-		sess, err := in.Accept(t.Context())
-		acceptCh <- result{sess: sess, err: errors.Wrap(err)}
-	}()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	t.Cleanup(cancel)
-	for !in.finalDecided() {
-		if ctx.Err() != nil {
-			t.Fatal("timed out waiting for Accept to reserve the final response")
-		}
-		runtime.Gosched()
-	}
-	openSetup()
-
-	if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
-		t.Fatalf("Ringing() error = %v, want ErrResponseFinal", err)
-	}
-	got := testutil.WaitResult(t, acceptCh, "Accept result")
-	if got.err != nil || got.sess == nil {
-		t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
-	}
-	if got.sess.Dialog() != dlg {
-		t.Fatalf("Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
-	}
-	if got := setups.Load(); got != 1 {
-		t.Fatalf("dialog setups = %d, want 1", got)
-	}
-	in.estMu.Lock()
-	branch := in.branch
-	in.estMu.Unlock()
-	if branch == nil || branch.dlg != dlg {
-		t.Fatalf("provisional cleanup detached the accepted branch: %p", branch)
-	}
-	if got, ok := ua.dlgMng.LookupDialog(dlg.ID()); !ok || got != dlg {
-		t.Fatalf("LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
-	}
-	for {
-		res := peer.readRes(t, callID)
-		if res.Status.Equal(sip.ResponseStatusTrying) {
-			continue
-		}
-		if !res.Status.Equal(sip.ResponseStatusOK) {
-			t.Fatalf("first non-Trying response = %v, want 200", res.Status)
-		}
-		break
-	}
 }
 
 func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch(t *testing.T) {

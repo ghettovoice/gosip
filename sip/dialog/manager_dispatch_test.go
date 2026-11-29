@@ -114,10 +114,11 @@ func (p *wirePeer) recvReq(timeout time.Duration) peerMsg {
 	return p.next(p.reqCh, timeout)
 }
 
-// recvRes returns the next inbound response carrying callID within the
-// timeout, skipping requests and responses for other calls so stale
-// transaction retransmissions cannot satisfy a later assertion.
-func (p *wirePeer) recvRes(timeout time.Duration, callID string) peerMsg {
+// recvFinalRes returns the next inbound final response carrying callID
+// within the timeout, skipping provisionals, requests, and responses for
+// other calls so neither an automatic 100 Trying nor a stale transaction
+// retransmission can satisfy a later assertion.
+func (p *wirePeer) recvFinalRes(timeout time.Duration, callID string) peerMsg {
 	deadline := time.Now().Add(timeout)
 	for {
 		got := p.next(p.resCh, time.Until(deadline))
@@ -126,7 +127,7 @@ func (p *wirePeer) recvRes(timeout time.Duration, callID string) peerMsg {
 		}
 
 		res := got.msg.(*sip.Response)
-		if cid, ok := res.Headers.CallID(); ok && string(cid) == callID {
+		if cid, ok := res.Headers.CallID(); ok && string(cid) == callID && res.Status.IsFinal() {
 			return got
 		}
 	}
@@ -143,31 +144,15 @@ func (p *wirePeer) reply(req *sip.Request, src netip.AddrPort) error {
 	return err
 }
 
-// readRes parses the next inbound response carrying callID.
-func (p *wirePeer) readRes(tb testing.TB, callID string) *sip.Response {
+// readFinalRes parses the next inbound final response carrying callID.
+func (p *wirePeer) readFinalRes(tb testing.TB, callID string) *sip.Response {
 	tb.Helper()
 
-	got := p.recvRes(5*time.Second, callID)
+	got := p.recvFinalRes(5*time.Second, callID)
 	if got.err != nil {
 		tb.Fatalf("peer read error = %v, want a %s response datagram", got.err, callID)
 	}
 	return got.msg.(*sip.Response)
-}
-
-// tryRead waits briefly for an unexpected datagram.
-func (p *wirePeer) tryRead(tb testing.TB) (sip.Message, bool) {
-	tb.Helper()
-
-	tmr := time.NewTimer(200 * time.Millisecond)
-	defer tmr.Stop()
-	select {
-	case got := <-p.reqCh:
-		return got.msg, true
-	case got := <-p.resCh:
-		return got.msg, true
-	case <-tmr.C:
-		return nil, false
-	}
 }
 
 // sameReq reports whether two parsed requests belong to the same
@@ -200,31 +185,6 @@ func sameReq(a, b *sip.Request) bool {
 	ac, _ := a.Headers.CSeq()
 	bc, _ := b.Headers.CSeq()
 	return ac != nil && bc != nil && ac.SeqNum == bc.SeqNum
-}
-
-// expectOnlyRetransmits drains the peer's queues for dur: the only
-// acceptable inbound traffic is a retransmission of first — the same
-// request repeated by the shared close transaction until the peer's
-// response is absorbed. Any other message fails the test.
-func (p *wirePeer) expectOnlyRetransmits(tb testing.TB, first *sip.Request, dur time.Duration) {
-	tb.Helper()
-
-	tmr := time.NewTimer(dur)
-	defer tmr.Stop()
-
-	for {
-		select {
-		case got := <-p.reqCh:
-			req, ok := got.msg.(*sip.Request)
-			if !ok || !sameReq(req, first) {
-				tb.Fatalf("peer received %v after close, want only retransmissions of the shared BYE", got.msg)
-			}
-		case got := <-p.resCh:
-			tb.Fatalf("peer received response %v after close, want only BYE retransmissions", got.msg.(*sip.Response).Status)
-		case <-tmr.C:
-			return
-		}
-	}
 }
 
 // serve answers every inbound request with 200 until ctx ends. It runs
@@ -420,11 +380,18 @@ type reqSink struct {
 	mu   sync.Mutex
 	reqs []*sip.Request
 	on   func(context.Context, *sip.RequestEnvelope) error
+	seen chan struct{}
 }
 
 func (s *reqSink) intercept(ctx context.Context, _ sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	s.mu.Lock()
 	s.reqs = append(s.reqs, req.Message())
+	if s.seen != nil {
+		select {
+		case s.seen <- struct{}{}:
+		default:
+		}
+	}
 	on := s.on
 	s.mu.Unlock()
 
@@ -459,19 +426,6 @@ func (s *reqSink) methods() []sip.RequestMethod {
 		mtds = append(mtds, req.Method)
 	}
 	return mtds
-}
-
-// waitFor polls cond until it holds or the deadline expires.
-func waitFor(tb testing.TB, what string, cond func() bool) {
-	tb.Helper()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			tb.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 // srvTxFor returns the element's first registered server transaction
@@ -524,20 +478,12 @@ func TestManager_SharedIngress(t *testing.T) {
 	// by dialog ID, and B's own transaction layer answers it.
 	bye := wireDiagReq(t, id, sip.RequestMethodBye, 43, nil)
 	peer.send(t, bye, env.addrB)
-	if res := peer.readRes(t, "call-shared@example.test"); res.Status != sip.ResponseStatusOK {
+	if res := peer.readFinalRes(t, "call-shared@example.test"); res.Status != sip.ResponseStatusOK {
 		t.Fatalf("BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
 	}
 	testutil.WaitClosed(t, uas.Done(), "uas.Done()")
 
-	var term dialog.Termination
-	waitFor(t, "terminated event delivery", func() bool {
-		select {
-		case term = <-termCh:
-			return true
-		default:
-			return false
-		}
-	})
+	term := testutil.WaitResult(t, termCh, "terminated event delivery")
 	if got := termCnt.Load(); got != 1 {
 		t.Fatalf("terminated handler calls = %d, want 1", got)
 	}
@@ -563,7 +509,7 @@ func TestManager_SharedIngress(t *testing.T) {
 	// A retransmission on the same branch gets the transaction's cached
 	// 200 and never reaches the dialog again.
 	peer.send(t, bye, env.addrB)
-	if res := peer.readRes(t, "call-shared@example.test"); res.Status != sip.ResponseStatusOK {
+	if res := peer.readFinalRes(t, "call-shared@example.test"); res.Status != sip.ResponseStatusOK {
 		t.Fatalf("BYE retransmission response status = %v, want %v", res.Status, sip.ResponseStatusOK)
 	}
 	if got := termCnt.Load(); got != 1 {
@@ -579,7 +525,7 @@ func TestManager_TransactionFirst(t *testing.T) {
 
 	// Whatever the manager passes through is recorded and claimed by the
 	// sink mounted after it on B.
-	sink := &reqSink{}
+	sink := &reqSink{seen: make(chan struct{}, 8)}
 	sink.mount(env.elmB)
 
 	uas := managedUAS(t, env.elmA, env.addrA, peer, "call-txfirst@example.test", sip.TimingConfig{}, false)
@@ -599,7 +545,9 @@ func TestManager_TransactionFirst(t *testing.T) {
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodCancel, testInviteSeq, nil), env.addrB)
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq+5, nil), env.addrB)
 
-	waitFor(t, "pass-through requests", func() bool { return len(sink.methods()) == 3 })
+	for range 3 {
+		testutil.WaitResult(t, sink.seen, "pass-through request")
+	}
 	if diff := cmp.Diff([]sip.RequestMethod{sip.RequestMethodBye, sip.RequestMethodCancel, sip.RequestMethodAck},
 		sink.methods()); diff != "" {
 		t.Fatalf("pass-through methods mismatch (-want +got):\n%s", diff)
@@ -624,7 +572,7 @@ func TestManager_TransactionFirst(t *testing.T) {
 		return err
 	})
 	peer.send(t, inv, env.addrB)
-	if res := peer.readRes(t, "call-486@example.test"); res.Status != sip.ResponseStatusBusyHere {
+	if res := peer.readFinalRes(t, "call-486@example.test"); res.Status != sip.ResponseStatusBusyHere {
 		t.Fatalf("INVITE response status = %v, want %v", res.Status, sip.ResponseStatusBusyHere)
 	}
 	via, _ := inv.Headers.FirstVia()
@@ -648,18 +596,24 @@ func TestManager_TransactionFirst(t *testing.T) {
 	// branch, so the ACK must arrive on the INVITE's own Via address.
 	ackVia, _ := ack486.Headers.FirstVia()
 	ackVia.Addr = via.Addr
+	invTx := srvTxFor(env.elmB, sip.RequestMethodInvite)
+	if invTx == nil {
+		t.Fatal("INVITE server transaction not registered")
+	}
+	confirmed := make(chan struct{}, 1)
+	t.Cleanup(invTx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+		if to == sip.TransactionStateConfirmed {
+			select {
+			case confirmed <- struct{}{}:
+			default:
+			}
+		}
+	})))
 	peer.send(t, ack486, env.addrB)
 
 	// The transaction absorbed the ACK: the INVITE transaction moved to
 	// Confirmed and no new request reached the sink.
-	waitFor(t, "INVITE transaction Confirmed", func() bool {
-		for tx := range env.elmB.AllServerTransactions() {
-			if tx.Request().Method() == sip.RequestMethodInvite && tx.State() == sip.TransactionStateConfirmed {
-				return true
-			}
-		}
-		return false
-	})
+	testutil.WaitClosed(t, confirmed, "INVITE transaction Confirmed")
 	if mtds := sink.methods(); len(mtds) != 4 || mtds[3] != sip.RequestMethodInvite {
 		t.Fatalf("pass-through methods after ACK = %v, want [... INVITE] with no ACK", mtds)
 	}
@@ -668,14 +622,14 @@ func TestManager_TransactionFirst(t *testing.T) {
 	// On a live branch with an advanced remote CSeq, a lower CSeq on a
 	// fresh transaction gets 500 and does not rewind the counter.
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodRefer, 45, nil), env.addrB)
-	if res := peer.readRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusMethodNotAllowed {
+	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusMethodNotAllowed {
 		t.Fatalf("REFER response status = %v, want %v", res.Status, sip.ResponseStatusMethodNotAllowed)
 	}
 	if got := uas.View().RemoteCSeq; got != 45 {
 		t.Fatalf("RemoteCSeq after REFER = %d, want 45", got)
 	}
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodRefer, 44, nil), env.addrB)
-	if res := peer.readRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusServerInternalError {
+	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusServerInternalError {
 		t.Fatalf("low-CSeq response status = %v, want %v", res.Status, sip.ResponseStatusServerInternalError)
 	}
 	if got := uas.View().RemoteCSeq; got != 45 {
@@ -905,7 +859,7 @@ func TestDialog_InboundRequestFallbacks(t *testing.T) {
 	// A known but unsupported method gets 405 with Allow; an
 	// unrecognized one gets 501.
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodRefer, 43, nil), env.addrB)
-	res := peer.readRes(t, "call-fallback@example.test")
+	res := peer.readFinalRes(t, "call-fallback@example.test")
 	if res.Status != sip.ResponseStatusMethodNotAllowed {
 		t.Fatalf("REFER response status = %v, want %v", res.Status, sip.ResponseStatusMethodNotAllowed)
 	}
@@ -918,24 +872,23 @@ func TestDialog_InboundRequestFallbacks(t *testing.T) {
 		t.Fatalf("405 Allow header = %v, want BYE advertised", allow)
 	}
 	peer.send(t, wireDiagReq(t, id, "X-FROB", 44, nil), env.addrB)
-	if res = peer.readRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusNotImplemented {
+	if res = peer.readFinalRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusNotImplemented {
 		t.Fatalf("X-FROB response status = %v, want %v", res.Status, sip.ResponseStatusNotImplemented)
 	}
 
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodBye, 45, nil), env.addrB)
-	if res = peer.readRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusOK {
+	if res = peer.readFinalRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusOK {
 		t.Fatalf("BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
 	}
 	testutil.WaitClosed(t, uas.Done(), "uas.Done()")
 
 	// The route retired with the terminal commit: a further in-dialog
 	// request falls through to the element's own rejection.
-	waitFor(t, "route retirement", func() bool {
-		_, ok := env.mng.LookupDialog(id)
-		return !ok
-	})
+	if _, ok := env.mng.LookupDialog(id); ok {
+		t.Fatal("mng.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
+	}
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodBye, 46, nil), env.addrB)
-	if res = peer.readRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusServiceUnavailable {
+	if res = peer.readFinalRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusServiceUnavailable {
 		t.Fatalf("post-termination BYE status = %v, want %v fall-through rejection",
 			res.Status, sip.ResponseStatusServiceUnavailable)
 	}
@@ -945,7 +898,7 @@ func TestDialog_InboundRequestFallbacks(t *testing.T) {
 // It mounts as the outbound half of a [sip.StdMessageInterceptor].
 type outReqSpy struct {
 	mu   sync.Mutex
-	mtds []sip.RequestMethod
+	reqs []*sip.Request
 }
 
 func (s *outReqSpy) intercept(
@@ -955,7 +908,7 @@ func (s *outReqSpy) intercept(
 	opts ...sip.SendRequestOptions,
 ) error {
 	s.mu.Lock()
-	s.mtds = append(s.mtds, req.Message().Method)
+	s.reqs = append(s.reqs, req.Message())
 	s.mu.Unlock()
 	return errors.Wrap(next.SendRequest(ctx, req, opts...))
 }
@@ -971,7 +924,18 @@ func (s *outReqSpy) mount(elm *sip.Element) {
 func (s *outReqSpy) methods() []sip.RequestMethod {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.mtds)
+	mtds := make([]sip.RequestMethod, 0, len(s.reqs))
+	for _, req := range s.reqs {
+		mtds = append(mtds, req.Method)
+	}
+	return mtds
+}
+
+// requests returns the recorded requests in send order.
+func (s *outReqSpy) requests() []*sip.Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.reqs)
 }
 
 func TestDialog_Request(t *testing.T) {
@@ -999,7 +963,7 @@ func TestDialog_Request(t *testing.T) {
 
 	// A fresh matching INFO arriving on B is answered statefully on B.
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodInfo, 43, nil), env.addrB)
-	got := peer.recvRes(5*time.Second, id.CallID)
+	got := peer.recvFinalRes(5*time.Second, id.CallID)
 	if got.err != nil {
 		t.Fatalf("peer response read error = %v, want the INFO response", got.err)
 	}
@@ -1102,22 +1066,16 @@ func TestDialog_Request(t *testing.T) {
 		t.Fatalf("uac.Request() after detach error = %v, want %v", err, dialog.ErrInvalidState)
 	}
 	// The already settled INFO transaction may still emit lawful
-	// retransmissions on the same branch; a rejected send must add no new
-	// transaction to the wire.
-	quiet := time.NewTimer(500 * time.Millisecond)
-	t.Cleanup(func() { quiet.Stop() })
-	for quietActive := true; quietActive; {
-		select {
-		case got := <-peer.reqCh:
-			req, ok := got.msg.(*sip.Request)
-			if !ok || !sameReq(req, info) {
-				t.Fatalf("peer received %v after detach, want only INFO retransmissions", got.msg)
-			}
-		case got := <-peer.resCh:
-			t.Fatalf("peer received response %v after detach, want silence", got.msg.(*sip.Response).Status)
-		case <-quiet.C:
-			quietActive = false
+	// retransmissions on the same branch; a rejected send must add no
+	// new transaction to the wire, so every send the spy saw is that
+	// same exchange.
+	for _, sent := range spyA.requests() {
+		if !sameReq(sent, info) {
+			t.Fatalf("A outbound %v after detach, want only INFO retransmissions", sent.Method)
 		}
+	}
+	if mtds := spyB.methods(); len(mtds) != 0 {
+		t.Fatalf("B outbound request methods after detach = %v, want none", mtds)
 	}
 	if got := uac.View().LocalCSeq; got != testInviteSeq+1 {
 		t.Fatalf("LocalCSeq after rejected send = %d, want %d (no allocation)", got, testInviteSeq+1)

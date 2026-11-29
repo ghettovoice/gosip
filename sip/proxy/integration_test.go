@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,11 +27,11 @@ const (
 	// wireReadTimeout bounds a single wire read: every expected message on
 	// loopback must arrive well inside it.
 	wireReadTimeout = 4 * time.Second
-	// wireSilenceWindow is the observation window for "nothing was sent"
-	// assertions on loopback. It stays below every default transaction
-	// retransmission interval (sip.T1 = 500ms) so a client transaction
-	// retransmit can never leak into a silence check.
-	wireSilenceWindow = 250 * time.Millisecond
+
+	// wireStrayBranch is the proxy-namespace branch of the scripted stray
+	// response: the stateful mark plus a dead fingerprint and token no
+	// live transaction owns.
+	wireStrayBranch = sip.MagicCookie + ".proxy-stateful.0123456789abcdef0123456789abcdef.deadbeef"
 )
 
 // loopbackDNS resolves every fixture host to loopback without touching an
@@ -46,12 +47,14 @@ func loopbackDNS() dnstest.StubResolver {
 // wireProxy is one loopback proxy side: an element with a single real
 // transport listening on a kernel-assigned loopback port.
 type wireProxy struct {
-	elm  *sip.Element
-	tp   sip.Transport
-	lis  sip.TransportListener
-	addr netip.AddrPort
-	prx  *proxy.Proxy
-	rcdr *stats.Recorder
+	elm          *sip.Element
+	tp           sip.Transport
+	lis          sip.TransportListener
+	addr         netip.AddrPort
+	prx          *proxy.Proxy
+	rcdr         *stats.Recorder
+	strayHandled <-chan error
+	straySends   *atomic.Int32
 }
 
 // newWireProxy creates the loopback proxy side of the wire harness: a real
@@ -68,8 +71,8 @@ func newWireProxy(
 
 	elm := &sip.Element{DNSResolver: loopbackDNS()}
 	tb.Cleanup(func() {
-		if err := elm.Shutdown(context.WithoutCancel(tb.Context())); err != nil {
-			tb.Errorf("elm.Shutdown() error = %v, want nil", err)
+		if err := elm.Close(); err != nil {
+			tb.Errorf("elm.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -94,6 +97,43 @@ func newWireProxy(
 	if err != nil {
 		tb.Fatalf("transport.New*Transport() error = %v, want nil", err)
 	}
+
+	// The stray-response observer wraps the whole inbound chain, so its
+	// delivery records the outcome the receivers settled on — consumed,
+	// dropped, or relayed — instead of a read-deadline guess.
+	strayHandled := make(chan error, 1)
+	var straySends atomic.Int32
+	tp.UseInboundResponseInterceptor(sip.InboundResponseInterceptorFunc(
+		func(ctx context.Context, next sip.ResponseReceiver, res *sip.ResponseEnvelope) error {
+			via, ok := res.Headers().FirstVia()
+			if !ok {
+				return errors.Wrap(next.RecvResponse(ctx, res))
+			}
+			branch, _ := via.Branch()
+			err := next.RecvResponse(ctx, res)
+			if branch == wireStrayBranch {
+				select {
+				case strayHandled <- errors.Wrap(err):
+				default:
+				}
+			}
+			return errors.Wrap(err)
+		},
+	))
+	// A relayed stray would surface upstream as a 200 carrying the
+	// scripted To tag; counting it proves the discard emitted nothing.
+	tp.UseOutboundResponseInterceptor(sip.OutboundResponseInterceptorFunc(
+		func(ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+			if res.Status() == sip.ResponseStatusOK {
+				if to, ok := res.Headers().To(); ok {
+					if tag, _ := to.Tag(); tag == "stray-tag" {
+						straySends.Add(1)
+					}
+				}
+			}
+			return errors.Wrap(next.SendResponse(ctx, res, opts...))
+		},
+	))
 
 	if err := elm.TrackTransport(tp); err != nil {
 		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
@@ -126,7 +166,16 @@ func newWireProxy(
 	elm.UseComponent(prx)
 	prx.BindEventHandler(rcdr)
 
-	return &wireProxy{elm: elm, tp: tp, lis: lis, addr: lis.LocalAddr(), prx: prx, rcdr: rcdr}
+	return &wireProxy{
+		elm:          elm,
+		tp:           tp,
+		lis:          lis,
+		addr:         lis.LocalAddr(),
+		prx:          prx,
+		rcdr:         rcdr,
+		strayHandled: strayHandled,
+		straySends:   &straySends,
+	}
 }
 
 // wirePeer is one serialized-wire endpoint of the harness. On UDP it is a
@@ -335,43 +384,6 @@ func (p *wirePeer) recvAccepted(tb testing.TB) sip.Message {
 	return siptest.NewStreamReader(tb, conn).Read(tb)
 }
 
-// expectSilentExcept reads the peer for the whole window and reports
-// whether only allowed-method traffic (or nothing) arrived: an inbound
-// transaction-generated ACK after a non-2xx final is legitimate wire
-// traffic, while a re-forked request is not.
-func (p *wirePeer) expectSilentExcept(
-	tb testing.TB,
-	window time.Duration,
-	allowed ...sip.RequestMethod,
-) bool {
-	tb.Helper()
-
-	deadline := time.Now().Add(window)
-	for time.Now().Before(deadline) {
-		msg, ok := p.tryRecv(tb, time.Until(deadline))
-		if !ok {
-			return true
-		}
-		req, isReq := msg.(*sip.Request)
-		if !isReq {
-			tb.Logf("unexpected wire message during silence window: %v", msg)
-			return false
-		}
-		okMtd := false
-		for _, mtd := range allowed {
-			if req.Method.Equal(mtd) {
-				okMtd = true
-				break
-			}
-		}
-		if !okMtd {
-			tb.Logf("unexpected wire request during silence window: %v %v", req.Method, req.URI)
-			return false
-		}
-	}
-	return true
-}
-
 // tryRecv reads one message within d; it returns false on a clean timeout.
 func (p *wirePeer) tryRecv(tb testing.TB, d time.Duration) (sip.Message, bool) {
 	tb.Helper()
@@ -448,59 +460,6 @@ func (p *wirePeer) tryRecv(tb testing.TB, d time.Duration) (sip.Message, bool) {
 	default:
 		tb.Fatalf("unsupported wire transport %q", p.proto)
 		return nil, false
-	}
-}
-
-// expectSilent reports whether the peer stays quiet for the whole window:
-// a message arriving inside it means something was emitted that should not
-// have been.
-func (p *wirePeer) expectSilent(tb testing.TB, window time.Duration) bool {
-	tb.Helper()
-
-	switch p.proto {
-	case "UDP":
-		if err := p.pc.SetReadDeadline(time.Now().Add(window)); err != nil {
-			tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
-		}
-		buf := make([]byte, 64*1024)
-		n, _, err := p.pc.ReadFrom(buf)
-		if resetErr := p.pc.SetReadDeadline(time.Time{}); resetErr != nil {
-			tb.Fatalf("pc.SetReadDeadline(zero) error = %v, want nil", resetErr)
-		}
-		if err == nil {
-			if n > 0 {
-				if msg, perr := sip.ParsePacket(buf[:n]); perr == nil {
-					tb.Logf("unexpected wire message during silence window: %v", msg)
-				}
-			}
-			return n == 0
-		}
-		nerr, ok := errors.AsType[net.Error](err)
-		return ok && nerr.Timeout()
-	case "TCP":
-		if p.rdr == nil {
-			// No connection exists yet: nothing can arrive without an
-			// accept, so the silence check is the accept channel itself.
-			select {
-			case conn := <-p.accept:
-				tb.Cleanup(func() { conn.Close() })
-				p.conn = conn
-				p.rdr = siptest.NewStreamReader(tb, conn)
-				return false
-			case <-time.After(window):
-				return true
-			}
-		}
-		// The framed reader retains any buffered message for later reads,
-		// so consuming one here only proves traffic arrived.
-		msg, ok := p.rdr.TryRead(tb, window)
-		if ok {
-			tb.Logf("unexpected wire message during silence window: %v", msg)
-		}
-		return !ok
-	default:
-		tb.Fatalf("unsupported wire transport %q", p.proto)
-		return false
 	}
 }
 
@@ -825,13 +784,14 @@ func collectEvts(prx *proxy.Proxy) chan proxy.Event {
 }
 
 // waitEvtCounts accumulates events by kind until every wanted kind
-// reaches its total or the deadline passes.
+// reaches its total or the wire read budget lapses.
 func waitEvtCounts(tb testing.TB, events chan proxy.Event, want map[proxy.EventKind]int) {
 	tb.Helper()
 
 	counts := make(map[proxy.EventKind]int)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	timer := time.NewTimer(wireReadTimeout)
+	defer timer.Stop()
+	for {
 		done := true
 		for kind, wantN := range want {
 			if counts[kind] < wantN {
@@ -845,44 +805,10 @@ func waitEvtCounts(tb testing.TB, events chan proxy.Event, want map[proxy.EventK
 		select {
 		case ev := <-events:
 			counts[ev.Kind]++
-		case <-time.After(50 * time.Millisecond):
+		case <-timer.C:
+			tb.Fatalf("proxy event counts=%v, want at least %v", counts, want)
 		}
 	}
-	tb.Fatalf("proxy event counts=%v, want at least %v", counts, want)
-}
-
-// waitStats polls the recorder until want matches every named counter:
-// upstream send results settle asynchronously through the coordinator, so
-// the wire observation alone does not prove the counters committed yet.
-func waitStats(tb testing.TB, rcdr *stats.Recorder, want stats.Proxy) {
-	tb.Helper()
-
-	deadline := time.Now().Add(2 * time.Second)
-	var got stats.Proxy
-	for time.Now().Before(deadline) {
-		got = rcdr.Report().Proxy
-		match := true
-		if want.RequestsHandled != 0 && got.RequestsHandled != want.RequestsHandled {
-			match = false
-		}
-		if want.ForwardAttemptsSucceeded != 0 && got.ForwardAttemptsSucceeded != want.ForwardAttemptsSucceeded {
-			match = false
-		}
-		if want.RequestsForwarded != 0 && got.RequestsForwarded != want.RequestsForwarded {
-			match = false
-		}
-		if want.ResponsesForwarded != 0 && got.ResponsesForwarded != want.ResponsesForwarded {
-			match = false
-		}
-		if want.RequestsCompleted != 0 && got.RequestsCompleted != want.RequestsCompleted {
-			match = false
-		}
-		if match {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	tb.Fatalf("proxy stats = %+v, want at least %+v", got, want)
 }
 
 // TestProxy_Integration exercises the full proxy pipeline on the serialized
@@ -941,13 +867,17 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	// The upstream transaction's automatic 100 Trying and the downstream
 	// transaction's Timer A retransmissions are pushed past the test
 	// window on every stateful route so only proxy-forwarded traffic
-	// reaches the wire reads and silence checks.
+	// reaches the wire reads.
 	statefulOpts := sip.ServerTransactionOptions{
 		Timing: sip.TimingConfig{Time100: time.Hour},
 	}
 	clientOpts := sip.ClientTransactionOptions{
 		Timing: sip.TimingConfig{T1: time.Hour},
 	}
+
+	// forkResolves counts fork-route resolutions: a re-forked
+	// retransmission would resolve again before any downstream send.
+	var forkResolves atomic.Int32
 
 	// The routes discriminate requests by Call-ID, so one proxy serves
 	// every scenario in sequence.
@@ -968,6 +898,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 				return match
 			},
 			ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
+				forkResolves.Add(1)
 				return proxy.TargetPlan{Groups: [][]proxy.Target{{
 					loopbackTarget("A", "alice", "uas-a.test", uasA.addr.Port(), proto),
 					func() proxy.Target {
@@ -1139,7 +1070,6 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 	uasHosts := map[string]string{"A": "uas-a.test", "B": "uas-b.test", "C": "uas-c.test"}
 	uasPorts := map[string]uint16{"A": uasA.addr.Port(), "B": uasB.addr.Port(), "C": uasC.addr.Port()}
-	uasPeers := map[string]*wirePeer{"A": uasA, "B": uasB, "C": uasC}
 	for id, out := range forkReqs {
 		wantRoute := ""
 		if id == "B" {
@@ -1212,15 +1142,6 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		t.Fatalf("aggregated final To tag=%q, want %q", got, "a-tag")
 	}
 
-	// The brief's assertion core: one claimed request, three settled
-	// attempts, one forwarded request, three forwarded responses.
-	waitStats(t, side.rcdr, stats.Proxy{
-		RequestsHandled:          1,
-		ForwardAttemptsSucceeded: 3,
-		RequestsForwarded:        1,
-		ResponsesForwarded:       3,
-		RequestsCompleted:        1,
-	})
 	// Events are emitted from the coordinator drain; collect the committed
 	// sequence until every expected kind reaches its total.
 	waitEvtCounts(t, events, map[proxy.EventKind]int{
@@ -1230,6 +1151,21 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		proxy.EventKindResponseForwarded:      3,
 		proxy.EventKindRequestCompleted:       1,
 	})
+	// The recorder is bound ahead of the test observer, so its counters
+	// committed before the matching events were seen — one claimed
+	// request, three settled attempts, one forwarded request, three
+	// forwarded responses.
+	want := stats.Proxy{
+		RequestsHandled:          1,
+		ForwardAttemptsSucceeded: 3,
+		RequestsForwarded:        1,
+		ResponsesForwarded:       3,
+		RequestsCompleted:        1,
+	}
+	got := side.rcdr.Report().Proxy
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("proxy stats mismatch (-want +got):\n%s", diff)
+	}
 
 	// A retransmitted INVITE is absorbed by its server transaction, which
 	// re-sends the stored final without a new downstream fork.
@@ -1237,10 +1173,11 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	if res := recvWireRes(t, uac, "call-fork"); res.Status != sip.ResponseStatusNotFound {
 		t.Fatalf("retransmitted response=%v, want 404", res.Status)
 	}
-	for id, p := range uasPeers {
-		if !p.expectSilentExcept(t, wireSilenceWindow, sip.RequestMethodAck) {
-			t.Fatalf("uas %s observed a late fork, want none", id)
-		}
+	// The retransmission was absorbed by its server transaction before the
+	// 404 replay — the fork route resolving only once proves no second
+	// fork was admitted downstream.
+	if got := forkResolves.Load(); got != 1 {
+		t.Fatalf("fork route resolutions = %d, want 1 — a re-fork was admitted", got)
 	}
 
 	// The in-transaction ACK for the non-2xx final is dispatched to the
@@ -1488,8 +1425,16 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		via.Params.Set("branch", sip.MagicCookie+".proxy-stateful.0123456789abcdef0123456789abcdef.deadbeef")
 	}
 	sendToSide(uasA, wireRes(t, stray, sip.ResponseStatusOK, "stray-tag"))
-	if !uac.expectSilent(t, wireSilenceWindow) {
-		t.Fatal("uac observed traffic for a stray response, want silence")
+	select {
+	case err := <-side.strayHandled:
+		if err != nil {
+			t.Fatalf("stray response receiver error = %v, want nil (consumed silently)", err)
+		}
+	case <-time.After(wireReadTimeout):
+		t.Fatal("no receiver settled the stray response")
+	}
+	if got := side.straySends.Load(); got != 0 {
+		t.Fatalf("stray response relays = %d, want none", got)
 	}
 
 	// --- Scenario: dormant restore plus activation on a restarted side. ---
@@ -1594,9 +1539,11 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
 	}
 
-	// Dormant: no sends, no snapshot revisions, no upstream traffic.
-	if !uasB.expectSilent(t, wireSilenceWindow) {
-		t.Fatal("uas B observed traffic while dormant, want none")
+	// Dormant: neither restored transaction started, and no snapshot
+	// revision published — the synctest restore suite owns the no-sends
+	// invariant.
+	if srvTx2.Started() || clnTx2.Started() {
+		t.Fatal("restore started a dormant transaction")
 	}
 	select {
 	case published := <-snapCh:

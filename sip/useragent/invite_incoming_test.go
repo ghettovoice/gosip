@@ -107,37 +107,6 @@ func readNonTrying(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	return readResExcluding(tb, pc, sip.ResponseStatusTrying)
 }
 
-// drainWire reads datagrams for the negative window: every received
-// datagram must be a response whose status is in allowed — transaction
-// retransmissions of an already-seen answer. Anything else fails the
-// test; silence passes.
-func drainWire(tb testing.TB, pc net.PacketConn, allowed ...sip.ResponseStatus) {
-	tb.Helper()
-
-	if err := pc.SetReadDeadline(time.Now().Add(wireNoResponseWindow)); err != nil {
-		tb.Fatalf("useragent: set read deadline: %v", err)
-	}
-
-	buf := make([]byte, 64*1024)
-	for {
-		num, _, err := pc.ReadFrom(buf)
-		if err != nil {
-			return
-		}
-		msg, err := sip.ParseMessage(buf[:num])
-		if err != nil {
-			tb.Fatalf("useragent: parse datagram: %v", err)
-		}
-		res, ok := msg.(*sip.Response)
-		if !ok {
-			tb.Fatalf("useragent: unexpected datagram of %d bytes:\n%s", num, buf[:num])
-		}
-		if !slices.Contains(allowed, res.Status) {
-			tb.Fatalf("useragent: unexpected response status %v:\n%s", res.Status, buf[:num])
-		}
-	}
-}
-
 // resToTag extracts the response's To tag or fails.
 func resToTag(tb testing.TB, res *sip.ResponseEnvelope) string {
 	tb.Helper()
@@ -382,6 +351,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 			DisableOptionsAutoAnswer: true,
 			OnInvite:                 func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
+		tap := newWireTap(t, fx.elm)
 
 		contact := uriFor(peerAddr(fx.peer))
 		invite := newInviteReq(t,
@@ -468,13 +438,14 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 			)
 		}
 
+		mark := len(tap.getOutRess())
 		if err := in.Ringing(t.Context()); !errors.Is(err, useragent.ErrResponseFinal) {
 			t.Fatalf("in.Ringing() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 		if err := in.Progress(t.Context()); !errors.Is(err, useragent.ErrResponseFinal) {
 			t.Fatalf("in.Progress() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusBusyHere)
+		tapDrain(t, tap, mark, sip.ResponseStatusBusyHere)
 	})
 
 	t.Run("single final decision", func(t *testing.T) {
@@ -484,6 +455,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		fx := newWireFixture(t, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
+		tap := newWireTap(t, fx.elm)
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
 		sendReq(t, fx.peer, fx.addr, invite)
@@ -499,6 +471,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		if !res.Message().Status.IsFinal() {
 			t.Fatalf("response status = %v, want a final", res.Message().Status)
 		}
+		wantFinal := res.Message().Status
 		resToTag(t, res)
 
 		var gotFinal, gotGate int
@@ -518,7 +491,10 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		if err := in.Decline(t.Context(), sip.ResponseStatusBusyHere); !errors.Is(err, useragent.ErrResponseFinal) {
 			t.Fatalf("in.Decline() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusBusyHere, sip.ResponseStatusDecline)
+		// From the start only the automatic Trying and the observed winner
+		// (plus its same-status retries) may appear; the loser's status
+		// never reached the wire.
+		tapDrain(t, tap, 0, sip.ResponseStatusTrying, wantFinal)
 	})
 
 	t.Run("no provisional after final", func(t *testing.T) {
@@ -528,6 +504,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		fx := newWireFixture(t, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
+		tap := newWireTap(t, fx.elm)
 
 		// Hold an admitted 180 inside the outbound send path, then race
 		// a final against it: the send slot keeps the provisional ahead
@@ -572,6 +549,9 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		if got := res.Message().Status; got != sip.ResponseStatusRinging {
 			t.Fatalf("first response status = %v, want %v", got, sip.ResponseStatusRinging)
 		}
+		// The provisional is visibly on the wire; only the final phase
+		// may still send.
+		mark := len(tap.getOutRess())
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusBusyHere {
 			t.Fatalf("second response status = %v, want %v", got, sip.ResponseStatusBusyHere)
@@ -582,7 +562,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 		if err := waitResCh(t, decErr, "Decline() result"); err != nil {
 			t.Fatalf("in.Decline() error = %v, want nil", err)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusBusyHere)
+		tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusBusyHere)
 	})
 }
 
@@ -635,6 +615,7 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 				gotIn <- in
 			},
 		})
+		tap := newWireTap(t, fx.elm)
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
 		sendReq(t, fx.peer, fx.addr, invite)
@@ -661,7 +642,19 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 				resCSeqMethod(t, res),
 			)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusRequestTerminated)
+		tapDrain(t, tap, 0,
+			sip.ResponseStatusTrying,
+			sip.ResponseStatusRequestTerminated,
+			sip.ResponseStatusOK)
+		// Every captured 200 must answer the CANCEL, never the INVITE.
+		for _, r := range tap.getOutRess() {
+			if !r.Status.Equal(sip.ResponseStatusOK) {
+				continue
+			}
+			if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
+				t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+			}
+		}
 		if got := cancelCalls.Load(); got != 1 {
 			t.Fatalf("opts.OnCancel calls = %d, want 1", got)
 		}
@@ -678,6 +671,7 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 				gotIn <- in
 			},
 		})
+		tap := newWireTap(t, fx.elm)
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
 		sendReq(t, fx.peer, fx.addr, invite)
@@ -702,7 +696,19 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 				resCSeqMethod(t, res),
 			)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusBusyHere)
+		tapDrain(t, tap, 0,
+			sip.ResponseStatusTrying,
+			sip.ResponseStatusBusyHere,
+			sip.ResponseStatusOK)
+		// Every captured 200 must answer the CANCEL, never the INVITE.
+		for _, r := range tap.getOutRess() {
+			if !r.Status.Equal(sip.ResponseStatusOK) {
+				continue
+			}
+			if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
+				t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+			}
+		}
 	})
 
 	t.Run("cancel matching is element scoped", func(t *testing.T) {
@@ -712,6 +718,7 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 		fx := newWireFixture(t, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
+		tap := newWireTap(t, fx.elm)
 
 		// The same user agent mounted on a second element shares dialog
 		// lookup but not transaction ownership.
@@ -736,7 +743,9 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 				sip.ResponseStatusServiceUnavailable,
 			)
 		}
-		drainWire(t, fx.peer, sip.ResponseStatusTrying)
+		// Element A sent only its Trying: the wrong-element CANCEL
+		// produced nothing on it.
+		tapDrain(t, tap, 0, sip.ResponseStatusTrying)
 
 		// An unmatched CANCEL to the original element falls through too.
 		other := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))

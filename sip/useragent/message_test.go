@@ -318,6 +318,9 @@ func TestUserAgent_Message(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		// The tap counts every send attempt: a synchronous rejection
+		// must start no worker, so the count stays at zero.
+		tap := newWireTap(t, fx.elm)
 		elmCtx := sip.ContextWithElement(t.Context(), fx.elm)
 		target := uriFor(msgPeerAddr(t, peer))
 
@@ -407,9 +410,11 @@ func TestUserAgent_Message(t *testing.T) {
 			})
 		}
 
-		// No synchronous rejection may reach the wire: every failing case
-		// returns before an operation worker is started.
-		expectNoDatagram(t, peer)
+		// No synchronous rejection may reach the wire: every failing
+		// case returns before an operation worker is started.
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("element binding per context", func(t *testing.T) {
@@ -468,6 +473,7 @@ func TestUserAgent_Message(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 		ctx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
 		cancel()
 
@@ -480,7 +486,9 @@ func TestUserAgent_Message(t *testing.T) {
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
 			t.Fatalf("ua.Message() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
-		expectNoDatagram(t, peer)
+		if got := len(tap.getReqs()); got != 0 {
+			t.Fatalf("outbound request attempts = %d, want 0", got)
+		}
 	})
 
 	t.Run("service unavailable fails the operation", func(t *testing.T) {
@@ -525,12 +533,16 @@ func TestUserAgent_Message(t *testing.T) {
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
 		progCh := make(chan sip.ResponseStatus, 4)
+		complete := make(chan struct{}, 1)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 			OnProgress: func(_ context.Context, res *sip.ResponseEnvelope) {
 				progCh <- res.Status()
+			},
+			OnComplete: func(_ context.Context, _ useragent.Result) {
+				complete <- struct{}{}
 			},
 		})
 		if err != nil {
@@ -562,11 +574,13 @@ func TestUserAgent_Message(t *testing.T) {
 		}
 
 		// The final response resolves the operation; it is never a
-		// progress event.
+		// progress event. Progress callbacks run inside the result
+		// path, so everything pending is visible once OnComplete fired.
+		waitChan(t, complete, "OnComplete")
 		select {
 		case sts := <-progCh:
 			t.Fatalf("unexpected progress status %v after the final response", sts)
-		case <-time.After(wireNoResponseWindow):
+		default:
 		}
 	})
 }

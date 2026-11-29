@@ -799,84 +799,6 @@ func TestRedirector_Cancel(t *testing.T) {
 	}
 }
 
-// wireSilenceWindow is the observation window for "nothing new was sent"
-// assertions on loopback. It stays below the first INVITE server
-// transaction response retransmit (timer G fires at sip.T1 = 500ms) so at
-// most the resend already in flight when the confirming ACK went out can
-// appear inside it.
-const wireSilenceWindow = 250 * time.Millisecond
-
-// expectSilentOrResend reads pc for the whole window and reports whether
-// the wire stayed silent apart from resends of res — the cached final
-// response an INVITE server transaction retransmits on timer G until it
-// confirms the ACK, which may already be in flight when the ACK is sent
-// (RFC 3261 Section 17.2.1). A request, or a response belonging to any
-// other transaction — such as one answering the ACK itself, which would
-// echo its CSeq method — means real output escaped onto the wire.
-func expectSilentOrResend(
-	tb testing.TB,
-	pc net.PacketConn,
-	res *sip.ResponseEnvelope,
-	window time.Duration,
-) bool {
-	tb.Helper()
-
-	resVia, ok := res.Headers().FirstVia()
-	if !ok {
-		tb.Fatal("response headers missing Via")
-	}
-	resBranch, _ := resVia.Branch()
-	resCSeq, ok := res.Headers().CSeq()
-	if !ok {
-		tb.Fatal("response headers missing CSeq")
-	}
-
-	buf := make([]byte, 64*1024)
-	deadline := time.Now().Add(window)
-	for {
-		left := time.Until(deadline)
-		if left <= 0 {
-			return true
-		}
-		if err := pc.SetReadDeadline(time.Now().Add(left)); err != nil {
-			tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
-		}
-		n, _, err := pc.ReadFrom(buf)
-		if resetErr := pc.SetReadDeadline(time.Time{}); resetErr != nil {
-			tb.Fatalf("pc.SetReadDeadline(zero) error = %v, want nil", resetErr)
-		}
-		if err != nil {
-			if nerr, ok := errors.AsType[net.Error](err); ok && nerr.Timeout() {
-				return true
-			}
-			tb.Fatalf("pc.ReadFrom() error = %v, want one wire message", err)
-		}
-		msg, perr := sip.DefaultParser().ParsePacket(buf[:n])
-		if perr != nil {
-			tb.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", perr)
-		}
-		got, ok := msg.(*sip.Response)
-		if !ok {
-			tb.Logf("unexpected wire message during silence window: %v", msg)
-			return false
-		}
-		gotEnv := sip.NewResponseEnvelope(got)
-		gotVia, ok := gotEnv.Headers().FirstVia()
-		if !ok {
-			tb.Logf("unexpected wire message during silence window: %v", msg)
-			return false
-		}
-		gotBranch, _ := gotVia.Branch()
-		gotCSeq, ok := gotEnv.Headers().CSeq()
-		if !ok || gotBranch != resBranch || !gotCSeq.Equal(resCSeq) {
-			tb.Logf("unexpected wire message during silence window: %v", msg)
-			return false
-		}
-		// The resend of res is legitimate traffic that predates the ACK
-		// confirmation; keep watching until the window ends.
-	}
-}
-
 // TestRedirector_Retransmission pins the transaction layer's absorption of
 // INVITE server transaction traffic through the redirector path: a resent
 // request is re-answered from the transaction's cached response, and the
@@ -895,7 +817,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 		followUp func(
 			tb testing.TB,
 			pc net.PacketConn,
-			addr netip.AddrPort,
+			harness *wireRedirector,
 			invite *sip.RequestEnvelope,
 			res *sip.ResponseEnvelope,
 		)
@@ -905,7 +827,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 			followUp: func(
 				tb testing.TB,
 				pc net.PacketConn,
-				addr netip.AddrPort,
+				harness *wireRedirector,
 				invite *sip.RequestEnvelope,
 				res *sip.ResponseEnvelope,
 			) {
@@ -915,7 +837,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 				// transaction the first request created: the transaction
 				// layer re-answers from its cached response and the
 				// redirector never sees the retransmission.
-				sendReq(tb, pc, addr, invite)
+				sendReq(tb, pc, harness.addr, invite)
 				resent := readResFor(tb, pc, invite)
 				if got := resent.Status(); got != sip.ResponseStatusMovedTemporarily {
 					tb.Fatalf("retransmitted invite response status = %v, want %v",
@@ -945,21 +867,89 @@ func TestRedirector_Retransmission(t *testing.T) {
 			followUp: func(
 				tb testing.TB,
 				pc net.PacketConn,
-				addr netip.AddrPort,
+				harness *wireRedirector,
 				invite *sip.RequestEnvelope,
 				res *sip.ResponseEnvelope,
 			) {
 				tb.Helper()
 
+				// Bind before the ACK goes out: the INVITE server
+				// transaction it confirms reports Confirmed once the
+				// absorb is complete.
+				key, err := sip.MakeServerTransactionKey(invite.Message())
+				if err != nil {
+					tb.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
+				}
+				tx, ok := harness.elm.LoadServerTransaction(key)
+				if !ok {
+					tb.Fatal("INVITE server transaction not registered")
+				}
+				confirmed := make(chan struct{}, 1)
+				tb.Cleanup(tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+					if to == sip.TransactionStateConfirmed {
+						confirmed <- struct{}{}
+					}
+				})))
+
+				// Count outbound sends that are not a lawful retransmit
+				// of the cached final — same status, top Via branch, and
+				// CSeq — possibly in flight ahead of the ACK
+				// (RFC 3261 Section 17.2.1). A request, or any other
+				// response, means real output escaped onto the wire.
+				resVia, ok := res.Headers().FirstVia()
+				if !ok {
+					tb.Fatal("response headers missing Via")
+				}
+				resBranch, _ := resVia.Branch()
+				resCSeq, ok := res.Headers().CSeq()
+				if !ok {
+					tb.Fatal("response headers missing CSeq")
+				}
+				var unexpected atomic.Int32
+				unbind := harness.elm.UseComponent(sip.StdMessageInterceptor{
+					OutboundRequestInterceptor: sip.OutboundRequestInterceptorFunc(func(
+						ctx context.Context,
+						next sip.RequestSender,
+						req *sip.RequestEnvelope,
+						opts ...sip.SendRequestOptions,
+					) error {
+						unexpected.Add(1)
+						return errors.Wrap(next.SendRequest(ctx, req, opts...))
+					}),
+					OutboundResponseInterceptor: sip.OutboundResponseInterceptorFunc(func(
+						ctx context.Context,
+						next sip.ResponseSender,
+						got *sip.ResponseEnvelope,
+						opts ...sip.SendResponseOptions,
+					) error {
+						lawful := got.Status() == res.Status()
+						if via, ok := got.Headers().FirstVia(); !ok {
+							lawful = false
+						} else if branch, _ := via.Branch(); branch != resBranch {
+							lawful = false
+						}
+						if cseq, ok := got.Headers().CSeq(); !ok || !cseq.Equal(resCSeq) {
+							lawful = false
+						}
+						if !lawful {
+							unexpected.Add(1)
+						}
+						return errors.Wrap(next.SendResponse(ctx, got, opts...))
+					}),
+				})
+				tb.Cleanup(unbind)
+
 				// The ACK for the non-2xx final is absorbed by the INVITE
-				// server transaction it confirms (RFC 3261 Section
-				// 17.2.1): it never reaches the redirector and no
-				// datagram may be emitted for it. Only the response
-				// resend possibly in flight ahead of the ACK is
-				// legitimate wire traffic inside the window.
-				sendReq(tb, pc, addr, newAckFrom(tb, invite, res))
-				if !expectSilentOrResend(tb, pc, res, wireSilenceWindow) {
-					tb.Error("peer observed new traffic for the confirming ACK, want silence")
+				// server transaction it confirms: it never reaches the
+				// redirector and no datagram may be emitted for it.
+				sendReq(tb, pc, harness.addr, newAckFrom(tb, invite, res))
+				select {
+				case <-confirmed:
+				case <-time.After(wireReadTimeout):
+					tb.Fatalf("INVITE server transaction not confirmed within %s", wireReadTimeout)
+				}
+				if got := unexpected.Load(); got != 0 {
+					tb.Errorf("unexpected outbound sends for the confirming ACK = %d, want 0", got)
 				}
 			},
 		},
@@ -994,7 +984,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 					got, sip.ResponseStatusMovedTemporarily)
 			}
 
-			tt.followUp(t, peer, harness.addr, invite, res)
+			tt.followUp(t, peer, harness, invite, res)
 
 			if got := resolveCalls.Load(); got != 1 {
 				t.Errorf("resolver calls = %d, want 1", got)

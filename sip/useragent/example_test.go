@@ -289,8 +289,6 @@ func ExampleUserAgent_Invite() {
 					if _, err := pc.WriteTo([]byte(shared.Render(res)), addr); err != nil {
 						return
 					}
-					// A small spacing keeps the two forks in a stable order.
-					time.Sleep(10 * time.Millisecond)
 				}
 			case sip.RequestMethodBye:
 				res, err := req.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{})
@@ -330,16 +328,14 @@ func ExampleUserAgent_Invite() {
 	}
 	fmt.Println("first session:", first != nil)
 
-	wait := time.NewTimer(2 * time.Second)
-	defer wait.Stop()
 	for len(op.Sessions()) < 2 {
 		select {
 		case <-published:
-		case <-wait.C:
-			goto report
+		case <-opCtx.Done():
+			fmt.Println("error:", opCtx.Err())
+			return
 		}
 	}
-report:
 	fmt.Println("forked sessions:", len(op.Sessions()))
 
 	// Each kept fork is an independent session: closing the first one

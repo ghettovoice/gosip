@@ -2,7 +2,6 @@ package useragent
 
 import (
 	"context"
-	"net/netip"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -10,9 +9,7 @@ import (
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/testutil"
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -23,77 +20,6 @@ import (
 // for a held BYE to outlive the test's remote-BYE orchestration under
 // race-detector load.
 var sessTiming = sip.TimingConfig{T1: 100 * time.Millisecond}
-
-// peerReq is one request datagram read by the wire peer, kept with its
-// source address so the test can answer it by hand.
-type peerReq struct {
-	req *sip.Request
-	src netip.AddrPort
-	err error
-}
-
-// recvReq waits for the next inbound request carrying callID within the
-// read budget. It reports errors instead of failing so helper goroutines
-// can use it; only one reader may be active on the socket at a time.
-func (p *sessPeer) recvReq(callID string) peerReq {
-	deadline := time.Now().Add(sessReadTimeout)
-	for {
-		if err := p.conn.SetReadDeadline(deadline); err != nil {
-			return peerReq{err: err}
-		}
-		buf := make([]byte, 64*1024)
-		n, src, err := p.conn.ReadFromUDPAddrPort(buf)
-		if err != nil {
-			return peerReq{err: err}
-		}
-		msg, err := sip.ParseMessage(buf[:n])
-		if err != nil {
-			continue
-		}
-		req, ok := msg.(*sip.Request)
-		if !ok {
-			continue
-		}
-		if cid, ok := req.Headers.CallID(); !ok || string(cid) != callID {
-			continue
-		}
-		return peerReq{req: req, src: src}
-	}
-}
-
-// respond renders a response to req and sends it back to src.
-func (p *sessPeer) respond(req *sip.Request, src netip.AddrPort, sts sip.ResponseStatus) error {
-	res, err := req.NewResponse(sts)
-	if err != nil {
-		return err
-	}
-	_, err = p.conn.WriteToUDPAddrPort([]byte(shared.Render(res)), src)
-	return err
-}
-
-// collectReqs drains inbound request datagrams for d and returns them in
-// arrival order; used for silence and retransmission assertions.
-func (p *sessPeer) collectReqs(d time.Duration) []*sip.Request {
-	deadline := time.Now().Add(d)
-	var reqs []*sip.Request
-	for {
-		if err := p.conn.SetReadDeadline(deadline); err != nil {
-			return reqs
-		}
-		buf := make([]byte, 64*1024)
-		n, _, err := p.conn.ReadFrom(buf)
-		if err != nil {
-			return reqs
-		}
-		msg, err := sip.ParseMessage(buf[:n])
-		if err != nil {
-			continue
-		}
-		if req, ok := msg.(*sip.Request); ok {
-			reqs = append(reqs, req)
-		}
-	}
-}
 
 // sameSessTx reports whether two parsed requests belong to the same
 // transaction: identical Call-ID, top Via branch, and CSeq. A client
@@ -205,40 +131,6 @@ func newBoundUASSess(
 		tb.Fatalf("useragent.newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
 	}
 	return sess, dlg
-}
-
-// gatePeerBye starts a peer reader that captures the first request for
-// callID — the session's local BYE — and holds its response until
-// release closes, then answers 200. It returns a channel carrying the
-// captured request.
-func gatePeerBye(peer *sessPeer, callID string, release <-chan struct{}) chan peerReq {
-	byeCh := make(chan peerReq, 1)
-	go func() {
-		got := peer.recvReq(callID)
-		byeCh <- got
-		if got.err != nil {
-			return
-		}
-		<-release
-		_ = peer.respond(got.req, got.src, sip.ResponseStatusOK)
-	}()
-	return byeCh
-}
-
-// assertSameTxReqs fails when reqs holds a request from a transaction
-// other than first's — only retransmissions of the shared exchange are
-// lawful after the first send.
-func assertSameTxReqs(tb testing.TB, first *sip.Request, reqs []*sip.Request) {
-	tb.Helper()
-
-	for _, req := range reqs {
-		if !sameSessTx(req, first) {
-			tb.Fatalf("peer received %v (Call-ID %s), want only retransmissions of the shared BYE",
-				req.Method,
-				callIDOf(req),
-			)
-		}
-	}
 }
 
 // drainSameTx asserts every already-captured outbound request is a
@@ -501,87 +393,104 @@ func TestSession_CrossedBye(t *testing.T) {
 	t.Run("held gate", func(t *testing.T) {
 		t.Parallel()
 
-		ua := newSessUA(t)
-		elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		if unbind := elmA.UseComponent(ua); unbind == nil {
-			t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
-		}
-		peer := newSessPeer(t)
+		synctest.Test(t, func(t *testing.T) {
+			fx := newInviteMemFixture(t, Options{})
+			ua, elmA := fx.ua, fx.elm
+			peer := &sessPeer{addr: memPeerAddr}
 
-		// The UAS gate is held: no ACK arrived and no bound INVITE
-		// transaction can expire, so local close parks without a BYE.
-		sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-held@example.test", sessTiming)
-		termCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) { termCh <- err })
+			// The UAS gate is held: no ACK arrived and no bound INVITE
+			// transaction can expire, so local close parks without a BYE.
+			sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-held@example.test", sessTiming)
+			termCh := make(chan error, 1)
+			sess.BindTerminatedHandler(func(err error) { termCh <- err })
 
-		termErr := make(chan error, 1)
-		go func() { termErr <- sess.Terminate(t.Context(), nil) }()
+			responses := make(chan *sip.ResponseEnvelope, 4)
+			fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+				responses <- res
+				return nil
+			}
 
-		// The held gate prevents an outgoing BYE but not an incoming one.
-		for _, req := range peer.collectReqs(300 * time.Millisecond) {
-			t.Fatalf("peer received %v while the UAS gate was held, want silence", req.Method)
-		}
-		peer.send(t, sessDiagReq(t, dlg.ID(), sip.RequestMethodBye, sessInviteSeq+1), addrA)
-		if res := peer.readRes(t, "call-held@example.test"); res.Status != sip.ResponseStatusOK {
-			t.Fatalf("remote BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
-		}
-		if err := <-termErr; err != nil {
-			t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
-		}
-		if err := <-termCh; err != nil {
-			t.Fatalf("subscriber outcome = %v, want nil", err)
-		}
-		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
+			termErr := make(chan error, 1)
+			go func() { termErr <- sess.Terminate(t.Context(), nil) }()
+
+			// The held gate prevents an outgoing BYE but not an
+			// incoming one: the remote BYE is answered statefully and
+			// wins the terminal commit.
+			synctest.Wait()
+			fx.quiet(t, "while the UAS gate is held")
+			fx.deliver(t, sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodBye, sessInviteSeq+1)).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(memLocAddr).
+				SetRemoteAddr(memPeerAddr))
+			if res := testutil.WaitResult(t, responses, "remote BYE answer"); res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("remote BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
+			}
+			if err := <-termErr; err != nil {
+				t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
+			}
+			if err := <-termCh; err != nil {
+				t.Fatalf("subscriber outcome = %v, want nil", err)
+			}
+			testutil.WaitClosed(t, sess.Done(), "sess.Done()")
+		})
 	})
 
 	t.Run("gate open", func(t *testing.T) {
 		t.Parallel()
 
-		ua := newSessUA(t)
-		elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		if unbind := elmA.UseComponent(ua); unbind == nil {
-			t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
-		}
-		peer := newSessPeer(t)
+		synctest.Test(t, func(t *testing.T) {
+			fx := newInviteMemFixture(t, Options{})
+			ua, elmA := fx.ua, fx.elm
+			peer := &sessPeer{addr: memPeerAddr}
 
-		sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-open@example.test", sessTiming)
-		var termCnt atomic.Int32
-		termCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) {
-			termCnt.Add(1)
-			termCh <- err
+			sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-open@example.test", sessTiming)
+			var termCnt atomic.Int32
+			termCh := make(chan error, 1)
+			sess.BindTerminatedHandler(func(err error) {
+				termCnt.Add(1)
+				termCh <- err
+			})
+
+			responses := make(chan *sip.ResponseEnvelope, 4)
+			fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+				responses <- res
+				return nil
+			}
+
+			// The matching initial ACK opens the BYE gate.
+			fx.deliver(t, sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodAck, sessInviteSeq)).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(memLocAddr).
+				SetRemoteAddr(memPeerAddr))
+			testutil.WaitClosed(t, dlg.Acknowledged(), "dlg.Acknowledged()")
+
+			// Local and remote BYE cross: the captured local exchange
+			// stays unanswered as the hold, the remote one is still
+			// answered statefully, and only one terminal result commits.
+			termErr := make(chan error, 1)
+			go func() { termErr <- sess.Terminate(t.Context(), nil) }()
+			got := fx.next(t, sip.RequestMethodBye, dlg.ID().RemoteTag)
+			if got.tx == nil {
+				t.Fatal("captured local BYE transaction = nil, want a stateful send")
+			}
+			fx.deliver(t, sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodBye, sessInviteSeq+1)).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(memLocAddr).
+				SetRemoteAddr(memPeerAddr))
+			if res := testutil.WaitResult(t, responses, "crossed BYE answer"); res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("crossed BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
+			}
+			if err := <-termErr; err != nil {
+				t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
+			}
+			if err := <-termCh; err != nil {
+				t.Fatalf("subscriber outcome = %v, want nil", err)
+			}
+			if got := termCnt.Load(); got != 1 {
+				t.Fatalf("termination deliveries = %d, want 1", got)
+			}
+			drainSameTx(t, fx, got)
 		})
-
-		// The matching initial ACK opens the BYE gate.
-		peer.send(t, sessDiagReq(t, dlg.ID(), sip.RequestMethodAck, sessInviteSeq), addrA)
-		testutil.WaitClosed(t, dlg.Acknowledged(), "dlg.Acknowledged()")
-
-		// Local and remote BYE cross: the local exchange goes out, the
-		// remote one is still answered statefully, and only one terminal
-		// result commits.
-		release := make(chan struct{})
-		byeCh := gatePeerBye(peer, "call-open@example.test", release)
-		termErr := make(chan error, 1)
-		go func() { termErr <- sess.Terminate(t.Context(), nil) }()
-		got := <-byeCh
-		if got.err != nil {
-			t.Fatalf("peer BYE read error = %v, want nil", got.err)
-		}
-		peer.send(t, sessDiagReq(t, dlg.ID(), sip.RequestMethodBye, sessInviteSeq+1), addrA)
-		if res := peer.readRes(t, "call-open@example.test"); res.Status != sip.ResponseStatusOK {
-			t.Fatalf("crossed BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
-		}
-		if err := <-termErr; err != nil {
-			t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
-		}
-		if err := <-termCh; err != nil {
-			t.Fatalf("subscriber outcome = %v, want nil", err)
-		}
-		close(release)
-		if got := termCnt.Load(); got != 1 {
-			t.Fatalf("termination deliveries = %d, want 1", got)
-		}
-		assertSameTxReqs(t, got.req, peer.collectReqs(300*time.Millisecond))
 	})
 }
 
@@ -727,64 +636,61 @@ func TestSession_TerminatedHandler(t *testing.T) {
 func TestSession_ManagerShutdownSharesBye(t *testing.T) {
 	t.Parallel()
 
-	ua := newSessUA(t)
-	elmA, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	if unbind := elmA.UseComponent(ua); unbind == nil {
-		t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
-	}
-	peer := newSessPeer(t)
+	synctest.Test(t, func(t *testing.T) {
+		fx := newInviteMemFixture(t, Options{})
+		ua, elmA := fx.ua, fx.elm
+		peer := &sessPeer{addr: memPeerAddr}
 
-	sess, _ := newBoundSess(t, ua, elmA, peer, "call-mgrshare@example.test", sessTiming)
-	var termCnt atomic.Int32
-	termCh := make(chan error, 1)
-	sess.BindTerminatedHandler(func(err error) {
-		termCnt.Add(1)
-		termCh <- err
+		sess, dlg := newBoundSess(t, ua, elmA, peer, "call-mgrshare@example.test", sessTiming)
+		var termCnt atomic.Int32
+		termCh := make(chan error, 1)
+		sess.BindTerminatedHandler(func(err error) {
+			termCnt.Add(1)
+			termCh <- err
+		})
+
+		// Session termination and manager shutdown race on one barrier:
+		// whoever reaches the dialog first admits the single shared
+		// exchange.
+		barrier := make(chan struct{})
+		var wg sync.WaitGroup
+		termErr := make(chan error, 1)
+		shutErr := make(chan error, 1)
+		wg.Go(func() {
+			<-barrier
+			termErr <- sess.Terminate(t.Context(), nil)
+		})
+		wg.Go(func() {
+			<-barrier
+			shutErr <- ua.dlgMng.Shutdown(t.Context())
+		})
+		close(barrier)
+
+		// The single admitted BYE is captured while both callers still
+		// wait on the shared exchange; feeding its 200 settles them.
+		got := fx.next(t, sip.RequestMethodBye, dlg.ID().RemoteTag)
+		if got.tx == nil {
+			t.Fatal("captured shared BYE transaction = nil, want a stateful send")
+		}
+		feed(t, got, resOK(t, got))
+		wg.Wait()
+
+		if err := <-termErr; err != nil {
+			t.Fatalf("sess.Terminate() error = %v, want nil", err)
+		}
+		if err := <-shutErr; err != nil {
+			t.Fatalf("ua.dlgMng.Shutdown() error = %v, want nil", err)
+		}
+		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
+		if err := <-termCh; err != nil {
+			t.Fatalf("subscriber outcome = %v, want nil", err)
+		}
+		if got := termCnt.Load(); got != 1 {
+			t.Fatalf("termination deliveries = %d, want 1", got)
+		}
+		if ua.sessReg.has(sess) {
+			t.Fatal("terminated session still in the registry, want retired")
+		}
+		drainSameTx(t, fx, got)
 	})
-
-	release := make(chan struct{})
-	byeCh := gatePeerBye(peer, "call-mgrshare@example.test", release)
-
-	// Session termination and manager shutdown race on one barrier:
-	// whoever reaches the dialog first admits the single shared exchange.
-	barrier := make(chan struct{})
-	var wg sync.WaitGroup
-	termErr := make(chan error, 1)
-	shutErr := make(chan error, 1)
-	wg.Go(func() {
-		<-barrier
-		termErr <- sess.Terminate(t.Context(), nil)
-	})
-	wg.Go(func() {
-		<-barrier
-		shutErr <- ua.dlgMng.Shutdown(t.Context())
-	})
-	close(barrier)
-
-	// The single admitted BYE reaches the peer while both callers still
-	// wait on the shared exchange; releasing the held 200 settles them.
-	got := <-byeCh
-	if got.err != nil {
-		t.Fatalf("peer BYE read error = %v, want nil", got.err)
-	}
-	close(release)
-	wg.Wait()
-
-	if err := <-termErr; err != nil {
-		t.Fatalf("sess.Terminate() error = %v, want nil", err)
-	}
-	if err := <-shutErr; err != nil {
-		t.Fatalf("ua.dlgMng.Shutdown() error = %v, want nil", err)
-	}
-	testutil.WaitClosed(t, sess.Done(), "sess.Done()")
-	if err := <-termCh; err != nil {
-		t.Fatalf("subscriber outcome = %v, want nil", err)
-	}
-	if got := termCnt.Load(); got != 1 {
-		t.Fatalf("termination deliveries = %d, want 1", got)
-	}
-	if ua.sessReg.has(sess) {
-		t.Fatal("terminated session still in the registry, want retired")
-	}
-	assertSameTxReqs(t, got.req, peer.collectReqs(300*time.Millisecond))
 }

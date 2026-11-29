@@ -345,6 +345,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}}
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
@@ -366,11 +367,13 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 			captured, src := readReq(t, peer)
 			replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal(fmt.Sprintf("n%d", i+1)))
 		}
-		expectNoDatagram(t, peer)
 
 		// The outcome carries the last challenge response together with
-		// the classified limit error.
-		res, err := op.Wait(t.Context())
+		// the classified limit error. The bound only fails the test if a
+		// stray send kept the operation alive.
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrAuthenticationLimited) {
 			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
 		}
@@ -383,6 +386,9 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		if got := stub.calls.Load(); got != 3 {
 			t.Fatalf("authenticator calls = %d, want 3", got)
 		}
+		if got := len(tap.getReqs()); got != sends {
+			t.Fatalf("outbound request attempts = %d, want %d", got, sends)
+		}
 	})
 
 	t.Run("no authenticator resolves the challenge", func(t *testing.T) {
@@ -390,6 +396,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
@@ -405,14 +412,18 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 
 		captured, src := readReq(t, peer)
 		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusUnauthorized {
 			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusUnauthorized)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -428,6 +439,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}}
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
@@ -444,9 +456,9 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		captured, src := readReq(t, peer)
 		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
 		// A provider failure is terminal: no retry packet is queued.
-		expectNoDatagram(t, peer)
-
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if res != nil {
 			t.Errorf("op.Wait() response = %v, want nil", res)
 		}
@@ -455,6 +467,9 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -473,6 +488,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}}
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
@@ -500,7 +516,9 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
 			t.Fatalf("op.Wait() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
-		expectNoDatagram(t, peer)
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
+		}
 	})
 
 	t.Run("provider sees a detached challenge clone", func(t *testing.T) {
@@ -524,6 +542,7 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		}}
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
@@ -542,9 +561,10 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 			captured, src := readReq(t, peer)
 			replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal(fmt.Sprintf("n%d", i+1)))
 		}
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrAuthenticationLimited) {
 			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
 		}
@@ -561,6 +581,9 @@ func TestUserAgent_AuthenticationRetry(t *testing.T) {
 		wantNonces := []string{"n1", "n2", "n3"}
 		if !slices.Equal(gotNonces, wantNonces) {
 			t.Errorf("provider challenge nonces = %v, want %v", gotNonces, wantNonces)
+		}
+		if got := len(tap.getReqs()); got != sends {
+			t.Fatalf("outbound request attempts = %d, want %d", got, sends)
 		}
 	})
 }

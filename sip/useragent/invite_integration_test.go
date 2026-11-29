@@ -645,15 +645,15 @@ func TestUserAgent_DialogProxyFallthrough(t *testing.T) {
 // element B holds the incoming invite responder, and each side's early
 // dialog is published to a stand-in application channel.
 type earlyMediaLeg struct {
-	op       *useragent.InviteOperation
-	gotIn    chan *useragent.IncomingInvite
-	uacEarly chan *dialog.Dialog
-	uacBody  chan useragent.Body
-	uasEarly chan *dialog.Dialog
-	canceled chan struct{}
-	elmB     *sip.Element
-	tapA     *wireTap
-	tapB     *wireTap
+	op        *useragent.InviteOperation
+	gotIn     chan *useragent.IncomingInvite
+	uacEarly  chan *dialog.Dialog
+	uacBody   chan useragent.Body
+	uasEarly  chan *dialog.Dialog
+	canceled  chan struct{}
+	invite487 chan struct{}
+	elmB      *sip.Element
+	tapA      *wireTap
 }
 
 // newEarlyMediaLeg mounts both agents and starts the outbound INVITE
@@ -662,18 +662,41 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	tb.Helper()
 
 	leg := &earlyMediaLeg{
-		gotIn:    make(chan *useragent.IncomingInvite, 1),
-		uacEarly: make(chan *dialog.Dialog, 1),
-		uacBody:  make(chan useragent.Body, 1),
-		uasEarly: make(chan *dialog.Dialog, 1),
-		canceled: make(chan struct{}),
+		gotIn:     make(chan *useragent.IncomingInvite, 1),
+		uacEarly:  make(chan *dialog.Dialog, 1),
+		uacBody:   make(chan useragent.Body, 1),
+		uasEarly:  make(chan *dialog.Dialog, 1),
+		canceled:  make(chan struct{}),
+		invite487: make(chan struct{}, 1),
 	}
 
 	elmA, addrA := newPortedUDPElem(tb, sip.UDPMetadata())
 	elmB, addrB := newPortedUDPElem(tb, sip.UDPMetadata())
 	leg.elmB = elmB
 	leg.tapA = newWireTap(tb, elmA)
-	leg.tapB = newWireTap(tb, elmB)
+	// The 487 marker signals the callee's INVITE server transaction
+	// answered the CANCEL — a concrete event in place of polling the
+	// outbound response tap.
+	unbindOut := elmB.UseComponent(sip.StdMessageInterceptor{
+		OutboundResponseInterceptor: sip.OutboundResponseInterceptorFunc(func(
+			ctx context.Context,
+			next sip.ResponseSender,
+			res *sip.ResponseEnvelope,
+			opts ...sip.SendResponseOptions,
+		) error {
+			if res.Status() == sip.ResponseStatusRequestTerminated {
+				select {
+				case leg.invite487 <- struct{}{}:
+				default:
+				}
+			}
+			return errors.Wrap(next.SendResponse(ctx, res, opts...))
+		}),
+	})
+	if unbindOut == nil {
+		tb.Fatal("elmB.UseComponent() unbind = nil, want non-nil")
+	}
+	tb.Cleanup(unbindOut)
 
 	uaB := newInviteUA(tb, useragent.Options{
 		Contact: uriFor(addrB),
@@ -766,20 +789,16 @@ func TestUserAgent_InviteEarlyMediaLoopback(t *testing.T) {
 		// INVITE reaches Proceeding. UDP retransmits can legitimately put
 		// more than one CANCEL datagram on the wire, so the logical
 		// "exactly one" is proven by the deduplicated server transaction.
-		waitAssert(t, "outbound CANCEL", func() bool {
-			return countTapReq(leg.tapA.getReqs(), sip.RequestMethodCancel) >= 1
-		})
+		// The outbound tap records the CANCEL before the datagram
+		// leaves, so once the callee's OnCancel ran the request is
+		// already on the wire — no wait needed.
+		if got := countTapReq(leg.tapA.getReqs(), sip.RequestMethodCancel); got < 1 {
+			t.Fatalf("outbound CANCELs on the wire = %d, want >= 1", got)
+		}
 		if got := countSrvTxs(leg.elmB, sip.RequestMethodCancel); got != 1 {
 			t.Fatalf("CANCEL server transactions on the callee = %d, want 1", got)
 		}
-		waitAssert(t, "INVITE 487", func() bool {
-			for _, res := range leg.tapB.getOutRess() {
-				if res.Status.Equal(sip.ResponseStatusRequestTerminated) {
-					return true
-				}
-			}
-			return false
-		})
+		waitChan(t, leg.invite487, "INVITE 487")
 		if got := countTapReq(leg.tapA.getReqs(), sip.RequestMethodBye); got != 0 {
 			t.Fatalf("BYE count after cancel = %d, want 0", got)
 		}

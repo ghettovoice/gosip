@@ -207,11 +207,18 @@ func sessPeerURI(addr netip.AddrPort, user string) *sip.URI {
 type sessSink struct {
 	mu   sync.Mutex
 	reqs []*sip.Request
+	seen chan sip.RequestMethod
 }
 
 func (s *sessSink) intercept(_ context.Context, _ sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	s.mu.Lock()
 	s.reqs = append(s.reqs, req.Message())
+	if s.seen != nil {
+		select {
+		case s.seen <- req.Method():
+		default:
+		}
+	}
 	s.mu.Unlock()
 	return nil
 }
@@ -233,19 +240,6 @@ func (s *sessSink) mount(elm *sip.Element) {
 	elm.UseComponent(sip.StdMessageInterceptor{
 		InboundRequestInterceptor: sip.InboundRequestInterceptorFunc(s.intercept),
 	})
-}
-
-// sessWaitFor polls cond until it holds or the deadline expires.
-func sessWaitFor(tb testing.TB, what string, cond func() bool) {
-	tb.Helper()
-
-	deadline := time.Now().Add(sessReadTimeout)
-	for !cond() {
-		if time.Now().After(deadline) {
-			tb.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 // sortedMethods returns the advertised method list sorted for
@@ -581,7 +575,7 @@ func TestUserAgent_DialogIngressViaUA(t *testing.T) {
 	}
 	// Whatever the user agent chain passes through is recorded and
 	// claimed by the sink mounted behind it on B.
-	sink := &sessSink{}
+	sink := &sessSink{seen: make(chan sip.RequestMethod, 8)}
 	sink.mount(elmB)
 
 	// A confirmed dialog outbound-bound to A registers directly in the
@@ -629,14 +623,18 @@ func TestUserAgent_DialogIngressViaUA(t *testing.T) {
 	// never invoked.
 	missID := dialog.ID{CallID: "call-miss@example.test", LocalTag: "b", RemoteTag: "a"}
 	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodInvite, 1), addrB)
-	sessWaitFor(t, "INVITE passthrough", func() bool { return len(sink.methods()) == 1 })
+	if got := testutil.WaitResult(t, sink.seen, "INVITE passthrough"); got != sip.RequestMethodInvite {
+		t.Fatalf("pass-through method = %v, want %v", got, sip.RequestMethodInvite)
+	}
 	if got := inviteCalls.Load(); got != 0 {
 		t.Fatalf("opts.OnInvite calls = %d, want 0", got)
 	}
 
 	// An unowned CANCEL passes through as well.
 	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodCancel, 1), addrB)
-	sessWaitFor(t, "CANCEL passthrough", func() bool { return len(sink.methods()) == 2 })
+	if got := testutil.WaitResult(t, sink.seen, "CANCEL passthrough"); got != sip.RequestMethodCancel {
+		t.Fatalf("pass-through method = %v, want %v", got, sip.RequestMethodCancel)
+	}
 
 	// Tagged MESSAGE and OPTIONS misses keep the phase 1 claim rules:
 	// the handler answers MESSAGE, and the auto answer claims OPTIONS.

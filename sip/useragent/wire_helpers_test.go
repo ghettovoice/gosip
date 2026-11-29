@@ -1,11 +1,14 @@
 package useragent_test
 
 import (
+	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
@@ -114,40 +117,65 @@ func readRes(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	return sip.NewResponseEnvelope(res)
 }
 
-// wireNoResponseWindow bounds the negative read that proves no further
-// response was sent; local datagrams arrive in milliseconds.
-const wireNoResponseWindow = 500 * time.Millisecond
-
-// expectNoDatagram fails the test when any datagram arrives within the
-// negative-read window.
-func expectNoDatagram(tb testing.TB, pc net.PacketConn) {
+// observeWireRequest reports the downstream result of each inbound
+// request matching method and Call-ID. It binds at the transport edge
+// so requests claimed before the component chain — an ACK absorbed by
+// its INVITE transaction, for example — still produce a signal.
+func observeWireRequest(tb testing.TB, elm *sip.Element, method sip.RequestMethod, callID string) <-chan error {
 	tb.Helper()
 
-	if err := pc.SetReadDeadline(time.Now().Add(wireNoResponseWindow)); err != nil {
-		tb.Fatalf("useragent: set read deadline: %v", err)
+	observed := make(chan error, 8)
+	for tp := range elm.AllTransports() {
+		unbind := tp.UseInboundRequestInterceptor(sip.InboundRequestInterceptorFunc(func(
+			ctx context.Context,
+			next sip.RequestReceiver,
+			req *sip.RequestEnvelope,
+		) error {
+			// Classify before handing req downstream: a claiming receiver
+			// may mutate the envelope it returns.
+			matched := req.Method() == method
+			if cid, _ := req.Message().Headers.CallID(); string(cid) != callID {
+				matched = false
+			}
+			err := next.RecvRequest(ctx, req)
+			if matched {
+				select {
+				case observed <- errors.Wrap(err):
+				default:
+				}
+			}
+			return errors.Wrap(err)
+		}))
+		tb.Cleanup(unbind)
 	}
-	buf := make([]byte, 64*1024)
-	num, _, err := pc.ReadFrom(buf)
-	if err == nil {
-		tb.Fatalf("useragent: unexpected datagram of %d bytes:\n%s", num, buf[:num])
+	return observed
+}
+
+// tapDrain asserts that since mark the element sent only responses
+// whose status is allowed — transaction retransmissions of an
+// already-seen answer — and sent no request at all.
+func tapDrain(tb testing.TB, tap *wireTap, mark int, allowed ...sip.ResponseStatus) {
+	tb.Helper()
+
+	for _, res := range tap.getOutRess()[mark:] {
+		if !slices.Contains(allowed, res.Status) {
+			tb.Fatalf("useragent: outbound response status %v, want one of %v", res.Status, allowed)
+		}
+	}
+	if got := len(tap.getReqs()); got != 0 {
+		tb.Fatalf("useragent: outbound request attempts = %d, want none", got)
 	}
 }
 
-// waitChan fails the test when ch is not closed within a bounded wait.
+// waitChan fails the test when ch is not closed within the wire read
+// bound.
 func waitChan(tb testing.TB, ch <-chan struct{}, name string) {
-	tb.Helper()
-	waitChanIn(tb, ch, name, wireReadTimeout)
-}
-
-// waitChanIn is waitChan with a caller-chosen bound, for closures gated on
-// a transaction timer (Timer M/Timer D) rather than a wire round-trip.
-func waitChanIn(tb testing.TB, ch <-chan struct{}, name string, window time.Duration) {
 	tb.Helper()
 
 	select {
 	case <-ch:
-	case <-time.After(window):
-		tb.Fatalf("useragent: %s not closed within %s", name, window)
+	case <-time.After(wireReadTimeout):
+		tb.Fatalf("useragent: %s not closed within %s", name, wireReadTimeout)
 	}
 }
 

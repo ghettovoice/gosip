@@ -229,6 +229,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -246,14 +247,18 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peer, "carol")},
 		})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
 			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -273,6 +278,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 					AllowTarget: approveAll(&gateCalls),
 				}, nil)
 				peer := newRawPeer(t)
+				tap := newWireTap(t, fx.elm)
 
 				ctx := sip.ContextWithElement(t.Context(), fx.elm)
 				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -289,9 +295,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 				captured, src := readReq(t, peer)
 				replyPeerRedirect(t, peer, captured, src, sts,
 					header.Contact{{URI: peerURI(t, peer, "carol")}})
-				expectNoDatagram(t, peer)
 
-				res, err := op.Wait(t.Context())
+				waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+				defer stopWait()
+				res, err := op.Wait(waitCtx)
 				if err != nil {
 					t.Fatalf("op.Wait() error = %v, want nil", err)
 				}
@@ -300,6 +307,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 				}
 				if len(gateCalls) != 0 {
 					t.Errorf("gate calls = %v, want none for an unsupported status", gateCalls)
+				}
+				if got := len(tap.getReqs()); got != 1 {
+					t.Fatalf("outbound request attempts = %d, want 1", got)
 				}
 			})
 		}
@@ -321,6 +331,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 					AllowTarget: approveAll(&gateCalls),
 				}, nil)
 				peer := newRawPeer(t)
+				tap := newWireTap(t, fx.elm)
 
 				ctx := sip.ContextWithElement(t.Context(), fx.elm)
 				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -348,9 +359,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 					t.Fatalf("request URI user = %q, want carol", got)
 				}
 				replyPeerRes(t, peer, captured, src, sts)
-				expectNoDatagram(t, peer)
 
-				res, err := op.Wait(t.Context())
+				waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+				defer stopWait()
+				res, err := op.Wait(waitCtx)
 				if err != nil {
 					t.Fatalf("op.Wait() error = %v, want nil", err)
 				}
@@ -359,6 +371,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 				}
 				if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 					t.Errorf("gate targets = %v, want %v", got, want)
+				}
+				if got := len(tap.getReqs()); got != 2 {
+					t.Fatalf("outbound request attempts = %d, want 2", got)
 				}
 			})
 		}
@@ -373,6 +388,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -388,9 +404,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 
 		captured, src := readReq(t, peer)
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -399,6 +416,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if len(gateCalls) != 0 {
 			t.Errorf("gate calls = %v, want none for a wildcard contact", gateCalls)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -412,6 +432,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -438,9 +459,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
 			header.Contact{{URI: peerURI(t, peer, "dave")}})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -454,6 +476,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
 		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
+		}
 	})
 
 	t.Run("shared budget bounds hops", func(t *testing.T) {
@@ -466,6 +491,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -491,9 +517,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peer, "dave")},
 		})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -502,6 +529,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -515,6 +545,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -543,9 +574,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			t.Fatalf("request URI user = %q, want carol", got)
 		}
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusBusyHere)
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -554,6 +586,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -575,6 +610,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, stub)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -598,9 +634,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		// and the provider is never invoked.
 		captured, src = readReq(t, peer)
 		replyPeerChal(t, peer, captured, src, sip.ResponseStatusUnauthorized, wwwChal("n1"))
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -609,6 +646,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got := stub.calls.Load(); got != 0 {
 			t.Fatalf("authenticator calls = %d, want 0", got)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -689,6 +729,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 		target := peerURI(t, peer, "bob")
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
@@ -714,14 +755,18 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peer, "bob")},
 		})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrRedirectLoop) {
 			t.Fatalf("op.Wait() err = %v, want %v", err, useragent.ErrRedirectLoop)
 		}
 		if res != nil {
 			t.Errorf("op.Wait() response = %v, want nil", res)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -737,6 +782,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			},
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -755,9 +801,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			{URI: peerURI(t, peer, "carol")},
 			{URI: peerURI(t, peer, "dave")},
 		})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -766,6 +813,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol", "dave"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -840,6 +890,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			},
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -857,9 +908,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peer, "carol")},
 		})
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, errGate) {
 			t.Fatalf("op.Wait() error = %v, want wrapped %v", err, errGate)
 		}
@@ -868,6 +920,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got := len(gateCalls); got != 1 {
 			t.Fatalf("gate calls = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 1 {
+			t.Fatalf("outbound request attempts = %d, want 1", got)
 		}
 	})
 
@@ -1058,6 +1113,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			AllowTarget: approveAll(&gateCalls),
 		}, nil)
 		peer := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
@@ -1084,9 +1140,10 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 			t.Fatalf("request URI user = %q, want carol", got)
 		}
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusDecline)
-		expectNoDatagram(t, peer)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -1095,6 +1152,9 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -1383,6 +1443,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		}, stub)
 		peerA := newRawPeer(t)
 		peerB := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
@@ -1406,10 +1467,10 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peerB, "B")},
 		})
-		expectNoDatagram(t, peerB)
-		expectNoDatagram(t, peerA)
 
-		res, err := op.Wait(t.Context())
+		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
+		defer stopWait()
+		res, err := op.Wait(waitCtx)
 		if err != nil {
 			t.Fatalf("op.Wait() error = %v, want nil", err)
 		}
@@ -1423,6 +1484,9 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		defer gateMu.Unlock()
 		if got, want := gateUsers(gated), []string{"B"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 
@@ -1454,6 +1518,7 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		}, stub)
 		peerA := newRawPeer(t)
 		peerB := newRawPeer(t)
+		tap := newWireTap(t, fx.elm)
 
 		ctx = sip.ContextWithElement(ctx, fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
@@ -1477,8 +1542,6 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		replyPeerRedirect(t, peerA, capturedA, srcA, sip.ResponseStatusMovedTemporarily, header.Contact{
 			{URI: peerURI(t, peerB, "B")},
 		})
-		expectNoDatagram(t, peerB)
-		expectNoDatagram(t, peerA)
 
 		res, err := op.Wait(t.Context())
 		if res != nil {
@@ -1492,6 +1555,9 @@ func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
+		}
+		if got := len(tap.getReqs()); got != 2 {
+			t.Fatalf("outbound request attempts = %d, want 2", got)
 		}
 	})
 }

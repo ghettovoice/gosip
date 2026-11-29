@@ -12,6 +12,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/ghettovoice/gosip/internal/shared"
+	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -373,6 +374,7 @@ func TestNoCancelForMessage(t *testing.T) {
 
 	fx := newMsgSender(t)
 	peer := newRawPeer(t)
+	tap := newWireTap(t, fx.elm)
 
 	opCtx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
 	t.Cleanup(cancel)
@@ -388,8 +390,6 @@ func TestNoCancelForMessage(t *testing.T) {
 	}
 
 	captured, src := readReq(t, peer)
-	var methodsSeen atomic.Value
-	methodsSeen.Store(string(captured.Method()))
 
 	// Cancel between the captured initial send and the peer's response.
 	cancel()
@@ -397,34 +397,28 @@ func TestNoCancelForMessage(t *testing.T) {
 		t.Fatalf("op.Wait() err = %v, want canceled", err)
 	}
 
+	// Bind the transaction's response feed by its exact key so the late
+	// final below is observed inside the element, not just on the wire.
+	key, err := sip.MakeClientTransactionKey(captured)
+	if err != nil {
+		t.Fatalf("sip.MakeClientTransactionKey(MESSAGE) error = %v, want nil", err)
+	}
+	tx, ok := fx.elm.LoadClientTransaction(key)
+	if !ok {
+		t.Fatal("MESSAGE client transaction not registered")
+	}
+	answered := make(chan sip.ResponseStatus, 1)
+	t.Cleanup(tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
+		answered <- res.Status()
+	})))
+
 	// Even the late final response draws no wire CANCEL: non-INVITE
 	// cancellation drops only the local wait, never the wire exchange.
 	replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
-
-	// The packet deadline only bounds this guard — it does not drive
-	// scheduling: any further datagram inside the window may be a
-	// MESSAGE retransmission, never a CANCEL.
-	if err := peer.SetReadDeadline(time.Now().Add(wireNoResponseWindow)); err != nil {
-		t.Fatalf("useragent: set read deadline: %v", err)
+	if status := testutil.WaitResult(t, answered, "MESSAGE transaction response"); status != sip.ResponseStatusOK {
+		t.Fatalf("MESSAGE transaction response = %v, want 200", status)
 	}
-	buf := make([]byte, 64*1024)
-	for {
-		num, _, rerr := peer.ReadFrom(buf)
-		if rerr != nil {
-			break
-		}
-		msg, perr := sip.ParseMessage(buf[:num])
-		if perr != nil {
-			t.Fatalf("useragent: parse datagram: %v", perr)
-		}
-		req, ok := msg.(*sip.Request)
-		if !ok {
-			t.Fatalf("useragent: peer received %T, want *sip.Request", msg)
-		}
-		methodsSeen.Store(methodsSeen.Load().(string) + "," + string(req.Method))
-	}
-
-	if got := methodsSeen.Load(); got != "MESSAGE" {
-		t.Fatalf("peer saw methods %q, want only MESSAGE (no CANCEL)", got)
+	if got := len(tap.getReqs()); got != 1 {
+		t.Fatalf("outbound request attempts = %d, want 1 MESSAGE (no CANCEL)", got)
 	}
 }

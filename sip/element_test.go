@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -2194,28 +2193,16 @@ func (tp *lcRecordingTransp) SendRequest(ctx context.Context, req *sip.RequestEn
 	return errors.Wrap(sender.SendRequest(ctx, req, opts...))
 }
 
-// waitElemClosing spins until the element rejects a call, proving that
-// Close has sealed new-work admission. The closing state is monotonic, so the
-// wait converges deterministically.
-func waitElemClosing(tb testing.TB, elm *sip.Element) {
+// assertElemClosing verifies, after the synctest bubble settles, that the
+// element has sealed new-work admission: once closing begins the element
+// rejects the nil transport with ErrElementClosed before reaching the
+// manager.
+func assertElemClosing(tb testing.TB, elm *sip.Element) {
 	tb.Helper()
 
-	tmr := time.NewTimer(asyncEvtTimeout)
-	defer tmr.Stop()
-
-	for {
-		// While running the nil transport is admitted and rejected by the
-		// manager for its nil argument; once closing begins the element
-		// rejects it with ErrElementClosed before reaching the manager.
-		if errors.Is(elm.TrackTransport(nil), sip.ErrElementClosed) {
-			return
-		}
-		select {
-		case <-tmr.C:
-			tb.Fatal("timed out waiting for the element to start closing")
-		default:
-			runtime.Gosched()
-		}
+	synctest.Wait()
+	if err := elm.TrackTransport(nil); !errors.Is(err, sip.ErrElementClosed) {
+		tb.Fatalf("elm.TrackTransport(nil) while closing = %v, want %v", err, sip.ErrElementClosed)
 	}
 }
 
@@ -2356,237 +2343,243 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 	t.Run("client factory", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := t.Context()
-		gate := newLcGate()
-		events := &lcEventLog{}
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			gate := newLcGate()
+			events := &lcEventLog{}
 
-		elm := &sip.Element{
-			ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
-				req *sip.RequestEnvelope,
-				tp sip.ClientTransport,
-				opts ...sip.ClientTransactionOptions,
-			) (sip.ClientTransaction, error) {
-				gate.enter()
-				<-gate.release
-				events.add("op:done")
-				return sip.NewClientTransaction(req, tp, opts...)
-			}),
-		}
-		t.Cleanup(func() { _ = elm.Close() })
-		t.Cleanup(gate.open)
+			elm := &sip.Element{
+				ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
+					req *sip.RequestEnvelope,
+					tp sip.ClientTransport,
+					opts ...sip.ClientTransactionOptions,
+				) (sip.ClientTransaction, error) {
+					gate.enter()
+					<-gate.release
+					events.add("op:done")
+					return sip.NewClientTransaction(req, tp, opts...)
+				}),
+			}
+			t.Cleanup(func() { _ = elm.Close() })
+			t.Cleanup(gate.open)
 
-		comp := &lcTxHandlerComponent{closeFn: func() { events.add("component:closed") }}
-		elm.UseComponent(comp)
+			comp := &lcTxHandlerComponent{closeFn: func() { events.add("component:closed") }}
+			elm.UseComponent(comp)
 
-		type txResult struct {
-			tx  sip.ClientTransaction
-			err error
-		}
-		txDone := make(chan txResult, 1)
-		req := newInInviteReq(t, "UDP", "", laddr, raddr)
-		go func() {
-			tx, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp())
-			txDone <- txResult{tx: tx, err: err}
-		}()
-		gate.waitEnter(t)
+			type txResult struct {
+				tx  sip.ClientTransaction
+				err error
+			}
+			txDone := make(chan txResult, 1)
+			req := newInInviteReq(t, "UDP", "", laddr, raddr)
+			go func() {
+				tx, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp())
+				txDone <- txResult{tx: tx, err: err}
+			}()
+			gate.waitEnter(t)
 
-		closeDone := make(chan error, 1)
-		go func() { closeDone <- elm.Close() }()
-		waitElemClosing(t, elm)
+			closeDone := make(chan error, 1)
+			go func() { closeDone <- elm.Close() }()
+			assertElemClosing(t, elm)
 
-		// New work must reject while the admitted factory call is in flight.
-		if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-			t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
-		}
-		if got := comp.closes.Load(); got != 0 {
-			t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
-		}
+			// New work must reject while the admitted factory call is in flight.
+			if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
+				t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+			}
+			if got := comp.closes.Load(); got != 0 {
+				t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
+			}
 
-		gate.open()
+			gate.open()
 
-		res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
-		if res.err == nil && res.tx == nil {
-			t.Fatal("elm.NewClientTransaction() = nil, nil during close")
-		}
+			res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
+			if res.err == nil && res.tx == nil {
+				t.Fatal("elm.NewClientTransaction() = nil, nil during close")
+			}
 
-		if err := <-closeDone; err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
-		}
+			if err := <-closeDone; err != nil {
+				t.Fatalf("elm.Close() error = %v, want nil", err)
+			}
 
-		if got := comp.closes.Load(); got != 1 {
-			t.Errorf("component.closes = %d, want 1", got)
-		}
-		if got := comp.callsAfterClose.Load(); got != 0 {
-			t.Errorf("handler notifications after component close = %d, want 0", got)
-		}
-		if opIdx, closedIdx := events.index("op:done"), events.index("component:closed"); opIdx < 0 || closedIdx <= opIdx {
-			t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
-		}
-		if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
-			t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
-		}
-		if got := slices.Collect(elm.AllClientTransactions()); len(got) != 0 {
-			t.Errorf("client transaction index has %d entries after close, want 0", len(got))
-		}
+			if got := comp.closes.Load(); got != 1 {
+				t.Errorf("component.closes = %d, want 1", got)
+			}
+			if got := comp.callsAfterClose.Load(); got != 0 {
+				t.Errorf("handler notifications after component close = %d, want 0", got)
+			}
+			if opIdx, closedIdx := events.index("op:done"), events.index("component:closed"); opIdx < 0 || closedIdx <= opIdx {
+				t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
+			}
+			if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
+				t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
+			}
+			if got := slices.Collect(elm.AllClientTransactions()); len(got) != 0 {
+				t.Errorf("client transaction index has %d entries after close, want 0", len(got))
+			}
+		})
 	})
 
 	t.Run("server factory", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := t.Context()
-		gate := newLcGate()
-		events := &lcEventLog{}
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			gate := newLcGate()
+			events := &lcEventLog{}
 
-		elm := &sip.Element{
-			ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-				req *sip.RequestEnvelope,
-				tp sip.ServerTransport,
-				opts ...sip.ServerTransactionOptions,
-			) (sip.ServerTransaction, error) {
-				gate.enter()
-				<-gate.release
-				events.add("op:done")
-				return sip.NewServerTransaction(req, tp, opts...)
-			}),
-		}
-		t.Cleanup(func() { _ = elm.Close() })
-		t.Cleanup(gate.open)
+			elm := &sip.Element{
+				ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+					req *sip.RequestEnvelope,
+					tp sip.ServerTransport,
+					opts ...sip.ServerTransactionOptions,
+				) (sip.ServerTransaction, error) {
+					gate.enter()
+					<-gate.release
+					events.add("op:done")
+					return sip.NewServerTransaction(req, tp, opts...)
+				}),
+			}
+			t.Cleanup(func() { _ = elm.Close() })
+			t.Cleanup(gate.open)
 
-		comp := &lcTxHandlerComponent{closeFn: func() { events.add("component:closed") }}
-		elm.UseComponent(comp)
+			comp := &lcTxHandlerComponent{closeFn: func() { events.add("component:closed") }}
+			elm.UseComponent(comp)
 
-		type txResult struct {
-			tx  sip.ServerTransaction
-			err error
-		}
-		txDone := make(chan txResult, 1)
-		req := newInInviteReq(t, "UDP", "", laddr, raddr)
-		go func() {
-			tx, err := elm.NewServerTransaction(ctx, req, newPrxStubTransp())
-			txDone <- txResult{tx: tx, err: err}
-		}()
-		gate.waitEnter(t)
+			type txResult struct {
+				tx  sip.ServerTransaction
+				err error
+			}
+			txDone := make(chan txResult, 1)
+			req := newInInviteReq(t, "UDP", "", laddr, raddr)
+			go func() {
+				tx, err := elm.NewServerTransaction(ctx, req, newPrxStubTransp())
+				txDone <- txResult{tx: tx, err: err}
+			}()
+			gate.waitEnter(t)
 
-		closeDone := make(chan error, 1)
-		go func() { closeDone <- elm.Close() }()
-		waitElemClosing(t, elm)
+			closeDone := make(chan error, 1)
+			go func() { closeDone <- elm.Close() }()
+			assertElemClosing(t, elm)
 
-		if _, err := elm.NewServerTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-			t.Fatalf("elm.NewServerTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
-		}
-		if got := comp.closes.Load(); got != 0 {
-			t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
-		}
+			if _, err := elm.NewServerTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
+				t.Fatalf("elm.NewServerTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+			}
+			if got := comp.closes.Load(); got != 0 {
+				t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
+			}
 
-		gate.open()
+			gate.open()
 
-		res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
-		if res.err == nil && res.tx == nil {
-			t.Fatal("elm.NewServerTransaction() = nil, nil during close")
-		}
+			res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
+			if res.err == nil && res.tx == nil {
+				t.Fatal("elm.NewServerTransaction() = nil, nil during close")
+			}
 
-		if err := <-closeDone; err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
-		}
+			if err := <-closeDone; err != nil {
+				t.Fatalf("elm.Close() error = %v, want nil", err)
+			}
 
-		if got := comp.closes.Load(); got != 1 {
-			t.Errorf("comp.closes = %d, want 1", got)
-		}
-		if got := comp.callsAfterClose.Load(); got != 0 {
-			t.Errorf("handler notifications after component close = %d, want 0", got)
-		}
-		if opIdx, closedIdx := events.index("op:done"), events.index("component:closed"); opIdx < 0 || closedIdx <= opIdx {
-			t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
-		}
-		if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
-			t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
-		}
-		if got := slices.Collect(elm.AllServerTransactions()); len(got) != 0 {
-			t.Errorf("server transaction index has %d entries after close, want 0", len(got))
-		}
+			if got := comp.closes.Load(); got != 1 {
+				t.Errorf("comp.closes = %d, want 1", got)
+			}
+			if got := comp.callsAfterClose.Load(); got != 0 {
+				t.Errorf("handler notifications after component close = %d, want 0", got)
+			}
+			if opIdx, closedIdx := events.index("op:done"), events.index("component:closed"); opIdx < 0 || closedIdx <= opIdx {
+				t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
+			}
+			if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
+				t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
+			}
+			if got := slices.Collect(elm.AllServerTransactions()); len(got) != 0 {
+				t.Errorf("server transaction index has %d entries after close, want 0", len(got))
+			}
+		})
 	})
 }
 
 func TestElement_ComponentCallback_DrainedAndSealed(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	if err := elm.TrackTransport(newPrxStubTransp()); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
-	}
-
-	gate := newLcGate()
-	t.Cleanup(gate.open)
-
-	events := &lcEventLog{}
-	compA := &lcTxHandlerComponent{closeFn: func() { events.add("compA:closed") }}
-	compA.clnFn = func(context.Context, sip.ClientTransaction) {
-		gate.enter()
-		<-gate.release
-		events.add("cbA:done")
-	}
-	compB := &lcTxHandlerComponent{}
-
-	elm.UseComponent(compA)
-	elm.UseComponent(compB)
-
-	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
-	raddr := netip.MustParseAddrPort("10.0.0.5:5060")
-	req := newInInviteReq(t, "UDP", "", laddr, raddr)
-
-	// Initiate through the element facade: the transaction is created and
-	// registered in one admitted operation, and the notification iterates the
-	// captured handler snapshot [A, B] and blocks inside A.
-	txDone := make(chan error, 1)
-	go func() {
-		_, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp())
-		txDone <- err
-	}()
-	gate.waitEnter(t)
-
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
-
-	// Close is underway but must not close components while A's notification
-	// is in flight.
-	if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
-	}
-	if got := compA.closes.Load(); got != 0 {
-		t.Fatalf("compA.closes = %d while its notification is in flight, want 0", got)
-	}
-
-	gate.open()
-
-	if err := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()"); err != nil && !errors.Is(err, sip.ErrTransactionManagerClosed) {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil or %v", err, sip.ErrTransactionManagerClosed)
-	}
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
-
-	if got := compA.clnCalls.Load(); got != 1 {
-		t.Errorf("compA handler calls = %d, want 1", got)
-	}
-	// B's notification was captured in the same snapshot and may still be
-	// delivered while callback admission is open during closing; the invariant
-	// is that no notification reaches a component after its own Close.
-	for _, comp := range []*lcTxHandlerComponent{compA, compB} {
-		if got := comp.closes.Load(); got != 1 {
-			t.Errorf("component closes = %d, want 1", got)
+		if err := elm.TrackTransport(newPrxStubTransp()); err != nil {
+			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 		}
-		if got := comp.callsAfterClose.Load(); got != 0 {
-			t.Errorf("notifications after component close = %d, want 0", got)
+
+		gate := newLcGate()
+		t.Cleanup(gate.open)
+
+		events := &lcEventLog{}
+		compA := &lcTxHandlerComponent{closeFn: func() { events.add("compA:closed") }}
+		compA.clnFn = func(context.Context, sip.ClientTransaction) {
+			gate.enter()
+			<-gate.release
+			events.add("cbA:done")
 		}
-	}
-	if cbIdx, closedIdx := events.index("cbA:done"), events.index("compA:closed"); cbIdx < 0 || closedIdx <= cbIdx {
-		t.Errorf("event order cbA:done=%d compA:closed=%d, want callback drained before close", cbIdx, closedIdx)
-	}
+		compB := &lcTxHandlerComponent{}
+
+		elm.UseComponent(compA)
+		elm.UseComponent(compB)
+
+		laddr := netip.MustParseAddrPort("192.168.1.100:5060")
+		raddr := netip.MustParseAddrPort("10.0.0.5:5060")
+		req := newInInviteReq(t, "UDP", "", laddr, raddr)
+
+		// Initiate through the element facade: the transaction is created and
+		// registered in one admitted operation, and the notification iterates the
+		// captured handler snapshot [A, B] and blocks inside A.
+		txDone := make(chan error, 1)
+		go func() {
+			_, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp())
+			txDone <- err
+		}()
+		gate.waitEnter(t)
+
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
+
+		// Close is underway but must not close components while A's notification
+		// is in flight.
+		if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
+			t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+		}
+		if got := compA.closes.Load(); got != 0 {
+			t.Fatalf("compA.closes = %d while its notification is in flight, want 0", got)
+		}
+
+		gate.open()
+
+		if err := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()"); err != nil && !errors.Is(err, sip.ErrTransactionManagerClosed) {
+			t.Fatalf("elm.NewClientTransaction() error = %v, want nil or %v", err, sip.ErrTransactionManagerClosed)
+		}
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
+
+		if got := compA.clnCalls.Load(); got != 1 {
+			t.Errorf("compA handler calls = %d, want 1", got)
+		}
+		// B's notification was captured in the same snapshot and may still be
+		// delivered while callback admission is open during closing; the invariant
+		// is that no notification reaches a component after its own Close.
+		for _, comp := range []*lcTxHandlerComponent{compA, compB} {
+			if got := comp.closes.Load(); got != 1 {
+				t.Errorf("component closes = %d, want 1", got)
+			}
+			if got := comp.callsAfterClose.Load(); got != 0 {
+				t.Errorf("notifications after component close = %d, want 0", got)
+			}
+		}
+		if cbIdx, closedIdx := events.index("cbA:done"), events.index("compA:closed"); cbIdx < 0 || closedIdx <= cbIdx {
+			t.Errorf("event order cbA:done=%d compA:closed=%d, want callback drained before close", cbIdx, closedIdx)
+		}
+	})
 }
 
 func TestElement_Capabilities_ConcurrentRecompute(t *testing.T) {
@@ -2866,68 +2859,70 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 func TestElement_ComponentInterceptor_DrainedBeforeClose(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	gate := newLcGate()
-	t.Cleanup(gate.open)
-	events := &lcEventLog{}
+		gate := newLcGate()
+		t.Cleanup(gate.open)
+		events := &lcEventLog{}
 
-	comp := &lcGatedOutReqInceptor{
-		gate:    gate,
-		doneFn:  func() { events.add("intcptr:done") },
-		closeFn: func() { events.add("comp:closed") },
-	}
-	elm.UseComponent(comp)
+		comp := &lcGatedOutReqInceptor{
+			gate:    gate,
+			doneFn:  func() { events.add("intcptr:done") },
+			closeFn: func() { events.add("comp:closed") },
+		}
+		elm.UseComponent(comp)
 
-	tp := newLcRecordingTransp()
-	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
-	}
+		tp := newLcRecordingTransp()
+		if err := elm.TrackTransport(tp); err != nil {
+			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		}
 
-	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
-	raddr := netip.MustParseAddrPort("10.0.0.5:5060")
-	req := newInInviteReq(t, "UDP", "", laddr, raddr)
+		laddr := netip.MustParseAddrPort("192.168.1.100:5060")
+		raddr := netip.MustParseAddrPort("10.0.0.5:5060")
+		req := newInInviteReq(t, "UDP", "", laddr, raddr)
 
-	// Send through the transport directly: the interceptor binding wired by
-	// the element runs inside the transport's own outbound chain.
-	sendDone := make(chan error, 1)
-	go func() { sendDone <- tp.SendRequest(ctx, req) }()
-	gate.waitEnter(t)
+		// Send through the transport directly: the interceptor binding wired by
+		// the element runs inside the transport's own outbound chain.
+		sendDone := make(chan error, 1)
+		go func() { sendDone <- tp.SendRequest(ctx, req) }()
+		gate.waitEnter(t)
 
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
 
-	// The component must not be closed while its interceptor callback is in
-	// flight.
-	if got := comp.closes.Load(); got != 0 {
-		t.Fatalf("comp.closes = %d while its interceptor is in flight, want 0", got)
-	}
+		// The component must not be closed while its interceptor callback is in
+		// flight.
+		if got := comp.closes.Load(); got != 0 {
+			t.Fatalf("comp.closes = %d while its interceptor is in flight, want 0", got)
+		}
 
-	gate.open()
+		gate.open()
 
-	if err := testutil.WaitResult(t, sendDone, "tp.SendRequest()"); err != nil {
-		t.Fatalf("tp.SendRequest() error = %v, want nil", err)
-	}
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
+		if err := testutil.WaitResult(t, sendDone, "tp.SendRequest()"); err != nil {
+			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+		}
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
 
-	if got := comp.calls.Load(); got != 1 {
-		t.Errorf("interceptor calls = %d, want 1", got)
-	}
-	if got := comp.closes.Load(); got != 1 {
-		t.Errorf("comp.closes = %d, want 1", got)
-	}
-	if doneIdx, closedIdx := events.index("intcptr:done"), events.index("comp:closed"); doneIdx < 0 || closedIdx <= doneIdx {
-		t.Errorf("event order intcptr:done=%d comp:closed=%d, want interceptor drained first", doneIdx, closedIdx)
-	}
-	if got := len(tp.sendReqCalls); got != 1 {
-		t.Errorf("transport sent requests = %d, want 1", got)
-	}
+		if got := comp.calls.Load(); got != 1 {
+			t.Errorf("interceptor calls = %d, want 1", got)
+		}
+		if got := comp.closes.Load(); got != 1 {
+			t.Errorf("comp.closes = %d, want 1", got)
+		}
+		if doneIdx, closedIdx := events.index("intcptr:done"), events.index("comp:closed"); doneIdx < 0 || closedIdx <= doneIdx {
+			t.Errorf("event order intcptr:done=%d comp:closed=%d, want interceptor drained first", doneIdx, closedIdx)
+		}
+		if got := len(tp.sendReqCalls); got != 1 {
+			t.Errorf("transport sent requests = %d, want 1", got)
+		}
+	})
 }
 
 func TestElement_UseComponent_UnbindReentry(t *testing.T) {
@@ -2964,53 +2959,55 @@ func TestElement_UseComponent_UnbindReentry(t *testing.T) {
 func TestElement_UseComponent_UnbindCompletesBeforeComponentClose(t *testing.T) {
 	t.Parallel()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+	synctest.Test(t, func(t *testing.T) {
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	gate := newLcGate()
-	t.Cleanup(gate.open)
+		gate := newLcGate()
+		t.Cleanup(gate.open)
 
-	var arm atomic.Bool
-	compA := &lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodInvite}}
-	compA.capFn = func(int32) {
-		if arm.Load() {
-			gate.enter()
-			<-gate.release
+		var arm atomic.Bool
+		compA := &lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodInvite}}
+		compA.capFn = func(int32) {
+			if arm.Load() {
+				gate.enter()
+				<-gate.release
+			}
 		}
-	}
 
-	elm.UseComponent(compA)
-	unbindB := elm.UseComponent(&lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodBye}})
-	assertElemMethods(t, elm, sip.RequestMethodInvite, sip.RequestMethodBye)
+		elm.UseComponent(compA)
+		unbindB := elm.UseComponent(&lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodBye}})
+		assertElemMethods(t, elm, sip.RequestMethodInvite, sip.RequestMethodBye)
 
-	// An admitted unbind recomputes capabilities through live providers; Close
-	// must wait for it before shutting down the remaining components.
-	arm.Store(true)
-	unbindDone := make(chan struct{})
-	go func() {
-		defer close(unbindDone)
-		unbindB()
-	}()
-	gate.waitEnter(t)
+		// An admitted unbind recomputes capabilities through live providers; Close
+		// must wait for it before shutting down the remaining components.
+		arm.Store(true)
+		unbindDone := make(chan struct{})
+		go func() {
+			defer close(unbindDone)
+			unbindB()
+		}()
+		gate.waitEnter(t)
 
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
 
-	if got := compA.closes.Load(); got != 0 {
-		t.Fatalf("compA.closes = %d while an admitted unbind is in flight, want 0", got)
-	}
+		if got := compA.closes.Load(); got != 0 {
+			t.Fatalf("compA.closes = %d while an admitted unbind is in flight, want 0", got)
+		}
 
-	gate.open()
-	testutil.WaitResult(t, unbindDone, "unbind")
+		gate.open()
+		testutil.WaitResult(t, unbindDone, "unbind")
 
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
-	if got := compA.closes.Load(); got != 1 {
-		t.Errorf("compA.closes = %d, want 1", got)
-	}
-	assertElemMethods(t, elm, sip.RequestMethodInvite)
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
+		if got := compA.closes.Load(); got != 1 {
+			t.Errorf("compA.closes = %d, want 1", got)
+		}
+		assertElemMethods(t, elm, sip.RequestMethodInvite)
+	})
 }
 
 func TestElement_SendRequest_LookupDoesNotBlockClose(t *testing.T) {
@@ -3380,56 +3377,58 @@ func TestElement_Shutdown_AfterClose(t *testing.T) {
 func TestElement_Shutdown_ConcurrentClose(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	gate := newLcGate()
-	// Registered after the Close cleanup so a failure still releases the
-	// blocked hook before the cleanup Close runs.
-	t.Cleanup(gate.open)
+		gate := newLcGate()
+		// Registered after the Close cleanup so a failure still releases the
+		// blocked hook before the cleanup Close runs.
+		t.Cleanup(gate.open)
 
-	comp := &lcShutdownComponent{
-		name: "a",
-		evts: &lcEventLog{},
-		shutdownFn: func(context.Context) error {
-			gate.enter()
-			<-gate.release
-			return nil
-		},
-	}
-	elm.UseComponent(comp)
+		comp := &lcShutdownComponent{
+			name: "a",
+			evts: &lcEventLog{},
+			shutdownFn: func(context.Context) error {
+				gate.enter()
+				<-gate.release
+				return nil
+			},
+		}
+		elm.UseComponent(comp)
 
-	sdDone := make(chan error, 1)
-	go func() { sdDone <- elm.Shutdown(ctx) }()
-	gate.waitEnter(t)
+		sdDone := make(chan error, 1)
+		go func() { sdDone <- elm.Shutdown(ctx) }()
+		gate.waitEnter(t)
 
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
 
-	// The direct Close starts transport/transaction shutdown without waiting
-	// for the hooks, but still waits for the admitted hook operation before
-	// closing components.
-	if got := comp.closes.Load(); got != 0 {
-		t.Fatalf("comp.closes = %d while its shutdown hook is in flight, want 0", got)
-	}
+		// The direct Close starts transport/transaction shutdown without waiting
+		// for the hooks, but still waits for the admitted hook operation before
+		// closing components.
+		if got := comp.closes.Load(); got != 0 {
+			t.Fatalf("comp.closes = %d while its shutdown hook is in flight, want 0", got)
+		}
 
-	gate.open()
+		gate.open()
 
-	if err := testutil.WaitResult(t, sdDone, "elm.Shutdown()"); err != nil {
-		t.Fatalf("elm.Shutdown() error = %v, want nil", err)
-	}
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
-	if got := comp.shutdowns.Load(); got != 1 {
-		t.Errorf("hook calls = %d, want 1", got)
-	}
-	if got := comp.closes.Load(); got != 1 {
-		t.Errorf("comp.closes = %d, want 1", got)
-	}
+		if err := testutil.WaitResult(t, sdDone, "elm.Shutdown()"); err != nil {
+			t.Fatalf("elm.Shutdown() error = %v, want nil", err)
+		}
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
+		if got := comp.shutdowns.Load(); got != 1 {
+			t.Errorf("hook calls = %d, want 1", got)
+		}
+		if got := comp.closes.Load(); got != 1 {
+			t.Errorf("comp.closes = %d, want 1", got)
+		}
+	})
 }
 
 var errStubRun = errors.New("stub runtime failure")
@@ -4270,62 +4269,64 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 func TestElement_Close_DrainsErrorCallbacksBeforeComponentClose(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	events := &lcEventLog{}
-	comp := &lcStartCloser{closeFn: func() { events.add("comp:closed") }}
-	elm.UseComponent(comp)
+		events := &lcEventLog{}
+		comp := &lcStartCloser{closeFn: func() { events.add("comp:closed") }}
+		elm.UseComponent(comp)
 
-	lis := newStartStubLis()
-	lis.serveErr = errStubRun
-	tp := newStartStubTransp()
-	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		return lis, nil
-	}
-	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
-	}
-	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
-	}
+		lis := newStartStubLis()
+		lis.serveErr = errStubRun
+		tp := newStartStubTransp()
+		tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
+			return lis, nil
+		}
+		if err := elm.TrackTransport(tp); err != nil {
+			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		}
+		if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
+			t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		}
 
-	handlerGate := newLcGate()
-	t.Cleanup(handlerGate.open)
-	elm.BindErrorHandler(sip.ErrorHandlerFunc(func(context.Context, error) {
-		handlerGate.enter()
-		<-handlerGate.release
-		events.add("handler:done")
-	}))
+		handlerGate := newLcGate()
+		t.Cleanup(handlerGate.open)
+		elm.BindErrorHandler(sip.ErrorHandlerFunc(func(context.Context, error) {
+			handlerGate.enter()
+			<-handlerGate.release
+			events.add("handler:done")
+		}))
 
-	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
-	}
-	handlerGate.waitEnter(t)
+		if err := elm.Start(ctx); err != nil {
+			t.Fatalf("elm.Start() error = %v, want nil", err)
+		}
+		handlerGate.waitEnter(t)
 
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
 
-	// The blocked error callback holds a callback lease, so Close cannot
-	// reach component shutdown until it returns.
-	if got := comp.closes.Load(); got != 0 {
-		t.Fatalf("comp.closes = %d while error callback is in flight, want 0", got)
-	}
+		// The blocked error callback holds a callback lease, so Close cannot
+		// reach component shutdown until it returns.
+		if got := comp.closes.Load(); got != 0 {
+			t.Fatalf("comp.closes = %d while error callback is in flight, want 0", got)
+		}
 
-	handlerGate.open()
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
+		handlerGate.open()
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
 
-	if got := comp.closes.Load(); got != 1 {
-		t.Errorf("comp.closes = %d, want 1", got)
-	}
-	if doneIdx, closedIdx := events.index("handler:done"), events.index("comp:closed"); doneIdx < 0 || closedIdx <= doneIdx {
-		t.Errorf("event order handler:done=%d comp:closed=%d, want handler drained first", doneIdx, closedIdx)
-	}
+		if got := comp.closes.Load(); got != 1 {
+			t.Errorf("comp.closes = %d, want 1", got)
+		}
+		if doneIdx, closedIdx := events.index("handler:done"), events.index("comp:closed"); doneIdx < 0 || closedIdx <= doneIdx {
+			t.Errorf("event order handler:done=%d comp:closed=%d, want handler drained first", doneIdx, closedIdx)
+		}
+	})
 }
 
 func TestElement_ListenManaged_LateBoundListenerClosedOnStartRace(t *testing.T) {
@@ -4382,53 +4383,55 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnStartRace(t *testing.T) 
 func TestElement_ListenManaged_LateBoundListenerClosedOnCloseRace(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
+		elm := &sip.Element{}
+		t.Cleanup(func() { _ = elm.Close() })
 
-	bindGate := newLcGate()
-	t.Cleanup(bindGate.open)
+		bindGate := newLcGate()
+		t.Cleanup(bindGate.open)
 
-	var bound atomic.Pointer[startStubListener]
-	tp := newStartStubTransp()
-	tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
-		bindGate.enter()
-		<-bindGate.release
-		lis := newStartStubLis()
-		bound.Store(lis)
-		return lis, nil
-	}
-	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
-	}
+		var bound atomic.Pointer[startStubListener]
+		tp := newStartStubTransp()
+		tp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
+			bindGate.enter()
+			<-bindGate.release
+			lis := newStartStubLis()
+			bound.Store(lis)
+			return lis, nil
+		}
+		if err := elm.TrackTransport(tp); err != nil {
+			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		}
 
-	bindDone := make(chan error, 1)
-	go func() { bindDone <- elm.ListenManaged(ctx, "UDP", "127.0.0.1:0") }()
-	bindGate.waitEnter(t)
+		bindDone := make(chan error, 1)
+		go func() { bindDone <- elm.ListenManaged(ctx, "UDP", "127.0.0.1:0") }()
+		bindGate.waitEnter(t)
 
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- elm.Close() }()
-	waitElemClosing(t, elm)
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- elm.Close() }()
+		assertElemClosing(t, elm)
 
-	bindGate.open()
-	if err := testutil.WaitResult(t, bindDone, "elm.ListenManaged()"); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("racing elm.ListenManaged() error = %v, want %v", err, sip.ErrElementClosed)
-	}
-	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
-	}
+		bindGate.open()
+		if err := testutil.WaitResult(t, bindDone, "elm.ListenManaged()"); !errors.Is(err, sip.ErrElementClosed) {
+			t.Fatalf("racing elm.ListenManaged() error = %v, want %v", err, sip.ErrElementClosed)
+		}
+		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
+			t.Fatalf("elm.Close() error = %v, want nil", err)
+		}
 
-	lis := bound.Load()
-	if lis == nil {
-		t.Fatal("bind did not produce a listener")
-	}
-	if !lis.closed.Load() {
-		t.Error("late-bound listener not closed after losing the Close race")
-	}
-	if got := lis.serveCalls.Load(); got != 0 {
-		t.Errorf("late-bound listener serve calls = %d, want 0", got)
-	}
+		lis := bound.Load()
+		if lis == nil {
+			t.Fatal("bind did not produce a listener")
+		}
+		if !lis.closed.Load() {
+			t.Error("late-bound listener not closed after losing the Close race")
+		}
+		if got := lis.serveCalls.Load(); got != 0 {
+			t.Errorf("late-bound listener serve calls = %d, want 0", got)
+		}
+	})
 }
 
 func TestElement_Start_LateRegistrationsNotStarted(t *testing.T) {
@@ -5513,127 +5516,80 @@ func assertManagedStartCtx(t *testing.T, ctx context.Context, tx sip.Transaction
 	}
 }
 
-// cancelScopePeer is a raw loopback UDP peer: its read loop queues every
-// parsed request datagram with the datagram's source so test steps can
-// wait for the exact request they want and reply from that address.
-type cancelScopePeer struct {
-	conn *net.UDPConn
-	reqs chan cancelScopeReq
+// cancelScopeSend is one captured outbound request: the detached clone
+// the element rendered plus the client transaction that carried it.
+type cancelScopeSend struct {
+	req *sip.RequestEnvelope
+	tx  sip.ClientTransaction
 }
 
-// cancelScopeReq is one received request datagram with its reply address.
-type cancelScopeReq struct {
-	req *sip.Request
-	src net.Addr
+// cancelScopeTransport wraps a ConnLessTransport with no listener:
+// every outbound request lands in sent instead of reaching a socket.
+type cancelScopeTransport struct {
+	sip.Transport
+	sent chan cancelScopeSend
 }
 
-func newCancelScopePeer(tb testing.TB) *cancelScopePeer {
+func (tp *cancelScopeTransport) SendRequest(
+	ctx context.Context,
+	req *sip.RequestEnvelope,
+	_ ...sip.SendRequestOptions,
+) error {
+	tx, _ := sip.ClientTransactionFromContext(ctx)
+	select {
+	case tp.sent <- cancelScopeSend{req: req.Clone().(*sip.RequestEnvelope), tx: tx}:
+		return nil
+	default:
+		return errors.Error("test transport capture queue full")
+	}
+}
+
+// cancelScopeNext returns the first captured request matching method,
+// skipping in-flight retransmissions.
+func cancelScopeNext(tb testing.TB, tp *cancelScopeTransport, method sip.RequestMethod) cancelScopeSend {
 	tb.Helper()
 
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		tb.Fatalf("net.ListenUDP() error = %v, want nil", err)
-	}
-
-	p := &cancelScopePeer{conn: conn, reqs: make(chan cancelScopeReq, 64)}
-	go p.readLoop()
-	tb.Cleanup(func() { conn.Close() })
-	return p
-}
-
-func (p *cancelScopePeer) readLoop() {
-	buf := make([]byte, 64*1024)
 	for {
-		n, src, err := p.conn.ReadFrom(buf)
-		if err != nil {
-			return
-		}
-
-		msg, err := sip.ParseMessage(buf[:n])
-		if err != nil {
-			continue
-		}
-
-		req, ok := msg.(*sip.Request)
-		if !ok {
-			continue
-		}
-
-		p.reqs <- cancelScopeReq{req: req, src: src}
-	}
-}
-
-func (p *cancelScopePeer) addr() netip.AddrPort {
-	return p.conn.LocalAddr().(*net.UDPAddr).AddrPort()
-}
-
-// next waits for a received request matching match, skipping other traffic.
-func (p *cancelScopePeer) next(tb testing.TB, match func(*sip.Request) bool) cancelScopeReq {
-	tb.Helper()
-
-	deadline := time.After(asyncEvtTimeout)
-	for {
-		select {
-		case wr := <-p.reqs:
-			if match(wr.req) {
-				return wr
-			}
-		case <-deadline:
-			tb.Fatalf("peer: expected request not received within %s", asyncEvtTimeout)
+		got := testutil.WaitResult(tb, tp.sent, "captured "+string(method))
+		if got.req.Message().Method.Equal(method) {
+			return got
 		}
 	}
 }
 
-func (p *cancelScopePeer) send(tb testing.TB, wr cancelScopeReq, res *sip.Response) {
+// cancelScopeDrain fails when the capture holds a CANCEL request that is
+// not a lawful replay of sent; any other captured request is an in-flight
+// retransmission and ignored. sent == nil means no CANCEL is lawful at
+// all.
+func cancelScopeDrain(tb testing.TB, tp *cancelScopeTransport, sent *sip.Request) {
 	tb.Helper()
-
-	if _, err := p.conn.WriteTo([]byte(res.Render()), wr.src); err != nil {
-		tb.Fatalf("peer: send response: %v", err)
-	}
-}
-
-// assertNoCancel fails when a CANCEL request other than a lawful replay
-// of the already sent wire CANCEL transaction arrives during the window;
-// INVITE retransmissions are expected and ignored. sent == nil means no
-// CANCEL is lawful at all.
-func (p *cancelScopePeer) assertNoCancel(tb testing.TB, sent *sip.Request, window time.Duration) {
-	tb.Helper()
-
-	tmr := time.NewTimer(window)
-	defer tmr.Stop()
 
 	for {
 		select {
-		case wr := <-p.reqs:
-			if wr.req.Method.Equal(sip.RequestMethodCancel) {
-				if sent == nil || wr.req.Render() != sent.Render() {
-					tb.Fatalf("peer: unexpected %s transaction", wr.req.Method)
-				}
+		case got := <-tp.sent:
+			if got.req.Message().Method.Equal(sip.RequestMethodCancel) &&
+				(sent == nil || got.req.Message().Render() != sent.Render()) {
+				tb.Fatalf("peer: unexpected %s transaction", got.req.Message().Method)
 			}
-		case <-tmr.C:
+		default:
 			return
 		}
 	}
 }
 
-// newCancelScopeElem builds an element on a loopback UDP transport plus
-// a scripted peer and the INVITE envelope addressed to it.
-func newCancelScopeElem(tb testing.TB) (*sip.Element, *cancelScopePeer, *sip.RequestEnvelope) {
+// newCancelScopeElem builds an element on a real (non-listening)
+// ConnLessTransport wrapped by the capture transport, plus the INVITE
+// envelope addressed to a fixed remote endpoint.
+func newCancelScopeElem(tb testing.TB) (*sip.Element, *cancelScopeTransport, *sip.RequestEnvelope) {
 	tb.Helper()
 
-	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		tb.Fatalf("net.ListenPacket() error = %v, want nil", err)
-	}
-	tb.Cleanup(func() { lis.Close() })
-	lisAddr := netip.MustParseAddrPort(lis.LocalAddr().String())
-
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
-		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
+	base, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", 5060),
 	})
 	if err != nil {
 		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
+	tp := &cancelScopeTransport{Transport: base, sent: make(chan cancelScopeSend, 64)}
 
 	elm := &sip.Element{}
 	tb.Cleanup(func() { elm.Close() })
@@ -5642,21 +5598,10 @@ func newCancelScopeElem(tb testing.TB) (*sip.Element, *cancelScopePeer, *sip.Req
 		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 
-	serveCtx, stopServe := context.WithCancel(context.WithoutCancel(tb.Context()))
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- tp.ServeListener(serveCtx, lis) }()
-	tb.Cleanup(func() {
-		stopServe()
-		if err := <-serveDone; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
-		}
-	})
-
-	peer := newCancelScopePeer(tb)
-	req := sip.NewRequestEnvelope(newElemTestReq(tb, lisAddr)).
+	req := sip.NewRequestEnvelope(newElemTestReq(tb, netip.MustParseAddrPort("127.0.0.1:5060"))).
 		SetTransport(sip.UDPMetadata()).
-		SetRemoteAddr(peer.addr())
-	return elm, peer, req
+		SetRemoteAddr(netip.MustParseAddrPort("127.0.0.1:5061"))
+	return elm, tp, req
 }
 
 // TestElement_SendRequestStateful_CancelContext covers the optional
@@ -5673,115 +5618,103 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 	t.Run("cleanup context end skips cancel", func(t *testing.T) {
 		t.Parallel()
 
-		elm, peer, req := newCancelScopeElem(t)
-		sendCtx, cancelSend := context.WithCancel(t.Context())
-		cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
+		synctest.Test(t, func(t *testing.T) {
+			elm, tp, req := newCancelScopeElem(t)
+			sendCtx, cancelSend := context.WithCancel(t.Context())
+			cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
 
-		sendDone := make(chan error, 1)
-		go func() {
-			_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
-				CancelContext: cleanupCtx,
-			})
-			sendDone <- err
-		}()
+			sendDone := make(chan error, 1)
+			go func() {
+				_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
+					CancelContext: cleanupCtx,
+				})
+				sendDone <- err
+			}()
 
-		inv := peer.next(t, func(r *sip.Request) bool {
-			return r.Method.Equal(sip.RequestMethodInvite)
-		})
-		// Cancel the send while the INVITE transaction is still Calling:
-		// the CANCEL eligibility wait runs on the cleanup context — ending
-		// it aborts the wait before any provisional arrives.
-		cancelSend()
-		cancelCleanup()
-		select {
-		case err := <-sendDone:
-			if !errors.Is(err, context.Canceled) {
+			inv := cancelScopeNext(t, tp, sip.RequestMethodInvite)
+			if inv.tx == nil {
+				t.Fatal("captured INVITE transaction = nil, want a stateful send")
+			}
+			// Cancel the send while the INVITE transaction is still
+			// Calling: the CANCEL eligibility wait runs on the cleanup
+			// context — ending it aborts the wait before any provisional
+			// arrives.
+			cancelSend()
+			cancelCleanup()
+			if err := testutil.WaitResult(t, sendDone, "canceled send"); !errors.Is(err, context.Canceled) {
 				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
 			}
-		case <-time.After(asyncEvtTimeout):
-			t.Fatal("elm.SendRequestStateful() did not return after send and cleanup contexts ended")
-		}
 
-		// A provisional now arriving still moves the INVITE to
-		// Proceeding, but the dead cleanup context cannot start a CANCEL.
-		res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
-		if err != nil {
-			t.Fatalf("NewResponse(180) error = %v, want nil", err)
-		}
-		peer.send(t, inv, res)
-		peer.assertNoCancel(t, nil, 400*time.Millisecond)
+			// A provisional now arriving still moves the INVITE to
+			// Proceeding, but the dead cleanup context cannot start a
+			// CANCEL.
+			res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
+			if err != nil {
+				t.Fatalf("NewResponse(180) error = %v, want nil", err)
+			}
+			if err := inv.tx.RecvResponse(t.Context(), res); err != nil {
+				t.Fatalf("INVITE tx.RecvResponse(180) error = %v, want nil", err)
+			}
+			synctest.Wait()
+			cancelScopeDrain(t, tp, nil)
+		})
 	})
 
 	t.Run("live cleanup sends one cancel", func(t *testing.T) {
 		t.Parallel()
 
-		elm, peer, req := newCancelScopeElem(t)
-		sendCtx, cancelSend := context.WithCancel(t.Context())
-		cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
-		defer cancelCleanup()
+		synctest.Test(t, func(t *testing.T) {
+			elm, tp, req := newCancelScopeElem(t)
+			sendCtx, cancelSend := context.WithCancel(t.Context())
+			cleanupCtx, cancelCleanup := context.WithCancel(t.Context())
+			defer cancelCleanup()
 
-		progressed := make(chan struct{}, 1)
-		sendDone := make(chan error, 1)
-		go func() {
-			_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
-				CancelContext: cleanupCtx,
-				OnAttemptProgress: func(context.Context, *sip.RequestAttempt, *sip.ResponseEnvelope) {
-					progressed <- struct{}{}
-				},
-			})
-			sendDone <- err
-		}()
+			progressed := make(chan struct{}, 1)
+			sendDone := make(chan error, 1)
+			go func() {
+				_, err := elm.SendRequestStateful(sendCtx, req, sip.SendRequestStatefulOptions{
+					CancelContext: cleanupCtx,
+					OnAttemptProgress: func(context.Context, *sip.RequestAttempt, *sip.ResponseEnvelope) {
+						progressed <- struct{}{}
+					},
+				})
+				sendDone <- err
+			}()
 
-		inv := peer.next(t, func(r *sip.Request) bool {
-			return r.Method.Equal(sip.RequestMethodInvite)
-		})
-		res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
-		if err != nil {
-			t.Fatalf("NewResponse(180) error = %v, want nil", err)
-		}
-		peer.send(t, inv, res)
-		select {
-		case <-progressed:
-		case <-time.After(asyncEvtTimeout):
-			t.Fatal("attempt never observed the provisional response")
-		}
+			inv := cancelScopeNext(t, tp, sip.RequestMethodInvite)
+			if inv.tx == nil {
+				t.Fatal("captured INVITE transaction = nil, want a stateful send")
+			}
+			res, err := inv.req.NewResponse(sip.ResponseStatusRinging, sip.ResponseOptions{LocalTag: "to-tag"})
+			if err != nil {
+				t.Fatalf("NewResponse(180) error = %v, want nil", err)
+			}
+			if err := inv.tx.RecvResponse(t.Context(), res); err != nil {
+				t.Fatalf("INVITE tx.RecvResponse(180) error = %v, want nil", err)
+			}
+			testutil.WaitResult(t, progressed, "attempt provisional progress")
 
-		// The send ends while the pending INVITE transaction is
-		// Proceeding: the live cleanup context drives exactly one CANCEL
-		// exchange, owned by the element.
-		cancelSend()
-		cnc := peer.next(t, func(r *sip.Request) bool {
-			return r.Method.Equal(sip.RequestMethodCancel)
-		})
-		cncRes, err := cnc.req.NewResponse(sip.ResponseStatusOK)
-		if err != nil {
-			t.Fatalf("NewResponse(200) error = %v, want nil", err)
-		}
-		key, err := sip.MakeClientTransactionKey(cnc.req)
-		if err != nil {
-			t.Fatalf("sip.MakeClientTransactionKey(CANCEL) error = %v, want nil", err)
-		}
-		tx, ok := elm.LoadClientTransaction(key)
-		if !ok {
-			t.Fatal("CANCEL client transaction not registered")
-		}
-		answered := make(chan sip.ResponseStatus, 1)
-		defer tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
-			answered <- res.Status()
-		}))()
-		peer.send(t, cnc, cncRes)
-		if status := testutil.WaitResult(t, answered, "CANCEL transaction response"); status != sip.ResponseStatusOK {
-			t.Fatalf("CANCEL transaction response = %v, want 200", status)
-		}
+			// The send ends while the pending INVITE transaction is
+			// Proceeding: the live cleanup context drives exactly one
+			// CANCEL exchange, owned by the element.
+			cancelSend()
+			cnc := cancelScopeNext(t, tp, sip.RequestMethodCancel)
+			if cnc.tx == nil {
+				t.Fatal("captured CANCEL transaction = nil, want a stateful send")
+			}
+			cncRes, err := cnc.req.NewResponse(sip.ResponseStatusOK)
+			if err != nil {
+				t.Fatalf("NewResponse(200) error = %v, want nil", err)
+			}
+			if err := cnc.tx.RecvResponse(t.Context(), cncRes); err != nil {
+				t.Fatalf("CANCEL tx.RecvResponse(200) error = %v, want nil", err)
+			}
 
-		select {
-		case err := <-sendDone:
-			if !errors.Is(err, context.Canceled) {
+			if err := testutil.WaitResult(t, sendDone, "canceled send"); !errors.Is(err, context.Canceled) {
 				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
 			}
-		case <-time.After(asyncEvtTimeout):
-			t.Fatal("elm.SendRequestStateful() did not return after the send context ended")
-		}
-		peer.assertNoCancel(t, cnc.req, 400*time.Millisecond)
+			synctest.Wait()
+			cancelScopeDrain(t, tp, cnc.req.Message())
+		})
 	})
 }

@@ -649,9 +649,27 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *useragent.IncomingInvite, 1)
-	fx := newWireFixture(t, useragent.Options{
+	w := newWireElem(t)
+	peer := newRawPeer(t)
+	ua, err := useragent.New(useragent.Options{
+		AOR:      testAOR(t),
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 	})
+	if err != nil {
+		t.Fatalf("useragent.New() error = %v, want nil", err)
+	}
+	tap := newWireTap(t, w.elm)
+
+	invite := newInviteReq(t, uriFor(w.addr), uriFor(peerAddr(peer)))
+
+	// The claimed ACK never reaches interceptors mounted behind the
+	// user agent, so the ingress observer binds first.
+	cid, _ := invite.Message().Headers.CallID()
+	ackSeen := observeWireRequest(t, w.elm, sip.RequestMethodAck, string(cid))
+	if unbind := w.elm.UseComponent(ua); unbind == nil {
+		t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
+	}
+	fx := &wireFixture{wireElement: w, ua: ua, peer: peer}
 	var setups atomic.Int32
 	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) { setups.Add(1) })
 	gate := newHoldGate(sip.ResponseStatusOK)
@@ -659,7 +677,6 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
 	openSend := guardClose(gate.hold)
 	t.Cleanup(openSend)
 
-	invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
 	sendReq(t, fx.peer, fx.addr, invite)
 	in := waitIncoming(t, invCh)
 	acceptCh := make(chan acceptResult, 1)
@@ -672,6 +689,9 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
 		t.Fatalf("useragent: final status = %v, want 200", res.Message().Status)
 	}
 	waitChan(t, gate.held, "held accepting send")
+	// The staged 200 is already captured; from here only its
+	// retransmissions remain lawful.
+	mark := len(tap.getOutRess())
 
 	provisionalCh := make(chan [2]error, 1)
 	go func() {
@@ -695,7 +715,10 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
 	}
 	sendReq(t, fx.peer, fx.addr,
 		newDiagReq(t, uriFor(fx.addr), resDialogID(t, invite, res), sip.RequestMethodAck, inviteSeq(t, invite)))
-	drainWire(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusOK)
+	if err := testutil.WaitResult(t, ackSeen, "ACK ingress"); err != nil {
+		t.Fatalf("useragent: ACK ingress error = %v, want nil", err)
+	}
+	tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusOK)
 }
 
 func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
@@ -709,6 +732,7 @@ func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
 			invCh <- in
 		},
 	})
+	tap := newWireTap(t, fx.elm)
 	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
 		setups.Add(1)
 	})
@@ -773,6 +797,21 @@ func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
 		t.Fatalf("useragent: dialog setups = %d, want 0", got)
 	}
 
+	// From the start: Trying, the INVITE's 487 decision, and 200s that
+	// answer the CANCEL — never the INVITE.
+	tapDrain(t, tap, 0,
+		sip.ResponseStatusTrying,
+		sip.ResponseStatusRequestTerminated,
+		sip.ResponseStatusOK)
+	for _, r := range tap.getOutRess() {
+		if !r.Status.Equal(sip.ResponseStatusOK) {
+			continue
+		}
+		if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
+			t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+		}
+	}
+
 	// No route exists for the dialog identity the 487 To tag would have
 	// formed: an in-dialog probe misses the dialog manager and reaches
 	// the stateless fallback.
@@ -785,9 +824,6 @@ func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
 		t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
 			res.Message().Status, sip.ResponseStatusServiceUnavailable)
 	}
-	// The INVITE transaction may still replay its committed 487 under
-	// Timer G; only a non-487 datagram would prove a leaked route.
-	drainWire(t, fx.peer, sip.ResponseStatusRequestTerminated)
 }
 
 func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
@@ -861,6 +897,7 @@ func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
 				invCh <- in
 			},
 		})
+		tap := newWireTap(t, fx.elm)
 
 		// Hold the 183 send result inside the outbound interceptor so the
 		// provisional still occupies the send slot when Accept races in.
@@ -894,6 +931,9 @@ func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
 				res.Message().Status, sip.ResponseStatusSessionProgress)
 		}
 		waitChan(t, gate.held, "held 183 send")
+		// The 183 is visibly on the wire and its send result still held;
+		// only the final phase may still send.
+		mark := len(tap.getOutRess())
 
 		acceptCh := make(chan acceptResult, 1)
 		go func() {
@@ -918,10 +958,9 @@ func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
 			t.Fatalf("useragent: final body = %q, want the committed preview %q",
 				body, inviteAnswer.Data)
 		}
-
 		// No provisional may reach the peer after the final: only 200
 		// retransmissions remain lawful.
-		drainWire(t, fx.peer, sip.ResponseStatusOK)
+		tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusOK)
 	})
 }
 
@@ -966,6 +1005,7 @@ func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 				fail:   true,
 			}
 			gate.intercept(t, fx.elm)
+			tap := newWireTap(t, fx.elm)
 			release := make(chan struct{})
 			openSend := guardClose(release)
 			t.Cleanup(openSend)
@@ -1004,11 +1044,9 @@ func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 
 			// A Terminate admitted while the send is still staged must wait for
 			// the commit: no BYE may leave before or after the failure.
+			mark := len(tap.getOutRess())
 			termCh := make(chan error, 1)
 			go func() { termCh <- d.Terminate(t.Context(), nil) }()
-			// The automatic 100 Trying may still land; only a request would
-			// prove a leaked BYE.
-			drainWire(t, fx.peer, sip.ResponseStatusTrying)
 
 			openSend()
 			got := testutil.WaitResult(t, acceptCh, "Accept result")
@@ -1029,6 +1067,10 @@ func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 			if got := confirmed.Load(); got != 0 {
 				t.Fatalf("useragent: confirmed deliveries = %d, want 0 after failed send", got)
 			}
+			// The automatic 100 Trying may still land; the settled
+			// Terminate proves no BYE was emitted before or after the
+			// failure.
+			tapDrain(t, tap, mark, sip.ResponseStatusTrying)
 
 			// The route was retired: an in-dialog probe misses the dialog
 			// manager and reaches the stateless fallback.
@@ -1038,7 +1080,6 @@ func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 				t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
 					res.Message().Status, sip.ResponseStatusServiceUnavailable)
 			}
-			drainWire(t, fx.peer, sip.ResponseStatusTrying)
 		})
 	}
 }
@@ -1050,17 +1091,32 @@ func TestIncomingInvite_OfferIn2xx(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
-		fx := newWireFixture(t, useragent.Options{
+		w := newWireElem(t)
+		peer := newRawPeer(t)
+		ua, err := useragent.New(useragent.Options{
+			AOR: testAOR(t),
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 				invCh <- in
 			},
 		})
+		if err != nil {
+			t.Fatalf("useragent.New() error = %v, want nil", err)
+		}
 		neg := &spyNegotiator{answers: make(chan onAnswerCall, 4)}
 
 		// An offerless INVITE: the accepting body is the local offer
 		// whose answer the matching ACK carries.
-		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
+		invite := newInviteReq(t, uriFor(w.addr), uriFor(peerAddr(peer)))
 		seq := inviteSeq(t, invite)
+
+		// The claimed ACK never reaches interceptors mounted behind the
+		// user agent, so the ingress observer binds first.
+		cid, _ := invite.Message().Headers.CallID()
+		ackSeen := observeWireRequest(t, w.elm, sip.RequestMethodAck, string(cid))
+		if unbind := w.elm.UseComponent(ua); unbind == nil {
+			t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
+		}
+		fx := &wireFixture{wireElement: w, peer: peer}
 		sendReq(t, fx.peer, fx.addr, invite)
 		in := waitIncoming(t, invCh)
 
@@ -1089,6 +1145,9 @@ func TestIncomingInvite_OfferIn2xx(t *testing.T) {
 		ack := newDiagReq(t, uriFor(fx.addr), id, sip.RequestMethodAck, seq,
 			withOffer(t, inviteAnswer))
 		sendReq(t, fx.peer, fx.addr, ack)
+		if err := testutil.WaitResult(t, ackSeen, "first ACK ingress"); err != nil {
+			t.Fatalf("useragent: first ACK ingress error = %v, want nil", err)
+		}
 		waitChan(t, d.Acknowledged(), "d.Acknowledged()")
 
 		ans := testutil.WaitResult(t, neg.answers, "OnAnswer delivery")
@@ -1101,10 +1160,13 @@ func TestIncomingInvite_OfferIn2xx(t *testing.T) {
 
 		// A repeated ACK must not re-deliver the answer.
 		sendReq(t, fx.peer, fx.addr, ack)
+		if err := testutil.WaitResult(t, ackSeen, "repeated ACK ingress"); err != nil {
+			t.Fatalf("useragent: repeated ACK ingress error = %v, want nil", err)
+		}
 		select {
 		case <-neg.answers:
 			t.Fatal("useragent: OnAnswer called twice on repeated ACK, want once")
-		case <-time.After(wireNoResponseWindow):
+		default:
 		}
 	})
 

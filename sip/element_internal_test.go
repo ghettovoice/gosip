@@ -2,7 +2,6 @@ package sip
 
 import (
 	"context"
-	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -196,82 +195,75 @@ func TestElement_TransactionTimeoutForwarding(t *testing.T) {
 func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 	t.Parallel()
 
-	elm := &Element{}
-	elm.ensureInit()
+	synctest.Test(t, func(t *testing.T) {
+		elm := &Element{}
+		elm.ensureInit()
 
-	release, ok := elm.admitCallback()
-	if !ok {
-		t.Fatal("elm.admitCallback() rejected on a running element")
-	}
+		release, ok := elm.admitCallback()
+		if !ok {
+			t.Fatal("elm.admitCallback() rejected on a running element")
+		}
 
-	released := false
-	closeDone := make(chan error, 1)
-	closeRead := false
-	t.Cleanup(func() {
-		if !released {
-			release()
-		}
-		if closeRead {
-			return
-		}
-		select {
-		case err := <-closeDone:
-			if err != nil {
-				t.Errorf("elm.Close() error = %v, want nil", err)
+		released := false
+		closeDone := make(chan error, 1)
+		closeRead := false
+		t.Cleanup(func() {
+			if !released {
+				release()
 			}
-		case <-time.After(5 * time.Second):
-			t.Error("elm.Close() did not finish after releasing the callback lease")
-		}
-	})
+			if closeRead {
+				return
+			}
+			select {
+			case err := <-closeDone:
+				if err != nil {
+					t.Errorf("elm.Close() error = %v, want nil", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("elm.Close() did not finish after releasing the callback lease")
+			}
+		})
 
-	go func() { closeDone <- elm.Close() }()
+		go func() { closeDone <- elm.Close() }()
 
-	// Wait until Close seals callback admission; the outstanding lease keeps
-	// the callback group non-zero, so Close must still be blocked on the
-	// callback drain.
-	tmr := time.NewTimer(5 * time.Second)
-	t.Cleanup(func() { tmr.Stop() })
-	for {
+		// Wait until Close seals callback admission; the outstanding lease keeps
+		// the callback group non-zero, so Close must still be blocked on the
+		// callback drain.
+		synctest.Wait()
 		elm.lcMu.Lock()
 		sealed := elm.cbSealed
 		elm.lcMu.Unlock()
-		if sealed {
-			break
+		if !sealed {
+			t.Fatal("Close did not seal callback admission")
 		}
+
 		select {
-		case <-tmr.C:
-			t.Fatal("timed out waiting for Close to seal callback admission")
+		case err := <-closeDone:
+			closeRead = true
+			t.Fatalf("elm.Close() = %v completed while a callback lease is outstanding, want blocked", err)
 		default:
-			runtime.Gosched()
 		}
-	}
 
-	select {
-	case err := <-closeDone:
-		closeRead = true
-		t.Fatalf("elm.Close() = %v completed while a callback lease is outstanding, want blocked", err)
-	default:
-	}
+		released = true
+		release()
 
-	released = true
-	release()
-
-	select {
-	case err := <-closeDone:
-		closeRead = true
-		if err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+		select {
+		case err := <-closeDone:
+			closeRead = true
+			if err != nil {
+				t.Fatalf("elm.Close() error = %v, want nil", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for elm.Close()")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for elm.Close()")
-	}
 
-	if _, ok := elm.admitCallback(); ok {
-		t.Error("elm.admitCallback() admitted after close, want sealed")
-	}
-	if _, ok := elm.admitOp(); ok {
-		t.Error("elm.admitOp() admitted after close, want rejected")
-	}
+		if _, ok := elm.admitCallback(); ok {
+			t.Error("elm.admitCallback() admitted after close, want sealed")
+		}
+		if _, ok := elm.admitOp(); ok {
+			t.Error("elm.admitOp() admitted after close, want rejected")
+		}
+	})
 }
 
 // TestElement_CallbackAdmissionSealed covers the callback drain lease:
