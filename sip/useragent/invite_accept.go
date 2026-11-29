@@ -121,21 +121,10 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 		return nil, errors.Wrap(err)
 	}
 
-	in.estMu.Lock()
-	branch := in.branch
-	in.estMu.Unlock()
-
-	registered := branch != nil
-	if !registered {
-		dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
-		if err != nil {
-			in.release()
-			return nil, errors.Wrap(err)
-		}
-		branch = newSessBranch(dlg)
-		in.estMu.Lock()
-		in.branch = branch
-		in.estMu.Unlock()
+	branch, registered, err := in.acceptBranch(res)
+	if err != nil {
+		in.release()
+		return nil, errors.Wrap(err)
 	}
 
 	var sess *Session
@@ -151,12 +140,34 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 
 	in.driveAccepted(res, sess.Dialog(), neg, !in.hasOffer && len(finBody.Data) > 0)
 
-	// A raced remote BYE may already own the terminal result: reconcile
-	// the committed outcome instead of reporting the send's success.
+	// A raced remote BYE may already own the terminal result. Publish it
+	// before returning even if the session's watcher has not run yet.
 	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
+		sess.finish(sessOutcome(term))
 		return sess, errors.Wrap(term.Err)
 	}
 	return sess, nil
+}
+
+// acceptBranch either adopts the registered early branch or reserves the
+// direct branch before provisional setup can publish another dialog.
+func (in *IncomingInvite) acceptBranch(res *sip.ResponseEnvelope) (*sessBranch, bool, error) {
+	in.estMu.Lock()
+	defer in.estMu.Unlock()
+
+	if in.ctx.Err() != nil {
+		return nil, false, errors.Wrap(NewClosedError())
+	}
+	in.retireEarlyLocked()
+	if in.branch != nil {
+		return in.branch, true, nil
+	}
+	dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
+	if err != nil {
+		return nil, false, errors.Wrap(err)
+	}
+	in.branch = newSessBranch(dlg)
+	return in.branch, false, nil
 }
 
 // acceptDiagID derives the dialog identity the exchange will confirm:

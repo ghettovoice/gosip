@@ -875,6 +875,8 @@ func TestIncomingInvite_Progress(t *testing.T) {
 		fx := newWireFixture(t, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
+		dlgCh := make(chan *dialog.Dialog, 2)
+		fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { dlgCh <- d })
 
 		// Inject one transport failure on the first 183 send.
 		var failOnce atomic.Bool
@@ -895,6 +897,8 @@ func TestIncomingInvite_Progress(t *testing.T) {
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err == nil {
 			t.Fatal("in.Progress() error = nil, want the injected send failure")
 		}
+		failed := waitDiag(t, dlgCh)
+		waitChan(t, failed.Done(), "failed early dialog termination")
 		// The failed send committed no preview, so a different answer is
 		// still allowed.
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswerAlt}); err != nil {
@@ -907,6 +911,23 @@ func TestIncomingInvite_Progress(t *testing.T) {
 		if got := res.Message().Body; string(got) != string(inviteAnswerAlt.Data) {
 			t.Fatalf("183 body = %q, want %q", got, inviteAnswerAlt.Data)
 		}
+		early := waitDiag(t, dlgCh)
+		if early == failed || early.ID() != failed.ID() {
+			t.Fatalf("second early dialog = %p (%v), want a new dialog with ID %v", early, early.ID(), failed.ID())
+		}
+		sess, err := in.Accept(t.Context())
+		if err != nil || sess == nil {
+			t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", sess, err)
+		}
+		if sess.Dialog() != early {
+			t.Fatalf("Accept() session dialog = %p, want %p", sess.Dialog(), early)
+		}
+		final := readNonTrying(t, fx.peer)
+		if msg := final.Message(); msg.Status != sip.ResponseStatusOK || string(msg.Body) != string(inviteAnswerAlt.Data) {
+			t.Fatalf("final response = %v with %q, want 200 with %q", msg.Status, msg.Body, inviteAnswerAlt.Data)
+		}
+		sendReq(t, fx.peer, fx.addr,
+			newDiagReq(t, uriFor(fx.addr), early.ID(), sip.RequestMethodAck, inviteSeq(t, invite)))
 	})
 }
 

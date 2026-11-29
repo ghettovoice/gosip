@@ -679,6 +679,59 @@ func guardClose(ch chan struct{}) func() {
 	return func() { once.Do(func() { close(ch) }) }
 }
 
+func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
+	t.Parallel()
+
+	invCh := make(chan *useragent.IncomingInvite, 1)
+	fx := newWireFixture(t, useragent.Options{
+		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
+	})
+	var setups atomic.Int32
+	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) { setups.Add(1) })
+	gate := newHoldGate(sip.ResponseStatusOK)
+	gate.intercept(t, fx.elm)
+	openSend := guardClose(gate.hold)
+	t.Cleanup(openSend)
+
+	invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
+	sendReq(t, fx.peer, fx.addr, invite)
+	in := waitIncoming(t, invCh)
+	acceptCh := make(chan acceptResult, 1)
+	go func() {
+		sess, err := in.Accept(t.Context())
+		acceptCh <- acceptResult{sess: sess, err: errors.Wrap(err)}
+	}()
+	res := readNonTrying(t, fx.peer)
+	if res.Message().Status != sip.ResponseStatusOK {
+		t.Fatalf("useragent: final status = %v, want 200", res.Message().Status)
+	}
+	waitChan(t, gate.held, "held accepting send")
+
+	provisionalCh := make(chan [2]error, 1)
+	go func() {
+		provisionalCh <- [2]error{
+			errors.Wrap(in.Ringing(t.Context())),
+			errors.Wrap(in.Progress(t.Context())),
+		}
+	}()
+	got := testutil.WaitResult(t, provisionalCh, "provisional results")
+	if !errors.Is(got[0], useragent.ErrResponseFinal) || !errors.Is(got[1], useragent.ErrResponseFinal) {
+		t.Fatalf("useragent: Ringing()/Progress() errors = %v, want ErrResponseFinal for both", got)
+	}
+
+	openSend()
+	acc := testutil.WaitResult(t, acceptCh, "Accept result")
+	if acc.err != nil || acc.sess == nil {
+		t.Fatalf("useragent: Accept() session = %p, error = %v; want non-nil, nil", acc.sess, acc.err)
+	}
+	if got := setups.Load(); got != 1 {
+		t.Fatalf("useragent: dialog setups = %d, want 1", got)
+	}
+	sendReq(t, fx.peer, fx.addr,
+		newDiagReq(t, uriFor(fx.addr), resDialogID(t, invite, res), sip.RequestMethodAck, inviteSeq(t, invite)))
+	drainWire(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusOK)
+}
+
 func TestIncomingInvite_ImmediateBye(t *testing.T) {
 	t.Parallel()
 
@@ -696,6 +749,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 		// blocked variant parks the confirmed delivery: protocol work
 		// must still finish around it.
 		events := make(chan string, 4)
+		dlgCh := make(chan *dialog.Dialog, 1)
 		observerHold := make(chan struct{})
 		openObserver := guardClose(observerHold)
 		t.Cleanup(openObserver)
@@ -712,6 +766,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 			d.BindTerminatedHandler(func(dialog.Termination) {
 				events <- "terminated"
 			})
+			dlgCh <- d
 		})
 
 		// Hold the first accepting 200 inside the outbound interceptor:
@@ -746,6 +801,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 		}
 		waitChan(t, gate.held, "held accepting send")
 		id := resDialogID(t, invite, res)
+		dlg := waitDiag(t, dlgCh)
 
 		// ACK and then an immediate remote BYE arrive while the staged
 		// send is held; the BYE is still answered statefully.
@@ -759,6 +815,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 		if mtd := resCSeqMethod(t, byeRes); mtd != sip.RequestMethodBye {
 			t.Fatalf("useragent: BYE response CSeq method = %v, want %v", mtd, sip.RequestMethodBye)
 		}
+		waitChan(t, dlg.Done(), "dialog termination commit after remote BYE")
 
 		// No lifecycle delivery may run while the confirming send is
 		// still staged.

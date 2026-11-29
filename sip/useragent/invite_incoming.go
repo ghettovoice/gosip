@@ -94,6 +94,9 @@ type IncomingInvite struct {
 	preview    Body
 	hasPreview bool
 	previewOK  atomic.Bool
+	// earlyExposed is sticky under sendMu: after any provisional reaches
+	// the wire, a later provisional failure cannot retire its route.
+	earlyExposed bool
 	// sendErr records the transaction error observed while a response
 	// send is in flight: it is the fallback for failures the transaction
 	// reports through its error pipeline without touching the wire send
@@ -109,17 +112,19 @@ type IncomingInvite struct {
 	// the actual send's return value in the send's own call stack.
 	sendSlot atomic.Pointer[inviteSendResult]
 
-	// finMu is the short final-decision gate: it only marks the
-	// committed flag and is never held across a send, a callback, or
-	// any other blocking work.
+	// finMu is the short final-decision gate. It is never held across
+	// a send, callback, or other blocking work.
 	finMu sync.Mutex
 	final bool
 
-	// estMu serializes early-branch establishment so at most one dialog
-	// is constructed and registered at a time; the send slot is never
-	// held while it runs setup handlers or the route registration.
+	// estMu serializes branch selection, early registration, and
+	// provisional rollback. Callers do not take it under sendMu.
 	estMu  sync.Mutex
 	branch *sessBranch
+	// earlyReady bridges establishment and send admission without nesting
+	// estMu under sendMu. A failed first send revokes this branch before
+	// releasing the send slot; the next establishment retires its route.
+	earlyReady atomic.Pointer[sessBranch]
 
 	// cancelMu protects the CANCEL observer list and its single
 	// notification commit; subscribers bound after notification fire
@@ -323,24 +328,23 @@ func (in *IncomingInvite) provisional(ctx context.Context, sts sip.ResponseStatu
 
 	// Establishment runs outside the send slot: setup handlers and the
 	// route registration may block and must never serialize sends.
-	created, err := in.ensureEarly(res)
+	branch, err := in.ensureEarly(res)
+	if err != nil {
+		return errors.Wrap(err)
+	}
+	branch, err = in.lockEarlySend(res, branch)
 	if err != nil {
 		return errors.Wrap(err)
 	}
 
-	in.sendMu.Lock()
-	if in.finalDecided() {
-		in.sendMu.Unlock()
-		if created {
-			in.abandonBranch()
-		}
-		return errors.Wrap(NewResponseFinalError())
-	}
 	if answer && len(opts.Body) > 0 && in.hasPreview && !sameAnswer(in.preview, body) {
 		in.sendMu.Unlock()
 		return errors.Wrap(NewInvalidRequestError("conflicting answer preview"))
 	}
 	sendErr := in.sendInviteRes(ctx, res)
+	if sendErr == nil {
+		in.earlyExposed = true
+	}
 	if sendErr == nil && answer && len(opts.Body) > 0 && !in.hasPreview {
 		// Commit the first preview only after its send succeeded; the
 		// normalized body is already detached by normalizeBody.
@@ -348,12 +352,41 @@ func (in *IncomingInvite) provisional(ctx context.Context, sts sip.ResponseStatu
 		in.hasPreview = true
 		in.previewOK.Store(true)
 	}
+	retire := sendErr != nil && !in.earlyExposed && in.earlyReady.CompareAndSwap(branch, nil)
 	in.sendMu.Unlock()
 
-	if sendErr != nil && created {
-		in.abandonBranch()
+	if retire {
+		in.estMu.Lock()
+		// A successor may already have performed the retirement.
+		if in.branch == branch {
+			in.retireEarlyLocked()
+		}
+		in.estMu.Unlock()
 	}
 	return errors.Wrap(sendErr)
+}
+
+// lockEarlySend returns with the send slot held and an admitted branch.
+// A provisional queued behind a failed send must re-establish its route
+// before it can send; neither setup nor route retirement needs sendMu.
+func (in *IncomingInvite) lockEarlySend(res *sip.ResponseEnvelope, branch *sessBranch) (*sessBranch, error) {
+	for {
+		in.sendMu.Lock()
+		if in.finalDecided() {
+			in.sendMu.Unlock()
+			return nil, errors.Wrap(NewResponseFinalError())
+		}
+		if in.earlyReady.Load() == branch {
+			return branch, nil
+		}
+		in.sendMu.Unlock()
+
+		var err error
+		branch, err = in.ensureEarly(res)
+		if err != nil {
+			return nil, errors.Wrap(err)
+		}
+	}
 }
 
 // commitFinal marks the exchange's single final decision under the short
@@ -452,32 +485,54 @@ func (in *IncomingInvite) newRes(sts sip.ResponseStatus, body dialog.RequestOpti
 // tagged provisional exposes: [dialog.NewUAS] binds the UAS role from
 // the request and the establishing response, then the branch is
 // registered through the owning agent — setup handlers and route
-// publication included — before the response may be sent. It reports
-// whether this call established the branch, so a suppressed or failed
-// send can abandon exactly the branch it created. Must never be called
-// with the send slot held.
-func (in *IncomingInvite) ensureEarly(res *sip.ResponseEnvelope) (created bool, err error) {
+// publication included — before the response may be sent. Send admission
+// rechecks the returned branch in case a preceding send retired it.
+func (in *IncomingInvite) ensureEarly(res *sip.ResponseEnvelope) (*sessBranch, error) {
 	in.estMu.Lock()
 	defer in.estMu.Unlock()
 
+	if in.finalDecided() {
+		return nil, errors.Wrap(NewResponseFinalError())
+	}
+	if in.ctx.Err() != nil {
+		return nil, errors.Wrap(NewClosedError())
+	}
+	in.retireEarlyLocked()
 	if in.branch != nil {
-		return false, nil
+		return in.branch, nil
 	}
 
 	dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
 	if err != nil {
-		return false, errors.Wrap(err)
+		return nil, errors.Wrap(err)
 	}
 
 	branch := newSessBranch(dlg)
 	if err := in.ua.registerBranch(in.ctx, branch, true); err != nil {
 		// A failed registration already sealed the branch and finished
 		// the dialog locally; nothing was published.
-		return false, errors.Wrap(err)
+		return nil, errors.Wrap(err)
 	}
 
 	in.branch = branch
-	return true, nil
+	in.earlyReady.Store(branch)
+	return branch, nil
+}
+
+// retireEarlyLocked discards an early branch whose first send failed.
+// The caller must hold estMu and must not pass a direct first-2xx branch.
+func (in *IncomingInvite) retireEarlyLocked() {
+	branch := in.branch
+	if branch == nil || in.earlyReady.Load() == branch {
+		return
+	}
+
+	// Finish the old route before letting another response establish
+	// a replacement with the same dialog ID.
+	in.branch = nil
+	if branch.sealUnattached() {
+		dialogcore.Finish(branch.dlg, dialogcore.TerminationExplicit, nil, nil)
+	}
 }
 
 // abandonBranch ends the exchange's early branch locally when it is
@@ -491,14 +546,12 @@ func (in *IncomingInvite) abandonBranch() {
 	in.estMu.Lock()
 	b := in.branch
 	in.branch = nil
+	in.earlyReady.Store(nil)
 	in.estMu.Unlock()
 
-	if b == nil || b.hasSess() {
-		return
+	if b != nil && b.sealUnattached() {
+		dialogcore.Finish(b.dlg, dialogcore.TerminationExplicit, nil, nil)
 	}
-
-	b.seal()
-	dialogcore.Finish(b.dlg, dialogcore.TerminationExplicit, nil, nil)
 }
 
 // canceled is the claimed-CANCEL outcome: when no final was committed
@@ -687,10 +740,13 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 	// transaction — it is never part of the released unbind — so a late
 	// CANCEL on a terminated exchange falls through as a miss.
 	ua.trackInvite(elm, in.key, in)
+	onTerminated := func() {
+		ua.untrackInvite(elm, in.key, in)
+		release()
+	}
 	tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
 		if to == sip.TransactionStateTerminated {
-			ua.untrackInvite(elm, in.key)
-			release()
+			onTerminated()
 		}
 	}))
 	// The transaction reports wire-send failures only through its error
@@ -726,19 +782,21 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 	// binds fired its last transition before the state handler existed:
 	// pending states are drained live once any handler is bound, so the
 	// bound handler above never observes it. Check once after the
-	// unbind is published and release the drain slot directly.
+	// unbind is published and retire the ownership directly.
 	if tx.State() == sip.TransactionStateTerminated {
-		release()
+		onTerminated()
 	}
 
 	// RFC 3262 reliable provisionals are unsupported: a required 100rel
 	// is rejected with a stateful 420 before the responder is exposed.
 	// A merely Supported 100rel changes nothing — the tag is ignored.
 	if requiresTag(req.Message().Headers, "100rel") {
+		if !in.commitFinal() {
+			return nil
+		}
 		res, err := in.newRes(sip.ResponseStatusBadExtension, dialog.RequestOptions{},
 			make(sip.Headers).Set(header.Unsupported{header.OptionTag("100rel")}))
 		if err == nil {
-			in.commitFinal()
 			in.sendMu.Lock()
 			_ = in.sendInviteRes(in.ctx, res) //nolint:contextcheck // the rejection send belongs to the exchange scope, not the dispatch ctx
 			in.sendMu.Unlock()
@@ -796,27 +854,50 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 // trackInvite retains CANCEL-correlation ownership of the INVITE server
 // transaction key under the receiving element.
 func (ua *UserAgent) trackInvite(elm *sip.Element, key sip.ServerTransactionKey, in *IncomingInvite) {
-	ua.mu.Lock()
-	defer ua.mu.Unlock()
-
-	if ua.invites == nil {
-		ua.invites = make(map[inviteTxKey]*IncomingInvite)
+	k := inviteTxKey{elm: elm, key: key}
+	for {
+		ua.mu.Lock()
+		current := ua.invites[k]
+		ua.mu.Unlock()
+		if in.tx.State() == sip.TransactionStateTerminated ||
+			(current != nil && current.tx.State() != sip.TransactionStateTerminated) {
+			return
+		}
+		ua.mu.Lock()
+		if ua.invites[k] == current {
+			if ua.invites == nil {
+				ua.invites = make(map[inviteTxKey]*IncomingInvite)
+			}
+			ua.invites[k] = in
+			ua.mu.Unlock()
+			return
+		}
+		ua.mu.Unlock()
 	}
-	ua.invites[inviteTxKey{elm: elm, key: key}] = in
 }
 
 // untrackInvite drops the CANCEL-correlation ownership when the owned
-// INVITE transaction terminates.
-func (ua *UserAgent) untrackInvite(elm *sip.Element, key sip.ServerTransactionKey) {
+// INVITE transaction terminates without removing a replacement owner.
+func (ua *UserAgent) untrackInvite(elm *sip.Element, key sip.ServerTransactionKey, in *IncomingInvite) {
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
-	delete(ua.invites, inviteTxKey{elm: elm, key: key})
+	k := inviteTxKey{elm: elm, key: key}
+	if ua.invites[k] == in {
+		delete(ua.invites, k)
+	}
 }
 
 // lookupInvite resolves the retained responder owning the INVITE
 // transaction key on the receiving element.
 func (ua *UserAgent) lookupInvite(elm *sip.Element, key sip.ServerTransactionKey) *IncomingInvite {
 	ua.mu.Lock()
-	defer ua.mu.Unlock()
-	return ua.invites[inviteTxKey{elm: elm, key: key}]
+	in := ua.invites[inviteTxKey{elm: elm, key: key}]
+	ua.mu.Unlock()
+
+	// The terminal transition may have committed before its observer ran.
+	if in != nil && in.tx.State() == sip.TransactionStateTerminated {
+		ua.untrackInvite(elm, key, in)
+		return nil
+	}
+	return in
 }

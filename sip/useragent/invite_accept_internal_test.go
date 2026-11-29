@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -421,5 +424,197 @@ func TestIncomingInvite_AcceptOnClosedExchange(t *testing.T) {
 	}
 	if _, err := in.Accept(t.Context()); !errors.Is(err, ErrResponseFinal) {
 		t.Fatalf("second in.Accept() error = %v, want %v", err, ErrResponseFinal)
+	}
+}
+
+func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
+	t.Parallel()
+
+	invCh := make(chan *IncomingInvite, 1)
+	ua, err := New(Options{
+		AOR:      sessAOR(t),
+		OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
+	// Force-close the live session before the element's graceful cleanup.
+	t.Cleanup(func() { _ = ua.Close() })
+	elm.UseComponent(ua)
+	peer := newSessPeer(t)
+
+	setup := make(chan *dialog.Dialog, 1)
+	hold := make(chan struct{})
+	openSetup := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(openSetup)
+	var setups atomic.Int32
+	ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+		if setups.Add(1) == 1 {
+			setup <- d
+			<-hold
+		}
+	})
+
+	const callID = "accept-during-early-setup@example.test"
+	peer.send(t, wireInvite(t, peer, callID), addr)
+	in := testutil.WaitResult(t, invCh, "incoming INVITE")
+	ringCh := make(chan error, 1)
+	go func() { ringCh <- errors.Wrap(in.Ringing(t.Context())) }()
+	dlg := testutil.WaitResult(t, setup, "early dialog setup")
+
+	type result struct {
+		sess *Session
+		err  error
+	}
+	acceptCh := make(chan result, 1)
+	go func() {
+		sess, err := in.Accept(t.Context())
+		acceptCh <- result{sess: sess, err: errors.Wrap(err)}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	for !in.finalDecided() {
+		if ctx.Err() != nil {
+			t.Fatal("timed out waiting for Accept to reserve the final response")
+		}
+		runtime.Gosched()
+	}
+	openSetup()
+
+	if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
+		t.Fatalf("Ringing() error = %v, want ErrResponseFinal", err)
+	}
+	got := testutil.WaitResult(t, acceptCh, "Accept result")
+	if got.err != nil || got.sess == nil {
+		t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
+	}
+	if got.sess.Dialog() != dlg {
+		t.Fatalf("Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
+	}
+	if got := setups.Load(); got != 1 {
+		t.Fatalf("dialog setups = %d, want 1", got)
+	}
+	in.estMu.Lock()
+	branch := in.branch
+	in.estMu.Unlock()
+	if branch == nil || branch.dlg != dlg {
+		t.Fatalf("provisional cleanup detached the accepted branch: %p", branch)
+	}
+	if got, ok := ua.dlgMng.LookupDialog(dlg.ID()); !ok || got != dlg {
+		t.Fatalf("LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
+	}
+	for {
+		res := peer.readRes(t, callID)
+		if res.Status.Equal(sip.ResponseStatusTrying) {
+			continue
+		}
+		if !res.Status.Equal(sip.ResponseStatusOK) {
+			t.Fatalf("first non-Trying response = %v, want 200", res.Status)
+		}
+		break
+	}
+}
+
+func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch(t *testing.T) {
+	t.Parallel()
+
+	invCh := make(chan *IncomingInvite, 1)
+	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
+	t.Cleanup(func() { _ = ua.Close() })
+	elm.UseComponent(ua)
+	peer := newSessPeer(t)
+
+	const callID = "provisional-rollback@example.test"
+	sendErr := errors.New("Ringing send failed")
+	elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(
+		ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions,
+	) error {
+		if res.Message().Status.Equal(sip.ResponseStatusRinging) {
+			return errors.Wrap(sendErr)
+		}
+		return errors.Wrap(next.SendResponse(ctx, res, opts...))
+	}))
+	peer.send(t, wireInvite(t, peer, callID), addr)
+	in := testutil.WaitResult(t, invCh, "incoming INVITE")
+	res, err := in.newRes(sip.ResponseStatusRinging, dialog.RequestOptions{}, nil)
+	if err != nil {
+		t.Fatalf("newRes(180) error = %v, want nil", err)
+	}
+
+	// The creator has finished setup but not entered the send slot.
+	branch, err := in.ensureEarly(res)
+	if err != nil || branch == nil {
+		t.Fatalf("ensureEarly() branch = %p, error = %v; want non-nil, nil", branch, err)
+	}
+	if err := in.Progress(t.Context()); err != nil {
+		t.Fatalf("Progress() error = %v, want nil", err)
+	}
+	// A second provisional has exposed the route before the creator
+	// attempts rollback. That route now belongs to the exchange.
+	if err := in.Ringing(t.Context()); !errors.Is(err, sendErr) {
+		t.Fatalf("Ringing() error = %v, want %v", err, sendErr)
+	}
+	if got, ok := ua.dlgMng.LookupDialog(branch.dlg.ID()); !ok || got != branch.dlg {
+		t.Fatalf("LookupDialog after rollback = %p, %t; want exposed dialog %p", got, ok, branch.dlg)
+	}
+	sess, err := in.Accept(t.Context())
+	if err != nil || sess == nil || sess.Dialog() != branch.dlg {
+		t.Fatalf("Accept() session = %p, error = %v; want session on the exposed branch", sess, err)
+	}
+}
+
+func TestIncomingInvite_QueuedProvisionalReestablishesRoute(t *testing.T) {
+	t.Parallel()
+
+	invCh := make(chan *IncomingInvite, 1)
+	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
+	t.Cleanup(func() { _ = ua.Close() })
+	elm.UseComponent(ua)
+	peer := newSessPeer(t)
+	elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(
+		ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions,
+	) error {
+		if res.Message().Status.Equal(sip.ResponseStatusRinging) {
+			return errors.ErrorWrap("Ringing send failed")
+		}
+		return errors.Wrap(next.SendResponse(ctx, res, opts...))
+	}))
+
+	peer.send(t, wireInvite(t, peer, "queued-provisional@example.test"), addr)
+	in := testutil.WaitResult(t, invCh, "incoming INVITE")
+	res, err := in.newRes(sip.ResponseStatusSessionProgress, dialog.RequestOptions{}, nil)
+	if err != nil {
+		t.Fatalf("newRes(183) error = %v, want nil", err)
+	}
+	selected, err := in.ensureEarly(res)
+	if err != nil {
+		t.Fatalf("ensureEarly() error = %v, want nil", err)
+	}
+	// Another call obtains the send slot first and fails before the
+	// queued 183 gets to use the branch it selected.
+	if err := in.Ringing(t.Context()); err == nil {
+		t.Fatal("Ringing() error = nil, want injected failure")
+	}
+	testutil.WaitClosed(t, selected.dlg.Done(), "retired unsent dialog")
+
+	admitted, err := in.lockEarlySend(res, selected)
+	if err != nil {
+		t.Fatalf("lockEarlySend() error = %v, want a re-established route", err)
+	}
+	in.sendMu.Unlock()
+	if admitted == selected {
+		t.Fatal("send admitted on the retired branch")
+	}
+	if got, ok := ua.dlgMng.LookupDialog(selected.dlg.ID()); !ok || got != admitted.dlg {
+		t.Fatalf("LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
 	}
 }

@@ -86,13 +86,16 @@ func (b *sessBranch) attachSess(s *Session) bool {
 	return true
 }
 
-// hasSess reports whether the branch already admitted its session: the
-// accepted dialog then belongs to the session lifecycle and internal
-// cleanup must not finish it.
-func (b *sessBranch) hasSess() bool {
+// sealUnattached prevents attachment only if the branch has not
+// already passed ownership of its dialog to a session.
+func (b *sessBranch) sealUnattached() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.sess != nil
+	if b.sess != nil {
+		return false
+	}
+	b.sealed = true
+	return true
 }
 
 // seal closes the branch against any later session attachment. It runs
