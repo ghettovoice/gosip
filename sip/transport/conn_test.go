@@ -445,7 +445,7 @@ func TestNewConn(t *testing.T) {
 	}
 }
 
-func TestConn_Close_Idempotent(t *testing.T) {
+func TestConn_Close_Idempotent_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -472,7 +472,7 @@ func TestConn_Close_Idempotent(t *testing.T) {
 	}
 }
 
-func TestConn_WriteMessage(t *testing.T) {
+func TestConn_WriteMessage_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("invalid message returns error", func(t *testing.T) {
@@ -586,7 +586,7 @@ func TestConn_WriteMessage(t *testing.T) {
 	})
 }
 
-func TestConn_Messages(t *testing.T) {
+func TestConn_Messages_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("connected tcp receives inbound request envelope", func(t *testing.T) {
@@ -885,7 +885,7 @@ func TestConn_Messages(t *testing.T) {
 	})
 }
 
-func TestConn_Messages_StopsOnContextCancel(t *testing.T) {
+func TestConn_Messages_StopsOnContextCancel_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -939,7 +939,7 @@ func TestConn_Messages_StopsOnContextCancel(t *testing.T) {
 	}
 }
 
-func TestConn_MetadataAndAddr_Stable(t *testing.T) {
+func TestConn_MetadataAndAddr_Stable_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

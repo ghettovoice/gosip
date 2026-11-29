@@ -450,7 +450,7 @@ func srvTxMethods(elm *sip.Element) []sip.RequestMethod {
 	return mtds
 }
 
-func TestManager_SharedIngress(t *testing.T) {
+func TestManager_SharedIngress_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)
@@ -517,7 +517,7 @@ func TestManager_SharedIngress(t *testing.T) {
 	}
 }
 
-func TestManager_TransactionFirst(t *testing.T) {
+func TestManager_TransactionFirst_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)
@@ -843,7 +843,7 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 	})
 }
 
-func TestDialog_InboundRequestFallbacks(t *testing.T) {
+func TestDialog_InboundRequestFallbacks_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)
@@ -938,7 +938,7 @@ func (s *outReqSpy) requests() []*sip.Request {
 	return slices.Clone(s.reqs)
 }
 
-func TestDialog_Request(t *testing.T) {
+func TestDialog_Request_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)

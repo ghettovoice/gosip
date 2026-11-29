@@ -560,7 +560,7 @@ func TestTranspBase_UntrackConn(t *testing.T) {
 // Closing a listener returned by Transport.Listen drops its registry
 // record; a repeated Close of the discarded wrapper must not remove a
 // replacement bound to the same local address.
-func TestTrackedListener_Close_UntracksRecord(t *testing.T) {
+func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -703,7 +703,7 @@ func newCtxDialableTransp(meta sip.TransportMetadata, dialer ConnDialer) (ctxDia
 	return errors.Wrap2(NewConnLessTransport(meta, opts))
 }
 
-func TestTransport_Dial_SeparatesOperationAndInboundContexts(t *testing.T) {
+func TestTransport_Dial_SeparatesOperationAndInboundContexts_Integration(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
@@ -1166,7 +1166,7 @@ func (ctx *afterFuncStopContext) AfterFunc(func()) func() bool {
 	}
 }
 
-func TestTranspBase_ServeConn_StopsCancellationRegistration(t *testing.T) {
+func TestTranspBase_ServeConn_StopsCancellationRegistration_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := NewConnOrientedTransport(sip.TCPMetadata(), TransportOptions{
@@ -1218,7 +1218,7 @@ func TestTranspBase_ServeConn_StopsCancellationRegistration(t *testing.T) {
 	}
 }
 
-func TestTranspBase_ServeConn_CancelClosesOnlyOwnedConns(t *testing.T) {
+func TestTranspBase_ServeConn_CancelClosesOnlyOwnedConns_Integration(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {

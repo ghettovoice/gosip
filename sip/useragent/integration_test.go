@@ -19,7 +19,7 @@ import (
 	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
-func TestUserAgent_OperationIntegration(t *testing.T) {
+func TestUserAgent_Operation_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("message chain follows a redirect into a digest challenge", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestUserAgent_OperationIntegration(t *testing.T) {
 }
 
 //nolint:paralleltest // the process-wide goroutine baseline must not race sibling tests
-func TestUserAgent_OperationLifecycleLeak(t *testing.T) {
+func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	// Never parallel: the goroutine baseline is process-wide. The leak
 	// check is registered before any wire fixture so the LIFO cleanups
 	// run the harness teardown — ua.Close and the joined Serve/Shutdown
@@ -369,7 +369,7 @@ func TestUserAgent_OperationLifecycleLeak(t *testing.T) {
 	}
 }
 
-func TestNoCancelForMessage(t *testing.T) {
+func TestNoCancelForMessage_Integration(t *testing.T) {
 	t.Parallel()
 
 	fx := newMsgSender(t)

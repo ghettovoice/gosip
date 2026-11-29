@@ -542,7 +542,7 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	}
 }
 
-func TestUserAgent_DialogIngressViaUA(t *testing.T) {
+func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	t.Parallel()
 
 	elmA, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())

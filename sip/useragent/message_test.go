@@ -94,7 +94,7 @@ func newMsgSender(tb testing.TB) *msgSenderFixture {
 	return &msgSenderFixture{wireElement: newWireElem(tb), ua: ua, aor: aor}
 }
 
-func TestUserAgent_Message(t *testing.T) {
+func TestUserAgent_Message_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("user agent to user agent", func(t *testing.T) {

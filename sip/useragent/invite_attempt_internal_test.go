@@ -297,7 +297,7 @@ func resTag(evt inviteAttemptEvent) string {
 	return tag
 }
 
-func TestInviteAttempts_PreStart(t *testing.T) {
+func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -562,7 +562,7 @@ func wireReqIDOf(req *sip.Request) wireReqID {
 	return wireReqID{branch: branch, callID: string(callID), fromTag: fromTag, cseq: cseq.SeqNum}
 }
 
-func TestInviteAttempts_Retries(t *testing.T) {
+func TestInviteAttempts_Retries_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("auth retry keeps dialog identity", func(t *testing.T) {

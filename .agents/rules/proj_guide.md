@@ -56,6 +56,8 @@ including the standard-library examples in [go_error_guide.md](go_error_guide.md
   elapsed-time behavior
 - In real-socket tests, synchronize on protocol events; use real deadlines only to bound expected I/O, not to
   establish ordering
+- Name tests that use real network I/O with the suffix `_Integration` and runnable socket-based examples
+  with `_integration`. In-memory, `net.Pipe`, and `synctest` tests without real sockets remain in the unit group.
 - Keep tests fast and reliable
 - Use table-driven tests for multiple scenarios
 
@@ -232,32 +234,36 @@ use the Task entry points or their direct equivalents.
 
 | Command | Purpose |
 | --- | --- |
-| `task test` | All tests with race detection, `-vet=all`, a default `1m` timeout per package, and atomic coverage in `cover.out` |
+| `task test:unit` | Tests without real network I/O, race detection, `-vet=all`, a default `3m` timeout per package, and atomic coverage in `cover.unit.out` |
+| `task test:integration` | Tests and runnable examples with real network I/O, same flags, and atomic coverage in `cover.integration.out` |
+| `task test:all` | Both groups in one run, same flags, and atomic coverage in `cover.out`; `task test` is an alias |
 | `task lint` | Code style, static analysis, and configured formatter checks through golangci-lint |
 | `task vuln` | Vulnerability analysis through govulncheck |
-| `task check` | Run `test`, `lint`, and `vuln` in sequence |
+| `task check` | Run `test` (all tests), `lint`, and `vuln` in sequence |
 
 Direct equivalents with the current defaults:
 
 ```bash
-go test -race -vet=all -timeout=1m -covermode=atomic -coverprofile=cover.out ./...
+go test -race -vet=all -timeout=3m -covermode=atomic -coverprofile=cover.out ./...
 golangci-lint run ./...
 govulncheck ./...
 ```
 
 - `PACKAGE` selects a package relative to the module root and defaults to `...`
-- The test task also accepts `TIMEOUT` and `COVERAGE_FILE`
-- The `test`, `lint`, and `vuln` tasks forward arguments after `--` through `CLI_ARGS`;
+- The test tasks also accept `RACE` (default `true`), `COUNT`, `TIMEOUT` (default `3m`), and `COVERAGE_FILE`
+- The test, `lint`, and `vuln` tasks forward arguments after `--` through `CLI_ARGS`;
   choose flags supported by the selected tool
+- Use `test:all` for custom `-run` and `-skip` combinations beyond the unit/integration split
 
 ```bash
-task test PACKAGE=sip TIMEOUT=2m COVERAGE_FILE=sip-cover.out -- -run TestTransaction
+task test:unit PACKAGE=sip/transport COUNT=3
+task test:all PACKAGE=sip TIMEOUT=5m COVERAGE_FILE=sip-cover.out -- -run TestTransaction
 task lint PACKAGE=sip/transport
 ```
 
-Tasks use source-based up-to-date checks. When a fresh verification is required, especially after changing
-lint configuration without Go source changes, use `task --force lint` or run the tool directly;
-do not count a skipped task as a fresh successful check.
+The `lint` and `vuln` tasks use source-based up-to-date checks. When a fresh verification is required,
+especially after changing lint configuration without Go source changes, use `task --force lint` or run the
+tool directly; do not count a skipped task as a fresh successful check.
 
 ## Formatting and Verification
 

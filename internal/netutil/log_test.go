@@ -47,7 +47,7 @@ func TestNewLogConn_MetadataOnly(t *testing.T) {
 	assertPayloadAndLogs(t, buf, logs.String())
 }
 
-func TestNewLogPacketConn_MetadataOnly(t *testing.T) {
+func TestNewLogPacketConn_MetadataOnly_Integration(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer

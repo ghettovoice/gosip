@@ -29,7 +29,7 @@ func collectAllow(res *sip.ResponseEnvelope) header.Allow {
 	return allow
 }
 
-func TestUserAgent_OptionsOperation(t *testing.T) {
+func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("user agent to user agent", func(t *testing.T) {

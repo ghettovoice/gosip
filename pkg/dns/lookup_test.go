@@ -146,7 +146,7 @@ func isQuestionType[T mdns.RR](q mdns.RR) bool {
 	return ok
 }
 
-func TestResolver_LookupIP(t *testing.T) {
+func TestResolver_LookupIP_Integration(t *testing.T) {
 	t.Parallel()
 
 	rslvr := newTestResolver(t, startTestDNSServer(t))
@@ -185,7 +185,7 @@ func TestResolver_LookupIP(t *testing.T) {
 	}
 }
 
-func TestResolver_LookupSRV(t *testing.T) {
+func TestResolver_LookupSRV_Integration(t *testing.T) {
 	t.Parallel()
 
 	rslvr := newTestResolver(t, startTestDNSServer(t))
@@ -207,7 +207,7 @@ func TestResolver_LookupSRV(t *testing.T) {
 	}
 }
 
-func TestResolver_LookupNAPTR(t *testing.T) {
+func TestResolver_LookupNAPTR_Integration(t *testing.T) {
 	t.Parallel()
 
 	rslvr := newTestResolver(t, startTestDNSServer(t))
@@ -267,7 +267,7 @@ func TestResolver_LookupNAPTR(t *testing.T) {
 	})
 }
 
-func TestResolver_LookupNAPTR_Cancel(t *testing.T) {
+func TestResolver_LookupNAPTR_Cancel_Integration(t *testing.T) {
 	t.Parallel()
 
 	// The server receives queries but never responds.
@@ -324,7 +324,7 @@ func TestResolver_LookupNAPTR_Cancel(t *testing.T) {
 	})
 }
 
-func TestResolver_ConcurrentInit(t *testing.T) {
+func TestResolver_ConcurrentInit_Integration(t *testing.T) {
 	t.Parallel()
 
 	rslvr := &gdns.Resolver{NameServer: startTestDNSServer(t)}

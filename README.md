@@ -35,6 +35,24 @@ go get github.com/ghettovoice/gosip
 
 See the [documentation index](./docs/README.md) for detailed guides.
 
+## Running tests
+
+| Command | Runs | Coverage |
+| --- | --- | --- |
+| `task test:unit` | Tests that do not use real network I/O | `cover.unit.out` |
+| `task test:integration` | Tests and runnable examples with real network I/O | `cover.integration.out` |
+| `task test:all` (or `task test`) | Both groups | `cover.out` |
+
+All three tasks enable race detection, vet, and atomic coverage by default.
+Pass `RACE=false` to disable race detection for a run, for example
+`task test:unit PACKAGE=sip/proxy RACE=false`. Use `TIMEOUT=5m` to override
+the default per-package timeout, and `COUNT=3` to repeat the selected tests.
+
+Name network integration tests `Test<Behavior>_Integration` and network
+examples `Example<API>_integration`. Tests using `testing/synctest`, an
+in-memory transport, or `net.Pipe` stay in the unit group unless they also use
+real sockets. Use `test:all` for custom `-run` and `-skip` combinations.
+
 ## License
 
 See [LICENSE](./LICENSE) file for a full text.

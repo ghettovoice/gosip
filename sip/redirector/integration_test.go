@@ -142,10 +142,10 @@ func readResFor(tb testing.TB, pc net.PacketConn, req *sip.RequestEnvelope) *sip
 	}
 }
 
-// TestReadResFrom_SkipsProvisional pins the wire read contract: 1xx
+// TestReadResFrom_SkipsProvisional_Integration pins the wire read contract: 1xx
 // datagrams are not wire results — the helper keeps the one bounded
 // read open past them until the final response arrives.
-func TestReadResFrom_SkipsProvisional(t *testing.T) {
+func TestReadResFrom_SkipsProvisional_Integration(t *testing.T) {
 	t.Parallel()
 
 	listen := func() *net.UDPConn {
@@ -182,7 +182,7 @@ func TestReadResFrom_SkipsProvisional(t *testing.T) {
 	}
 }
 
-func TestRedirector_Claim_InvitesOnWire(t *testing.T) {
+func TestRedirector_Claim_InvitesOnWire_Integration(t *testing.T) {
 	t.Parallel()
 
 	var resolveCalls atomic.Int32
@@ -241,7 +241,7 @@ var paramContacts = header.Contact{
 	},
 }
 
-func TestRedirector_RedirectResponse(t *testing.T) {
+func TestRedirector_RedirectResponse_Integration(t *testing.T) {
 	t.Parallel()
 
 	// exchange describes one request/response round on the wire: user is
@@ -399,10 +399,10 @@ func TestRedirector_RedirectResponse(t *testing.T) {
 	}
 }
 
-// TestRedirector_AuthorizationSuccess verifies that a route's non-nil
+// TestRedirector_AuthorizationSuccess_Integration verifies that a route's non-nil
 // authorizer runs before contact resolution and that a nil result lets
 // the exchange continue to the ordinary redirect response.
-func TestRedirector_AuthorizationSuccess(t *testing.T) {
+func TestRedirector_AuthorizationSuccess_Integration(t *testing.T) {
 	t.Parallel()
 
 	var (
@@ -451,7 +451,7 @@ func TestRedirector_AuthorizationSuccess(t *testing.T) {
 	}
 }
 
-func TestRedirector_PolicyFailures(t *testing.T) {
+func TestRedirector_PolicyFailures_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -551,12 +551,12 @@ func TestRedirector_PolicyFailures(t *testing.T) {
 	}
 }
 
-// TestRedirector_StatefulResponse pins the element-provided stateful
+// TestRedirector_StatefulResponse_Integration pins the element-provided stateful
 // response machinery through the redirector's response path: an INVITE
 // asking for RFC 3581 symmetric routing is answered on the peer's own
 // socket, and the response carries the reflected received/rport Via
 // values, a generated To tag, and the request's Call-ID/CSeq identity.
-func TestRedirector_StatefulResponse(t *testing.T) {
+func TestRedirector_StatefulResponse_Integration(t *testing.T) {
 	t.Parallel()
 
 	harness := newWireRedirector(t, []redirector.Route{{
@@ -689,7 +689,7 @@ func newCancelFrom(tb testing.TB, invite *sip.RequestEnvelope) *sip.RequestEnvel
 	return cnc
 }
 
-func TestRedirector_Cancel(t *testing.T) {
+func TestRedirector_Cancel_Integration(t *testing.T) {
 	t.Parallel()
 
 	// Each case runs one INVITE/CANCEL exchange on the wire harness: the
@@ -799,12 +799,12 @@ func TestRedirector_Cancel(t *testing.T) {
 	}
 }
 
-// TestRedirector_Retransmission pins the transaction layer's absorption of
+// TestRedirector_Retransmission_Integration pins the transaction layer's absorption of
 // INVITE server transaction traffic through the redirector path: a resent
 // request is re-answered from the transaction's cached response, and the
 // ACK confirming the non-2xx final is absorbed without any wire output.
 // In both cases the redirector's resolver sees the request exactly once.
-func TestRedirector_Retransmission(t *testing.T) {
+func TestRedirector_Retransmission_Integration(t *testing.T) {
 	t.Parallel()
 
 	// Each case opens with the same INVITE exchange: the request is
@@ -993,7 +993,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 	}
 }
 
-// TestRedirector_MultipleElements pins cross-element isolation for a
+// TestRedirector_MultipleElements_Integration pins cross-element isolation for a
 // stateless component: one Redirector instance registered on two wire
 // harnesses — each with its own element, UDP listener, and peer — answers
 // a matching INVITE sent to each listener through the element that
@@ -1001,7 +1001,7 @@ func TestRedirector_Retransmission(t *testing.T) {
 // listener, the shared resolver runs once per request, and each
 // response's top Via sent-by names the receiving element's listener
 // address.
-func TestRedirector_MultipleElements(t *testing.T) {
+func TestRedirector_MultipleElements_Integration(t *testing.T) {
 	t.Parallel()
 
 	var resolveCalls atomic.Int32

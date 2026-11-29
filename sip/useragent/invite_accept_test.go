@@ -368,7 +368,7 @@ func respondUDP(tb testing.TB, pc *net.UDPConn, req *sip.Request, src netip.Addr
 	}
 }
 
-func TestIncomingInvite_AcceptBeforeAck(t *testing.T) {
+func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("UDP", func(t *testing.T) {
@@ -645,7 +645,7 @@ func guardClose(ch chan struct{}) func() {
 	return func() { once.Do(func() { close(ch) }) }
 }
 
-func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
+func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *useragent.IncomingInvite, 1)
@@ -721,7 +721,7 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation(t *testing.T) {
 	tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusOK)
 }
 
-func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
+func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 	t.Parallel()
 
 	var setups atomic.Int32
@@ -826,7 +826,7 @@ func TestIncomingInvite_CancelWinsAgainstAccept(t *testing.T) {
 	}
 }
 
-func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
+func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("CommittedPreview", func(t *testing.T) {
@@ -964,7 +964,7 @@ func TestIncomingInvite_AcceptReusesPreview(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
+func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -1084,7 +1084,7 @@ func TestIncomingInvite_AcceptSendFailure(t *testing.T) {
 	}
 }
 
-func TestIncomingInvite_OfferIn2xx(t *testing.T) {
+func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("LateOfferAnswer", func(t *testing.T) {

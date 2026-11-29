@@ -192,7 +192,7 @@ func newElemTestRes(tb testing.TB, laddr netip.AddrPort) *sip.Response {
 	return res
 }
 
-func TestElement_ReceiveRequestResponse(t *testing.T) {
+func TestElement_ReceiveRequestResponse_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -316,9 +316,9 @@ func TestElement_ReceiveRequestResponse(t *testing.T) {
 	}
 }
 
-// TestElement_SendRequest groups stateless send scenarios that share a single
+// TestElement_SendRequest_Integration groups stateless send scenarios that share a single
 // transport/element.
-func TestElement_SendRequest(t *testing.T) {
+func TestElement_SendRequest_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -521,9 +521,9 @@ func TestElement_SendRequest_NoDestAddressResolved(t *testing.T) {
 	}
 }
 
-// TestElement_SendRequestStateful groups stateful send scenarios that share a single
+// TestElement_SendRequestStateful_Integration groups stateful send scenarios that share a single
 // transport/element.
-func TestElement_SendRequestStateful(t *testing.T) {
+func TestElement_SendRequestStateful_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -748,7 +748,7 @@ func TestElement_ProduceRequestAttempts_Empty(t *testing.T) {
 	}
 }
 
-func TestElement_ProduceRequestAttempts_Fallback(t *testing.T) {
+func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 	t.Parallel()
 
 	peer, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -874,7 +874,7 @@ func TestElement_ProduceRequestAttempts_Fallback(t *testing.T) {
 	}
 }
 
-func TestRequestAttempt_DoStateless(t *testing.T) {
+func TestRequestAttempt_DoStateless_Integration(t *testing.T) {
 	t.Parallel()
 
 	// Create the transport's listener and a separate peer to receive packets.
@@ -983,7 +983,7 @@ func TestRequestAttempt_DoStateless(t *testing.T) {
 	}
 }
 
-func TestRequestAttempt_DoStateful(t *testing.T) {
+func TestRequestAttempt_DoStateful_Integration(t *testing.T) {
 	t.Parallel()
 
 	// Create the transport's listener and a separate peer to receive packets.
@@ -4569,7 +4569,7 @@ func (tp *elemLateBindTransp) Listen(ctx context.Context, addr string) (sip.Tran
 
 // A bind rolled back by a lost Start race must also drop the listener's
 // registry record, not only close it.
-func TestElement_ListenManaged_LateBoundListenerDiscarded(t *testing.T) {
+func TestElement_ListenManaged_LateBoundListenerDiscarded_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -5159,7 +5159,7 @@ func TestElement_GranularStartup(t *testing.T) {
 
 // A granular listener stays transport-owned: Element.Close closes the bound
 // resource through the tracked transport even though it never served.
-func TestElement_Listen_TransportOwned(t *testing.T) {
+func TestElement_Listen_TransportOwned_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()

@@ -358,10 +358,10 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 	})
 }
 
-// TestIncomingInvite_AcceptOnClosedExchange pins the rejected-accept
+// TestIncomingInvite_AcceptOnClosedExchange_Integration pins the rejected-accept
 // surface: a second acceptance after the final committed reports the
 // committed-final refusal without touching the session.
-func TestIncomingInvite_AcceptOnClosedExchange(t *testing.T) {
+func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)
@@ -528,7 +528,7 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch(t *testing.T) {
+func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)
@@ -580,7 +580,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch(t *testing.T) 
 	}
 }
 
-func TestIncomingInvite_QueuedProvisionalReestablishesRoute(t *testing.T) {
+func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)

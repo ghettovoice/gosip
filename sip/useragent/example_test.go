@@ -91,7 +91,7 @@ func newExampleElement(ctx context.Context) (*sip.Element, netip.AddrPort, func(
 	return elm, lis.LocalAddr(), cleanup, nil
 }
 
-// ExampleUserAgent_Message runs a MESSAGE operation end to end over
+// ExampleUserAgent_Message_integration runs a MESSAGE operation end to end over
 // loopback UDP: two real elements each bound to a user agent, where the
 // peer's OnMessage handler answers the ping with 200 OK.
 //
@@ -101,7 +101,7 @@ func newExampleElement(ctx context.Context) (*sip.Element, netip.AddrPort, func(
 // context, so the operation context below is an explicit bounded
 // context.Background derivative; the repository test guide documents
 // that exception.
-func ExampleUserAgent_Message() {
+func ExampleUserAgent_Message_integration() {
 	elmAlice, _, cleanupAlice, err := newExampleElement(context.Background())
 	if err != nil {
 		fmt.Println("error:", err)
@@ -194,7 +194,7 @@ func ExampleUserAgent_Message() {
 	// 200
 }
 
-// ExampleUserAgent_Invite runs an outgoing INVITE whose downstream forks
+// ExampleUserAgent_Invite_integration runs an outgoing INVITE whose downstream forks
 // into two usable sessions. A raw loopback responder stands in for the
 // forking proxy's downstream: it answers the request with two 200 OKs
 // carrying distinct To tags — exactly what a proxy produces when one
@@ -205,7 +205,7 @@ func ExampleUserAgent_Message() {
 // and Sessions exposes the full set. Dialog lifecycle events are
 // observed through BindDialogHandler, and each published session closes
 // independently — the first one explicitly.
-func ExampleUserAgent_Invite() {
+func ExampleUserAgent_Invite_integration() {
 	elmAlice, _, cleanupAlice, err := newExampleElement(context.Background())
 	if err != nil {
 		fmt.Println("error:", err)

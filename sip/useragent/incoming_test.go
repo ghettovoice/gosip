@@ -263,7 +263,7 @@ func waitResCh(tb testing.TB, ch <-chan error, name string) error {
 	}
 }
 
-func TestIncomingMessage_Respond(t *testing.T) {
+func TestIncomingMessage_Respond_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("final response and retransmission replay", func(t *testing.T) {
@@ -619,7 +619,7 @@ func TestIncomingMessage_Respond(t *testing.T) {
 	})
 }
 
-func TestIncomingMessage_ShutdownCancelsHandlerContext(t *testing.T) {
+func TestIncomingMessage_ShutdownCancelsHandlerContext_Integration(t *testing.T) {
 	t.Parallel()
 
 	entered := make(chan struct{})
@@ -672,7 +672,7 @@ type advCapsStub struct {
 
 func (s *advCapsStub) Capabilities() sip.ElementCapabilities { return s.caps }
 
-func TestUserAgent_Options(t *testing.T) {
+func TestUserAgent_Options_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

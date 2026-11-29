@@ -218,7 +218,7 @@ func TestSession_CustomRequest(t *testing.T) {
 	})
 }
 
-func TestSession_MethodFallback(t *testing.T) {
+func TestSession_MethodFallback_Integration(t *testing.T) {
 	t.Parallel()
 
 	ua := newSessUA(t)

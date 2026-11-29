@@ -145,7 +145,7 @@ func newSecureWireElem(tb testing.TB) *wireElement {
 	return &wireElement{elm: elm, addr: addr}
 }
 
-func TestUserAgent_RedirectPolicy(t *testing.T) {
+func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("redirect statuses follow an approved contact", func(t *testing.T) {
@@ -1291,7 +1291,7 @@ func TestUserAgent_RedirectPolicy(t *testing.T) {
 	})
 }
 
-func TestUserAgent_RedirectCredentialIsolation(t *testing.T) {
+func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("first send to a new target carries no foreign credentials", func(t *testing.T) {

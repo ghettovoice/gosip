@@ -149,7 +149,7 @@ func stampAuthCreds(req *sip.RequestEnvelope, res *sip.ResponseEnvelope) {
 	})
 }
 
-func TestUserAgent_AuthenticationRetry(t *testing.T) {
+func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("challenge then success", func(t *testing.T) {

@@ -114,7 +114,7 @@ func newDigestClient(tb testing.TB, password string) *auth.DigestClient {
 	return cli
 }
 
-func TestUserAgent_DigestExchange(t *testing.T) {
+func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("valid credentials complete the challenge", func(t *testing.T) {

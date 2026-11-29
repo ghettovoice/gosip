@@ -196,7 +196,7 @@ func callIDOf(tb testing.TB, req *sip.RequestEnvelope) string {
 	return string(callID)
 }
 
-func TestIncomingInvite_Claim(t *testing.T) {
+func TestIncomingInvite_Claim_Integration(t *testing.T) {
 	t.Parallel()
 
 	aor := testAOR(t)
@@ -338,7 +338,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_RingingDecline(t *testing.T) {
+func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("shared to tag and early route lifecycle", func(t *testing.T) {
@@ -566,7 +566,7 @@ func TestIncomingInvite_RingingDecline(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_CancelMatch(t *testing.T) {
+func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 	t.Parallel()
 
 	newCancel := func(tb testing.TB, invite *sip.RequestEnvelope) *sip.RequestEnvelope {
@@ -764,7 +764,7 @@ func TestIncomingInvite_CancelMatch(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_Progress(t *testing.T) {
+func TestIncomingInvite_Progress_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("answer preview and early dialog", func(t *testing.T) {
@@ -878,7 +878,7 @@ func TestIncomingInvite_Progress(t *testing.T) {
 	})
 }
 
-func TestIncomingInvite_Require100rel(t *testing.T) {
+func TestIncomingInvite_Require100rel_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("require 100rel rejected with 420", func(t *testing.T) {

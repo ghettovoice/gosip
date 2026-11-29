@@ -118,7 +118,7 @@ func TestConnLessListener_ReadWriteTimeouts(t *testing.T) {
 
 // A stale closed record must not resolve an exact local-address lookup; it
 // is dropped and a live sibling still works as fallback.
-func TestConnLessTransport_AcquireConn_SkipsClosedListener(t *testing.T) {
+func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -180,7 +180,7 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_AcquireConn_ServeContextListenerFallback(t *testing.T) {
+func TestConnLessTransport_AcquireConn_ServeContextListenerFallback_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := NewConnLessTransport(sip.UDPMetadata())

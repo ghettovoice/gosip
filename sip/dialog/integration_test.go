@@ -15,10 +15,10 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// TestDialog_LoopbackExchange drives a complete INVITE/2xx/ACK/BYE
+// TestDialog_LoopbackExchange_Integration drives a complete INVITE/2xx/ACK/BYE
 // exchange between two loopback elements through the public dialog and
 // element APIs.
-func TestDialog_LoopbackExchange(t *testing.T) {
+func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

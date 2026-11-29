@@ -74,7 +74,7 @@ func TestConnLessTransport_Listen_UsesConfig(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_ServeListener_Duplicate(t *testing.T) {
+func TestConnLessTransport_ServeListener_Duplicate_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -117,7 +117,7 @@ func TestConnLessTransport_ServeListener_Duplicate(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_SendAndReceive(t *testing.T) {
+func TestConnLessTransport_SendAndReceive_Integration(t *testing.T) {
 	t.Parallel()
 
 	srv, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -190,7 +190,7 @@ func TestConnLessTransport_SendAndReceive(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_InterceptInboundMessages(t *testing.T) {
+func TestConnLessTransport_InterceptInboundMessages_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
@@ -275,7 +275,7 @@ func TestConnLessTransport_InterceptInboundMessages(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_RecvRequest_SetsReceivedAndRPort(t *testing.T) {
+func TestConnLessTransport_RecvRequest_SetsReceivedAndRPort_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -373,7 +373,7 @@ func TestConnLessTransport_RecvRequest_SetsReceivedAndRPort(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_RecvResponse_MatchSentBy(t *testing.T) {
+func TestConnLessTransport_RecvResponse_MatchSentBy_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -445,7 +445,7 @@ func TestConnLessTransport_RecvResponse_MatchSentBy(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_RecvResponse_PanicContinues(t *testing.T) {
+func TestConnLessTransport_RecvResponse_PanicContinues_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
@@ -524,7 +524,7 @@ func TestConnLessTransport_RecvResponse_PanicContinues(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues(t *testing.T) {
+func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -639,7 +639,7 @@ func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_RecvRequest_ParseErrorRespondsBadRequest(t *testing.T) {
+func TestConnLessTransport_RecvRequest_ParseErrorRespondsBadRequest_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -719,7 +719,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsBadRequest(t *testing.T
 	}
 }
 
-func TestConnLessTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge(t *testing.T) {
+func TestConnLessTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -795,7 +795,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge(t
 	}
 }
 
-func TestConnLessTransport_RecvResponse_ParseErrorDiscarded(t *testing.T) {
+func TestConnLessTransport_RecvResponse_ParseErrorDiscarded_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
@@ -855,7 +855,7 @@ func TestConnLessTransport_RecvResponse_ParseErrorDiscarded(t *testing.T) {
 	}
 }
 
-func TestConnLessTransport_SendRequest_SentBy(t *testing.T) {
+func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("from options", func(t *testing.T) {
@@ -1018,7 +1018,7 @@ func TestConnLessTransport_SendRequest_SentBy(t *testing.T) {
 	})
 }
 
-func TestConnLessTransport_SendResponse_FallbackDNS(t *testing.T) {
+func TestConnLessTransport_SendResponse_FallbackDNS_Integration(t *testing.T) {
 	t.Parallel()
 
 	srv, err := net.ListenPacket("udp", "127.0.0.1:0")

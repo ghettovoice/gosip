@@ -41,7 +41,7 @@ func (r *termRec) term(tb testing.TB) dialog.Termination {
 	return testutil.WaitResult(tb, r.ch, "termination event")
 }
 
-func TestDialog_Terminate(t *testing.T) {
+func TestDialog_Terminate_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("local finish", func(t *testing.T) {
@@ -355,7 +355,7 @@ func TestDialog_Terminate(t *testing.T) {
 	})
 }
 
-func TestManager_AutoRetire(t *testing.T) {
+func TestManager_AutoRetire_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)
@@ -424,7 +424,7 @@ func TestManager_AutoRetire(t *testing.T) {
 	}
 }
 
-func TestManager_CloseBarrier(t *testing.T) {
+func TestManager_CloseBarrier_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)

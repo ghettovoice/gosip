@@ -2,16 +2,51 @@
 
 version: '3'
 
+vars:
+  INTEGRATION_TESTS: '^(Test.*_Integration|Example.*_integration)$'
+
 tasks:
-  test:
+  test:unit:
+    desc: Run tests without real network I/O
+    cmd:
+      task: test:run
+      vars:
+        TEST_FILTER: "-skip '{{.INTEGRATION_TESTS}}'"
+        DEFAULT_COVERAGE_FILE: cover.unit.out
+
+  test:integration:
+    desc: Run tests with real network I/O
+    cmd:
+      task: test:run
+      vars:
+        TEST_FILTER: "-run '{{.INTEGRATION_TESTS}}'"
+        DEFAULT_COVERAGE_FILE: cover.integration.out
+
+  test:all:
     desc: Run all tests
+    aliases: [test]
+    cmd:
+      task: test:run
+      vars:
+        TEST_FILTER: ''
+        DEFAULT_COVERAGE_FILE: cover.out
+
+  test:run:
+    internal: true
     vars:
       PACKAGE: '{{.PACKAGE | default "..." }}'
-      TIMEOUT: '{{.TIMEOUT | default "1m" }}'
-      COVERAGE_FILE: '{{.COVERAGE_FILE | default "cover.out"}}'
-    sources:
-      - '**/*.go'
-    cmd: go test -race -vet=all -timeout={{.TIMEOUT}} -covermode=atomic -coverprofile={{.COVERAGE_FILE}} {{.CLI_ARGS}} ./{{.PACKAGE}}
+      RACE: '{{.RACE | default "true" }}'
+      TIMEOUT: '{{.TIMEOUT | default "3m" }}'
+      COVERAGE_FILE: '{{.COVERAGE_FILE | default .DEFAULT_COVERAGE_FILE }}'
+    cmd: >-
+      go test
+      -race="{{.RACE}}" -vet=all
+      -timeout={{.TIMEOUT}}
+      -covermode=atomic -coverprofile="{{.COVERAGE_FILE}}"
+      {{if .COUNT}}-count="{{.COUNT}}"{{end}}
+      {{.CLI_ARGS}}
+      {{.TEST_FILTER}}
+      ./{{.PACKAGE}}
 
   lint:
     desc: Run golangci-lint
@@ -52,11 +87,11 @@ tasks:
           fi
       SUFFIX:
         sh: echo "_$(date +%Y%m%d%H%M%S)"
-    cmd: |
-      go test -vet=all -run=^$$ -bench=. -benchmem -count={{.COUNT}} \
-        -memprofile={{.PREFIX}}mem{{.SUFFIX}}.out \
-        -cpuprofile={{.PREFIX}}cpu{{.SUFFIX}}.out \
-        ./{{.PACKAGE}} | \
+    cmd: >-
+      go test -vet=all -run=^$$ -bench=. -benchmem -count={{.COUNT}}
+      -memprofile={{.PREFIX}}mem{{.SUFFIX}}.out
+      -cpuprofile={{.PREFIX}}cpu{{.SUFFIX}}.out
+      ./{{.PACKAGE}} |
       tee {{.PREFIX}}bench{{.SUFFIX}}.out
 
   cov:

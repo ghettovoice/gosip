@@ -356,7 +356,7 @@ func newFallthroughProxy(tb testing.TB, dst netip.AddrPort, claims *wireTap) *pr
 	return prx
 }
 
-// TestUserAgent_InviteLoopback proves the end-to-end INVITE composition
+// TestUserAgent_InviteLoopback_Integration proves the end-to-end INVITE composition
 // between two user agents on real loopback UDP elements — nothing but
 // the two agents mounted: the opaque offer/answer exchange, inverse
 // dialog identifiers, the ACK reusing the original INVITE CSeq without
@@ -364,7 +364,7 @@ func newFallthroughProxy(tb testing.TB, dst netip.AddrPort, claims *wireTap) *pr
 // role closes.
 //
 //nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
-func TestUserAgent_InviteLoopback(t *testing.T) {
+func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		callerCloses bool
@@ -512,7 +512,7 @@ func TestUserAgent_InviteLoopback(t *testing.T) {
 	}
 }
 
-// TestUserAgent_DialogProxyFallthrough proves inbound dispatch order on
+// TestUserAgent_DialogProxyFallthrough_Integration proves inbound dispatch order on
 // a composed element: with the proxy mounted after the agent, a foreign
 // tagged INVITE passes through the manager and the agent claims to reach
 // the proxy unchanged — no locally generated 481 — while an owned
@@ -521,7 +521,7 @@ func TestUserAgent_InviteLoopback(t *testing.T) {
 // directly and no user agent at all.
 //
 //nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
-func TestUserAgent_DialogProxyFallthrough(t *testing.T) {
+func TestUserAgent_DialogProxyFallthrough_Integration(t *testing.T) {
 	ctx := t.Context()
 
 	peer := newRawPeer(t)
@@ -755,14 +755,14 @@ func (leg *earlyMediaLeg) holdEarly(tb testing.TB) (in *useragent.IncomingInvite
 	return in, uacD, uasD
 }
 
-// TestUserAgent_InviteEarlyMediaLoopback proves a detached provisional
+// TestUserAgent_InviteEarlyMediaLoopback_Integration proves a detached provisional
 // answer can carry bidirectional early media on both sides while the
 // final decision is held — and that the very same early Dialog object is
 // what CANCEL releases or Accept promotes. No RTP is simulated: only
 // signaling and lifecycle.
 //
 //nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
-func TestUserAgent_InviteEarlyMediaLoopback(t *testing.T) {
+func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 	// Cancel ends the exchange with 487: no confirmed session, no BYE,
 	// and the early dialogs both sides held are finished.
 	t.Run("CancelReleasesEarlyMedia", func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
@@ -868,14 +868,14 @@ func TestUserAgent_InviteEarlyMediaLoopback(t *testing.T) {
 	})
 }
 
-// TestUserAgent_InviteSharedIngress proves the agent-owned dialog
+// TestUserAgent_InviteSharedIngress_Integration proves the agent-owned dialog
 // manager is shared across every element the agent is mounted on: an
 // owned in-dialog BYE arriving on element B is routed to the session
 // established through element A and answered by B's server transaction,
 // while outbound session requests keep originating from A.
 //
 //nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
-func TestUserAgent_InviteSharedIngress(t *testing.T) {
+func TestUserAgent_InviteSharedIngress_Integration(t *testing.T) {
 	ctx := t.Context()
 
 	elmA, addrA := newPortedUDPElem(t, sip.UDPMetadata())

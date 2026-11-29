@@ -74,7 +74,7 @@ func TestConnOrientedTransport_Listen_UsesConfig(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_ServeListener_Duplicate(t *testing.T) {
+func TestConnOrientedTransport_ServeListener_Duplicate_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -118,7 +118,7 @@ func TestConnOrientedTransport_ServeListener_Duplicate(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_ServeListener_TemporaryError(t *testing.T) {
+func TestConnOrientedTransport_ServeListener_TemporaryError_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -165,7 +165,7 @@ func TestConnOrientedTransport_ServeListener_TemporaryError(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_ServeConn_Duplicate(t *testing.T) {
+func TestConnOrientedTransport_ServeConn_Duplicate_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -220,7 +220,7 @@ func TestConnOrientedTransport_ServeConn_Duplicate(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_SendAndReceive(t *testing.T) {
+func TestConnOrientedTransport_SendAndReceive_Integration(t *testing.T) {
 	t.Parallel()
 
 	base, err := net.Listen("tcp", "127.0.0.1:0")
@@ -283,7 +283,7 @@ func TestConnOrientedTransport_SendAndReceive(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_InterceptInboundMessages(t *testing.T) {
+func TestConnOrientedTransport_InterceptInboundMessages_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata(), transport.TransportOptions{
@@ -376,7 +376,7 @@ func TestConnOrientedTransport_InterceptInboundMessages(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_RecvRequest_PanicResponds(t *testing.T) {
+func TestConnOrientedTransport_RecvRequest_PanicResponds_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata(), transport.TransportOptions{
@@ -449,7 +449,7 @@ func TestConnOrientedTransport_RecvRequest_PanicResponds(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsBadRequest(t *testing.T) {
+func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsBadRequest_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -507,7 +507,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsBadRequest(t *testi
 	}
 }
 
-func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge(t *testing.T) {
+func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -582,7 +582,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLar
 	}
 }
 
-func TestConnOrientedTransport_RecvResponse_ParseErrorDiscarded(t *testing.T) {
+func TestConnOrientedTransport_RecvResponse_ParseErrorDiscarded_Integration(t *testing.T) {
 	t.Parallel()
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
@@ -644,7 +644,7 @@ func TestConnOrientedTransport_RecvResponse_ParseErrorDiscarded(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_RecvResponse_MatchSentBy(t *testing.T) {
+func TestConnOrientedTransport_RecvResponse_MatchSentBy_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -720,7 +720,7 @@ func TestConnOrientedTransport_RecvResponse_MatchSentBy(t *testing.T) {
 	}
 }
 
-func TestConnOrientedTransport_SendRequest_SentBy(t *testing.T) {
+func TestConnOrientedTransport_SendRequest_SentBy_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("from options", func(t *testing.T) {
@@ -811,7 +811,7 @@ func TestConnOrientedTransport_SendRequest_SentBy(t *testing.T) {
 	})
 }
 
-func TestConnOrientedTransport_SendResponse_FallbackDNS(t *testing.T) {
+func TestConnOrientedTransport_SendResponse_FallbackDNS_Integration(t *testing.T) {
 	t.Parallel()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")

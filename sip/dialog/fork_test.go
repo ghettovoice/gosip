@@ -117,7 +117,7 @@ func forkRes(tb testing.TB, invite *sip.Request, tag, user string, hop *sip.URI)
 	return res
 }
 
-func TestDialog_ForkedInviteAckReplay(t *testing.T) {
+func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 

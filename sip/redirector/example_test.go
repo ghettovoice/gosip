@@ -12,7 +12,7 @@ import (
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
-// ExampleNew runs a redirector end to end over loopback UDP: an element
+// ExampleNew_integration runs a redirector end to end over loopback UDP: an element
 // with a single transport and listener answers a raw INVITE with the
 // route's resolved contact.
 //
@@ -20,7 +20,7 @@ import (
 // kernel-assigned port, register the component — is the same shape a
 // production application uses; only the raw [net.Dial] peer is specific
 // to the example.
-func ExampleNew() {
+func ExampleNew_integration() {
 	elm := &sip.Element{}
 	defer func() { _ = elm.Close() }()
 
