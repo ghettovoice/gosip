@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -20,6 +21,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/transport"
 )
 
 // peerMsg is one datagram outcome read by the wire peer.
@@ -225,22 +227,25 @@ func (p *wirePeer) expectOnlyRetransmits(tb testing.TB, first *sip.Request, dur 
 	}
 }
 
-// serve answers every inbound request with 200 until the socket goes
-// quiet for the timeout. It runs on its own goroutine so it can race
-// test traffic.
-func (p *wirePeer) serve(timeout time.Duration) {
+// serve answers every inbound request with 200 until ctx ends. It runs
+// on its own goroutine so it can race test traffic.
+func (p *wirePeer) serve(ctx context.Context) {
 	for {
-		got := p.recvReq(timeout)
-		if got.err != nil {
+		select {
+		case <-ctx.Done():
 			return
-		}
+		case got := <-p.reqCh:
+			if got.err != nil {
+				return
+			}
 
-		req := got.msg.(*sip.Request)
-		if req.Method == sip.RequestMethodAck || req.Method == sip.RequestMethodCancel {
-			continue
-		}
+			req := got.msg.(*sip.Request)
+			if req.Method == sip.RequestMethodAck || req.Method == sip.RequestMethodCancel {
+				continue
+			}
 
-		_ = p.reply(req, got.src)
+			_ = p.reply(req, got.src)
+		}
 	}
 }
 
@@ -684,152 +689,204 @@ func TestManager_TransactionFirst(t *testing.T) {
 	}
 }
 
+// observerTransport captures the stateful responses an element emits
+// through it, so a test asserts wire results without a socket.
+type observerTransport struct {
+	sip.Transport
+	responses chan *sip.ResponseEnvelope
+}
+
+func (tp *observerTransport) SendResponse(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+	tp.responses <- res
+	return nil
+}
+
 func TestDialog_LifecycleObservers(t *testing.T) {
 	t.Parallel()
 
-	env := managedPair(t)
-	peer := newWirePeer(t)
+	synctest.Test(t, func(t *testing.T) {
+		// Two transport-free elements share one manager: the dialog is
+		// built on elmA, inbound requests arrive on elmB's tracked
+		// connectionless transport, and its stateful answers land in
+		// the capture channel.
+		elmA, elmB := &sip.Element{}, &sip.Element{}
+		mng := &dialog.Manager{}
+		t.Cleanup(func() { _ = elmA.Close(); _ = elmB.Close() })
+		elmA.UseComponent(mng)
+		elmB.UseComponent(mng)
+		loc := netip.MustParseAddrPort("127.0.0.1:5060")
+		remote := netip.MustParseAddrPort("127.0.0.1:5061")
+		base, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{})
+		if err != nil {
+			t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		}
+		tp := &observerTransport{Transport: base, responses: make(chan *sip.ResponseEnvelope, 4)}
+		if err := elmB.TrackTransport(tp); err != nil {
+			t.Fatalf("elmB.TrackTransport() error = %v, want nil", err)
+		}
+		ingress := sip.InterceptInboundRequest(
+			slices.Collect(base.InboundRequestInterceptors.All()),
+			sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
+				return errors.Error("unhandled request")
+			}),
+		)
+		deliver := func(req *sip.Request) {
+			env := sip.NewRequestEnvelope(req).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(loc).
+				SetRemoteAddr(remote)
+			ctx := sip.ContextWithTransport(sip.ContextWithElement(t.Context(), elmB), tp)
+			if err := ingress.RecvRequest(ctx, env); err != nil {
+				t.Fatalf("inbound RecvRequest() error = %v, want nil", err)
+			}
+		}
 
-	uas := managedUAS(t, env.elmA, env.addrA, peer, "call-observe@example.test", sip.TimingConfig{}, false)
-	if err := env.mng.RegisterDialog(uas); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
-	}
-	id := uas.ID()
+		uas := managedUAS(t, elmA, loc, &wirePeer{addr: remote}, "call-observe@example.test", sip.TimingConfig{}, false)
+		if err := mng.RegisterDialog(uas); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+		id := uas.ID()
 
-	// Sticky protocol signals before the ACK arrives.
-	if got := uas.ReceivedAck(); got != nil {
-		t.Fatalf("uas.ReceivedAck() = %v, want nil before ACK", got)
-	}
-	select {
-	case <-uas.Acknowledged():
-		t.Fatal("uas.Acknowledged() closed before ACK, want open")
-	default:
-	}
-	select {
-	case <-uas.Done():
-		t.Fatal("uas.Done() closed on a live dialog, want open")
-	default:
-	}
+		// Sticky protocol signals before the ACK arrives.
+		if got := uas.ReceivedAck(); got != nil {
+			t.Fatalf("uas.ReceivedAck() = %v, want nil before ACK", got)
+		}
+		select {
+		case <-uas.Acknowledged():
+			t.Fatal("uas.Acknowledged() closed before ACK, want open")
+		default:
+		}
+		select {
+		case <-uas.Done():
+			t.Fatal("uas.Done() closed on a live dialog, want open")
+		default:
+		}
 
-	// Lifecycle events serialize in commit order. The confirmation
-	// event already committed at construction, so this bind replays it;
-	// the blocked handler parks the drain to prove wire progress never
-	// waits on an observer.
-	var (
-		evMu      sync.Mutex
-		events    []string
-		ackEvents []*sip.RequestEnvelope
-	)
-	appendEv := func(ev string) {
+		// Lifecycle events serialize in commit order. The confirmation
+		// event already committed at construction, so this bind replays
+		// it; the blocked handler parks the drain to prove wire
+		// progress never waits on an observer.
+		var (
+			evMu      sync.Mutex
+			events    []string
+			ackEvents []*sip.RequestEnvelope
+		)
+		appendEv := func(ev string) {
+			evMu.Lock()
+			events = append(events, ev)
+			evMu.Unlock()
+		}
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		entered := make(chan struct{}, 1)
+		var confirmed []dialog.View
+		uas.BindConfirmedHandler(func(v dialog.View) {
+			evMu.Lock()
+			confirmed = append(confirmed, v)
+			events = append(events, "confirmed")
+			evMu.Unlock()
+			entered <- struct{}{}
+			<-gate
+		})
+		uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) {
+			evMu.Lock()
+			ackEvents = append(ackEvents, env)
+			events = append(events, "acknowledged")
+			evMu.Unlock()
+		})
+		uas.BindTerminatedHandler(func(_ dialog.Termination) { appendEv("terminated") })
+
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for the confirmation replay")
+		}
+		if len(confirmed) != 1 || confirmed[0].State != dialog.StateConfirmed {
+			t.Fatalf("confirmation replay views = %+v, want one confirmed view", confirmed)
+		}
+
+		// The first matching ACK wins; the duplicate with different
+		// bytes is observed by no one and updates nothing. Neither ACK
+		// creates a transaction on the receiving element.
+		deliver(wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v1")))
+		deliver(wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v2")))
+		testutil.WaitClosed(t, uas.Acknowledged(), "uas.Acknowledged()")
+
+		if mtds := srvTxMethods(elmB); len(mtds) != 0 {
+			t.Fatalf("B server transaction methods after ACKs = %v, want none", mtds)
+		}
+		if got := uas.ReceivedAck().Body(); !slices.Equal(got, []byte("ack-v1")) {
+			t.Fatalf("ReceivedAck() body = %q, want %q", got, "ack-v1")
+		}
+
+		// A remote BYE is answered and committed while the confirmation
+		// observer is still blocked: the wire result and Done do not
+		// wait.
+		deliver(wireDiagReq(t, id, sip.RequestMethodBye, 43, nil))
+		if res := testutil.WaitResult(t, tp.responses, "BYE answer").Status(); res != sip.ResponseStatusOK {
+			t.Fatalf("BYE response status = %v, want %v", res, sip.ResponseStatusOK)
+		}
+		testutil.WaitClosed(t, uas.Done(), "uas.Done()")
+
+		// Releasing the observer drains every queued delivery in commit
+		// order, each exactly once.
+		release()
+		synctest.Wait()
 		evMu.Lock()
-		events = append(events, ev)
+		gotEvents := slices.Clone(events)
+		gotAcks := slices.Clone(ackEvents)
 		evMu.Unlock()
-	}
-	gate := make(chan struct{})
-	entered := make(chan struct{}, 1)
-	var confirmed []dialog.View
-	uas.BindConfirmedHandler(func(v dialog.View) {
-		evMu.Lock()
-		confirmed = append(confirmed, v)
-		events = append(events, "confirmed")
-		evMu.Unlock()
-		entered <- struct{}{}
-		<-gate
-	})
-	uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) {
-		evMu.Lock()
-		ackEvents = append(ackEvents, env)
-		events = append(events, "acknowledged")
-		evMu.Unlock()
-	})
-	uas.BindTerminatedHandler(func(_ dialog.Termination) { appendEv("terminated") })
+		if diff := cmp.Diff([]string{"confirmed", "acknowledged", "terminated"}, gotEvents); diff != "" {
+			t.Fatalf("lifecycle order mismatch (-want +got):\n%s", diff)
+		}
+		if len(gotAcks) != 1 {
+			t.Fatalf("acknowledged deliveries = %d, want 1", len(gotAcks))
+		}
 
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the confirmation replay")
-	}
-	if len(confirmed) != 1 || confirmed[0].State != dialog.StateConfirmed {
-		t.Fatalf("confirmation replay views = %+v, want one confirmed view", confirmed)
-	}
+		// The delivered ACK is detached: mutating it does not touch the
+		// recorded envelope, and a ReceivedAck caller gets a fresh clone.
+		gotAcks[0].WithMessage(func(req *sip.Request) { req.Body[0] = 'X' })
+		recv := uas.ReceivedAck()
+		recv.WithMessage(func(req *sip.Request) { req.Body[0] = 'Y' })
+		if got := uas.ReceivedAck().Body(); !slices.Equal(got, []byte("ack-v1")) {
+			t.Fatalf("ReceivedAck() body after mutation = %q, want %q", got, "ack-v1")
+		}
 
-	// The first matching ACK wins; the duplicate with different bytes
-	// is observed by no one and updates nothing. Neither ACK creates a
-	// transaction on the receiving element.
-	peer.send(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v1")), env.addrB)
-	peer.send(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v2")), env.addrB)
-	testutil.WaitClosed(t, uas.Acknowledged(), "uas.Acknowledged()")
-
-	if mtds := srvTxMethods(env.elmB); len(mtds) != 0 {
-		t.Fatalf("B server transaction methods after ACKs = %v, want none", mtds)
-	}
-	if got := uas.ReceivedAck().Body(); !slices.Equal(got, []byte("ack-v1")) {
-		t.Fatalf("ReceivedAck() body = %q, want %q", got, "ack-v1")
-	}
-
-	// A remote BYE is answered and committed while the confirmation
-	// observer is still blocked: the wire result and Done do not wait.
-	peer.send(t, wireDiagReq(t, id, sip.RequestMethodBye, 43, nil), env.addrB)
-	if res := peer.readRes(t, "call-observe@example.test"); res.Status != sip.ResponseStatusOK {
-		t.Fatalf("BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
-	}
-	testutil.WaitClosed(t, uas.Done(), "uas.Done()")
-
-	// Releasing the observer drains every queued delivery in commit
-	// order, each exactly once.
-	close(gate)
-	waitFor(t, "all lifecycle deliveries", func() bool {
-		evMu.Lock()
-		defer evMu.Unlock()
-		return len(events) == 3
-	})
-	evMu.Lock()
-	gotEvents := slices.Clone(events)
-	gotAcks := slices.Clone(ackEvents)
-	evMu.Unlock()
-	if diff := cmp.Diff([]string{"confirmed", "acknowledged", "terminated"}, gotEvents); diff != "" {
-		t.Fatalf("lifecycle order mismatch (-want +got):\n%s", diff)
-	}
-	if len(gotAcks) != 1 {
-		t.Fatalf("acknowledged deliveries = %d, want 1", len(gotAcks))
-	}
-
-	// The delivered ACK is detached: mutating it does not touch the
-	// recorded envelope, and a ReceivedAck caller gets a fresh clone.
-	gotAcks[0].WithMessage(func(req *sip.Request) { req.Body[0] = 'X' })
-	recv := uas.ReceivedAck()
-	recv.WithMessage(func(req *sip.Request) { req.Body[0] = 'Y' })
-	if got := uas.ReceivedAck().Body(); !slices.Equal(got, []byte("ack-v1")) {
-		t.Fatalf("ReceivedAck() body after mutation = %q, want %q", got, "ack-v1")
-	}
-
-	// Late binds replay the identical committed snapshots once.
-	var (
-		lateMu   sync.Mutex
-		lateTerm []dialog.Termination
-		lateConf []dialog.View
-	)
-	uas.BindTerminatedHandler(func(term dialog.Termination) {
+		// Late binds replay the identical committed snapshots once.
+		var (
+			lateMu   sync.Mutex
+			lateTerm []dialog.Termination
+			lateConf []dialog.View
+		)
+		uas.BindTerminatedHandler(func(term dialog.Termination) {
+			lateMu.Lock()
+			lateTerm = append(lateTerm, term)
+			lateMu.Unlock()
+		})
+		uas.BindConfirmedHandler(func(v dialog.View) {
+			lateMu.Lock()
+			lateConf = append(lateConf, v)
+			lateMu.Unlock()
+		})
+		synctest.Wait()
 		lateMu.Lock()
-		lateTerm = append(lateTerm, term)
+		gotLateTerm := slices.Clone(lateTerm)
+		gotLateConf := slices.Clone(lateConf)
 		lateMu.Unlock()
+		if len(gotLateTerm) != 1 || len(gotLateConf) != 1 {
+			t.Fatalf("late replay deliveries = %d terminations, %d confirmations, want one each",
+				len(gotLateTerm),
+				len(gotLateConf),
+			)
+		}
+		if term := gotLateTerm[0]; term.Reason != dialog.TerminationRemoteBye || term.Err != nil {
+			t.Fatalf("late termination replay = %+v, want remote BYE with nil error", term)
+		}
+		if gotLateConf[0].State != dialog.StateConfirmed {
+			t.Fatalf("late confirmation replay state = %v, want %v", gotLateConf[0].State, dialog.StateConfirmed)
+		}
 	})
-	uas.BindConfirmedHandler(func(v dialog.View) {
-		lateMu.Lock()
-		lateConf = append(lateConf, v)
-		lateMu.Unlock()
-	})
-	waitFor(t, "late termination replay", func() bool {
-		lateMu.Lock()
-		defer lateMu.Unlock()
-		return len(lateTerm) == 1 && len(lateConf) == 1
-	})
-	if term := lateTerm[0]; term.Reason != dialog.TerminationRemoteBye || term.Err != nil {
-		t.Fatalf("late termination replay = %+v, want remote BYE with nil error", term)
-	}
-	if lateConf[0].State != dialog.StateConfirmed {
-		t.Fatalf("late confirmation replay state = %v, want %v", lateConf[0].State, dialog.StateConfirmed)
-	}
 }
 
 func TestDialog_InboundRequestFallbacks(t *testing.T) {

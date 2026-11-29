@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -18,7 +19,6 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/transport"
 )
 
 // wireAttemptTimeout bounds every wire wait so a missing datagram fails the
@@ -77,59 +77,6 @@ func (l *seqLocator) LookupRequestAddrs(_ context.Context, _ *sip.URI, _ ...sip.
 		return func(func(sip.ResolvedAddr) bool) {}
 	}
 	return slices.Values(l.seqs[n])
-}
-
-// newLocatedUDPElem creates an element bound to a loopback UDP socket
-// whose request routing is driven by lctr instead of DNS.
-func newLocatedUDPElem(tb testing.TB, lctr sip.RemoteServerLocator) *sip.Element {
-	tb.Helper()
-
-	elm := &sip.Element{ServerLocator: lctr}
-	tb.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), 10*time.Second)
-		defer cancel()
-		if err := elm.Shutdown(ctx); err != nil {
-			tb.Errorf("elm.Shutdown() error = %v, want nil", err)
-		}
-	})
-
-	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
-		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
-	})
-	if err != nil {
-		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
-	}
-	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
-	}
-	lis, err := elm.Listen(tb.Context(), "UDP", "127.0.0.1:0")
-	if err != nil {
-		tb.Fatalf("elm.Listen() error = %v, want nil", err)
-	}
-
-	srvDone := make(chan error, 1)
-	go func() {
-		srvDone <- lis.Serve(context.WithoutCancel(tb.Context()))
-	}()
-	tb.Cleanup(func() {
-		if err := lis.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("lis.Close() error = %v, want nil", err)
-		}
-		select {
-		case err := <-srvDone:
-			if err != nil &&
-				!errors.Is(err, net.ErrClosed) &&
-				!errors.Is(err, context.Canceled) &&
-				!errors.Is(err, transport.ErrTransportClosed) &&
-				!errors.Is(err, transport.ErrNetworkClosed) {
-				tb.Errorf("lis.Serve() error = %v, want transport closed", err)
-			}
-		case <-time.After(10 * time.Second):
-			tb.Error("lis.Serve() did not stop within the cleanup timeout")
-		}
-	})
-
-	return elm
 }
 
 // wirePeer is a raw loopback UDP socket scripted as the remote peer; its
@@ -820,237 +767,238 @@ func TestInviteAttempts_Failover(t *testing.T) {
 	t.Parallel()
 
 	// Small T1 keeps a dead candidate's INVITE transaction timeout (64*T1)
-	// inside the wire budget, while staying large enough for a loopback
-	// response round trip under the race detector.
+	// at 1.6 virtual seconds inside the budget.
 	timing := sip.TimingConfig{T1: 25 * time.Millisecond}
+
+	// respond waits for the next captured INVITE to addr, checks it is a
+	// fresh first-CSeq leg, and feeds the tagged reply into its
+	// transaction — the memory-transport equivalent of a scripted peer.
+	peerB := netip.AddrPortFrom(memPeerAddr.Addr(), memPeerAddr.Port()+1)
+	respond := func(t *testing.T, fx *inviteMemFixture, addr netip.AddrPort, sts sip.ResponseStatus, tag string) {
+		t.Helper()
+
+		sent := fx.next(t, sip.RequestMethodInvite, "")
+		if got := sent.env.RemoteAddr(); got != addr {
+			t.Fatalf("INVITE remote = %v, want %v", got, addr)
+		}
+		if cs, _ := sent.env.Headers().CSeq(); cs == nil || cs.SeqNum != 1 {
+			t.Fatalf("INVITE CSeq = %v, want 1 INVITE", cs)
+		}
+		res, err := sent.env.NewResponse(sts, sip.ResponseOptions{LocalTag: tag})
+		if err != nil {
+			t.Fatalf("INVITE NewResponse() error = %v, want nil", err)
+		}
+		feed(t, sent, res)
+	}
 
 	t.Run("transport error then success", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
+				// The first candidate selects a transport the element does not
+				// serve — a deterministic transport-class failure.
+				{Transport: sip.TCPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:1")},
+				{Transport: sip.UDPMetadata().Proto, Addr: memPeerAddr},
+			}}}
+			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
+			ua, elm := fx.ua, fx.elm
 
-		ctx := t.Context()
-		ua := newInviteAttemptUA(t, Options{})
-		peer := newWirePeer(t)
-		lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
-			// The first candidate selects a transport the element does not
-			// serve — a deterministic transport-class failure.
-			{Transport: sip.TCPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:1")},
-			{Transport: sip.UDPMetadata().Proto, Addr: peer.addr()},
-		}}}
-		elm := newLocatedUDPElem(t, lctr)
-		t.Cleanup(elm.UseComponent(ua))
+			obs := newInviteAttemptObs(ua, elm)
+			t.Cleanup(obs.close)
+			stop := collectAttemptEvts(t, obs)
 
-		obs := newInviteAttemptObs(ua, elm)
-		t.Cleanup(obs.close)
-		stop := collectAttemptEvts(t, obs)
+			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
+			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
 
-		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			respond(t, fx, memPeerAddr, sip.ResponseStatusOK, "ok")
 
-		wr := peer.nextInvite(t, 1)
-		peer.send(t, wr, wireRes(t, wr.req, sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: "ok"}))
+			out := awaitOutcome(t, outCh)
+			if out.err != nil {
+				t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+			}
+			if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
+			}
 
-		out := awaitOutcome(t, outCh)
-		if out.err != nil {
-			t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
-		}
-		if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
-		}
-
-		// The failed candidate never created a transaction: exactly one
-		// attempt produced events.
-		evts := stop()
-		ress := resEvts(evts)
-		if len(ress) != 1 {
-			t.Fatalf("response events = %d, want 1", len(ress))
-		}
+			// The failed candidate never created a transaction: exactly one
+			// attempt produced events.
+			evts := stop()
+			ress := resEvts(evts)
+			if len(ress) != 1 {
+				t.Fatalf("response events = %d, want 1", len(ress))
+			}
+		})
 	})
 
 	t.Run("503 then success", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
+				{Transport: sip.UDPMetadata().Proto, Addr: memPeerAddr},
+				{Transport: sip.UDPMetadata().Proto, Addr: peerB},
+			}}}
+			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
+			ua, elm := fx.ua, fx.elm
 
-		ctx := t.Context()
-		ua := newInviteAttemptUA(t, Options{})
-		peer503 := newWirePeer(t)
-		peerOK := newWirePeer(t)
-		lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
-			{Transport: sip.UDPMetadata().Proto, Addr: peer503.addr()},
-			{Transport: sip.UDPMetadata().Proto, Addr: peerOK.addr()},
-		}}}
-		elm := newLocatedUDPElem(t, lctr)
-		t.Cleanup(elm.UseComponent(ua))
+			obs := newInviteAttemptObs(ua, elm)
+			t.Cleanup(obs.close)
+			stop := collectAttemptEvts(t, obs)
 
-		obs := newInviteAttemptObs(ua, elm)
-		t.Cleanup(obs.close)
-		stop := collectAttemptEvts(t, obs)
+			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
+			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
 
-		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "downstream")
+			respond(t, fx, peerB, sip.ResponseStatusOK, "ok")
 
-		wr503 := peer503.nextInvite(t, 1)
-		peer503.send(t, wr503, wireRes(t, wr503.req, sip.ResponseStatusServiceUnavailable,
-			sip.ResponseOptions{LocalTag: "downstream"}))
-		wrOK := peerOK.nextInvite(t, 1)
-		peerOK.send(t, wrOK, wireRes(t, wrOK.req, sip.ResponseStatusOK,
-			sip.ResponseOptions{LocalTag: "ok"}))
+			out := awaitOutcome(t, outCh)
+			if out.err != nil {
+				t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+			}
+			if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
+			}
 
-		out := awaitOutcome(t, outCh)
-		if out.err != nil {
-			t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
-		}
-		if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
-		}
-
-		// Candidate failover stayed inside one logical send: both attempts
-		// were observed under a single leg, the transient 503 discarded.
-		evts := stop()
-		ress := resEvts(evts)
-		if len(ress) != 2 {
-			t.Fatalf("response events = %d, want 2 (503 and 200)", len(ress))
-		}
-		if ress[0].att.leg != ress[1].att.leg {
-			t.Error("candidate attempts were observed under different legs, want one logical send")
-		}
-		statuses := make([]sip.ResponseStatus, 0, len(ress))
-		for _, ev := range ress {
-			statuses = append(statuses, ev.res.Status())
-		}
-		if diff := cmp.Diff(
-			[]sip.ResponseStatus{sip.ResponseStatusServiceUnavailable, sip.ResponseStatusOK},
-			statuses,
-		); diff != "" {
-			t.Errorf("response statuses mismatch (-want +got):\n%s", diff)
-		}
+			// Candidate failover stayed inside one logical send: both
+			// attempts were observed under a single leg, the transient 503
+			// discarded.
+			evts := stop()
+			ress := resEvts(evts)
+			if len(ress) != 2 {
+				t.Fatalf("response events = %d, want 2 (503 and 200)", len(ress))
+			}
+			if ress[0].att.leg != ress[1].att.leg {
+				t.Error("candidate attempts were observed under different legs, want one logical send")
+			}
+			statuses := make([]sip.ResponseStatus, 0, len(ress))
+			for _, ev := range ress {
+				statuses = append(statuses, ev.res.Status())
+			}
+			if diff := cmp.Diff(
+				[]sip.ResponseStatus{sip.ResponseStatusServiceUnavailable, sip.ResponseStatusOK},
+				statuses,
+			); diff != "" {
+				t.Errorf("response statuses mismatch (-want +got):\n%s", diff)
+			}
+		})
 	})
 
 	t.Run("exhausted candidates retain last 503", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
+				{Transport: sip.UDPMetadata().Proto, Addr: memPeerAddr},
+				{Transport: sip.UDPMetadata().Proto, Addr: peerB},
+			}}}
+			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
+			ua, elm := fx.ua, fx.elm
 
-		ctx := t.Context()
-		ua := newInviteAttemptUA(t, Options{})
-		peerA := newWirePeer(t)
-		peerB := newWirePeer(t)
-		lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
-			{Transport: sip.UDPMetadata().Proto, Addr: peerA.addr()},
-			{Transport: sip.UDPMetadata().Proto, Addr: peerB.addr()},
-		}}}
-		elm := newLocatedUDPElem(t, lctr)
-		t.Cleanup(elm.UseComponent(ua))
+			obs := newInviteAttemptObs(ua, elm)
+			t.Cleanup(obs.close)
+			stop := collectAttemptEvts(t, obs)
 
-		obs := newInviteAttemptObs(ua, elm)
-		t.Cleanup(obs.close)
-		stop := collectAttemptEvts(t, obs)
+			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
+			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
 
-		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "503-first")
+			respond(t, fx, peerB, sip.ResponseStatusServiceUnavailable, "503-last")
 
-		wrA := peerA.nextInvite(t, 1)
-		peerA.send(t, wrA, wireRes(t, wrA.req, sip.ResponseStatusServiceUnavailable,
-			sip.ResponseOptions{LocalTag: "503-first"}))
-		wrB := peerB.nextInvite(t, 1)
-		peerB.send(t, wrB, wireRes(t, wrB.req, sip.ResponseStatusServiceUnavailable,
-			sip.ResponseOptions{LocalTag: "503-last"}))
-
-		out := awaitOutcome(t, outCh)
-		if out.err == nil {
-			t.Fatal("ua.runInviteAttempts() error = nil, want the element's exhausted-candidates error")
-		}
-		if out.res == nil || out.res.Status() != sip.ResponseStatusServiceUnavailable {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want the last observed 503", out.res)
-		}
-		if to, _ := out.res.Headers().To(); to == nil {
-			t.Fatal("retained 503 has no To header")
-		} else if tag, _ := to.Tag(); tag != "503-last" {
-			t.Errorf("retained 503 To tag = %q, want %q", tag, "503-last")
-		}
-		stop()
+			out := awaitOutcome(t, outCh)
+			if out.err == nil {
+				t.Fatal("ua.runInviteAttempts() error = nil, want the element's exhausted-candidates error")
+			}
+			if out.res == nil || out.res.Status() != sip.ResponseStatusServiceUnavailable {
+				t.Fatalf("ua.runInviteAttempts() response = %v, want the last observed 503", out.res)
+			}
+			if to, _ := out.res.Headers().To(); to == nil {
+				t.Fatal("retained 503 has no To header")
+			} else if tag, _ := to.Tag(); tag != "503-last" {
+				t.Errorf("retained 503 To tag = %q, want %q", tag, "503-last")
+			}
+			stop()
+		})
 	})
 
 	t.Run("transport only failures fabricate no response", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
+				{Transport: sip.TCPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:1")},
+				// A silent UDP candidate: the INVITE transaction times out
+				// after Timer B (64*T1).
+				{Transport: sip.UDPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:9")},
+			}}}
+			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
+			ua, elm := fx.ua, fx.elm
 
-		ctx := t.Context()
-		ua := newInviteAttemptUA(t, Options{})
-		lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{{
-			{Transport: sip.TCPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:1")},
-			// A bound but silent UDP candidate: the INVITE transaction times
-			// out after Timer B (64*T1).
-			{Transport: sip.UDPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:9")},
-		}}}
-		elm := newLocatedUDPElem(t, lctr)
-		t.Cleanup(elm.UseComponent(ua))
+			obs := newInviteAttemptObs(ua, elm)
+			t.Cleanup(obs.close)
+			stop := collectAttemptEvts(t, obs)
 
-		obs := newInviteAttemptObs(ua, elm)
-		t.Cleanup(obs.close)
-		stop := collectAttemptEvts(t, obs)
+			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
+			out := awaitOutcome(t, runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs))
 
-		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-		out := awaitOutcome(t, runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs))
-
-		if out.err == nil {
-			t.Fatal("ua.runInviteAttempts() error = nil, want a transport/timeout error")
-		}
-		if out.res != nil {
-			t.Errorf("ua.runInviteAttempts() response = %v, want nil (no fabricated response)", out.res)
-		}
-		if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
-			t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
-		}
-		stop()
+			if out.err == nil {
+				t.Fatal("ua.runInviteAttempts() error = nil, want a transport/timeout error")
+			}
+			if out.res != nil {
+				t.Errorf("ua.runInviteAttempts() response = %v, want nil (no fabricated response)", out.res)
+			}
+			if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
+				t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
+			}
+			stop()
+		})
 	})
 
 	t.Run("stale 503 never leaks into the next leg", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			auth := &countingAuthenticator{}
+			lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{
+				{
+					// Leg 1 captures a 503, then succeeds on the next
+					// candidate — the snapshot must be discarded with the leg.
+					{Transport: sip.UDPMetadata().Proto, Addr: memPeerAddr},
+					{Transport: sip.UDPMetadata().Proto, Addr: peerB},
+				},
+				{
+					// Leg 2 sees only a dead candidate: a pure timeout with
+					// no 503 at all.
+					{Transport: sip.UDPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:9")},
+				},
+			}}
+			fx := newLocatedInviteMemFixture(t, Options{Authenticator: auth, MaxAuthAttempts: 1}, lctr)
+			ua, elm := fx.ua, fx.elm
 
-		ctx := t.Context()
-		auth := &countingAuthenticator{}
-		ua := newInviteAttemptUA(t, Options{Authenticator: auth, MaxAuthAttempts: 1})
-		peer503 := newWirePeer(t)
-		peer401 := newWirePeer(t)
-		lctr := &seqLocator{seqs: [][]sip.ResolvedAddr{
-			{
-				// Leg 1 captures a 503, then succeeds on the next
-				// candidate — the snapshot must be discarded with the leg.
-				{Transport: sip.UDPMetadata().Proto, Addr: peer503.addr()},
-				{Transport: sip.UDPMetadata().Proto, Addr: peer401.addr()},
-			},
-			{
-				// Leg 2 sees only a dead candidate: a pure timeout with no
-				// 503 at all.
-				{Transport: sip.UDPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:9")},
-			},
-		}}
-		elm := newLocatedUDPElem(t, lctr)
-		t.Cleanup(elm.UseComponent(ua))
+			obs := newInviteAttemptObs(ua, elm)
+			t.Cleanup(obs.close)
+			stop := collectAttemptEvts(t, obs)
 
-		obs := newInviteAttemptObs(ua, elm)
-		t.Cleanup(obs.close)
-		stop := collectAttemptEvts(t, obs)
+			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
+			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
 
-		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "downstream")
+			respond(t, fx, peerB, sip.ResponseStatusUnauthorized, "challenged")
 
-		wr503 := peer503.nextInvite(t, 1)
-		peer503.send(t, wr503, wireRes(t, wr503.req, sip.ResponseStatusServiceUnavailable,
-			sip.ResponseOptions{LocalTag: "downstream"}))
-		wr401 := peer401.nextInvite(t, 1)
-		peer401.send(t, wr401, wireRes(t, wr401.req, sip.ResponseStatusUnauthorized,
-			sip.ResponseOptions{LocalTag: "challenged"}))
-
-		out := awaitOutcome(t, outCh)
-		if out.err == nil {
-			t.Fatal("ua.runInviteAttempts() error = nil, want the retry leg's timeout error")
-		}
-		if out.res != nil {
-			t.Errorf("ua.runInviteAttempts() response = %v, want nil (the previous leg's 503 must not be reused)", out.res)
-		}
-		if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
-			t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
-		}
-		if got := auth.calls.Load(); got != 1 {
-			t.Errorf("authenticator calls = %d, want 1", got)
-		}
-		stop()
+			out := awaitOutcome(t, outCh)
+			if out.err == nil {
+				t.Fatal("ua.runInviteAttempts() error = nil, want the retry leg's timeout error")
+			}
+			if out.res != nil {
+				t.Errorf("ua.runInviteAttempts() response = %v, want nil (the previous leg's 503 must not be reused)", out.res)
+			}
+			if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
+				t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
+			}
+			if got := auth.calls.Load(); got != 1 {
+				t.Errorf("authenticator calls = %d, want 1", got)
+			}
+			stop()
+		})
 	})
 }

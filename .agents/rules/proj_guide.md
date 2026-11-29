@@ -52,6 +52,10 @@ including the standard-library examples in [go_error_guide.md](go_error_guide.md
 - Use `<source>_internal_test.go` for white box tests in the package under test
 - These filename conventions do not change Go visibility rules; the package declaration controls access
 - Maintain reusable test utilities in separate packages under `internal/testutil`, including `dnstest` and `siptest`
+- Use `testing/synctest` and an in-memory transport when a test asserts a timeout, retry schedule, or other
+  elapsed-time behavior
+- In real-socket tests, synchronize on protocol events; use real deadlines only to bound expected I/O, not to
+  establish ordering
 - Keep tests fast and reliable
 - Use table-driven tests for multiple scenarios
 

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -145,52 +145,41 @@ func TestDialog_Terminate(t *testing.T) {
 
 	t.Run("waiter timeout", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const waiterTimeout = 300 * time.Millisecond
 
-		env := managedPair(t)
-		peer := newWirePeer(t)
-
-		uac := managedUAC(t, env.elmA, peer, "call-waiter@example.test")
-		if err := env.mng.RegisterDialog(uac); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
-		}
-
-		// The peer reads the BYE but holds its 200 until released, so
-		// the admitted exchange stays in flight past the caller's wait.
-		release := make(chan struct{})
-		byeCh := make(chan peerMsg, 1)
-		go func() {
-			got := peer.recvReq(5 * time.Second)
-			byeCh <- got
-			if got.err == nil {
-				<-release
-				_ = peer.reply(got.msg.(*sip.Request), got.src)
+			fx := newCloseMemPair(t)
+			uac := managedUAC(t, fx.elmA, fx.peer, "call-waiter@example.test")
+			if err := fx.mng.RegisterDialog(uac); err != nil {
+				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 			}
-		}()
 
-		ctxT, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-		defer cancel()
+			// The BYE goes out while its 200 stays unsent, so the
+			// admitted exchange stays in flight past the caller's wait.
+			ctxT, cancel := context.WithTimeout(t.Context(), waiterTimeout)
+			defer cancel()
 
-		termErr := make(chan error, 1)
-		go func() { termErr <- uac.Terminate(ctxT, nil) }()
+			termErr := make(chan error, 1)
+			go func() { termErr <- uac.Terminate(ctxT, nil) }()
 
-		got := testutil.WaitResult(t, byeCh, "dialog BYE on the wire")
-		if got.err != nil {
-			t.Fatalf("peer BYE read error = %v, want nil", got.err)
-		}
-		if req := got.msg.(*sip.Request); req.Method != sip.RequestMethodBye {
-			t.Fatalf("peer request method = %v, want BYE", req.Method)
-		}
-		if err := <-termErr; !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("timed out Terminate() error = %v, want %v", err, context.DeadlineExceeded)
-		}
+			sent := testutil.WaitResult(t, fx.tpA.requests, "dialog BYE")
+			if req := sent.req.Message(); req.Method != sip.RequestMethodBye {
+				t.Fatalf("outbound method = %v, want BYE", req.Method)
+			}
+			synctest.Wait()
+			time.Sleep(waiterTimeout)
+			if err := testutil.WaitResult(t, termErr, "timed out Terminate"); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("timed out Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+			}
 
-		// The exchange survived the timed-out waiter: the committed
-		// result is delivered to the next caller.
-		close(release)
-		if err := uac.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("Terminate() after timeout error = %v, want nil", err)
-		}
-		peer.expectOnlyRetransmits(t, got.msg.(*sip.Request), 200*time.Millisecond)
+			// The exchange survived the timed-out waiter: the committed
+			// result is delivered to the next caller.
+			fx.reply(t, sent)
+			if err := uac.Terminate(t.Context(), nil); err != nil {
+				t.Fatalf("Terminate() after timeout error = %v, want nil", err)
+			}
+			fx.quiet(t, "after settled waiter", sent.req.Message())
+		})
 	})
 
 	t.Run("canceled caller", func(t *testing.T) {
@@ -334,49 +323,53 @@ func TestDialog_Terminate(t *testing.T) {
 
 		t.Run("Timer L evidence", func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				fx := newCloseMemPair(t)
+				timing := sip.TimingConfig{T1: 30 * time.Millisecond}
 
-			env := managedPair(t)
-			peer := newWirePeer(t)
-
-			// The bound INVITE transaction expires by normal Timer L
-			// (~1.9s at T1=30ms) without an ACK; its drop from the
-			// registry marks the expiry evidence, which pre-binds the
-			// timeout outcome but still releases the close's BYE.
-			uas := managedUAS(t,
-				env.elmA, env.addrA, peer,
-				"call-gate-timerl@example.test",
-				sip.TimingConfig{T1: 30 * time.Millisecond},
-				true,
-			)
-			if err := env.mng.RegisterDialog(uas); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
-			}
-
-			rec := newTermRec(uas)
-			waitFor(t, "INVITE transaction Timer L expiry", func() bool {
-				return srvTxFor(env.elmA, sip.RequestMethodInvite) == nil
-			})
-
-			byeCh := make(chan peerMsg, 1)
-			go func() {
-				got := peer.recvReq(5 * time.Second)
-				if got.err == nil {
-					got.err = peer.reply(got.msg.(*sip.Request), got.src)
+				// The bound INVITE transaction expires by normal Timer L
+				// (~1.9s at T1=30ms) without an ACK; its drop from the
+				// registry marks the expiry evidence, which pre-binds
+				// the timeout outcome but still releases the close's
+				// BYE.
+				uas := managedUAS(t,
+					fx.elmA, fx.addrA, fx.peer,
+					"call-gate-timerl@example.test",
+					timing,
+					true,
+				)
+				if err := fx.mng.RegisterDialog(uas); err != nil {
+					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 				}
-				byeCh <- got
-			}()
+				rec := newTermRec(uas)
 
-			err := uas.Terminate(t.Context(), nil)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
-			}
-			if got := <-byeCh; got.err != nil {
-				t.Fatalf("peer BYE handling error = %v, want nil", got.err)
-			}
-			term := rec.term(t)
-			if term.Reason != dialog.TerminationTimeout {
-				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
-			}
+				synctest.Wait()
+				time.Sleep(timing.TimeL() - time.Nanosecond)
+				synctest.Wait()
+				if srvTxFor(fx.elmA, sip.RequestMethodInvite) == nil {
+					t.Fatal("bound INVITE transaction dropped before Timer L expiry")
+				}
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				if srvTxFor(fx.elmA, sip.RequestMethodInvite) != nil {
+					t.Fatal("bound INVITE transaction survived Timer L expiry")
+				}
+
+				termErr := make(chan error, 1)
+				go func() { termErr <- uas.Terminate(t.Context(), nil) }()
+				sent := testutil.WaitResult(t, fx.tpA.requests, "dialog BYE")
+				if req := sent.req.Message(); req.Method != sip.RequestMethodBye {
+					t.Fatalf("outbound method = %v, want BYE", req.Method)
+				}
+				fx.reply(t, sent)
+				if err := testutil.WaitResult(t, termErr, "uas.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+				}
+				if term := rec.term(t); term.Reason != dialog.TerminationTimeout {
+					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
+				}
+				fx.quiet(t, "after timed-out close", sent.req.Message())
+			})
 		})
 	})
 }
@@ -407,7 +400,7 @@ func TestManager_AutoRetire(t *testing.T) {
 	// Racing detach and terminate calls each settle with one consistent
 	// end: the dialog commits exactly once and its entry is gone either
 	// way. The peer answers every outbound BYE.
-	go peer.serve(3 * time.Second)
+	go peer.serve(t.Context())
 	var wg sync.WaitGroup
 	races := make([]*dialog.Dialog, 0, 4)
 	for i := range 4 {
@@ -576,25 +569,6 @@ func TestManager_CloseBarrier(t *testing.T) {
 	}
 }
 
-// recvCallReq returns the first inbound peer request carrying callID,
-// skipping requests for other calls — the drain may interleave several
-// dialogs' BYE retransmissions with the awaited first send.
-func recvCallReq(tb testing.TB, peer *wirePeer, callID string) peerMsg {
-	tb.Helper()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		got := peer.recvReq(time.Until(deadline))
-		if got.err != nil {
-			tb.Fatalf("peer request read error = %v, want a %s request", got.err, callID)
-		}
-		req := got.msg.(*sip.Request)
-		if cid, ok := req.Headers.CallID(); ok && string(cid) == callID {
-			return got
-		}
-	}
-}
-
 // collectCallReqs drains the peer's request queue for dur and returns the
 // first request seen per Call-ID; later arrivals of the same exchange
 // are lawful same-transaction retransmissions and are folded away.
@@ -616,300 +590,282 @@ func collectCallReqs(tb testing.TB, peer *wirePeer, dur time.Duration) map[strin
 	}
 }
 
-// expectDrainQuiet drains the peer's queues for dur: the only lawful
-// inbound requests are retransmissions of the first sends listed —
-// anything else fails the test.
-func expectDrainQuiet(tb testing.TB, peer *wirePeer, firsts []*sip.Request, dur time.Duration) {
-	tb.Helper()
-
-	tmr := time.NewTimer(dur)
-	defer tmr.Stop()
-
-	for {
-		select {
-		case got := <-peer.reqCh:
-			req := got.msg.(*sip.Request)
-			if !slices.ContainsFunc(firsts, func(first *sip.Request) bool {
-				return sameReq(req, first)
-			}) {
-				tb.Fatalf("peer received %v after shutdown, want only known BYE retransmissions", req.Method)
-			}
-		case got := <-peer.resCh:
-			tb.Fatalf("peer received response %v after shutdown, want silence", got.msg.(*sip.Response).Status)
-		case <-tmr.C:
-			return
-		}
-	}
-}
-
 func TestManager_Shutdown(t *testing.T) {
 	t.Parallel()
 
 	t.Run("graceful drain", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fx := newCloseMemPair(t)
+			tmrTiming := sip.TimingConfig{T1: 30 * time.Millisecond}
 
-		env := managedPair(t)
-		peer := newWirePeer(t)
+			// Five registered routes cover every drain path: two
+			// confirmed UAC dialogs whose shared BYEs go out at once
+			// (one crossed by a remote BYE mid-drain), two confirmed UAS
+			// dialogs gated on the initial-ACK evidence (one released by
+			// a matching ACK, one by normal Timer L expiry of its bound
+			// INVITE transaction), and an early branch that must end
+			// locally with no wire traffic.
+			uac := managedUAC(t, fx.elmA, fx.peer, "call-drain-uac@example.test")
+			uasAck := managedUAS(t,
+				fx.elmA, fx.addrA, fx.peer,
+				"call-drain-uas@example.test",
+				sip.TimingConfig{},
+				false,
+			)
+			uasTmr := managedUAS(t,
+				fx.elmA, fx.addrA, fx.peer,
+				"call-drain-timerl@example.test",
+				tmrTiming,
+				true,
+			)
+			crossed := managedUAC(t, fx.elmA, fx.peer, "call-drain-cross@example.test")
+			invite, _ := newInvite(t)
 
-		// Five registered routes cover every drain path: two confirmed
-		// UAC dialogs whose shared BYEs go out at once (one crossed by a
-		// remote BYE mid-drain), two confirmed UAS dialogs gated on the
-		// initial-ACK evidence (one released by a matching ACK, one by
-		// normal Timer L expiry of its bound INVITE transaction), and an
-		// early branch that must end locally with no wire traffic.
-		uac := managedUAC(t, env.elmA, peer, "call-drain-uac@example.test")
-		uasAck := managedUAS(t,
-			env.elmA, env.addrA, peer,
-			"call-drain-uas@example.test",
-			sip.TimingConfig{},
-			false,
-		)
-		uasTmr := managedUAS(t,
-			env.elmA, env.addrA, peer,
-			"call-drain-timerl@example.test",
-			sip.TimingConfig{T1: 30 * time.Millisecond},
-			true,
-		)
-		crossed := managedUAC(t, env.elmA, peer, "call-drain-cross@example.test")
-		invite, _ := newInvite(t)
-
-		early, err := dialog.NewUAC(env.elmA, invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "early-tag"))
-		if err != nil {
-			t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
-		}
-
-		for i, d := range []*dialog.Dialog{uac, uasAck, uasTmr, crossed, early} {
-			if err := env.mng.RegisterDialog(d); err != nil {
-				t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+			early, err := dialog.NewUAC(fx.elmA, invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "early-tag"))
+			if err != nil {
+				t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
 			}
-		}
 
-		recUAC := newTermRec(uac)
-		recUASAck := newTermRec(uasAck)
-		recUASTmr := newTermRec(uasTmr)
-		recCross := newTermRec(crossed)
-		recEarly := newTermRec(early)
+			for i, d := range []*dialog.Dialog{uac, uasAck, uasTmr, crossed, early} {
+				if err := fx.mng.RegisterDialog(d); err != nil {
+					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+				}
+			}
 
-		shutErr := make(chan error, 1)
-		go func() { shutErr <- env.mng.Shutdown(t.Context()) }()
+			recUAC := newTermRec(uac)
+			recUASAck := newTermRec(uasAck)
+			recUASTmr := newTermRec(uasTmr)
+			recCross := newTermRec(crossed)
+			recEarly := newTermRec(early)
 
-		// The early branch ends locally: its route retires with the
-		// commit and no BYE, CANCEL, or INVITE response reaches the peer.
-		testutil.WaitClosed(t, early.Done(), "early.Done()")
-		if term := recEarly.term(t); term.Reason != dialog.TerminationManagerClosed {
-			t.Fatalf("early termination reason = %v, want %v", term.Reason, dialog.TerminationManagerClosed)
-		}
+			shutErr := make(chan error, 1)
+			go func() { shutErr <- fx.mng.Shutdown(t.Context()) }()
 
-		// The two confirmed UAC routes send their shared BYEs at once;
-		// the peer holds both final responses until told.
-		byes := make(map[string]peerMsg)
-		waitFor(t, "two outbound BYEs", func() bool {
+			// The early branch ends locally: its route retires with the
+			// commit and no BYE, CANCEL, or INVITE response leaves.
+			testutil.WaitClosed(t, early.Done(), "early.Done()")
+			if term := recEarly.term(t); term.Reason != dialog.TerminationManagerClosed {
+				t.Fatalf("early termination reason = %v, want %v", term.Reason, dialog.TerminationManagerClosed)
+			}
+
+			// The two confirmed UAC routes send their shared BYEs at
+			// once; their final responses stay unsent until told.
+			byes := make(map[string]closeMemSend)
+			for len(byes) < 2 {
+				sent := testutil.WaitResult(t, fx.tpA.requests, "shutdown BYE")
+				cid, _ := sent.req.Headers().CallID()
+				if _, seen := byes[string(cid)]; !seen {
+					byes[string(cid)] = sent
+				}
+			}
+			byeUAC, okUAC := byes["call-drain-uac@example.test"]
+			byeCross, okCross := byes["call-drain-cross@example.test"]
+			if !okUAC {
+				t.Fatal("no BYE for call-drain-uac@example.test among the first sends")
+			}
+			if !okCross {
+				t.Fatal("no BYE for call-drain-cross@example.test among the first sends")
+			}
+
+			// No virtual time has advanced, so not even the held BYEs
+			// retransmitted: the gated UAS gate and the retired early
+			// route must have sent nothing at all.
+			synctest.Wait()
+			for _, sent := range fx.drainRequests() {
+				cid, _ := sent.req.Headers().CallID()
+				switch string(cid) {
+				case "call-drain-uas@example.test":
+					t.Fatal("unacknowledged UAS route sent BYE before its gate opened")
+				case testCallID:
+					t.Fatal("early route sent a request during shutdown, want a local finish")
+				}
+			}
+
+			// Registration admission is sealed while the drain runs; the
+			// rejected dialog is still usable on its own.
+			fresh := managedUAC(t, fx.elmA, fx.peer, "call-drain-late@example.test")
+			if err := fx.mng.RegisterDialog(fresh); !errors.Is(err, dialog.ErrManagerClosed) {
+				t.Fatalf("mng.RegisterDialog() during drain error = %v, want %v", err, dialog.ErrManagerClosed)
+			}
+			// The rejected dialog was never registered, so its close
+			// finishes locally with no BYE exchange.
+			if err := fresh.Terminate(t.Context(), nil); err != nil {
+				t.Fatalf("fresh.Terminate() error = %v, want nil", err)
+			}
+
+			// Confirmed routes keep serving inbound requests during the
+			// drain: a crossed remote BYE is answered statefully and
+			// wins the terminal commit over the in-flight local
+			// exchange.
+			fx.accept(t, wireDiagReq(t, crossed.ID(), sip.RequestMethodBye, testInviteSeq+1, nil))
+			if res := testutil.WaitResult(t, fx.tpB.responses, "crossed BYE answer"); res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("crossed BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
+			}
+			testutil.WaitClosed(t, crossed.Done(), "crossed.Done()")
+			if term := recCross.term(t); term.Reason != dialog.TerminationRemoteBye {
+				t.Fatalf("crossed termination reason = %v, want %v", term.Reason, dialog.TerminationRemoteBye)
+			}
+			// Answer the stranded local BYE so its client transaction
+			// settles instead of timing out.
+			fx.reply(t, byeCross)
+
+			// Normal Timer L expiry of the bound INVITE transaction
+			// opens the second UAS gate; its deferred BYE goes out and
+			// is answered.
+			synctest.Wait()
+			time.Sleep(tmrTiming.TimeL())
+			synctest.Wait()
+			var byeTmr closeMemSend
 			for {
-				got := peer.next(peer.reqCh, 10*time.Millisecond)
-				if got.err != nil {
+				sent := testutil.WaitResult(t, fx.tpA.requests, "Timer L BYE")
+				cid, _ := sent.req.Headers().CallID()
+				if string(cid) == "call-drain-timerl@example.test" {
+					byeTmr = sent
 					break
 				}
+			}
+			fx.reply(t, byeTmr)
+			testutil.WaitClosed(t, uasTmr.Done(), "uasTmr.Done()")
+			if term := recUASTmr.term(t); term.Reason != dialog.TerminationTimeout {
+				t.Fatalf("Timer L UAS termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
+			}
 
-				req := got.msg.(*sip.Request)
-				cid, _ := req.Headers.CallID()
-				if _, seen := byes[string(cid)]; !seen {
-					byes[string(cid)] = got
+			// A matching initial ACK opens the first UAS gate the same
+			// way.
+			fx.accept(t, wireDiagReq(t, uasAck.ID(), sip.RequestMethodAck, testInviteSeq, nil))
+			testutil.WaitClosed(t, uasAck.Acknowledged(), "uasAck.Acknowledged()")
+			var byeAck closeMemSend
+			for {
+				sent := testutil.WaitResult(t, fx.tpA.requests, "gated UAS BYE")
+				cid, _ := sent.req.Headers().CallID()
+				if string(cid) == "call-drain-uas@example.test" {
+					byeAck = sent
+					break
+				}
+			}
+			fx.reply(t, byeAck)
+
+			// Releasing the last held answer lets the drain settle.
+			fx.reply(t, byeUAC)
+			if err := testutil.WaitResult(t, shutErr, "mng.Shutdown"); err != nil {
+				t.Fatalf("mng.Shutdown() error = %v, want nil", err)
+			}
+
+			for name, dlg := range map[string]*dialog.Dialog{
+				"uac":     uac,
+				"uasAck":  uasAck,
+				"uasTmr":  uasTmr,
+				"crossed": crossed,
+				"early":   early,
+			} {
+				testutil.WaitClosed(t, dlg.Done(), name+".Done()")
+				if _, ok := fx.mng.LookupDialog(dlg.ID()); ok {
+					t.Errorf("mng.LookupDialog(%s) after drain = (_, true), want (_, false)", name)
+				}
+			}
+			for name, term := range map[string]dialog.Termination{
+				"uac":    recUAC.term(t),
+				"uasAck": recUASAck.term(t),
+			} {
+				if term.Reason != dialog.TerminationLocalBye {
+					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationLocalBye)
 				}
 			}
 
-			_, ok1 := byes["call-drain-uac@example.test"]
-			_, ok2 := byes["call-drain-cross@example.test"]
-			return ok1 && ok2
+			// Repeated Shutdown and a following forced Close are no-ops
+			// that send nothing: every BYE exchange already absorbed
+			// its 200.
+			if err := fx.mng.Shutdown(t.Context()); err != nil {
+				t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
+			}
+			if err := fx.mng.Close(); err != nil {
+				t.Fatalf("mng.Close() after drain error = %v, want nil", err)
+			}
+			fx.quiet(t, "after drain",
+				byeUAC.req.Message(),
+				byeCross.req.Message(),
+				byeTmr.req.Message(),
+				byeAck.req.Message(),
+			)
 		})
-
-		byeUAC := byes["call-drain-uac@example.test"]
-		byeCross := byes["call-drain-cross@example.test"]
-
-		// A window of silence for the gated UAS gate and the retired
-		// early route: the held UAC exchanges may retransmit, but the
-		// unacknowledged UAS dialog must not BYE before its ACK, and the
-		// early branch sends nothing at all.
-		for callID := range collectCallReqs(t, peer, 250*time.Millisecond) {
-			switch callID {
-			case "call-drain-uas@example.test":
-				t.Fatal("unacknowledged UAS route sent BYE before its gate opened")
-			case testCallID:
-				t.Fatal("early route sent a request during shutdown, want a local finish")
-			}
-		}
-
-		// Registration admission is sealed while the drain runs; the
-		// rejected dialog is still usable on its own.
-		fresh := managedUAC(t, env.elmA, peer, "call-drain-late@example.test")
-		if err := env.mng.RegisterDialog(fresh); !errors.Is(err, dialog.ErrManagerClosed) {
-			t.Fatalf("mng.RegisterDialog() during drain error = %v, want %v", err, dialog.ErrManagerClosed)
-		}
-		if err := fresh.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("fresh.Terminate() error = %v, want nil", err)
-		}
-
-		// Confirmed routes keep serving inbound requests during the
-		// drain: a crossed remote BYE is answered statefully and wins the
-		// terminal commit over the in-flight local exchange.
-		peer.send(t, wireDiagReq(t, crossed.ID(), sip.RequestMethodBye, testInviteSeq+1, nil), env.addrB)
-		if res := peer.readRes(t, "call-drain-cross@example.test"); res.Status != sip.ResponseStatusOK {
-			t.Fatalf("crossed BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
-		}
-		testutil.WaitClosed(t, crossed.Done(), "crossed.Done()")
-		if term := recCross.term(t); term.Reason != dialog.TerminationRemoteBye {
-			t.Fatalf("crossed termination reason = %v, want %v", term.Reason, dialog.TerminationRemoteBye)
-		}
-		// Release the stranded BYE answer so its client transaction
-		// settles instead of timing out.
-		if err := peer.reply(byeCross.msg.(*sip.Request), byeCross.src); err != nil {
-			t.Fatalf("peer reply error = %v, want nil", err)
-		}
-
-		// Normal Timer L expiry of the bound INVITE transaction opens the
-		// second UAS gate; its deferred BYE goes out and is answered.
-		waitFor(t, "INVITE transaction Timer L expiry", func() bool {
-			return srvTxFor(env.elmA, sip.RequestMethodInvite) == nil
-		})
-		got := recvCallReq(t, peer, "call-drain-timerl@example.test")
-		byeTmr := got.msg.(*sip.Request)
-		if err := peer.reply(byeTmr, got.src); err != nil {
-			t.Fatalf("peer reply error = %v, want nil", err)
-		}
-		testutil.WaitClosed(t, uasTmr.Done(), "uasTmr.Done()")
-		if term := recUASTmr.term(t); term.Reason != dialog.TerminationTimeout {
-			t.Fatalf("Timer L UAS termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
-		}
-
-		// A matching initial ACK opens the first UAS gate the same way.
-		peer.send(t, wireDiagReq(t, uasAck.ID(), sip.RequestMethodAck, testInviteSeq, nil), env.addrB)
-		testutil.WaitClosed(t, uasAck.Acknowledged(), "uasAck.Acknowledged()")
-		got = recvCallReq(t, peer, "call-drain-uas@example.test")
-		if err := peer.reply(got.msg.(*sip.Request), got.src); err != nil {
-			t.Fatalf("peer reply error = %v, want nil", err)
-		}
-
-		// Releasing the last held answer lets the drain settle.
-		if err := peer.reply(byeUAC.msg.(*sip.Request), byeUAC.src); err != nil {
-			t.Fatalf("peer reply error = %v, want nil", err)
-		}
-		if err := <-shutErr; err != nil {
-			t.Fatalf("mng.Shutdown() error = %v, want nil", err)
-		}
-
-		for name, dlg := range map[string]*dialog.Dialog{
-			"uac":     uac,
-			"uasAck":  uasAck,
-			"uasTmr":  uasTmr,
-			"crossed": crossed,
-			"early":   early,
-		} {
-			testutil.WaitClosed(t, dlg.Done(), name+".Done()")
-			if _, ok := env.mng.LookupDialog(dlg.ID()); ok {
-				t.Errorf("mng.LookupDialog(%s) after drain = (_, true), want (_, false)", name)
-			}
-		}
-		for name, term := range map[string]dialog.Termination{
-			"uac":    recUAC.term(t),
-			"uasAck": recUASAck.term(t),
-		} {
-			if term.Reason != dialog.TerminationLocalBye {
-				t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationLocalBye)
-			}
-		}
-
-		// Repeated Shutdown and a following forced Close are no-ops that
-		// send nothing: every BYE exchange already absorbed its 200.
-		if err := env.mng.Shutdown(t.Context()); err != nil {
-			t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
-		}
-		if err := env.mng.Close(); err != nil {
-			t.Fatalf("mng.Close() after drain error = %v, want nil", err)
-		}
-		expectDrainQuiet(t, peer, []*sip.Request{
-			byeUAC.msg.(*sip.Request),
-			byeCross.msg.(*sip.Request),
-			byeTmr,
-			got.msg.(*sip.Request),
-		}, 300*time.Millisecond)
 	})
 
 	t.Run("deadline forces finish", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fx := newCloseMemPair(t)
 
-		env := managedPair(t)
-		peer := newWirePeer(t)
-
-		// A confirmed UAC whose BYE answer the peer holds past the
-		// deadline, and a confirmed UAS whose gate never opens.
-		uac := managedUAC(t, env.elmA, peer, "call-hold-uac@example.test")
-		uasHeld := managedUAS(t, env.elmA, env.addrA, peer, "call-hold-uas@example.test", sip.TimingConfig{}, false)
-		for i, d := range []*dialog.Dialog{uac, uasHeld} {
-			if err := env.mng.RegisterDialog(d); err != nil {
-				t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+			// A confirmed UAC whose BYE answer stays unsent past the
+			// deadline, and a confirmed UAS whose gate never opens.
+			uac := managedUAC(t, fx.elmA, fx.peer, "call-hold-uac@example.test")
+			uasHeld := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-hold-uas@example.test", sip.TimingConfig{}, false)
+			for i, d := range []*dialog.Dialog{uac, uasHeld} {
+				if err := fx.mng.RegisterDialog(d); err != nil {
+					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+				}
 			}
-		}
-		recUAC := newTermRec(uac)
-		recHeld := newTermRec(uasHeld)
+			recUAC := newTermRec(uac)
+			recHeld := newTermRec(uasHeld)
 
-		release := make(chan struct{})
-		byeCh := make(chan peerMsg, 1)
-		go func() {
-			got := peer.recvReq(5 * time.Second)
-			byeCh <- got
-			if got.err == nil {
-				<-release
-				_ = peer.reply(got.msg.(*sip.Request), got.src)
+			ctxD, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+			defer cancel()
+			shutErr := make(chan error, 1)
+			go func() { shutErr <- fx.mng.Shutdown(ctxD) }()
+
+			// The UAC BYE went out; the unsent answer and the
+			// never-open UAS gate outlast the caller budget, so the
+			// drain finishes both routes locally and cancels the
+			// pending wire work.
+			sent := testutil.WaitResult(t, fx.tpA.requests, "dialog BYE")
+			if req := sent.req.Message(); req.Method != sip.RequestMethodBye {
+				t.Fatalf("outbound method = %v, want BYE", req.Method)
 			}
-		}()
-
-		ctxD, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
-		defer cancel()
-		shutErr := make(chan error, 1)
-		go func() { shutErr <- env.mng.Shutdown(ctxD) }()
-
-		// The UAC BYE went out; the held answer and the never-open UAS
-		// gate outlast the caller budget, so the drain finishes both
-		// routes locally and cancels the pending wire work.
-		got := testutil.WaitResult(t, byeCh, "dialog BYE on the wire")
-		if got.err != nil {
-			t.Fatalf("peer BYE read error = %v, want nil", got.err)
-		}
-		if err := <-shutErr; !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("mng.Shutdown() error = %v, want %v", err, context.DeadlineExceeded)
-		}
-
-		for name, dlg := range map[string]*dialog.Dialog{"uac": uac, "uasHeld": uasHeld} {
-			testutil.WaitClosed(t, dlg.Done(), name+".Done()")
-			if _, ok := env.mng.LookupDialog(dlg.ID()); ok {
-				t.Errorf("mng.LookupDialog(%s) after forced drain = (_, true), want (_, false)", name)
+			synctest.Wait()
+			time.Sleep(600 * time.Millisecond)
+			if err := testutil.WaitResult(t, shutErr, "mng.Shutdown"); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("mng.Shutdown() error = %v, want %v", err, context.DeadlineExceeded)
 			}
-		}
-		for name, term := range map[string]dialog.Termination{
-			"uac":     recUAC.term(t),
-			"uasHeld": recHeld.term(t),
-		} {
-			if term.Reason != dialog.TerminationManagerClosed {
-				t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationManagerClosed)
+
+			for name, dlg := range map[string]*dialog.Dialog{"uac": uac, "uasHeld": uasHeld} {
+				testutil.WaitClosed(t, dlg.Done(), name+".Done()")
+				if _, ok := fx.mng.LookupDialog(dlg.ID()); ok {
+					t.Errorf("mng.LookupDialog(%s) after forced drain = (_, true), want (_, false)", name)
+				}
 			}
-		}
+			for name, term := range map[string]dialog.Termination{
+				"uac":     recUAC.term(t),
+				"uasHeld": recHeld.term(t),
+			} {
+				if term.Reason != dialog.TerminationManagerClosed {
+					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationManagerClosed)
+				}
+			}
 
-		// The gated UAS never sent a premature BYE; only the stranded
-		// UAC exchange's own retransmissions remain lawful until the
-		// held answer frees it.
-		close(release)
-		if _, ok := collectCallReqs(t, peer, 300*time.Millisecond)["call-hold-uas@example.test"]; ok {
-			t.Fatal("unacknowledged UAS route sent a BYE during the forced drain")
-		}
+			// The gated UAS never sent a premature BYE; only the
+			// stranded UAC exchange's own retransmissions remain
+			// lawful.
+			synctest.Wait()
+			for _, s := range fx.drainRequests() {
+				req := s.req.Message()
+				if cid, _ := req.Headers.CallID(); string(cid) == "call-hold-uas@example.test" {
+					t.Fatal("unacknowledged UAS route sent a BYE during the forced drain")
+				}
+				if !sameReq(req, sent.req.Message()) {
+					t.Fatalf("outbound %v after forced drain, want only the stranded BYE's retransmissions", req.Method)
+				}
+			}
 
-		// Repeated Shutdown reports the settled drain; Close sends
-		// nothing either way.
-		if err := env.mng.Shutdown(t.Context()); err != nil {
-			t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
-		}
-		if err := env.mng.Close(); err != nil {
-			t.Fatalf("mng.Close() after forced drain error = %v, want nil", err)
-		}
-		expectDrainQuiet(t, peer, []*sip.Request{got.msg.(*sip.Request)}, 200*time.Millisecond)
+			// Repeated Shutdown reports the settled drain; Close sends
+			// nothing either way.
+			if err := fx.mng.Shutdown(t.Context()); err != nil {
+				t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
+			}
+			if err := fx.mng.Close(); err != nil {
+				t.Fatalf("mng.Close() after forced drain error = %v, want nil", err)
+			}
+			fx.quiet(t, "after forced drain", sent.req.Message())
+		})
 	})
 
 	t.Run("racing close", func(t *testing.T) {

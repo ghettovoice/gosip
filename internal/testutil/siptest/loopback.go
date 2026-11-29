@@ -18,8 +18,9 @@ import (
 // selects the transport metadata (for example sip.UDPMetadata(), or a
 // secured-marked variant for sips-target tests without a real TLS
 // stack). The listener serves detached on the test context; cleanup
-// closes the listener, joins the serve goroutine, and shuts the element
-// down under a bounded detached context.
+// closes the listener, joins the serve goroutine, and force-closes the
+// element. Tests that exercise graceful shutdown call Shutdown
+// themselves while peers are live.
 func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Element, netip.AddrPort) {
 	tb.Helper()
 
@@ -34,12 +35,8 @@ func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Elem
 		},
 	}
 	tb.Cleanup(func() {
-		// The test context is already canceled in cleanup, so detach it
-		// while still bounding the shutdown.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), cleanupTimeout)
-		defer cancel()
-		if err := elm.Shutdown(ctx); err != nil {
-			tb.Errorf("elm.Shutdown() error = %v, want nil", err)
+		if err := elm.Close(); err != nil {
+			tb.Errorf("elm.Close() error = %v, want nil", err)
 		}
 	})
 

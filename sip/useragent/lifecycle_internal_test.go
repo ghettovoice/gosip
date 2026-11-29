@@ -2,7 +2,9 @@ package useragent
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -145,32 +147,36 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 
 	t.Run("deadline releases the waiter", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ua := newLifecycleTestUA(t)
 
-		ua := newLifecycleTestUA(t)
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			releaseCallback := sync.OnceFunc(func() { close(release) })
+			defer releaseCallback()
+			op, err := ua.startOp(t.Context(), OperationOptions{
+				OnComplete: func(context.Context, Result) { close(entered); <-release },
+			}, run200)
+			if err != nil {
+				t.Fatalf("ua.startOp() error = %v, want nil", err)
+			}
+			waitOpChan(t, entered, "OnComplete enter")
 
-		entered := make(chan struct{})
-		release := make(chan struct{})
-		op, err := ua.startOp(t.Context(), OperationOptions{
-			OnComplete: func(context.Context, Result) { close(entered); <-release },
-		}, run200)
-		if err != nil {
-			t.Fatalf("ua.startOp() error = %v, want nil", err)
-		}
-		waitOpChan(t, entered, "OnComplete enter")
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if err := ua.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("ua.Shutdown() error = %v, want context.DeadlineExceeded", err)
+			}
 
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		defer cancel()
-		if err := ua.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("ua.Shutdown() error = %v, want context.DeadlineExceeded", err)
-		}
-
-		// The deadline released only this waiter: the worker stays held
-		// until the callback is released, then exits and drains.
-		close(release)
-		waitOpChan(t, op.exited, "worker exit")
-		if err := ua.Shutdown(t.Context()); err != nil {
-			t.Fatalf("ua.Shutdown() after release error = %v, want nil", err)
-		}
+			// The deadline released only this waiter: the worker stays
+			// held until the callback is released, then exits and
+			// drains.
+			releaseCallback()
+			waitOpChan(t, op.exited, "worker exit")
+			if err := ua.Shutdown(t.Context()); err != nil {
+				t.Fatalf("ua.Shutdown() after release error = %v, want nil", err)
+			}
+		})
 	})
 }
 

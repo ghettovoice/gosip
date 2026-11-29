@@ -12,6 +12,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
 // TestUserAgent_InviteShutdown covers a graceful shutdown racing three
@@ -249,6 +250,164 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
 		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
 			t.Fatalf("ua.Invite() after shutdown error = %v, want ErrClosed", err)
+		}
+	})
+}
+
+// TestUserAgent_InviteForcedClose covers the immediate seal: a Close
+// invoked from inside the OnInvite callback itself still returns, the
+// owned session, its dialog, and a pending fork's early branch all
+// terminate locally, and the never-established inbound responder is
+// sealed without a single best-effort final — no CANCEL, no BYE. A
+// foreign manager's dialog on the borrowed element stays open and
+// answers a later BYE.
+func TestUserAgent_InviteForcedClose(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		timing := sip.TimingConfig{T1: 100 * time.Millisecond}
+		gotIn := make(chan *IncomingInvite, 1)
+		closeFromCb := make(chan error, 1)
+		var fx *inviteMemFixture
+		fx = newInviteMemFixture(t, Options{
+			OnInvite: func(_ context.Context, in *IncomingInvite) {
+				gotIn <- in
+				// Sealing from inside a callback the drain counts
+				// must return without waiting on the callback's own
+				// exit.
+				closeFromCb <- fx.ua.Close()
+			},
+		})
+		outCtx := sip.ContextWithElement(ctx, fx.elm)
+		peer := inviteAttemptTarget(memPeerAddr)
+
+		// Final responses an owned responder or a foreign dialog sends
+		// through the transport land in the capture.
+		resCh := make(chan *sip.ResponseEnvelope, 8)
+		fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+			if res.Status().IsFinal() {
+				resCh <- res
+			}
+			return nil
+		}
+		deliver := func(req *sip.RequestEnvelope) {
+			fx.deliver(t,
+				req.SetTransport(sip.UDPMetadata()).
+					SetLocalAddr(memLocAddr).
+					SetRemoteAddr(memPeerAddr),
+			)
+		}
+
+		// A separately mounted manager owns a standalone confirmed
+		// dialog: the user agent's seal must leave its route — and the
+		// borrowed element — usable.
+		sepMng := &dialog.Manager{}
+		t.Cleanup(fx.elm.UseComponent(sepMng))
+		t.Cleanup(func() { _ = sepMng.Close() })
+		sd, _ := newSessDiag(t, fx.elm, "forced-close-standalone@example.test", sip.ResponseStatusOK)
+		if err := sepMng.RegisterDialog(sd); err != nil {
+			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+		}
+
+		startInvite := func() (*InviteOperation, inviteWireReq) {
+			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
+			if err != nil {
+				t.Fatalf("ua.Invite() error = %v, want nil", err)
+			}
+			return op, fx.next(t, sip.RequestMethodInvite, "")
+		}
+
+		// An established session: the peer confirms the INVITE with a
+		// 200 and the operation publishes once its own ACK left.
+		op1, inv1 := startInvite()
+		feed(t, inv1, taggedRes(t, inv1, sip.ResponseStatusOK, "tagA", Body{}))
+		fx.next(t, sip.RequestMethodAck, "tagA")
+		synctest.Wait()
+		sessA, err := op1.First(ctx)
+		if err != nil {
+			t.Fatalf("op1.First() error = %v, want nil", err)
+		}
+
+		// A pending outbound INVITE admitted before the seal, answered
+		// so far only by a tagged provisional.
+		op2, inv2 := startInvite()
+		resB := taggedRes(t, inv2, sip.ResponseStatusRinging, "tagB", Body{})
+		feed(t, inv2, resB)
+		synctest.Wait()
+		id, err := dialogcore.IDFromResponse(resB.Message())
+		if err != nil {
+			t.Fatalf("dialogcore.IDFromResponse() error = %v, want nil", err)
+		}
+		dlgB, ok := fx.ua.dlgMng.LookupDialog(id)
+		if !ok {
+			t.Fatalf("fx.ua.dlgMng.LookupDialog(%v) = (_, false), want the early branch", id)
+		}
+
+		// The claimed inbound runs the callback-triggered forced seal:
+		// the responder it retains is released by its own Close.
+		deliver(sip.NewRequestEnvelope(sessInvite(t, "forced-close@example.test")))
+		in := testutil.WaitResult(t, gotIn, "inbound INVITE")
+		if err := testutil.WaitResult(t, closeFromCb, "callback ua.Close()"); err != nil {
+			t.Fatalf("ua.Close() from OnInvite error = %v, want nil", err)
+		}
+
+		// Owned dialogs terminate locally: the published session, its
+		// dialog, and the pending fork's early branch. The foreign
+		// manager's dialog is untouched.
+		testutil.WaitClosed(t, sessA.Done(), "session done")
+		testutil.WaitClosed(t, sessA.Dialog().Done(), "session dialog done")
+		testutil.WaitClosed(t, dlgB.Done(), "early branch done")
+		select {
+		case <-sd.Done():
+			t.Fatal("standalone dialog finished by the user agent's Close, want untouched")
+		default:
+		}
+
+		// A late provisional — and a late 2xx — after the seal produces
+		// neither a CANCEL nor a new BYE. The base Close does not
+		// terminate the INVITE transaction, so both feeds still land.
+		if inv2.tx.State() == sip.TransactionStateTerminated {
+			t.Fatal("pending INVITE transaction terminated by user-agent Close")
+		}
+		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusSessionProgress, "tagE", Body{}))
+		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusOK, "tagC", Body{}))
+		synctest.Wait()
+		for len(fx.out) > 0 {
+			got := <-fx.out
+			if mtd := got.env.Method(); mtd.Equal(sip.RequestMethodCancel) || mtd.Equal(sip.RequestMethodBye) {
+				t.Fatalf("%s request appeared after the forced seal", mtd)
+			}
+		}
+		select {
+		case res := <-resCh:
+			t.Fatalf("unexpected final %v after the forced seal, want none", res.Message().Status)
+		default:
+		}
+
+		// Responder and operation work fail post-seal.
+		if err := in.Ringing(ctx); !errors.Is(err, ErrClosed) {
+			t.Fatalf("in.Ringing() after seal error = %v, want ErrClosed", err)
+		}
+		if err := in.Decline(ctx, sip.ResponseStatusBusyHere); !errors.Is(err, ErrClosed) {
+			t.Fatalf("in.Decline() after seal error = %v, want ErrClosed", err)
+		}
+		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
+			t.Fatalf("ua.Invite() after seal error = %v, want ErrClosed", err)
+		}
+		if _, err := op2.Wait(ctx); !errors.Is(err, ErrCanceled) {
+			t.Fatalf("op2.Wait() error = %v, want ErrCanceled", err)
+		}
+		if got := len(op2.Sessions()); got != 0 {
+			t.Fatalf("op2.Sessions() len = %d, want 0 — a forced seal publishes nothing", got)
+		}
+
+		// The separate route still answers — the borrowed element stays
+		// usable on its own.
+		deliver(memInDiagBye(t, inviteAttemptTarget(memLocAddr), sd.ID(), 55))
+		res := testutil.WaitResult(t, resCh, "foreign BYE answer")
+		cseq, ok := res.Message().Headers.CSeq()
+		if got := res.Message().Status; !got.Equal(sip.ResponseStatusOK) || !ok || cseq == nil || !cseq.Method.Equal(sip.RequestMethodBye) {
+			t.Fatalf("foreign BYE final = %v (CSeq %v), want 200 BYE", got, cseq)
 		}
 	})
 }

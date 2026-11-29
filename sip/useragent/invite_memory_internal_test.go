@@ -87,6 +87,13 @@ type inviteMemFixture struct {
 // request to the memory transport and mounts a real user agent on it.
 func newInviteMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	tb.Helper()
+	return newLocatedInviteMemFixture(tb, o, nil)
+}
+
+// newLocatedInviteMemFixture is newInviteMemFixture with the element's
+// candidate resolution driven by lctr instead of DNS.
+func newLocatedInviteMemFixture(tb testing.TB, o Options, lctr sip.RemoteServerLocator) *inviteMemFixture {
+	tb.Helper()
 
 	base, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
 		PublicAddr: sip.MakeHostPortAddr(memLocAddr.Addr().String(), memLocAddr.Port()),
@@ -98,7 +105,7 @@ func newInviteMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	fx.tp = &inviteMemTransp{Transport: base}
 	fx.tp.send = fx.captureSend
 
-	fx.elm = &sip.Element{}
+	fx.elm = &sip.Element{ServerLocator: lctr}
 	if err := fx.elm.TrackTransport(fx.tp); err != nil {
 		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
@@ -660,5 +667,75 @@ func TestInviteOperation_AckGateExpiresWithoutBye(t *testing.T) {
 		if _, ok := fx.ua.dlgMng.LookupDialog(dlg.ID()); ok {
 			t.Fatal("route still visible after the gate-deadline finish")
 		}
+	})
+}
+
+// TestInviteOperation_ByeWaitsForAck parks the first ACK send inside the
+// transport hook and checks that an in-dialog request is rejected before
+// the ACK lands, and that a parked Terminate emits exactly one BYE only
+// after the send gate opens.
+func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		fx := newInviteMemFixture(t, Options{})
+
+		// Hold the first ACK send inside the transport hook until the
+		// test releases the barrier.
+		holdAck := make(chan struct{})
+		ackEntered := make(chan struct{})
+		release := sync.OnceFunc(func() { close(holdAck) })
+		defer release()
+		capture := fx.tp.send
+		var first sync.Once
+		fx.tp.send = func(ctx context.Context, req *sip.RequestEnvelope) error {
+			if req.Method().Equal(sip.RequestMethodAck) {
+				first.Do(func() { close(ackEntered); <-holdAck })
+			}
+			return capture(ctx, req)
+		}
+		dlgs := make(chan *dialog.Dialog, 4)
+		t.Cleanup(fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { dlgs <- d }))
+
+		if _, err := fx.ua.Invite(
+			sip.ContextWithElement(ctx, fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: sip.TimingConfig{T1: 50 * time.Millisecond}},
+		); err != nil {
+			t.Fatalf("ua.Invite() error = %v, want nil", err)
+		}
+		inv := fx.next(t, sip.RequestMethodInvite, "")
+		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", Body{}))
+		dlgB := testutil.WaitResult(t, dlgs, "B setup")
+		testutil.WaitClosed(t, ackEntered, "ACK send entered")
+
+		// An ordinary in-dialog request is rejected while the initial ACK
+		// is pending — before it can consume a CSeq number.
+		seqBefore := dlgB.View().LocalCSeq
+		if _, err := dlgB.Request(ctx, sip.RequestMethodInfo); err == nil {
+			t.Error("dlgB.Request(INFO) = nil error, want rejection while ACK pending")
+		} else if !errors.Is(err, dialog.ErrInvalidState) {
+			t.Errorf("dlgB.Request(INFO) error = %v, want dialog.ErrInvalidState", err)
+		}
+		if got := dlgB.View().LocalCSeq; got != seqBefore {
+			t.Fatalf("dlgB.View().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
+		}
+
+		// A termination started on the registered branch emits no BYE
+		// until the ACK send succeeds, then exactly one.
+		termDone := make(chan error, 1)
+		go func() { termDone <- dlgB.Terminate(ctx, nil) }()
+		synctest.Wait()
+		fx.quiet(t, "while ACK held")
+
+		release()
+		fx.next(t, sip.RequestMethodAck, "tagB")
+		bye := fx.next(t, sip.RequestMethodBye, "tagB")
+		feed(t, bye, resOK(t, bye))
+		if err := testutil.WaitResult(t, termDone, "Terminate result"); err != nil {
+			t.Errorf("dlgB.Terminate() error = %v, want nil", err)
+		}
+		synctest.Wait()
+		fx.quiet(t, "after BYE settled")
 	})
 }

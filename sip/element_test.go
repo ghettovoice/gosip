@@ -5592,9 +5592,11 @@ func (p *cancelScopePeer) send(tb testing.TB, wr cancelScopeReq, res *sip.Respon
 	}
 }
 
-// assertNoCancel fails when a CANCEL request arrives during the window;
-// INVITE retransmissions are expected and ignored.
-func (p *cancelScopePeer) assertNoCancel(tb testing.TB, window time.Duration) {
+// assertNoCancel fails when a CANCEL request other than a lawful replay
+// of the already sent wire CANCEL transaction arrives during the window;
+// INVITE retransmissions are expected and ignored. sent == nil means no
+// CANCEL is lawful at all.
+func (p *cancelScopePeer) assertNoCancel(tb testing.TB, sent *sip.Request, window time.Duration) {
 	tb.Helper()
 
 	tmr := time.NewTimer(window)
@@ -5604,7 +5606,9 @@ func (p *cancelScopePeer) assertNoCancel(tb testing.TB, window time.Duration) {
 		select {
 		case wr := <-p.reqs:
 			if wr.req.Method.Equal(sip.RequestMethodCancel) {
-				tb.Fatalf("peer: unexpected %s datagram", wr.req.Method)
+				if sent == nil || wr.req.Render() != sent.Render() {
+					tb.Fatalf("peer: unexpected %s transaction", wr.req.Method)
+				}
 			}
 		case <-tmr.C:
 			return
@@ -5705,7 +5709,7 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 			t.Fatalf("NewResponse(180) error = %v, want nil", err)
 		}
 		peer.send(t, inv, res)
-		peer.assertNoCancel(t, 400*time.Millisecond)
+		peer.assertNoCancel(t, nil, 400*time.Millisecond)
 	})
 
 	t.Run("live cleanup sends one cancel", func(t *testing.T) {
@@ -5753,7 +5757,22 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewResponse(200) error = %v, want nil", err)
 		}
+		key, err := sip.MakeClientTransactionKey(cnc.req)
+		if err != nil {
+			t.Fatalf("sip.MakeClientTransactionKey(CANCEL) error = %v, want nil", err)
+		}
+		tx, ok := elm.LoadClientTransaction(key)
+		if !ok {
+			t.Fatal("CANCEL client transaction not registered")
+		}
+		answered := make(chan sip.ResponseStatus, 1)
+		defer tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
+			answered <- res.Status()
+		}))()
 		peer.send(t, cnc, cncRes)
+		if status := testutil.WaitResult(t, answered, "CANCEL transaction response"); status != sip.ResponseStatusOK {
+			t.Fatalf("CANCEL transaction response = %v, want 200", status)
+		}
 
 		select {
 		case err := <-sendDone:
@@ -5763,6 +5782,6 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 		case <-time.After(asyncEvtTimeout):
 			t.Fatal("elm.SendRequestStateful() did not return after the send context ended")
 		}
-		peer.assertNoCancel(t, 400*time.Millisecond)
+		peer.assertNoCancel(t, cnc.req, 400*time.Millisecond)
 	})
 }

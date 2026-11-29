@@ -1049,9 +1049,10 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 			ForwardMode: proxy.ForwardModeStateful,
 			ServerTransactionOptions: sip.ServerTransactionOptions{
 				NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320,
-				// A short sip.T1/sip.T2 pair keeps the delayed Trying on a
-				// loopback timescale without touching defaults.
-				Timing: sip.TimingConfig{T1: 50 * time.Millisecond, T2: 200 * time.Millisecond},
+				// The delayed-Trying eligibility is the T1 backoff sum
+				// capped at T2: a far-future T2 parks the timer so no
+				// synthetic 100 crosses during this scenario.
+				Timing: sip.TimingConfig{T2: 100 * time.Hour},
 			},
 			MatchRequest: func(_ context.Context, req *sip.RequestEnvelope) bool {
 				var match bool
@@ -1170,10 +1171,29 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 
 	// The three finals aggregate: the earliest equal-rank arrival wins, so
-	// the 404 goes out ahead of its siblings to make arrival order
-	// deterministic on both transports.
+	// the 404 must be committed before its siblings are sent — a snapshot
+	// handler scoped to this exchange observes the commit instead of a
+	// fixed delay.
+	settledA := make(chan struct{}, 1)
+	unbind := side.prx.BindSnapshotHandler(proxy.RequestSnapshotHandlerFunc(func(_ context.Context, snap *proxy.RequestSnapshot) {
+		for _, candidate := range snap.Candidates {
+			if candidate.Status() == sip.ResponseStatusNotFound {
+				select {
+				case settledA <- struct{}{}:
+				default:
+				}
+				return
+			}
+		}
+	}))
+	t.Cleanup(unbind)
 	sendToSide(uasA, wireRes(t, forkReqs["A"], sip.ResponseStatusNotFound, "a-tag"))
-	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-settledA:
+	case <-time.After(wireReadTimeout):
+		t.Fatal("proxy did not commit target A's 404")
+	}
+	unbind()
 	sendToSide(uasB, wireRes(t, forkReqs["B"], sip.ResponseStatusBusyHere, "b-tag"))
 	sendToSide(uasC, wireRes(t, forkReqs["C"], sip.ResponseStatusTemporarilyUnavailable, "c-tag"))
 
@@ -1224,20 +1244,37 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 
 	// The in-transaction ACK for the non-2xx final is dispatched to the
-	// matching INVITE transaction and absorbed — nothing crosses the wire.
-	// A Timer G retransmission of the stored 404 may already be in flight
-	// when the ACK lands, so drain a bounded window before requiring
-	// silence.
-	sendToSide(uac, wireAck(t, inv, "a-tag", sip.MagicCookie+".uac-fork", nil, nil))
-	time.Sleep(600 * time.Millisecond)
-	for {
-		if _, ok := uac.tryRecv(t, 50*time.Millisecond); !ok {
-			break
+	// matching INVITE transaction and absorbed — nothing crosses the
+	// wire. Waiting for the server transaction to reach Confirmed proves
+	// the ACK landed instead of draining a fixed window; transaction
+	// tests own the Timer G retransmission behavior.
+	ackFinal := func(inv *sip.Request, tag string) {
+		key, err := sip.MakeServerTransactionKey(inv)
+		if err != nil {
+			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
+		}
+		tx, ok := side.elm.LoadServerTransaction(key)
+		if !ok {
+			t.Fatalf("side.elm.LoadServerTransaction(%+v) = (_, false), want server transaction", key)
+		}
+		confirmed := make(chan struct{}, 1)
+		unbind := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
+			if to == sip.TransactionStateConfirmed {
+				select {
+				case confirmed <- struct{}{}:
+				default:
+				}
+			}
+		}))
+		defer unbind()
+		sendToSide(uac, wireAck(t, inv, tag, key.Branch, nil, nil))
+		select {
+		case <-confirmed:
+		case <-time.After(wireReadTimeout):
+			t.Fatal("server transaction did not reach Confirmed after in-transaction ACK")
 		}
 	}
-	if !uac.expectSilent(t, wireSilenceWindow) {
-		t.Fatal("uac observed traffic after the in-transaction ACK, want none")
-	}
+	ackFinal(inv, "a-tag")
 
 	// --- Scenario: 2xx forwarding plus end-to-end ACK. ---
 	inv2 := wireReq(t, proto, sip.RequestMethodInvite, uac.addr, wireReqOpts{
@@ -1317,9 +1354,12 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		r.Headers.Set(header.ContentLength(0))
 	})
 	// Move the branch to Proceeding first so the downstream CANCEL is
-	// emitted immediately rather than deferred to a racing provisional.
+	// emitted immediately rather than deferred to a racing provisional;
+	// wait for the forwarded Ringing upstream instead of a fixed delay.
 	sendToSide(uasB, wireRes(t, out3, sip.ResponseStatusRinging, "e-tag"))
-	time.Sleep(100 * time.Millisecond)
+	if res := recvWireRes(t, uac, "call-cancel"); res.Status != sip.ResponseStatusRinging {
+		t.Fatalf("upstream provisional = %v, want 180", res.Status)
+	}
 	sendToSide(uac, cnc.Message())
 
 	var gotCncRes *sip.Response
@@ -1362,15 +1402,9 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 
 	// The cancelled request's server transaction retransmits the 487 until
-	// the hop-by-hop ACK confirms it; send it and drain any in-flight
-	// retransmission before the next scenario.
-	sendToSide(uac, wireAck(t, inv3, "e-tag", sip.MagicCookie+".uac-cancel", nil, nil))
-	time.Sleep(600 * time.Millisecond)
-	for {
-		if _, ok := uac.tryRecv(t, 50*time.Millisecond); !ok {
-			break
-		}
-	}
+	// the hop-by-hop ACK confirms it; reaching Confirmed proves the ACK
+	// landed, and later Call-ID reads filter any residual.
+	ackFinal(inv3, "e-tag")
 
 	// --- Scenario: explicit stateless route emits a marked copy and relays
 	// the response statelessly. ---
@@ -1420,12 +1454,8 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	sendToSide(uac, infoRFC)
 	outRFC := recvWireReq(t, uasA, "call-ni-rfc")
 
-	// RFC 4320: the delayed Trying becomes eligible after sip.T1 backoff
-	// reaches sip.T2 — the shortened timing pair keeps it on a loopback scale.
-	res100 := recvWireRes(t, uac, "call-ni-rfc")
-	if res100.Status != sip.ResponseStatusTrying {
-		t.Fatalf("rfc4320 first upstream response=%v, want 100", res100.Status)
-	}
+	// The delayed Trying timer is covered by TestNonInviteServerTransaction_DelayedTrying.
+	// Here only the downstream final should cross the wire.
 	// A downstream non-INVITE provisional never crosses upstream.
 	sendToSide(uasA, wireRes(t, outRFC, sip.ResponseStatusSessionProgress, "g-tag"))
 	sendToSide(uasA, wireRes(t, outRFC, sip.ResponseStatusOK, "g-tag"))

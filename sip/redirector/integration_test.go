@@ -62,8 +62,8 @@ func sendReq(tb testing.TB, pc net.PacketConn, addr netip.AddrPort, req *sip.Req
 	}
 }
 
-// readRes reads the next wire datagram within wireReadTimeout and parses
-// it as a SIP response envelope.
+// readRes waits for the next final wire response inside one bounded
+// read of wireReadTimeout and parses it as a SIP response envelope.
 func readRes(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	tb.Helper()
 
@@ -71,8 +71,10 @@ func readRes(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	return res
 }
 
-// readResFrom reads the next wire datagram within wireReadTimeout, parses
-// it as a SIP response envelope, and reports the address it arrived from.
+// readResFrom waits for the next final wire response inside one bounded
+// read of wireReadTimeout, parses it as a SIP response envelope, and
+// reports the address it arrived from. Provisional responses — the
+// automatic 100 Trying included — are skipped within the same deadline.
 func readResFrom(tb testing.TB, pc net.PacketConn) (*sip.ResponseEnvelope, netip.AddrPort) {
 	tb.Helper()
 
@@ -80,23 +82,28 @@ func readResFrom(tb testing.TB, pc net.PacketConn) (*sip.ResponseEnvelope, netip
 	if err := pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
 		tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
 	}
-	n, src, err := pc.ReadFrom(buf)
-	if err != nil {
-		tb.Fatalf("pc.ReadFrom() error = %v, want one wire response", err)
+	for {
+		n, src, err := pc.ReadFrom(buf)
+		if err != nil {
+			tb.Fatalf("pc.ReadFrom() error = %v, want one wire response", err)
+		}
+		srcAddr, ok := src.(*net.UDPAddr)
+		if !ok {
+			tb.Fatalf("wire response source = %T, want *net.UDPAddr", src)
+		}
+		msg, err := sip.DefaultParser().ParsePacket(buf[:n])
+		if err != nil {
+			tb.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+		}
+		res, ok := msg.(*sip.Response)
+		if !ok {
+			tb.Fatalf("wire message = %T, want *sip.Response", msg)
+		}
+		if res.Status.IsProvisional() {
+			continue
+		}
+		return sip.NewResponseEnvelope(res), srcAddr.AddrPort()
 	}
-	srcAddr, ok := src.(*net.UDPAddr)
-	if !ok {
-		tb.Fatalf("wire response source = %T, want *net.UDPAddr", src)
-	}
-	msg, err := sip.DefaultParser().ParsePacket(buf[:n])
-	if err != nil {
-		tb.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
-	}
-	res, ok := msg.(*sip.Response)
-	if !ok {
-		tb.Fatalf("wire message = %T, want *sip.Response", msg)
-	}
-	return sip.NewResponseEnvelope(res), srcAddr.AddrPort()
 }
 
 // readResFor reads wire datagrams until one parses as the SIP response for
@@ -105,8 +112,8 @@ func readResFrom(tb testing.TB, pc net.PacketConn) (*sip.ResponseEnvelope, netip
 // transaction-layer retransmissions of an earlier exchange, are
 // discarded; the CSeq halves matter when req shares the Via of the
 // request it relates to, as a CANCEL keeps the INVITE's top Via — branch
-// included — per RFC 3261 Section 9.1. Each read keeps the
-// wireReadTimeout deadline of [readRes].
+// included — per RFC 3261 Section 9.1. Each candidate final response
+// arrives within one bounded read of wireReadTimeout via [readRes].
 func readResFor(tb testing.TB, pc net.PacketConn, req *sip.RequestEnvelope) *sip.ResponseEnvelope {
 	tb.Helper()
 
@@ -132,6 +139,46 @@ func readResFor(tb testing.TB, pc net.PacketConn, req *sip.RequestEnvelope) *sip
 		if resBranch, _ := resVia.Branch(); resBranch == reqBranch && resCSeq.Equal(*reqCSeq) {
 			return res
 		}
+	}
+}
+
+// TestReadResFrom_SkipsProvisional pins the wire read contract: 1xx
+// datagrams are not wire results — the helper keeps the one bounded
+// read open past them until the final response arrives.
+func TestReadResFrom_SkipsProvisional(t *testing.T) {
+	t.Parallel()
+
+	listen := func() *net.UDPConn {
+		pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: []byte{127, 0, 0, 1}})
+		if err != nil {
+			t.Fatalf("net.ListenUDP() error = %v, want nil", err)
+		}
+		t.Cleanup(func() { _ = pc.Close() })
+		return pc
+	}
+	from, peer := listen(), listen()
+
+	req := siptest.NewInboundInvite(t,
+		"UDP", "",
+		from.LocalAddr().(*net.UDPAddr).AddrPort(),
+		peer.LocalAddr().(*net.UDPAddr).AddrPort(),
+	)
+	for _, sts := range []sip.ResponseStatus{sip.ResponseStatusTrying, sip.ResponseStatusMovedTemporarily} {
+		res, err := req.Message().NewResponse(sts)
+		if err != nil {
+			t.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
+		}
+		if _, err := from.WriteTo([]byte(shared.Render(res)), peer.LocalAddr()); err != nil {
+			t.Fatalf("from.WriteTo(%v) error = %v, want nil", sts, err)
+		}
+	}
+
+	res, src := readResFrom(t, peer)
+	if got := res.Message().Status; got != sip.ResponseStatusMovedTemporarily {
+		t.Fatalf("readResFrom() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+	}
+	if want := from.LocalAddr().(*net.UDPAddr).AddrPort(); src != want {
+		t.Fatalf("readResFrom() source = %v, want %v", src, want)
 	}
 }
 

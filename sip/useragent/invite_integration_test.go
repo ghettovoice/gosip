@@ -197,11 +197,8 @@ func newPortedUDPElem(tb testing.TB, meta sip.TransportMetadata) (*sip.Element, 
 		},
 	}
 	tb.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), cleanupTimeout)
-		defer cancel()
-
-		if err := elm.Shutdown(ctx); err != nil {
-			tb.Errorf("elm.Shutdown() error = %v, want nil", err)
+		if err := elm.Close(); err != nil {
+			tb.Errorf("elm.Close() error = %v, want nil", err)
 		}
 	})
 

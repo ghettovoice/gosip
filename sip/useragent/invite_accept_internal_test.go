@@ -1,10 +1,12 @@
 package useragent
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/netip"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -32,136 +34,100 @@ func wireInvite(tb testing.TB, peer *sessPeer, callID string) *sip.Request {
 	return inv
 }
 
-// recvSessReq waits for the next inbound request carrying callID or
-// fails the test.
-func recvSessReq(tb testing.TB, peer *sessPeer, callID string) peerReq {
-	tb.Helper()
-
-	got := peer.recvReq(callID)
-	if got.err != nil {
-		tb.Fatalf("peer.recvReq() error = %v, want nil", got.err)
-	}
-	return got
-}
-
 func TestIncomingInvite_AckTimeout(t *testing.T) {
 	t.Parallel()
 
-	t.Run("TimerL", func(t *testing.T) {
-		t.Parallel()
+	for _, tt := range []struct {
+		name      string
+		terminate bool
+	}{
+		{name: "TimerL"},
+		{name: "TerminateRacesTimeout", terminate: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				timing := sip.TimingConfig{T1: 100 * time.Millisecond}
+				invCh := make(chan *IncomingInvite, 1)
+				fx := newInviteMemFixture(t, Options{
+					AOR:                sessAOR(t),
+					InviteServerTiming: timing,
+					OnInvite:           func(_ context.Context, in *IncomingInvite) { invCh <- in },
+				})
+				resCh := make(chan *sip.ResponseEnvelope, 16)
+				fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+					return sip.InterceptOutboundResponse(
+						slices.Collect(fx.base.OutboundResponseInterceptors.All()),
+						sip.ResponseSenderFunc(func(_ context.Context, r *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+							if r.Status().IsSuccessful() {
+								resCh <- r
+							}
+							return nil
+						}),
+					).SendResponse(ctx, res, opts...)
+				}
 
-		invCh := make(chan *IncomingInvite, 1)
-		ua, err := New(Options{
-			AOR:      sessAOR(t),
-			OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
-			// Shorten the accepted-transaction timing so Timer L
-			// expires within the test budget.
-			InviteServerTiming: sip.TimingConfig{T1: 20 * time.Millisecond},
+				inv := sessInvite(t, "ack-timeout@example.test")
+				inv.Headers.Set(header.Contact{{URI: sessPeerURI(memPeerAddr, "alice")}})
+				fx.deliver(t,
+					sip.NewRequestEnvelope(inv).
+						SetTransport(sip.UDPMetadata()).
+						SetLocalAddr(memLocAddr).
+						SetRemoteAddr(memPeerAddr),
+				)
+				in := testutil.WaitResult(t, invCh, "incoming INVITE")
+
+				sess, err := in.Accept(t.Context())
+				if err != nil {
+					t.Fatalf("in.Accept() error = %v, want nil", err)
+				}
+				if got := testutil.WaitResult(t, resCh, "accepting response").Status(); got != sip.ResponseStatusOK {
+					t.Fatalf("accepting status = %v, want 200", got)
+				}
+
+				outcomes := make(chan error, 1)
+				sess.BindTerminatedHandler(func(err error) { outcomes <- err })
+				termErr := make(chan error, 1)
+				if tt.terminate {
+					go func() { termErr <- sess.Terminate(t.Context(), nil) }()
+				}
+
+				// With no ACK the gate never opens: not a single BYE may
+				// leave until the virtual clock crosses Timer L.
+				synctest.Wait()
+				time.Sleep(timing.TimeL() - time.Nanosecond)
+				synctest.Wait()
+				fx.quiet(t, "before Timer L")
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+
+				// Timer L releases the close path: the worker starts the
+				// best-effort close exchange and the peer sees one BYE.
+				bye := fx.next(t, sip.RequestMethodBye, sess.Dialog().ID().RemoteTag)
+				feed(t, bye, resOK(t, bye))
+
+				outcome := testutil.WaitResult(t, outcomes, "session outcome")
+				if !errors.Is(outcome, ErrInviteAckTimeout) || !IsError(outcome) || !errclass.IsTimeout(outcome) {
+					t.Fatalf("session outcome = %v, want timeout-classified %v", outcome, ErrInviteAckTimeout)
+				}
+				testutil.WaitClosed(t, sess.Done(), "session done")
+
+				if tt.terminate {
+					if err := testutil.WaitResult(t, termErr, "parked Terminate"); !errors.Is(err, ErrInviteAckTimeout) {
+						t.Fatalf("parked Terminate() error = %v, want %v", err, ErrInviteAckTimeout)
+					}
+				}
+				if err := sess.Terminate(t.Context(), nil); !errors.Is(err, ErrInviteAckTimeout) {
+					t.Fatalf("late Terminate() error = %v, want %v", err, ErrInviteAckTimeout)
+				}
+
+				// Timer F frees the close exchange; nothing more may be sent.
+				time.Sleep(timing.TimeF())
+				synctest.Wait()
+				fx.quiet(t, "after committed timeout")
+			})
 		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		elmA.UseComponent(ua)
-		peer := newSessPeer(t)
-
-		inv := wireInvite(t, peer, "ack-timeout@example.test")
-		peer.send(t, inv, addrA)
-		in := testutil.WaitResult(t, invCh, "incoming invite")
-
-		sess, err := in.Accept(t.Context())
-		if err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", err)
-		}
-		res := peer.readRes(t, "ack-timeout@example.test")
-		if res.Status != sip.ResponseStatusOK {
-			t.Fatalf("final status = %v, want %v", res.Status, sip.ResponseStatusOK)
-		}
-
-		// With no ACK the gate never opens: not a single BYE may leave
-		// until the shared close path observes the normal Timer L expiry.
-		outcomes := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) { outcomes <- err })
-
-		// The captured INVITE transaction reaches Timer L: the worker
-		// starts the best-effort close exchange and the peer sees one
-		// BYE.
-		got := recvSessReq(t, peer, "ack-timeout@example.test")
-		if mtd := got.req.Method; mtd != sip.RequestMethodBye {
-			t.Fatalf("timeout close request = %v, want %v", mtd, sip.RequestMethodBye)
-		}
-		if err := peer.respond(got.req, got.src, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("peer.respond() error = %v, want nil", err)
-		}
-
-		outcome := testutil.WaitResult(t, outcomes, "session outcome")
-		if !errors.Is(outcome, ErrInviteAckTimeout) {
-			t.Fatalf("session outcome = %v, want %v", outcome, ErrInviteAckTimeout)
-		}
-		if !IsError(outcome) || !errclass.IsTimeout(outcome) {
-			t.Fatalf("session outcome classes = %v, want a timeout-classified useragent error", outcome)
-		}
-		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
-
-		// A late Terminate returns the committed sticky outcome and
-		// sends nothing — the gate committed its single BYE already.
-		if err := sess.Terminate(t.Context(), nil); !errors.Is(err, ErrInviteAckTimeout) {
-			t.Fatalf("late sess.Terminate() error = %v, want %v", err, ErrInviteAckTimeout)
-		}
-
-		// The timer budget already elapsed; nothing beyond lawful
-		// retransmissions of the shared exchange may be sent.
-		assertSameTxReqs(t, got.req, peer.collectReqs(500*time.Millisecond))
-	})
-
-	t.Run("TerminateRacesTimeout", func(t *testing.T) {
-		t.Parallel()
-
-		invCh := make(chan *IncomingInvite, 1)
-		ua, err := New(Options{
-			AOR:                sessAOR(t),
-			OnInvite:           func(_ context.Context, in *IncomingInvite) { invCh <- in },
-			InviteServerTiming: sip.TimingConfig{T1: 20 * time.Millisecond},
-		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		elmA.UseComponent(ua)
-		peer := newSessPeer(t)
-
-		inv := wireInvite(t, peer, "ack-timeout-race@example.test")
-		peer.send(t, inv, addrA)
-		in := testutil.WaitResult(t, invCh, "incoming invite")
-
-		sess, err := in.Accept(t.Context())
-		if err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", err)
-		}
-		res := peer.readRes(t, "ack-timeout-race@example.test")
-		if res.Status != sip.ResponseStatusOK {
-			t.Fatalf("final status = %v, want %v", res.Status, sip.ResponseStatusOK)
-		}
-
-		// A local Terminate already parked on the closed gate joins the
-		// timeout exchange instead of starting a second one.
-		termErr := make(chan error, 1)
-		go func() { termErr <- sess.Terminate(t.Context(), nil) }()
-
-		// Only one BYE arrives when Timer L releases the gate, and the
-		// timeout reason wins over the parked close.
-		got := recvSessReq(t, peer, "ack-timeout-race@example.test")
-		if mtd := got.req.Method; mtd != sip.RequestMethodBye {
-			t.Fatalf("timeout close request = %v, want %v", mtd, sip.RequestMethodBye)
-		}
-		if err := peer.respond(got.req, got.src, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("peer.respond() error = %v, want nil", err)
-		}
-		if err := <-termErr; !errors.Is(err, ErrInviteAckTimeout) {
-			t.Fatalf("sess.Terminate() error = %v, want %v", err, ErrInviteAckTimeout)
-		}
-		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
-	})
+	}
 
 	t.Run("ForcedIsNotEvidence", func(t *testing.T) {
 		t.Parallel()
@@ -357,6 +323,16 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 			synctest.Wait()
 			nextRetx(t, fx.tp, fmt.Sprintf("retransmission %d", i), true)
 		}
+
+		// A non-matching ACK is refused as [dialogcore.ErrMismatch] and
+		// leaves the schedule running: another copy lands after a full T2.
+		wrong := sessDiagReq(t, fx.dlg.ID(), sip.RequestMethodAck, sessInviteSeq+7)
+		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(wrong)); !errors.Is(err, dialogcore.ErrMismatch) {
+			t.Fatalf("fx.dlg.RecvRequest(wrong ACK) error = %v, want %v", err, dialogcore.ErrMismatch)
+		}
+		time.Sleep(timing.T2)
+		synctest.Wait()
+		nextRetx(t, fx.tp, "after wrong ACK", true)
 
 		// A matching ACK recorded directly on the dialog stops the
 		// schedule and lets the worker exit: Shutdown drains it without
@@ -617,4 +593,292 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute(t *testing.T) {
 	if got, ok := ua.dlgMng.LookupDialog(selected.dlg.ID()); !ok || got != admitted.dlg {
 		t.Fatalf("LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
 	}
+}
+
+// TestIncomingInvite_ImmediateBye parks the accepting 200 send return
+// inside the transport hook — the captured response is already out — and
+// drives a remote ACK plus an immediate BYE through synchronous ingress.
+// The BYE is answered statefully and commits the dialog before Accept
+// returns; lifecycle deliveries stay ordered behind the staged send.
+func TestIncomingInvite_ImmediateBye(t *testing.T) {
+	t.Parallel()
+
+	run := func(t *testing.T, blockObserver bool) {
+		t.Helper()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			invCh := make(chan *IncomingInvite, 1)
+			fx := newInviteMemFixture(t, Options{
+				OnInvite: func(_ context.Context, in *IncomingInvite) {
+					invCh <- in
+				},
+			})
+
+			// Record the dialog lifecycle deliveries in commit order. The
+			// blocked variant parks the confirmed delivery: protocol work
+			// must still finish around it.
+			events := make(chan string, 4)
+			dlgCh := make(chan *dialog.Dialog, 1)
+			observerHold := make(chan struct{})
+			openObserver := sync.OnceFunc(func() { close(observerHold) })
+			defer openObserver()
+			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+				d.BindConfirmedHandler(func(dialog.View) {
+					events <- "confirmed"
+					if blockObserver {
+						<-observerHold
+					}
+				})
+				d.BindAcknowledgedHandler(func(*sip.RequestEnvelope) {
+					events <- "acknowledged"
+				})
+				d.BindTerminatedHandler(func(dialog.Termination) {
+					events <- "terminated"
+				})
+				dlgCh <- d
+			})
+
+			// Hold the first accepting 200 inside the send hook: the
+			// captured response is already out while the accept path is
+			// still staged.
+			resCh := make(chan *sip.ResponseEnvelope, 4)
+			held := make(chan struct{})
+			release := make(chan struct{})
+			openSend := sync.OnceFunc(func() { close(release) })
+			defer openSend()
+			var first sync.Once
+			fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+				return sip.InterceptOutboundResponse(
+					slices.Collect(fx.base.OutboundResponseInterceptors.All()),
+					sip.ResponseSenderFunc(func(_ context.Context, r *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+						if r.Status().IsFinal() {
+							resCh <- r
+						}
+						if r.Status() == sip.ResponseStatusOK {
+							if cseq, _ := r.Headers().CSeq(); cseq != nil && cseq.Method.Equal(sip.RequestMethodInvite) {
+								first.Do(func() { close(held); <-release })
+							}
+						}
+						return nil
+					}),
+				).SendResponse(ctx, res, opts...)
+			}
+
+			inv := sessInvite(t, "immediate-bye@example.test")
+			inv.Headers.Set(header.Contact{{URI: sessPeerURI(memPeerAddr, "alice")}})
+			deliver := func(req *sip.RequestEnvelope) {
+				fx.deliver(t,
+					req.SetTransport(sip.UDPMetadata()).
+						SetLocalAddr(memLocAddr).
+						SetRemoteAddr(memPeerAddr),
+				)
+			}
+			deliver(sip.NewRequestEnvelope(inv))
+			in := testutil.WaitResult(t, invCh, "incoming INVITE")
+
+			type acceptResult struct {
+				sess *Session
+				err  error
+			}
+			acceptCh := make(chan acceptResult, 1)
+			go func() {
+				sess, err := in.Accept(ctx)
+				acceptCh <- acceptResult{sess: sess, err: err}
+			}()
+
+			// The 200 is captured while its send return is still held.
+			res := testutil.WaitResult(t, resCh, "accepting final")
+			if res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("accepting final status = %v, want %v", res.Status(), sip.ResponseStatusOK)
+			}
+			testutil.WaitClosed(t, held, "held accepting send")
+			dlg := testutil.WaitResult(t, dlgCh, "accepted dialog")
+
+			// ACK and then an immediate remote BYE arrive while the
+			// staged send is held; the BYE is still answered statefully.
+			deliver(sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodAck, sessInviteSeq)))
+			testutil.WaitClosed(t, dlg.Acknowledged(), "ACK observed during staged send")
+			deliver(sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodBye, sessInviteSeq+1)))
+			byeRes := testutil.WaitResult(t, resCh, "remote BYE answer")
+			if byeRes.Status() != sip.ResponseStatusOK {
+				t.Fatalf("remote BYE status = %v, want %v", byeRes.Status(), sip.ResponseStatusOK)
+			}
+			if cseq, _ := byeRes.Headers().CSeq(); cseq == nil || !cseq.Method.Equal(sip.RequestMethodBye) {
+				t.Fatalf("BYE response CSeq = %v, want BYE", cseq)
+			}
+			testutil.WaitClosed(t, dlg.Done(), "dialog termination commit after remote BYE")
+
+			// No lifecycle delivery may run while the confirming send is
+			// still staged.
+			synctest.Wait()
+			select {
+			case ev := <-events:
+				t.Fatalf("lifecycle delivery %q during staged send, want none", ev)
+			default:
+			}
+
+			openSend()
+			got := testutil.WaitResult(t, acceptCh, "Accept result")
+			if got.err != nil {
+				t.Fatalf("Accept() error = %v, want nil", got.err)
+			}
+			if got.sess == nil {
+				t.Fatal("Accept() session = nil, want a session")
+			}
+
+			// The remote BYE already committed: Done is closed on return
+			// and a late termination binding replays the committed
+			// outcome.
+			select {
+			case <-got.sess.Done():
+			default:
+				t.Fatal("session Done() open after Accept returned, want closed")
+			}
+			termCh := make(chan error, 1)
+			got.sess.BindTerminatedHandler(func(err error) { termCh <- err })
+			if err := testutil.WaitResult(t, termCh, "termination replay"); err != nil {
+				t.Fatalf("termination outcome = %v, want nil", err)
+			}
+
+			// The committed order is Confirmed, Acknowledged, Terminated.
+			if ev := testutil.WaitResult(t, events, "confirmed event"); ev != "confirmed" {
+				t.Fatalf("first lifecycle event = %q, want confirmed", ev)
+			}
+			if blockObserver {
+				// The parked confirmed delivery stalls the rest of the
+				// queue only; the protocol results already committed
+				// above.
+				synctest.Wait()
+				select {
+				case ev := <-events:
+					t.Fatalf("unexpected lifecycle delivery %q behind blocked observer", ev)
+				default:
+				}
+				openObserver()
+			}
+			if ev := testutil.WaitResult(t, events, "acknowledged event"); ev != "acknowledged" {
+				t.Fatalf("second lifecycle event = %q, want acknowledged", ev)
+			}
+			if ev := testutil.WaitResult(t, events, "terminated event"); ev != "terminated" {
+				t.Fatalf("third lifecycle event = %q, want terminated", ev)
+			}
+			synctest.Wait()
+			fx.quiet(t, "after staged close")
+		})
+	}
+
+	t.Run("BufferedLifecycle", func(t *testing.T) {
+		t.Parallel()
+		run(t, false)
+	})
+	t.Run("BlockedObserver", func(t *testing.T) {
+		t.Parallel()
+		run(t, true)
+	})
+}
+
+// TestIncomingInvite_FailedFirstPreview injects a send failure on the
+// first provisional answer and checks that the failed preview commits
+// nothing: the early branch is revoked, a retransmitted INVITE replays no
+// preview, and a different answer is still allowed.
+func TestIncomingInvite_FailedFirstPreview(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		answerAlt := Body{Data: []byte("v=0 alternate"), ContentType: "application/sdp"}
+		gotIn := make(chan *IncomingInvite, 1)
+		fx := newInviteMemFixture(t, Options{
+			OnInvite: func(_ context.Context, in *IncomingInvite) { gotIn <- in },
+		})
+		dlgCh := make(chan *dialog.Dialog, 2)
+		fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { dlgCh <- d })
+
+		// Capture every non-Trying response; inject one transport
+		// failure on the first 183 send.
+		resCh := make(chan *sip.ResponseEnvelope, 8)
+		var failOnce atomic.Bool
+		injected := errors.New("injected send failure")
+		fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+			return sip.InterceptOutboundResponse(
+				slices.Collect(fx.base.OutboundResponseInterceptors.All()),
+				sip.ResponseSenderFunc(func(_ context.Context, r *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+					if r.Status() == sip.ResponseStatusSessionProgress && failOnce.CompareAndSwap(false, true) {
+						return injected
+					}
+					if r.Status() != sip.ResponseStatusTrying {
+						resCh <- r
+					}
+					return nil
+				}),
+			).SendResponse(ctx, res, opts...)
+		}
+
+		inv := sessInvite(t, "failed-preview@example.test")
+		inv.Headers.Set(header.Contact{{URI: sessPeerURI(memPeerAddr, "alice")}})
+		ct, err := sip.ParseHeader("Content-Type: " + memOffer.ContentType)
+		if err != nil {
+			t.Fatalf("sip.ParseHeader() error = %v, want nil", err)
+		}
+		inv.Headers.Set(ct)
+		inv.Body = memOffer.Data
+		inviteEnv := sip.NewRequestEnvelope(inv).
+			SetTransport(sip.UDPMetadata()).
+			SetLocalAddr(memLocAddr).
+			SetRemoteAddr(memPeerAddr)
+		fx.deliver(t, inviteEnv)
+		in := testutil.WaitResult(t, gotIn, "incoming INVITE")
+
+		if err := in.Progress(ctx, ProgressOptions{Body: memAnswer}); !errors.Is(err, injected) {
+			t.Fatalf("in.Progress() error = %v, want %v", err, injected)
+		}
+		failed := testutil.WaitResult(t, dlgCh, "failed early dialog")
+		testutil.WaitClosed(t, failed.Done(), "failed early dialog termination")
+
+		// A retransmitted INVITE is still admitted but must not expose
+		// the failed preview.
+		fx.deliver(t, inviteEnv.Clone().(*sip.RequestEnvelope))
+		synctest.Wait()
+		select {
+		case r := <-resCh:
+			t.Fatalf("retransmitted INVITE replayed %v, want no preview", r.Status())
+		default:
+		}
+
+		// The failed send committed no preview, so a different answer is
+		// still allowed.
+		if err := in.Progress(ctx, ProgressOptions{Body: answerAlt}); err != nil {
+			t.Fatalf("in.Progress() error = %v, want nil", err)
+		}
+		res := testutil.WaitResult(t, resCh, "second preview")
+		if got := res.Status(); got != sip.ResponseStatusSessionProgress {
+			t.Fatalf("provisional status = %v, want %v", got, sip.ResponseStatusSessionProgress)
+		}
+		if !bytes.Equal(res.Message().Body, answerAlt.Data) {
+			t.Fatalf("183 body = %q, want %q", res.Message().Body, answerAlt.Data)
+		}
+		early := testutil.WaitResult(t, dlgCh, "second early dialog")
+		if early == failed || early.ID() != failed.ID() {
+			t.Fatalf("second early dialog = %p (%v), want a new dialog with ID %v", early, early.ID(), failed.ID())
+		}
+		sess, err := in.Accept(ctx)
+		if err != nil || sess == nil {
+			t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", sess, err)
+		}
+		if sess.Dialog() != early {
+			t.Fatalf("Accept() session dialog = %p, want %p", sess.Dialog(), early)
+		}
+		final := testutil.WaitResult(t, resCh, "accepting final")
+		if msg := final.Message(); msg.Status != sip.ResponseStatusOK || !bytes.Equal(msg.Body, answerAlt.Data) {
+			t.Fatalf("final response = %v with %q, want 200 with %q", msg.Status, msg.Body, answerAlt.Data)
+		}
+		fx.deliver(t,
+			sip.NewRequestEnvelope(sessDiagReq(t, early.ID(), sip.RequestMethodAck, sessInviteSeq)).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(memLocAddr).
+				SetRemoteAddr(memPeerAddr),
+		)
+		testutil.WaitClosed(t, early.Acknowledged(), "early ACK")
+		synctest.Wait()
+		fx.quiet(t, "after preview re-establish")
+	})
 }

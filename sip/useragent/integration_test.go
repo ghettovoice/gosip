@@ -60,8 +60,10 @@ func TestUserAgent_OperationIntegration(t *testing.T) {
 		// carries the previous hop's URI, so each call logs the hop as
 		// "previous target -> approved target".
 		var hops []string
+		// This test checks interoperability, not expiry of the redirect
+		// budget.
 		fx := newRedirectSender(t, &useragent.RedirectPolicy{
-			Timeout: 10 * time.Second,
+			Timeout: time.Minute,
 			AllowTarget: func(
 				_ context.Context,
 				req *sip.RequestEnvelope,
@@ -74,8 +76,7 @@ func TestUserAgent_OperationIntegration(t *testing.T) {
 
 		ctx := sip.ContextWithElement(t.Context(), fx.elm)
 		msgOp, err := fx.ua.Message(ctx, bTarget, useragent.MessageOperationOptions{
-			Timing: noRetransmitTiming,
-			Body:   []byte("ping"),
+			Body: []byte("ping"),
 		})
 		if err != nil {
 			t.Fatalf("ua.Message() error = %v, want nil", err)
@@ -83,9 +84,7 @@ func TestUserAgent_OperationIntegration(t *testing.T) {
 		if msgOp == nil {
 			t.Fatal("ua.Message() op = nil, want non-nil")
 		}
-		optOp, err := fx.ua.Options(ctx, bTarget, useragent.OptionsOperationOptions{
-			Timing: noRetransmitTiming,
-		})
+		optOp, err := fx.ua.Options(ctx, bTarget, useragent.OptionsOperationOptions{})
 		if err != nil {
 			t.Fatalf("ua.Options() error = %v, want nil", err)
 		}
