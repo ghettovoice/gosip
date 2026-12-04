@@ -22,8 +22,10 @@ releases.
 - Route-based stateful and stateless proxying.
 - Optional Digest and Bearer authentication helpers.
 - Attachable components and transport, transaction, and proxy statistics.
+- Standalone and managed SIP dialogs, plus an endpoint user agent for MESSAGE,
+  OPTIONS, INVITE sessions, BYE, and offered re-INVITE on established sessions.
 
-Higher-level user agent, dialog, and registrar layers are not implemented yet.
+SIP registration (REGISTER) and registrar services are not implemented yet.
 
 ## Installation
 

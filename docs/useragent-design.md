@@ -1,16 +1,18 @@
 # UserAgent Design
 
 - Date: 2026-11-17
-- Status: phases 1 and 2 implemented; phase 3 planned in
-  [add-useragent-invite-sessions](../openspec/changes/add-useragent-invite-sessions/proposal.md)
+- Status: phases 1-3 and 4A implemented; see the archived proposals
+  [add-useragent-invite-sessions](../openspec/changes/archive/2026-11-28-add-useragent-invite-sessions/proposal.md)
+  and
+  [add-useragent-reinvite](../openspec/changes/archive/2026-12-04-add-useragent-reinvite/proposal.md)
 - Scope: new packages `sip/dialog` and `sip/useragent`, and their integration
   with `sip.Element`
 - Source discussion: [future-architecture.md](future-architecture.md)
   sections 3, 7, and 8; this document turns the recorded direction into a
   concrete design. It does not finalize anything else recorded there.
 
-The active OpenSpec change and its plans are authoritative for phase 3.
-Names outside those contracts remain illustrative.
+See [the user guide](useragent.md) for the current public API. Names for
+future work below are illustrative.
 
 ## 1. Intent and why
 
@@ -18,7 +20,8 @@ Before the endpoint work, gosip provided protocol mechanics: messages,
 transports, transactions, and the `Element` composition root. Applications
 could build a proxy or a redirect server, but there was no endpoint role.
 Phase 1 added MESSAGE/OPTIONS; phase 2 added the passive dialog core.
-Phase 3 adds managed INVITE and session lifecycle. The endpoint stack closes
+Phase 3 added managed INVITE and session lifecycle. Phase 4A added managed
+re-INVITE updates on established sessions. The endpoint stack closes
 that gap: the UserAgent (UA) combines outgoing client operations (UAC) with incoming
 server handling (UAS), a reusable dialog manager handles in-dialog dispatch,
 and the UA's session layer provides high-level session operations.
@@ -233,7 +236,7 @@ redirect handling, offer/answer, registration. Those are UA concerns.
   termination. Observers see committed outcomes and do not answer requests
   or block protocol work. A late `BindTerminatedHandler` observer receives
   the committed terminal result once. Provisional progress belongs to the
-  INVITE exchange; refresh events arrive with session updates in phase 4.
+  INVITE exchange.
 - The manager automatically retires terminated dialogs without waiting for
   application observers. On shutdown it requests graceful BYE for confirmed
   dialogs and ends any remaining dialogs locally; initial INVITE policy
@@ -383,7 +386,8 @@ inv.Decline(ctx, sip.ResponseStatusBusyHere)        // alternative: 486 and simi
 - The session observes dialog termination to commit its own result; it
   does not implement inbound BYE. Custom outbound requests use the dialog's
   routing and CSeq. Event subscriptions do not override inbound responses.
-  Re-INVITE and UPDATE are deferred to phase 4.
+  Managed re-INVITE uses `Session.ReInvite` and `OnReInvite`; UPDATE is not
+  implemented.
 
 ### 7.6 Sessions and the offer/answer SPI
 
@@ -395,8 +399,7 @@ type Body struct {
 }
 
 type OfferAnswerNegotiator interface {
-    // MakeOffer is called when the session must attach an offer
-    // (INVITE, re-INVITE, UPDATE).
+    // MakeOffer supplies the offer for an initial INVITE.
     MakeOffer(ctx context.Context) (Body, error)
     // MakeAnswer supplies the answer to a remote offer on this branch.
     MakeAnswer(ctx context.Context, id dialog.ID, offer Body) (Body, error)
@@ -413,9 +416,9 @@ type OfferAnswerNegotiator interface {
   it does not look up SIP requests or replace Dialog routing.
 - The session layer knows when the protocol requires an offer or answer;
   the provider decides the content. Bodies stay opaque to gosip.
-- A pass-through negotiator ships as the default: it carries application
-  bodies unchanged and requires the app to supply offer/answer content per
-  operation.
+- The negotiator SPI serves the initial INVITE exchange only; session
+  updates carry application bodies directly. A nil negotiator passes
+  explicit bodies through unchanged and generates nothing.
 - In phase 3, `Session.Terminate(ctx, cause)` forwards the cause to
   `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.Request`
   delegates to `Dialog.Request`. Inspect party identities and dialog
@@ -427,10 +430,16 @@ type OfferAnswerNegotiator interface {
   ended before `Accept` returned. Ordinary closure reports nil. `Done` is
   closed before callback delivery. A canceled waiter returns its context
   error without changing that result. There is no public result getter.
-- Phase 4 adds session updates, `OnUpdated`, and glare handling for
-  simultaneous re-INVITEs (RFC 3261 section 14.1).
+- Phase 4A handles explicit offers via `Session.ReInvite` and the opt-in
+  `OnReInvite` handler. It keeps the existing session, serializes negotiations,
+  and handles glare without automatic retry. It does not add a session-update
+  event or extend the initial-INVITE negotiator.
 
-### 7.7 Registration manager
+### 7.7 Registration manager (planned)
+
+Registration is future work; neither piece exists yet, and no public API
+here is finalized. The planned sequence is the one-shot operation first,
+the manager as a separate follow-up:
 
 - `ua.Register(ctx, opts)` is a one-shot REGISTER operation (op handle,
   auth and redirect policies included).
@@ -536,13 +545,17 @@ and restoring prepared ACKs for forked 2xx responses. See the
    Exit: standalone dialog dispatch without a UA, fallthrough on a lookup
    miss, and a two-element UA call flow with ACK/BYE, fork, decline,
    CANCEL and late-2xx coverage.
-4. **Session updates.** re-INVITE/UPDATE through the SPI, OnUpdated, glare
-   per RFC 3261 section 14.1, update-failure handling.
-5. **Registration.** The REGISTER op and the RegistrationManager (refresh,
-   backoff, deregistration).
+4. **Session updates.** Phase 4A shipped offered re-INVITE: `Session.ReInvite`
+   and the opt-in `OnReInvite` handler, serialized negotiation, glare per
+   RFC 3261 section 14.1 without automatic retry. Remaining update
+   extensions are deferred: UPDATE, offerless re-INVITE,
+   application-selected Contact changes, automatic retry, and session
+   timers.
+5. **Registration.** Planned to start with the one-shot REGISTER op, the
+   RegistrationManager (refresh, backoff, deregistration) as a follow-up.
 
-Phases 1-3 carry the core value; 4-5 follow. Each phase lands through the
-repo's plan-first workflow with its own task breakdown.
+Phases 1-3 and 4A carry the core value; the rest follows. Each phase lands
+through the repo's plan-first workflow with its own task breakdown.
 
 ## 9. Left to the builder
 
@@ -553,13 +566,13 @@ repo's plan-first workflow with its own task breakdown.
 - The dialog-level host contract surface (views, events, actions) validated
   against 100rel, Replaces, and tdialog needs.
 - Detailed per-fork provisional correlation and late-2xx bookkeeping.
-- Additional method support and extension-specific policies beyond phase 3.
+- Additional method support and extension-specific policies beyond phase 4A.
 - Error sentinels and classes per phase.
 - The concurrency contract per public interface: state scope, ownership,
   callback reentrancy, deadlines, and cleanup, following the
   future-architecture section 7 minimums.
 - The test plan per phase, including deterministic timing for race cases.
-- Later session updates and extension-specific timeout policy.
+- Deferred post-4A update extensions and extension-specific timeout policy.
 
 ## 10. Calls made without the user, review these
 

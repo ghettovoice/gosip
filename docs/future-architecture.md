@@ -16,9 +16,10 @@ Status of the pieces discussed below:
 
 - **Exists today**: `sip/proxy`, `sip/redirector`, `sip/stats`, `sip/auth`,
   and the `sip.ClientAuthenticator` / `sip.ServerAuthenticator[P]`
-  contracts. `UserAgent` MESSAGE/OPTIONS and the passive `sip/dialog`
-  core are implemented; the INVITE/session slice is planned in
-  `add-useragent-invite-sessions`.
+  contracts. `sip/dialog` provides the standalone dialog host, and
+  `UserAgent` adds endpoint MESSAGE/OPTIONS operations, managed initial
+  INVITE sessions, BYE, and offered re-INVITE on established sessions —
+  see [the user agent guide](useragent.md).
 - **Future work**: `Registrar` and an explicit forwarding entry on the
   proxy (`ForwardRequest`). Neither is implemented.
 - `Registrar` is recorded only as an unexplored future feature; it has not
@@ -113,10 +114,8 @@ Open decisions:
 
 ## 3. UserAgent (UAS + UAC)
 
-A `UserAgent` would be an optional role component combining incoming
-server-side (UAS) handling with outgoing client-side (UAC) operations,
-dialog and session management, and public role-specific methods such as
-`Invite`, `Register`, or `Message` (names illustrative only).
+`UserAgent` is an optional endpoint component with UAC operations, UAS
+handlers, and managed dialogs and sessions. REGISTER remains future work.
 
 ### Transactions vs operations vs dialogs vs sessions
 
@@ -132,15 +131,16 @@ Four distinct scopes matter:
 - **operation** -- a logical user action that may chain transactions;
 - **dialog** -- a SIP dialog; one INVITE can fork into several early or
   confirmed dialogs, so an `Invite` operation is not 1:1 with a dialog;
-- **session** -- the higher-level session abstraction associated with
-  dialogs; its relationship to SDP and media is still open.
+- **session** -- the application-facing handle for a confirmed dialog;
+  the stack carries opaque bodies, while the application owns SDP and media.
 
 The phase 3 design fixes dialog/session ownership: the UA owns the
 manager and internal session associations. Each published Session is
 bound to one confirmed Dialog; early dialogs belong to their INVITE
 exchange. Offer/answer uses opaque bodies and applications own SDP/RTP.
 See [UserAgent design](useragent-design.md) for the phase-specific
-contract.
+contract. An offered re-INVITE updates the same Session and Dialog,
+keeping the route set while allowing a successful Contact refresh.
 
 ### Authentication and redirect policies
 

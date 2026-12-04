@@ -9,11 +9,11 @@ on `sip/useragent`.
 This covers the endpoint core: MESSAGE, OPTIONS, and INVITE operations,
 inbound handling for the same methods, authentication retry, bounded
 redirect following, managed dialogs and sessions behind an opaque
-offer/answer SPI, and a graceful drain that closes live sessions through
-BYE. Registration and session updates (re-INVITE, UPDATE) remain later
-phases of the upstream design in
-[useragent-design.md](useragent-design.md), which is a proposal, not a
-description of the shipped surface.
+offer/answer SPI, offered re-INVITE updates on established sessions, and
+a graceful drain that closes live sessions through BYE. REGISTER, UPDATE,
+offerless re-INVITE, session timers, and 100rel/PRACK remain out of scope
+for the current API. See [the design roadmap](useragent-design.md#8-phases)
+for planned work.
 
 ## Role boundary
 
@@ -75,7 +75,8 @@ no element.
 | `OnMessage` | `useragent.RequestHandler` for inbound MESSAGE requests. Nil means MESSAGE is not claimed and passes to the next interceptor. |
 | `OnOptions` | `useragent.RequestHandler` for inbound OPTIONS, overriding the auto-answer. Nil falls back to the auto-answer unless it is disabled. |
 | `OnInvite` | `useragent.InviteHandler` for inbound initial INVITE requests. Nil means INVITE is not claimed and passes to the next interceptor, and the method is not advertised. |
-| `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and matched CANCEL server transactions, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
+| `OnReInvite` | Handler for offered re-INVITE requests on established sessions, independent of `OnInvite`. Nil answers a matching re-INVITE with 405. |
+| `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and re-INVITE server transactions and matched CANCEL requests, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
 | `Negotiator` | `useragent.OfferAnswerNegotiator` consulted by the initial INVITE exchange over opaque `useragent.Body` values. Nil disables negotiation: an explicit body passes through unchanged and the stack never synthesizes offer or answer content. |
 | `Logger` | Logger handed to the exchange's client transactions; nil lets each transaction inherit the element's logger. |
 
@@ -221,8 +222,8 @@ the broader categories through wrapped and joined errors.
 | `ErrNoFinalResponse` | The exchange produced no final response. |
 | `ErrInviteDeclined` | An outgoing INVITE ended with a non-2xx final response before any session was published. |
 | `ErrInviteNoUsableSession` | An outgoing INVITE's successful responses produced no publishable branch: every fork failed negotiation or its ACK never left the endpoint. |
-| `ErrInviteACKTimeout` | An accepted inbound session's matching ACK never arrived before the initial INVITE server transaction's Timer L expired; classified `errclass.ClassTimeout` and wraps `context.DeadlineExceeded`. |
-| `ErrSessionBYEFailed` | A session's dialog close exchange committed a failed BYE; keeps the exchange cause for inspection. |
+| `ErrInviteAckTimeout` | An accepted inbound session's matching ACK never arrived before the initial INVITE server transaction's Timer L expired; classified `errclass.ClassTimeout` and wraps `context.DeadlineExceeded`. |
+| `ErrSessionByeFailed` | A session's dialog close exchange committed a failed BYE; keeps the exchange cause for inspection. |
 
 ## Authentication retry
 
@@ -315,7 +316,7 @@ inv.Decline(ctx, sip.ResponseStatusBusyHere)
   confirmed session once its send committed — without waiting for the
   peer's ACK — and the exchange retransmits the 2xx until a matching ACK
   or the transaction's Timer L stops it. An ACK that never arrives ends
-  the session with `ErrInviteACKTimeout`.
+  the session with `ErrInviteAckTimeout`.
 - `Decline` commits a non-2xx final; a second final of either kind fails
   with `ErrResponseFinal`. A matching CANCEL is answered 200 on its own
   transaction and ends the INVITE exchange with 487 when no final was
@@ -333,7 +334,7 @@ Each `Session` binds one established session to a confirmed dialog
 branch: `Dialog()` exposes the bound dialog (party identities and state
 through `Dialog().View()`), `Done()` closes on the terminal commit,
 `Terminate(ctx, cause)` shares one bounded BYE exchange across
-concurrent callers — a failed BYE reports `ErrSessionBYEFailed` — and
+concurrent callers — a failed BYE reports `ErrSessionByeFailed` — and
 `BindTerminatedHandler` delivers the committed outcome exactly once per
 subscription, even after the session already ended. A session does not
 implement inbound BYE: the peer's BYE is answered by the dialog, whose
@@ -341,24 +342,81 @@ termination the session observes for its own commit.
 `ua.BindDialogHandler` runs a synchronous setup handler on each public
 branch before its route or events become visible.
 
+## Updating an established session
+
+`Session.ReInvite` sends an offered re-INVITE on a confirmed session —
+the same dialog, never a new one — and `Options.OnReInvite` answers
+offers arriving from the peer:
+
+```go
+func sendUpdate(ctx context.Context, sess *useragent.Session, offer []byte) (*sip.ResponseEnvelope, error) {
+    return sess.ReInvite(ctx, useragent.Body{Data: offer, ContentType: "application/sdp"})
+}
+```
+
+```go
+func onUpdate(answerOffer func(context.Context, useragent.Body) (useragent.Body, error)) func(context.Context, *useragent.IncomingReInvite) {
+    return func(ctx context.Context, in *useragent.IncomingReInvite) {
+        answer, err := answerOffer(ctx, in.Offer())
+        if err != nil {
+            _ = in.Decline(ctx)
+            return
+        }
+        _ = in.Accept(ctx, answer)
+    }
+}
+```
+
+Set the `OnReInvite` field to `onUpdate(answerOffer)`; a real handler
+should report the errors of `Accept` and `Decline` rather than dropping
+them. `in.Session()` returns the session the offer arrived on.
+
+To hold a call, build the hold SDP in the application and send it with
+`sendUpdate`; build the resume SDP and send it the same way to take the
+call off hold. Test the returned error and require a 2xx response; read
+the peer's answer from `res.Message().Body`.
+
+- An ordinary non-2xx final response returns with a nil error. The
+  stack never retries a rejected update automatically. Wire and
+  validation failures are reported separately through the error and can
+  still carry the final response.
+- A usable 2xx is returned only after its ACK has been sent. Bodies stay
+  opaque: there is no `Negotiator` for updates — the application owns the
+  offer and answer content end to end.
+- `Accept` waits for the 2xx send and a live target refresh, not for the
+  peer's ACK; the handler must decide before returning, or the stack
+  declines with 488. Without `OnReInvite` a matching re-INVITE is
+  answered 405, and INVITE appears in the dialog's Allow only when the
+  handler is enabled.
+- One negotiation at a time per session: a locally initiated re-INVITE
+  while another exchange is pending fails with `ErrReInvitePending`
+  before any CSeq is consumed, a crossed inbound offer is answered 491,
+  and an overlapping inbound offer during an inbound negotiation is
+  answered 500 with a Retry-After hint. Canceling the caller context stops
+  the wait, not the wire cleanup: the stack can send CANCEL and must ACK
+  a correlated late 2xx within its observation window. If the session is
+  still live after that late success, it closes through the shared BYE path.
+- A successful Contact refresh changes the dialog's remote target, never
+  its route set, and the update changes nothing about dialog or
+  `Session` identity.
+
 ## Inbound handling
 
 The user agent claims requests inside the element's inbound interceptor
-chain. In-dialog requests are offered to the agent-owned dialog manager
-first — it answers BYE and other in-dialog methods for its managed
-dialogs — then the agent's own claims: MESSAGE when `OnMessage` is
-configured, INVITE when `OnInvite` is configured, OPTIONS when
-`OnOptions` is configured or — when it is nil and the auto-answer is not
-disabled — through the automatic capabilities answer. Every other
-request passes to the next interceptor unchanged, and an entirely
-unclaimed request ends at the transport-level final receiver answered
-503.
+chain. The agent-owned dialog manager gets in-dialog requests first,
+including BYE and managed re-INVITE. If it does not claim a request, the
+agent checks its endpoint handlers: initial INVITE with `OnInvite`,
+MESSAGE with `OnMessage`, and OPTIONS with `OnOptions` or automatic
+capability handling when enabled. Unclaimed requests pass to the next
+interceptor unchanged; the transport's final receiver answers 503 if no
+interceptor claims them.
 
 A claimed MESSAGE or OPTIONS request is dispatched to the handler as an
-`IncomingMessage` — a claimed INVITE as the `IncomingInvite` responder
-described above — bound to a freshly registered server transaction, so
-retransmissions are absorbed by the transaction match and never reach
-the handler twice.
+`IncomingMessage` — a claimed initial INVITE as the `IncomingInvite`
+responder described above — bound to a freshly registered server
+transaction, so retransmissions are absorbed by the transaction match
+and never reach the handler twice. The responder rules below apply to
+`IncomingMessage`.
 
 - `in.Request()` returns an immutable snapshot of the inbound request.
 - `in.Respond(ctx, status, opts...)` sends through the request's server

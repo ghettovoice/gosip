@@ -14,15 +14,13 @@ can be used as a navigation map into the codebase.
 gosip is a Go implementation of the SIP protocol stack per RFC 3261 and related
 RFCs (3263, 3581, 3966, 5954, 8217, 8898). It provides the **protocol-level
 mechanics** — message parsing/rendering, transports, transactions, and a
-composition root (`Element`) — shared by user agents, proxies, and future
-higher-level components (dialogs, registrars). It deliberately does **not**
+composition root (`Element`) — shared by user agents, dialog managers,
+proxies, and future components such as registrars. It deliberately does **not**
 own authentication or business response policy.
 
-Layers that do not exist yet (as of this writing): dialogs, registrar
-logic, the higher UA layers (`sip/useragent` covers only the
-MESSAGE/OPTIONS operation skeleton — INVITE, sessions, and registration
-are future work), and a public root-package facade (`gosip.go` holds
-only `Version`).
+The optional `sip/dialog` and `sip/useragent` packages add standalone dialogs
+and managed endpoint sessions. REGISTER and registrar services are future
+work. The root package is not a facade; `gosip.go` exposes `Version`.
 
 ## 2. Design principles
 
@@ -63,7 +61,9 @@ github.com/ghettovoice/gosip
 │   ├── transport/            # transport implementations (conn-oriented / conn-less)
 │   ├── proxy/                # proxy component (route-based forwarding)
 │   ├── redirector/           # redirect server component (3xx answering)
-│   ├── useragent/            # user agent component (MESSAGE/OPTIONS ops, UAC+UAS)
+│   ├── dialog/               # standalone dialog host (FSM, manager, in-dialog dispatch)
+│   ├── useragent/            # endpoint operations and managed INVITE sessions (UAC+UAS)
+│   ├── internal/dialogcore/  # private dialog/session protocol core shared by dialog and useragent
 │   └── stats/                # statistics recorder component
 ├── pkg/                      # public support packages (importable by users)
 │   ├── dns/                  # RFC 3263 resolver (SRV/NAPTR/A/AAAA) + opt-in cache
@@ -91,7 +91,8 @@ sip ──► uri, sip/header, pkg/{dns, errclass, log}, internal/*
 sip/transport ──► sip, pkg/dns, internal/*
 sip/proxy   ──► sip, pkg/log, internal/*
 sip/redirector ──► sip, pkg/log, internal/*
-sip/useragent ──► sip, sip/header, pkg/errclass, internal/*
+sip/dialog  ──► sip, sip/internal/dialogcore
+sip/useragent ──► sip, sip/header, sip/dialog, sip/internal/dialogcore, pkg/errclass, internal/*
 sip/stats   ──► sip, sip/proxy
 
 pkg/dns     ──► internal/* (standalone otherwise)
@@ -434,6 +435,8 @@ carrying the route's resolved contacts, or a failure response.
 An endpoint component adding the UAC and UAS roles to an element:
 outgoing MESSAGE and OPTIONS operations with bounded authentication
 retry and redirect following, plus inbound MESSAGE/OPTIONS claiming.
+INVITE establishes and publishes sessions; re-INVITE updates a confirmed
+session without creating a new dialog.
 
 - `New(opts)` is pure: validates and copies options, binds nothing;
   registration is an explicit `elm.UseComponent(ua)`; one instance may
@@ -450,12 +453,16 @@ retry and redirect following, plus inbound MESSAGE/OPTIONS claiming.
   capabilities answer; `IncomingMessage.Respond` replies through a
   per-request server transaction and commits on the first final
   response.
-- Lifecycle: `Shutdown` seals admission, cancels operations, and drains
-  workers; `Close` is the non-draining seal; closing an element seals
-  the shared instance while its other elements stay open.
-- INVITE, dialogs, sessions, registration, and offer/answer are out of
-  scope for this slice — [useragent-design.md](useragent-design.md)
-  records the proposed upstream design, not the shipped surface.
+- Lifecycle: `Shutdown` seals admission, closes confirmed sessions
+  through BYE, and drains workers; `Close` is the non-draining seal that
+  additionally revokes re-INVITE transaction replay; closing an element
+  seals the shared instance while its other elements stay open.
+- The UA owns a private dialog manager. Dialog owns identity, routing and CSeq;
+  the receiving Element owns transactions. Session handles opaque offer/answer
+  and re-INVITE admission. ACK and CANCEL stay scoped to their exchange. A
+  successful Contact refresh changes the remote target, not the route set.
+- See [the user guide](useragent.md) for the API and
+  [the design roadmap](useragent-design.md#8-phases) for deferred work.
 
 ### 6.4 `sip/stats` (`sip/stats/`)
 
@@ -522,14 +529,9 @@ model.
 - **Element draining** — designed as an explicit phase for
   `Element.Shutdown` (admission rules for completion traffic, component registration
   freeze, drain criteria); open questions listed in `TODO.md`.
-- **Public facade** — root `doc.go` is a TODO; README installation/usage/
-  features sections are TODO; no runnable examples yet (`examples/` holds
-  only TLS certs).
-- **Higher layers** — dialogs are not implemented and `sip/useragent`
-  covers only the MESSAGE/OPTIONS operation skeleton: INVITE, sessions,
-  registration, and `First`-style conveniences remain future work.
-  Authentication contracts in
-  `sip` and optional `sip/auth` mechanics are landing incrementally but no
-  automatic authentication is attached.
+- **Public facade** — use the component packages directly rather than the
+  root package.
+- **Endpoint extensions** — REGISTER, UPDATE, offerless re-INVITE, session
+  timers, and 100rel/PRACK remain future work.
 - **Flow tokens** — `FlowToken` exists but is not used by connection
   management (outbound interface setting, RFC 5626, would be its consumer).
