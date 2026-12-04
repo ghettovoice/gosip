@@ -225,13 +225,14 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
 
-	// A matching ACK on a confirmed UAS dialog is observed without
-	// transaction or sequence work.
+	// A dialog-owned ACK — a tracked re-INVITE exchange ACK or the
+	// initial handshake ACK — is observed without transaction or
+	// sequence work; everything else falls through.
 	if msg.Method.Canonic() == sip.RequestMethodAck {
-		if !dlg.MatchAck(msg) {
+		if !dialogcore.DispatchDialogAck(dlg, req) {
 			return errors.Wrap(next.RecvRequest(ctx, req))
 		}
-		return errors.Wrap(dlg.RecvRequest(ctx, req))
+		return nil
 	}
 
 	elm, ok := sip.ElementFromContext(ctx)
@@ -245,8 +246,13 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 	}
 
 	// The server transaction belongs to the receiving element; the
-	// dialog only borrows it through the context and retains nothing.
-	tx, err := elm.NewServerTransaction(ctx, req, tp, sip.ServerTransactionOptions{})
+	// dialog only borrows it through the context and retains nothing. A
+	// bound inbound re-INVITE overrides only the transaction timing.
+	var txOpts sip.ServerTransactionOptions
+	if msg.Method.Canonic() == sip.RequestMethodInvite {
+		txOpts.Timing = dialogcore.ReInviteServerTiming(dlg)
+	}
+	tx, err := elm.NewServerTransaction(ctx, req, tp, txOpts)
 	switch {
 	case err == nil:
 	case errors.Is(err, sip.ErrTransactionDuplicate):
@@ -256,10 +262,21 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 	default:
 		return errors.Wrap(err)
 	}
-	if err := tx.Start(sip.ContextWithTransaction(ctx, tx)); err != nil {
-		return errors.Wrap(err)
+	return errors.Wrap(dispatchDialogRequest(ctx, dlg, req, tx))
+}
+
+func dispatchDialogRequest(ctx context.Context, dlg *Dialog, req *sip.RequestEnvelope, tx sip.ServerTransaction) error {
+	recv := func(ctx context.Context) error {
+		ctx = sip.ContextWithTransaction(ctx, tx)
+		if err := tx.Start(ctx); err != nil {
+			return errors.Wrap(err)
+		}
+		return errors.Wrap(dlg.RecvRequest(ctx, req))
 	}
-	return errors.Wrap(dlg.RecvRequest(sip.ContextWithTransaction(ctx, tx), req))
+	if req.Method().Canonic() == sip.RequestMethodInvite {
+		return errors.Wrap(dialogcore.DispatchInboundReInvite(ctx, tx, recv))
+	}
+	return errors.Wrap(recv(ctx))
 }
 
 // retireEntry removes the route if it still carries the given token. The dialog's

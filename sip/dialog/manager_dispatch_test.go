@@ -21,6 +21,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
@@ -1088,4 +1089,591 @@ func TestDialog_Request_Integration(t *testing.T) {
 		t.Fatal("uac.Done() closed on a live detached dialog, want open")
 	default:
 	}
+}
+
+// waitMemReq captures the first outbound memory-send carrying the wanted
+// method, discarding retransmissions of earlier sends.
+func waitMemReq(tb testing.TB, ch chan closeMemSend, method sip.RequestMethod) closeMemSend {
+	tb.Helper()
+
+	for {
+		sent := testutil.WaitResult(tb, ch, "outbound "+string(method))
+		if sent.req.Message().Method == method {
+			return sent
+		}
+	}
+}
+
+// reInviteOffer is the fixture SDP offer body and its MIME type.
+func reInviteOffer() ([]byte, *header.ContentType) {
+	ct := &header.ContentType{Type: "application", Subtype: "sdp"}
+	return []byte("v=0\r\no=alice 1 1 IN IP4 127.0.0.1\r\ns=-\r\n"), ct
+}
+
+func TestManagedReInvite_FirstSend(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newCloseMemPair(t)
+
+		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvite-first@example.test")
+		if err := fx.mng.RegisterDialog(uac); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+		before := uac.View()
+
+		// The INVITE wire send parks on releaseInv inside the transport,
+		// so the shared first-send gate is observably held while a
+		// queued ordinary send must wait behind it.
+		releaseInv := make(chan struct{})
+		release := sync.OnceFunc(func() { close(releaseInv) })
+		defer release()
+		fx.tpA.onSend = func(sent closeMemSend) error {
+			if sent.req.Message().Method == sip.RequestMethodInvite {
+				<-releaseInv
+			}
+			return nil
+		}
+
+		body, ct := reInviteOffer()
+		contact := peerURI(fx.addrA, "alice")
+		type startOutcome struct {
+			tx  sip.ClientTransaction
+			err error
+		}
+		startCh := make(chan startOutcome, 1)
+		go func() {
+			_, tx, err := dialogcore.StartReInvite(t.Context(), t.Context(), uac, dialog.RequestOptions{Body: body, ContentType: ct}, contact)
+			startCh <- startOutcome{tx, err}
+		}()
+
+		// The very first packet off the transport is the re-INVITE
+		// itself: a tagged in-dialog INVITE with exactly one typed
+		// Contact, a fresh branch, and the next local CSeq.
+		sent := testutil.WaitResult(t, fx.tpA.requests, "outbound re-INVITE")
+		req := sent.req.Message()
+		if req.Method != sip.RequestMethodInvite {
+			t.Fatalf("first outbound method = %v, want INVITE", req.Method)
+		}
+		from, _ := req.Headers.From()
+		if tag, _ := from.Tag(); tag != "alice" {
+			t.Errorf("re-INVITE From tag = %q, want %q", tag, "alice")
+		}
+		to, _ := req.Headers.To()
+		if tag, _ := to.Tag(); tag != "bob" {
+			t.Errorf("re-INVITE To tag = %q, want %q", tag, "bob")
+		}
+		if cid, _ := req.Headers.CallID(); string(cid) != "call-reinvite-first@example.test" {
+			t.Errorf("re-INVITE Call-ID = %q, want %q", cid, "call-reinvite-first@example.test")
+		}
+		contacts := req.Headers.Get("Contact")
+		if len(contacts) != 1 {
+			t.Fatalf("re-INVITE Contact count = %d, want 1", len(contacts))
+		}
+		if _, ok := contacts[0].(header.Contact); !ok {
+			t.Errorf("re-INVITE Contact type = %T, want header.Contact", contacts[0])
+		}
+		for c := range req.Headers.Contacts() {
+			if u, ok := c.URI.(*sip.URI); !ok || u == nil || u.Addr.Host() != contact.Addr.Host() {
+				t.Errorf("re-INVITE Contact URI = %v, want host %q", c.URI, contact.Addr.Host())
+			}
+		}
+		cseq, ok := req.Headers.CSeq()
+		if !ok {
+			t.Fatal("re-INVITE missing CSeq")
+		}
+		if cseq.Method != sip.RequestMethodInvite || cseq.SeqNum != before.LocalCSeq+1 {
+			t.Fatalf("re-INVITE CSeq = %+v, want %d INVITE", cseq, before.LocalCSeq+1)
+		}
+		via, _ := req.Headers.FirstVia()
+		branch, _ := via.Branch()
+		if !sip.IsRFC3261Branch(branch) {
+			t.Errorf("re-INVITE Via branch = %q, want RFC 3261 branch", branch)
+		}
+		if len(req.Body) == 0 {
+			t.Error("re-INVITE body empty, want the offer")
+		}
+		if got, ok := req.Headers.ContentType(); !ok || got == nil || got.String() != ct.String() {
+			t.Errorf("re-INVITE Content-Type = %v, want %v", got, ct)
+		}
+
+		// The INVITE first send is still parked on the wire. An ordinary
+		// INFO launched now must queue behind the shared first-send
+		// gate: no capture and no CSeq allocation while it is held.
+		infoErr := make(chan error, 1)
+		go func() {
+			_, err := uac.Request(t.Context(), sip.RequestMethodInfo)
+			infoErr <- err
+		}()
+		synctest.Wait()
+		select {
+		case early := <-fx.tpA.requests:
+			t.Fatalf("outbound %v while the re-INVITE send is held, want none", early.req.Message().Method)
+		default:
+		}
+		if got := uac.View().LocalCSeq; got != before.LocalCSeq+1 {
+			t.Fatalf("LocalCSeq while the re-INVITE send is held = %d, want %d (INFO not allocated)", got, before.LocalCSeq+1)
+		}
+
+		// Releasing the wire completes the re-INVITE start without
+		// waiting for its final response, and the queued INFO then
+		// leaves first, with the BYE after it: first sends stay in
+		// allocation order.
+		release()
+		outcome := testutil.WaitResult(t, startCh, "dialogcore.StartReInvite")
+		if outcome.err != nil {
+			t.Fatalf("dialogcore.StartReInvite() error = %v, want nil", outcome.err)
+		}
+		tx := outcome.tx
+		if tx == nil {
+			t.Fatal("dialogcore.StartReInvite() tx = nil, want client transaction")
+		}
+
+		sentInfo := waitMemReq(t, fx.tpA.requests, sip.RequestMethodInfo)
+		if cseq, _ := sentInfo.req.Message().Headers.CSeq(); cseq.SeqNum != before.LocalCSeq+2 {
+			t.Errorf("INFO CSeq = %+v, want %d", cseq, before.LocalCSeq+2)
+		}
+		infoVia, _ := sentInfo.req.Message().Headers.FirstVia()
+		if infoBranch, _ := infoVia.Branch(); infoBranch == branch {
+			t.Errorf("INFO Via branch = %q, want fresh branch different from the re-INVITE", infoBranch)
+		}
+		fx.reply(t, sentInfo)
+		if err := testutil.WaitResult(t, infoErr, "uac.Request(INFO)"); err != nil {
+			t.Fatalf("uac.Request(INFO) error = %v, want nil", err)
+		}
+
+		termErr := make(chan error, 1)
+		go func() { termErr <- uac.Terminate(t.Context(), nil) }()
+		sentBye := waitMemReq(t, fx.tpA.requests, sip.RequestMethodBye)
+		if cseq, _ := sentBye.req.Message().Headers.CSeq(); cseq.SeqNum != before.LocalCSeq+3 {
+			t.Errorf("BYE CSeq = %+v, want %d", cseq, before.LocalCSeq+3)
+		}
+		fx.reply(t, sentBye)
+		if err := testutil.WaitResult(t, termErr, "uac.Terminate"); err != nil {
+			t.Fatalf("uac.Terminate() error = %v, want nil", err)
+		}
+
+		// The re-INVITE transaction never saw a final response yet was
+		// never blocked or canceled by the later sends.
+		if last := tx.LastResponse(); last != nil {
+			t.Errorf("re-INVITE tx last response = %v, want nil (final withheld)", last.Status())
+		}
+	})
+}
+
+func TestManagedReInvite_PreStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newCloseMemPair(t)
+
+		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvite-pre@example.test")
+		if err := fx.mng.RegisterDialog(uac); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+
+		// An element client-transaction component observes registration
+		// before the first send and arms the response capture, so a
+		// synchronous 200 cannot slip past unobserved.
+		type ctxKey struct{}
+		var gotKey sip.ClientTransactionKey
+		var gotVal any
+		resCh := make(chan *sip.ResponseEnvelope, 1)
+		unbind := fx.elmA.UseComponent(sip.ClientTransactionHandlerFunc(func(ctx context.Context, htx sip.ClientTransaction) {
+			gotKey = htx.Key()
+			gotVal = ctx.Value(ctxKey{})
+			htx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
+				if res.Status().IsFinal() {
+					resCh <- res
+				}
+			}))
+		}))
+		defer unbind()
+
+		// The 200 is delivered inline, inside the first wire send: only a
+		// handler bound at registration can observe a response that
+		// arrives before the start returns.
+		var once sync.Once
+		fx.tpA.onSend = func(sent closeMemSend) error {
+			once.Do(func() { fx.reply(t, sent) })
+			return nil
+		}
+
+		body, ct := reInviteOffer()
+		ctx := context.WithValue(t.Context(), ctxKey{}, "reinvite-1")
+		_, tx, err := dialogcore.StartReInvite(ctx, ctx, uac, dialog.RequestOptions{Body: body, ContentType: ct}, peerURI(fx.addrA, "alice"))
+		if err != nil {
+			t.Fatalf("dialogcore.StartReInvite() error = %v, want nil", err)
+		}
+		if tx == nil {
+			t.Fatal("dialogcore.StartReInvite() tx = nil, want client transaction")
+		}
+
+		sent := testutil.WaitResult(t, fx.tpA.requests, "outbound re-INVITE")
+		if mtd := sent.req.Message().Method; mtd != sip.RequestMethodInvite {
+			t.Fatalf("first outbound method = %v, want INVITE", mtd)
+		}
+		wantKey, err := sip.MakeClientTransactionKey(sent.req.Message())
+		if err != nil {
+			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
+		}
+		if !gotKey.Equal(wantKey) {
+			t.Errorf("registered tx key = %v, want exact attempt key %v", gotKey, wantKey)
+		}
+		if !tx.Key().Equal(wantKey) {
+			t.Errorf("returned tx key = %v, want exact attempt key %v", tx.Key(), wantKey)
+		}
+		if gotVal != "reinvite-1" {
+			t.Errorf("registration ctx value = %v, want %q", gotVal, "reinvite-1")
+		}
+
+		// The inline 200 already sits in the capture when the send
+		// returned — it was never observable after the fact.
+		select {
+		case res := <-resCh:
+			if got := res.Status(); !got.Equal(sip.ResponseStatusOK) {
+				t.Errorf("captured response status = %v, want %v", got, sip.ResponseStatusOK)
+			}
+		default:
+			t.Fatal("no response captured when the first send returned, want the inline 200")
+		}
+		synctest.Wait()
+		select {
+		case extra := <-resCh:
+			t.Fatalf("captured extra response %v, want exactly one", extra.Status())
+		default:
+		}
+	})
+}
+
+func TestManagedReInvite_FirstSendError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newCloseMemPair(t)
+
+		// A reliable sibling transport makes the oversized-fallback
+		// retry physically possible, so the single registered
+		// transaction proves the re-INVITE never creates a second one.
+		tcpBase, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
+		if err != nil {
+			t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		}
+		tcpTp := &closeMemTransport{
+			Transport: tcpBase,
+			requests:  make(chan closeMemSend, 4),
+			responses: make(chan *sip.ResponseEnvelope, 4),
+		}
+		if err := fx.elmA.TrackTransport(tcpTp); err != nil {
+			t.Fatalf("elmA.TrackTransport(TCP) error = %v, want nil", err)
+		}
+
+		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvite-senderr@example.test")
+		if err := fx.mng.RegisterDialog(uac); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+
+		var ntx atomic.Int32
+		unbind := fx.elmA.UseComponent(sip.ClientTransactionHandlerFunc(func(context.Context, sip.ClientTransaction) {
+			ntx.Add(1)
+		}))
+		defer unbind()
+
+		fx.tpA.onSend = func(closeMemSend) error { return sip.NewMessageTooLargeError(4096) }
+
+		body, ct := reInviteOffer()
+		before := uac.View().LocalCSeq
+		_, tx, err := dialogcore.StartReInvite(t.Context(), t.Context(), uac, dialog.RequestOptions{Body: body, ContentType: ct}, peerURI(fx.addrA, "alice"))
+		if !errors.Is(err, sip.ErrMessageTooLarge) {
+			t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, sip.ErrMessageTooLarge)
+		}
+		if tx == nil {
+			t.Fatal("dialogcore.StartReInvite() tx = nil, want the exact registered attempt")
+		}
+
+		// The retained transaction is the one registered attempt of the
+		// failed send: exactly one exists, and the reliable sibling never
+		// saw a fallback request.
+		sent := waitMemReq(t, fx.tpA.requests, sip.RequestMethodInvite)
+		wantKey, err := sip.MakeClientTransactionKey(sent.req.Message())
+		if err != nil {
+			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
+		}
+		if !tx.Key().Equal(wantKey) {
+			t.Errorf("returned tx key = %v, want exact attempt key %v", tx.Key(), wantKey)
+		}
+		if got := ntx.Load(); got != 1 {
+			t.Errorf("registered client transactions = %d, want exactly 1", got)
+		}
+		select {
+		case extra := <-tcpTp.requests:
+			t.Errorf("TCP transport saw %v, want no fallback send", extra.req.Message().Method)
+		default:
+		}
+		if got := uac.View().LocalCSeq; got != before+1 {
+			t.Errorf("LocalCSeq after failed first send = %d, want consumed %d", got, before+1)
+		}
+	})
+}
+
+// allowList renders the response's Allow header values as a flat method
+// list.
+func allowList(tb testing.TB, res *sip.Response) []string {
+	tb.Helper()
+
+	vals := hdrVals(tb, res.Headers, "Allow")
+	allow := make([]string, 0, len(vals))
+	for _, v := range vals {
+		allow = append(allow, strings.Split(v, ", ")...)
+	}
+	return allow
+}
+
+func TestManagedReInviteDispatch_Request(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newCloseMemPair(t)
+
+		// The sink claims whatever the manager passes through, so a
+		// foreign request is observable instead of erroring the chain.
+		sink := &reqSink{seen: make(chan struct{}, 8)}
+		sink.mount(fx.elmB)
+
+		// The dialog is outbound-bound to A while every inbound request
+		// arrives at B: the manager routes by identity regardless of the
+		// receiving element, and the server transaction must belong to B.
+		uas := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-reinvin@example.test", sip.TimingConfig{}, false)
+		if err := fx.mng.RegisterDialog(uas); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+		id := uas.ID()
+
+		type invocation struct {
+			tx  sip.ServerTransaction
+			seq uint
+		}
+		var (
+			mu    sync.Mutex
+			calls []invocation
+		)
+		callCount := func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(calls)
+		}
+		timing := sip.TimingConfig{T1: 123 * time.Millisecond, Time100: time.Hour}
+		unbind := dialogcore.BindReInvite(uas, timing, func(ctx context.Context, _ *sip.RequestEnvelope, tx sip.ServerTransaction, seq uint) error {
+			mu.Lock()
+			calls = append(calls, invocation{tx, seq})
+			mu.Unlock()
+			return errors.Wrap(tx.Respond(ctx, sip.ResponseStatusOK))
+		})
+
+		// A valid managed re-INVITE reaches the hook with the receiving
+		// element's own transaction, the configured timing, and the
+		// validated CSeq number.
+		invReq := wireDiagReq(t, id, sip.RequestMethodInvite, testInviteSeq+1, nil)
+		fx.accept(t, invReq)
+		if res := testutil.WaitResult(t, fx.tpB.responses, "re-INVITE answer"); res.Status() != sip.ResponseStatusOK {
+			t.Fatalf("re-INVITE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
+		}
+		if got := callCount(); got != 1 {
+			t.Fatalf("re-INVITE hook calls = %d, want 1", got)
+		}
+		mu.Lock()
+		inv := calls[0]
+		mu.Unlock()
+		if inv.seq != testInviteSeq+1 {
+			t.Errorf("hook seq = %d, want %d", inv.seq, testInviteSeq+1)
+		}
+		if inv.tx == nil {
+			t.Fatal("hook tx = nil, want the receiving server transaction")
+		}
+		wantKey, err := sip.MakeServerTransactionKey(invReq)
+		if err != nil {
+			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
+		}
+		if !inv.tx.Key().Equal(wantKey) {
+			t.Errorf("hook tx key = %v, want exact request key %v", inv.tx.Key(), wantKey)
+		}
+		gotB, ok := fx.elmB.LoadServerTransaction(wantKey)
+		if !ok || gotB != inv.tx {
+			t.Errorf("B LoadServerTransaction() = %v, %v, want the exact hook transaction", gotB, ok)
+		}
+		if gotA, ok := fx.elmA.LoadServerTransaction(wantKey); ok {
+			t.Errorf("A LoadServerTransaction() = %v, true, want no transaction on the dialog's outbound element", gotA)
+		}
+		snapshotter, ok := inv.tx.(sip.ServerTransactionSnapshotter)
+		if !ok {
+			t.Fatal("hook tx does not expose snapshots, want ServerTransactionSnapshotter")
+		}
+		snap, err := snapshotter.Snapshot()
+		if err != nil {
+			t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+		}
+		if snap.Timing != timing {
+			t.Errorf("tx timing = %+v, want configured %+v", snap.Timing, timing)
+		}
+
+		// Lower and equal CSeq on new managed INVITE transactions are
+		// answered 500 without reaching the hook.
+		for _, seq := range []uint{testInviteSeq + 1, testInviteSeq} {
+			fx.accept(t, wireDiagReq(t, id, sip.RequestMethodInvite, seq, nil))
+			res := testutil.WaitResult(t, fx.tpB.responses, "stale re-INVITE answer")
+			if res.Status() != sip.ResponseStatusServerInternalError {
+				t.Errorf("re-INVITE CSeq %d response status = %v, want %v", seq, res.Status(), sip.ResponseStatusServerInternalError)
+			}
+		}
+		if got := callCount(); got != 1 {
+			t.Errorf("re-INVITE hook calls after stale sends = %d, want 1", got)
+		}
+
+		// With the binding installed, a rejected ordinary send
+		// advertises INVITE in Allow.
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodInfo, testInviteSeq+2, nil))
+		res405 := testutil.WaitResult(t, fx.tpB.responses, "INFO answer")
+		if res405.Status() != sip.ResponseStatusMethodNotAllowed {
+			t.Fatalf("INFO response status = %v, want %v", res405.Status(), sip.ResponseStatusMethodNotAllowed)
+		}
+		if allow := allowList(t, res405.Message()); !slices.Contains(allow, "INVITE") {
+			t.Errorf("bound 405 Allow = %v, want INVITE advertised", allow)
+		}
+
+		// After unbind the same dialog answers INVITE itself with 405
+		// and no INVITE in Allow; the hook never runs again.
+		unbind()
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodInvite, testInviteSeq+3, nil))
+		resUnb := testutil.WaitResult(t, fx.tpB.responses, "unbound re-INVITE answer")
+		if resUnb.Status() != sip.ResponseStatusMethodNotAllowed {
+			t.Fatalf("unbound re-INVITE response status = %v, want %v", resUnb.Status(), sip.ResponseStatusMethodNotAllowed)
+		}
+		if allow := allowList(t, resUnb.Message()); slices.Contains(allow, "INVITE") {
+			t.Errorf("unbound 405 Allow = %v, want no INVITE", allow)
+		}
+		if got := callCount(); got != 1 {
+			t.Errorf("re-INVITE hook calls after unbind = %d, want 1", got)
+		}
+
+		// A foreign-tag request never reaches the dialog at all: the
+		// manager passes it down the chain.
+		foreign := id
+		foreign.LocalTag = "mallory"
+		fx.accept(t, wireDiagReq(t, foreign, sip.RequestMethodInvite, testInviteSeq+4, nil))
+		testutil.WaitResult(t, sink.seen, "foreign request pass-through")
+		if mtds := sink.methods(); !slices.Contains(mtds, sip.RequestMethodInvite) {
+			t.Errorf("sink methods = %v, want the foreign INVITE passed through", mtds)
+		}
+		if got := callCount(); got != 1 {
+			t.Errorf("re-INVITE hook calls after foreign send = %d, want 1", got)
+		}
+	})
+}
+
+func TestManagedReInviteDispatch_Ack(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newCloseMemPair(t)
+		sink := &reqSink{seen: make(chan struct{}, 8)}
+		sink.mount(fx.elmB)
+
+		uas := managedUAS(t, fx.elmB, fx.addrB, fx.peer, "call-reinvack@example.test", sip.TimingConfig{}, false)
+		if err := fx.mng.RegisterDialog(uas); err != nil {
+			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		}
+		id := uas.ID()
+		before := uas.View()
+
+		const seqX, seqY = 100, 101
+		ackedX, releaseX := dialogcore.TrackReInviteAck(uas, seqX)
+		defer releaseX()
+		ackedY, releaseY := dialogcore.TrackReInviteAck(uas, seqY)
+		defer releaseY()
+
+		// The exact ACK closes only its own tracker: the other tracked
+		// exchange and the initial ACK signal stay open.
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, seqX, nil))
+		testutil.WaitClosed(t, ackedX, "tracked ACK x")
+		select {
+		case <-ackedY:
+			t.Fatal("tracked ACK y closed by the x ACK, want open")
+		default:
+		}
+		select {
+		case <-uas.Acknowledged():
+			t.Fatal("uas.Acknowledged() closed by a re-INVITE ACK, want open")
+		default:
+		}
+
+		// A duplicate has no effect; wrong CSeq or foreign tags fall
+		// through to the rest of the chain.
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, seqX, nil))
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, 102, nil))
+		foreign := id
+		foreign.RemoteTag = "mallory"
+		fx.accept(t, wireDiagReq(t, foreign, sip.RequestMethodAck, seqY, nil))
+		synctest.Wait()
+		select {
+		case <-ackedY:
+			t.Fatal("tracked ACK y closed by a foreign ACK, want open")
+		default:
+		}
+		if mtds := sink.methods(); len(mtds) != 2 {
+			t.Errorf("sink methods = %v, want exactly the unmatched ACK pair", mtds)
+		}
+
+		// No ACK produced a response, a transaction, or sequence work.
+		select {
+		case res := <-fx.tpB.responses:
+			t.Errorf("response after ACKs = %v, want none", res.Status())
+		default:
+		}
+		if mtds := srvTxMethods(fx.elmB); len(mtds) != 0 {
+			t.Errorf("B server transaction methods after ACKs = %v, want none", mtds)
+		}
+		if after := uas.View(); after.LocalCSeq != before.LocalCSeq || after.RemoteCSeq != before.RemoteCSeq {
+			t.Errorf("CSeq after ACK = %d/%d, want %d/%d",
+				after.LocalCSeq, after.RemoteCSeq,
+				before.LocalCSeq, before.RemoteCSeq,
+			)
+		}
+
+		// The initial ACK keeps its once-only semantics on the shared
+		// dispatch: the first bytes win, the duplicate is absorbed. Even
+		// a tracker staged on the colliding initial number stays open —
+		// the handshake ACK is never swallowed by an exchange tracker.
+		ackedInit, releaseInit := dialogcore.TrackReInviteAck(uas, testInviteSeq)
+		defer releaseInit()
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v1")))
+		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v2")))
+		testutil.WaitClosed(t, uas.Acknowledged(), "uas.Acknowledged()")
+		if got := uas.ReceivedAck().Body(); !slices.Equal(got, []byte("ack-v1")) {
+			t.Errorf("ReceivedAck() body = %q, want %q", got, "ack-v1")
+		}
+		select {
+		case <-ackedInit:
+			t.Error("colliding initial-number tracker closed by the handshake ACK, want open")
+		default:
+		}
+
+		// The UAC role recognizes only its tracked exchanges: the
+		// initial-INVITE number falls through, its own tracked ACK
+		// closes.
+		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvack-uac@example.test")
+		if err := fx.mng.RegisterDialog(uac); err != nil {
+			t.Fatalf("mng.RegisterDialog(uac) error = %v, want nil", err)
+		}
+		uacID := uac.ID()
+		ackedU, releaseU := dialogcore.TrackReInviteAck(uac, 200)
+		defer releaseU()
+
+		fx.accept(t, wireDiagReq(t, uacID, sip.RequestMethodAck, testInviteSeq, nil))
+		synctest.Wait()
+		select {
+		case <-ackedU:
+			t.Fatal("UAC tracked ACK closed by the initial number, want open")
+		default:
+		}
+		fx.accept(t, wireDiagReq(t, uacID, sip.RequestMethodAck, 200, nil))
+		testutil.WaitClosed(t, ackedU, "UAC tracked ACK")
+		if mtds := sink.methods(); len(mtds) != 3 {
+			t.Errorf("sink methods = %v, want the UAC initial-number ACK passed through", mtds)
+		}
+	})
 }

@@ -67,13 +67,13 @@ type Dialog struct {
 	elm  *sip.Element
 
 	loc, rmt header.NameAddr
-	target   *sip.URI
 	cseqNum  uint
 	key      sip.ClientTransactionKey
 	srvKey   sip.ServerTransactionKey // UAS only: initial INVITE server transaction key
 
 	mu      sync.Mutex
 	state   State
+	target  *sip.URI
 	routes  []header.RouteHop
 	locCSeq uint
 	rmtCSeq uint
@@ -100,6 +100,8 @@ type Dialog struct {
 	gateRes  *Termination
 	termSet  bool
 	term     Termination
+
+	closeStarted chan struct{}
 
 	// Lifecycle event topics; deliveries serialize through pending.
 	confirmedEv stickyTopic[View]
@@ -134,6 +136,14 @@ type Dialog struct {
 	// sendGate serializes local CSeq allocation with first-wire-send
 	// admission for managed outbound requests.
 	sendGate chan struct{}
+
+	// reInvite is the exact managed inbound re-INVITE binding, replaced
+	// wholesale or nilled but never mutated; reInviteAcks tracks
+	// close-only ACK waiters keyed by re-INVITE CSeq. The terminal
+	// commit clears both without closing any waiter channel — teardown
+	// observers have d.done.
+	reInvite     *reInviteBinding
+	reInviteAcks map[uint]chan struct{}
 }
 
 // ID returns the dialog's immutable identity.

@@ -13,7 +13,7 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// Body is an opaque message body exchanged during the initial INVITE
+// Body is an opaque message body exchanged during INVITE and re-INVITE
 // offer/answer negotiation: raw payload bytes plus their MIME content
 // type. The stack validates and detaches bodies but never interprets or
 // synthesizes them — SDP handling and the media it describes stay

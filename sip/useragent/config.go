@@ -63,6 +63,9 @@ type Options struct {
 	// through to the next interceptor and the agent does not advertise
 	// the method.
 	OnInvite InviteHandler
+	// OnReInvite handles offers on established sessions, independently
+	// of OnInvite. A matching re-INVITE receives 405 if this is nil.
+	OnReInvite func(context.Context, *IncomingReInvite)
 	// InviteServerTiming configures the server transactions for inbound INVITE
 	// and matched CANCEL requests, including the 2xx retransmission schedule
 	// and ACK timeout. The zero value uses the standard SIP defaults.

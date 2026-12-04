@@ -809,8 +809,8 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 	return nil
 }
 
-// dispatchInviteCancel matches an inbound CANCEL against the retained
-// INVITE ownership: only the receiving element and the actual INVITE
+// dispatchInviteCancel matches an inbound CANCEL against an initial INVITE
+// or re-INVITE owner: only the receiving element and the actual INVITE
 // server transaction key — derived by substituting the request method
 // back to INVITE — claim the request. A claimed CANCEL gets its own
 // server transaction and a stateful 200 in either final-decision order;
@@ -825,8 +825,12 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 
 	key.Method = string(sip.RequestMethodInvite)
 	in := ua.lookupInvite(elm, key)
+	var rein *inboundReInviteWire
 	if in == nil {
-		return false, nil
+		rein = ua.lookupReInviteCancel(elm, key)
+		if rein == nil {
+			return false, nil
+		}
 	}
 
 	tp, ok := elm.TransportFromRequest(req)
@@ -847,8 +851,24 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 		return true, errors.Wrap(err)
 	}
 
-	in.canceled(ctx)
+	if in != nil {
+		in.canceled(ctx)
+	} else {
+		ua.cancelInboundReInvite(ctx, rein)
+	}
 	return true, nil
+}
+
+// cancelInboundReInvite records the CANCEL on the retained wire even
+// when no responder has attached yet, and decides a live responder.
+func (ua *UserAgent) cancelInboundReInvite(ctx context.Context, r *inboundReInviteWire) {
+	ua.mu.Lock()
+	r.canceled = true
+	in := r.in
+	ua.mu.Unlock()
+	if in != nil {
+		in.cancelPending(context.WithoutCancel(ctx))
+	}
 }
 
 // trackInvite retains CANCEL-correlation ownership of the INVITE server

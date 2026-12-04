@@ -416,6 +416,15 @@ func (ua *UserAgent) HandleClientTransaction(ctx context.Context, tx sip.ClientT
 		return
 	}
 
+	if cl, ok := ctx.Value(reInviteClientCtxKey{}).(*reInviteClient); ok &&
+		cl != nil && cl.ua == ua {
+		if elm, ok := sip.ElementFromContext(ctx); !ok || elm != cl.elm {
+			return
+		}
+		cl.bind(tx)
+		return
+	}
+
 	leg, ok := ctx.Value(inviteAttemptCtxKey{}).(*inviteAttemptLeg)
 	if !ok || leg == nil || leg.obs == nil || leg.obs.ua != ua {
 		return

@@ -28,13 +28,21 @@ type closeMemTransport struct {
 	sip.Transport
 	requests  chan closeMemSend
 	responses chan *sip.ResponseEnvelope
+	// onSend, when non-nil, runs inside the send after the capture: a
+	// test can hold the wire or fail the send inline, and its result is
+	// what the caller observes.
+	onSend func(closeMemSend) error
 }
 
 // SendRequest captures a clone of req with the client transaction bound
 // to its send context.
 func (tp *closeMemTransport) SendRequest(ctx context.Context, req *sip.RequestEnvelope, _ ...sip.SendRequestOptions) error {
 	tx, _ := sip.ClientTransactionFromContext(ctx)
-	tp.requests <- closeMemSend{req: req.Clone().(*sip.RequestEnvelope), tx: tx}
+	sent := closeMemSend{req: req.Clone().(*sip.RequestEnvelope), tx: tx}
+	tp.requests <- sent
+	if tp.onSend != nil {
+		return tp.onSend(sent)
+	}
 	return nil
 }
 

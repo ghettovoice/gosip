@@ -207,6 +207,30 @@ func (d *Dialog) ReceivedAck() *sip.RequestEnvelope {
 // deliveries.
 func (d *Dialog) Done() <-chan struct{} { return d.done }
 
+// CloseStarted is a sticky signal for local close admission or a
+// terminal commit, independent of public event delivery.
+func CloseStarted(d *Dialog) <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closeStarted == nil {
+		d.closeStarted = make(chan struct{})
+		if d.termSet || d.reg != nil && d.reg.claimed {
+			d.signalCloseStartedLocked()
+		}
+	}
+	return d.closeStarted
+}
+
+func (d *Dialog) signalCloseStartedLocked() {
+	if d.closeStarted != nil {
+		select {
+		case <-d.closeStarted:
+		default:
+			close(d.closeStarted)
+		}
+	}
+}
+
 // TerminalResult returns the dialog's committed terminal result and
 // whether termination has been committed. It never blocks.
 func TerminalResult(dlg *Dialog) (Termination, bool) {
@@ -381,6 +405,7 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 		reason, cause, outcome = rec.Reason, rec.Cause, rec.Err
 	}
 	d.termSet = true
+	d.signalCloseStartedLocked()
 	d.state = StateTerminated
 	d.term = Termination{Reason: reason, Cause: cause, Err: outcome}
 	if d.done != nil {
@@ -397,6 +422,10 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 	d.reg = nil
 	retire := d.retireHook
 	d.retireHook = nil
+	// Managed re-INVITE state dies with the dialog; ACK waiters are
+	// dropped, never closed — teardown observers have the done signal.
+	d.reInvite = nil
+	d.reInviteAcks = nil
 	commitTopicLocked(d, &d.termEv, d.term, nil, true)
 	return termCleanup(cancel, watches, retire)
 }

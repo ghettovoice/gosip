@@ -75,12 +75,13 @@ func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*
 		return nil, errors.Wrap(newUnsupportedMethodErr("method %q", method))
 	}
 
-	req, err := d.prepareReq(method, util.LastSliceElem(opts, RequestOptions{}))
+	d.mu.Lock()
+	route := d.routeLocked()
+	req, err := route.prepareReq(method, util.LastSliceElem(opts, RequestOptions{}))
 	if err != nil {
+		d.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
-
-	d.mu.Lock()
 	if d.state == StateTerminated {
 		d.mu.Unlock()
 		return nil, errors.Wrap(newTerminatedErr())
@@ -91,19 +92,18 @@ func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*
 		d.mu.Unlock()
 		return nil, err
 	}
-
-	routes := d.routes
 	d.mu.Unlock()
 
-	return finishReq(req, seq, routes), nil
+	return finishReq(req, seq, route.routes), nil
 }
 
 // prepareReq validates the method and options and builds the request
-// message detached from the dialog's stored state: fresh endpoint
+// message detached from the snapshot's stored state: fresh endpoint
 // headers, the remote target as Request-URI (sanitized by the core on a
-// copy), exact cloned parties as From/To, and a fresh Via branch. It runs
-// before the state lock so nothing is committed when it fails.
-func (d *Dialog) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip.Request, error) {
+// copy), exact cloned parties as From/To, and a fresh Via branch. It is
+// pure — nothing is committed when it fails — so callers may run it
+// inside the state lock at their coherent build and sequence boundary.
+func (route ReInviteRoute) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip.Request, error) {
 	if !method.IsValid() {
 		return nil, newInvalidMsgErr("invalid request method %q", method)
 	}
@@ -113,12 +113,12 @@ func (d *Dialog) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip
 	if len(opts.Body) > 0 && opts.ContentType == nil {
 		return nil, newInvalidMsgErr("body without Content-Type")
 	}
-	if d.target == nil {
+	if route.target == nil {
 		return nil, newInvalidMsgErr("missing remote target")
 	}
 
-	req, err := sip.NewRequest(method, d.target, d.loc.URI, d.rmt.URI, sip.RequestOptions{
-		CallID: d.id.CallID,
+	req, err := sip.NewRequest(method, route.target, route.loc.URI, route.rmt.URI, sip.RequestOptions{
+		CallID: route.id.CallID,
 		SeqNum: 1,
 		Body:   bytes.Clone(opts.Body),
 	})
@@ -126,8 +126,8 @@ func (d *Dialog) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip
 		return nil, newInvalidMsgErr(err)
 	}
 
-	from := header.From(d.loc.Clone())
-	to := header.To(d.rmt.Clone())
+	from := header.From(route.loc.Clone())
+	to := header.To(route.rmt.Clone())
 	req.Headers.Set(&from).Set(&to)
 	if opts.ContentType != nil {
 		req.Headers.Set(opts.ContentType.Clone())

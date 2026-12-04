@@ -53,13 +53,13 @@ func (d *Dialog) NewAck(invite *sip.Request, res *sip.Response, opts ...RequestO
 		return nil, errors.Wrap(newMismatchErr("response of another dialog"))
 	}
 
-	req, err := d.prepareReq(sip.RequestMethodAck, util.LastSliceElem(opts, RequestOptions{}))
+	d.mu.Lock()
+	route := d.routeLocked()
+	req, err := route.prepareReq(sip.RequestMethodAck, util.LastSliceElem(opts, RequestOptions{}))
 	if err != nil {
+		d.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
-	req.Headers.CopyFrom(invite.Headers, "Authorization", "Proxy-Authorization")
-
-	d.mu.Lock()
 	if d.state == StateTerminated {
 		d.mu.Unlock()
 		return nil, errors.Wrap(newTerminatedErr())
@@ -68,10 +68,10 @@ func (d *Dialog) NewAck(invite *sip.Request, res *sip.Response, opts ...RequestO
 		d.mu.Unlock()
 		return nil, errors.Wrap(newInvalidStateErr("ACK requires a confirmed UAC dialog"))
 	}
-	routes := d.routes
 	d.mu.Unlock()
 
-	return finishReq(req, d.cseqNum, routes), nil
+	req.Headers.CopyFrom(invite.Headers, "Authorization", "Proxy-Authorization")
+	return finishReq(req, d.cseqNum, route.routes), nil
 }
 
 // MatchAck reports whether req is the wire ACK for this dialog's initial

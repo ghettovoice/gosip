@@ -48,8 +48,11 @@
 // session the same way. A [Session] binds one established session to a
 // confirmed branch: it exposes the bound dialog, a sticky Done signal, a
 // concurrency-safe shared-BYE Terminate, and once-only termination
-// subscriptions. Offer and answer content stays application-owned: the
-// exchange negotiates through the configured [OfferAnswerNegotiator]
-// over opaque [Body] values and never interprets them. Registration is
-// an explicit non-goal.
+// subscriptions. [Session.ReInvite] sends a new offer on the existing
+// session. [Options.OnReInvite] independently enables inbound offers
+// on that session, answered through [IncomingReInvite] without publishing
+// another session or advertising initial INVITE. Offer and answer content
+// stays application-owned and opaque. Initial INVITE exchanges can
+// negotiate through the configured [OfferAnswerNegotiator]. Registration
+// is an explicit non-goal.
 package useragent

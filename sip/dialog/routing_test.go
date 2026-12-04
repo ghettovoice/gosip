@@ -9,6 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 	"github.com/ghettovoice/gosip/uri"
 )
 
@@ -261,4 +262,92 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 		{host: "core.example.test", secured: true, params: map[string]string{"transport": "tls", "x": "two"}},
 		{host: "hub.example.test", flags: []string{"lr"}},
 	})
+}
+
+func TestReInviteTarget_Snapshot(t *testing.T) {
+	t.Parallel()
+
+	// wantWire is the wire Route set after one resolution: a strict first
+	// hop rewrites once and moves the refreshed target to the tail, while
+	// loose or absent routes leave the request unrewritten.
+	tests := []struct {
+		name        string
+		resRoutes   header.RecordRoute // wire order on the establishing 2xx
+		wantNextHop string
+		wantWire    []wantRoute
+	}{
+		{"no routes", nil, "192.0.2.99", nil},
+		{"loose first hop", header.RecordRoute{{URI: looseRouteURI()}}, "192.0.2.20", nil},
+		{
+			"strict first hop",
+			header.RecordRoute{{URI: looseRouteURI()}, {URI: strictRouteURI()}},
+			"192.0.2.10",
+			[]wantRoute{
+				{host: "192.0.2.20", port: 5060, flags: []string{"lr"}},
+				{host: "192.0.2.99", port: 5070},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dlg, _ := diagWithRoutes(t, tt.resRoutes)
+			m := &dialog.Manager{}
+			if err := m.RegisterDialog(dlg); err != nil {
+				t.Fatalf("m.RegisterDialog() error = %v, want nil", err)
+			}
+
+			before := dlg.View()
+			newTarget := &sip.URI{
+				User: sip.MakeUserInfo("callee"),
+				Addr: sip.MakeHostPortAddr("192.0.2.99", 5070),
+			}
+			changed, err := dialogcore.RefreshReInviteTarget(t.Context(), dlg, newTarget)
+			if err != nil {
+				t.Fatalf("dialogcore.RefreshReInviteTarget() error = %v, want nil", err)
+			}
+			if !changed {
+				t.Error("dialogcore.RefreshReInviteTarget() changed = false, want true")
+			}
+
+			after := dlg.View()
+			if after.ID != before.ID {
+				t.Errorf("dialog ID = %v, want unchanged %v", after.ID, before.ID)
+			}
+			if diff := cmp.Diff(before.RouteSet, after.RouteSet, viewCmpOpts); diff != "" {
+				t.Errorf("route set changed (-want +got):\n%s", diff)
+			}
+			if !after.RemoteTarget.Equal(newTarget) {
+				t.Errorf("remote target = %v, want %v", after.RemoteTarget, newTarget)
+			}
+
+			// Neither mutating the supplied Contact nor a returned view
+			// can reach the stored target.
+			newTarget.Addr = sip.MakeHostAddr("evil.example.test")
+			mut := dlg.View()
+			mut.RemoteTarget.Addr = sip.MakeHostAddr("evil.example.test")
+			if got := dlg.View().RemoteTarget.Addr.Host(); got != "192.0.2.99" {
+				t.Fatalf("remote target host after mutations = %q, want %q", got, "192.0.2.99")
+			}
+
+			// One built request resolves through the refreshed snapshot.
+			out, err := dlg.NewRequest(sip.RequestMethodBye)
+			if err != nil {
+				t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+			}
+			elm := &sip.Element{}
+			t.Cleanup(func() { elm.Close() })
+			trgt, err := elm.ResolveRequestTarget(t.Context(), out)
+			if err != nil {
+				t.Fatalf("elm.ResolveRequestTarget() error = %v, want nil", err)
+			}
+			if got := trgt.Addr.Host(); got != tt.wantNextHop {
+				t.Errorf("resolved next hop host = %q, want %q", got, tt.wantNextHop)
+			}
+			if tt.wantWire != nil {
+				assertRoutes(t, routeHops(out.Headers()), tt.wantWire)
+			}
+		})
+	}
 }

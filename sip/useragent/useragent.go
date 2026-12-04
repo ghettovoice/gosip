@@ -27,20 +27,27 @@ type UserAgent struct {
 	// handle, whose release the seal snapshots for cleanup; drained is
 	// the shared channel the first seal creates together with the single
 	// waiter goroutine that closes it once the admitted workers finish.
-	mu        sync.Mutex
-	closed    bool
-	ops       map[*operation]context.CancelFunc
-	inviteOps map[*InviteOperation]struct{}
-	inbounds  map[inboundResponder]struct{}
-	drained   chan struct{}
-	workers   sync.WaitGroup
+	mu            sync.Mutex
+	closed        bool
+	ops           map[*operation]context.CancelFunc
+	inviteOps     map[*InviteOperation]struct{}
+	inbounds      map[inboundResponder]struct{}
+	reInviteWorks map[reInviteWork]struct{}
+	drained       chan struct{}
+	workers       sync.WaitGroup
 
-	// invites retains each owned initial INVITE exchange for CANCEL
-	// correlation, keyed by the receiving element and the actual INVITE
-	// server transaction key. Entries drop on INVITE transaction
-	// termination — not on the committed final — so a late CANCEL still
-	// resolves ownership and is answered on its own transaction.
+	// invites retains CANCEL correlation ownership, keyed by the
+	// receiving element and INVITE server transaction key. Entries drop
+	// on transaction termination, not on the committed final, so a late
+	// CANCEL still gets its own response. Re-INVITE correlation lives in
+	// inboundReInviteWires instead.
 	invites map[inviteTxKey]*IncomingInvite
+	// inboundReInviteWires retains server transactions for wire revocation and CANCEL
+	// correlation, not graceful drain.
+	inboundReInviteWires map[inviteTxKey]*inboundReInviteWire
+	// outboundReInviteWires retains managed client transactions for wire
+	// revocation at close; entries retire on transaction termination.
+	outboundReInviteWires map[*outboundReInviteWire]struct{}
 
 	// dlgMng is the user-agent-owned dialog registry consulted
 	// before the agent's own inbound claims: a constructed agent routes
@@ -248,6 +255,11 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 	for in := range ua.inbounds {
 		work.stops = append(work.stops, in.releaseInboundGraceful)
 	}
+	for exchange := range ua.reInviteWorks {
+		work.stops = append(work.stops, exchange.stopReInvite)
+		work.wireEnds = append(work.wireEnds, exchange.endReInviteWire)
+	}
+	work.wireEnds = append(work.wireEnds, ua.endReInviteTransactions)
 	return work
 }
 
@@ -282,9 +294,10 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 // managers are never closed.
 //
 // No callback runs under the lifecycle lock. Shutdown must not be called
-// synchronously from an inbound handler, an operation callback, or a
-// synchronous INVITE negotiator call it is draining: it would wait for
-// itself. [UserAgent.Close] remains safe from any of them.
+// synchronously from an initial INVITE or MESSAGE handler, an operation
+// callback, or a synchronous INVITE negotiator call it is draining: it
+// would wait for itself. The drain does not wait for OnReInvite handlers.
+// [UserAgent.Close] remains safe from any of them.
 func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		//nolint:contextcheck // a nil caller context gets the independent background drain
@@ -300,6 +313,7 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	}
 
 	work := ua.snapshotInviteWork()
+	defer ua.endReInviteTransactions()
 	for _, stop := range work.stops {
 		stop(ctx)
 	}
@@ -355,14 +369,18 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 // inbound responders — never with a best-effort final — and finishes the
 // agent-owned manager's dialogs locally, so no new final response, no
 // CANCEL after a late provisional, and no new BYE ever leaves. It does
-// not wait for the workers to exit. Transaction lifetimes belong to the
-// elements; Close never closes those elements, separately mounted
-// managers, or the registration unbind the application holds.
+// not wait for the workers to exit. Close does revoke the re-INVITE
+// transactions the agent itself manages — inbound replay wires and
+// outbound exchanges are terminated — but transaction lifetimes
+// otherwise belong to the elements; Close never closes those elements,
+// separately mounted managers, or the registration unbind the
+// application holds.
 func (ua *UserAgent) Close() error {
 	work := ua.snapshotInviteWork()
 	for _, stop := range work.stops {
 		stop(nil)
 	}
+	ua.endReInviteTransactions()
 	if work.mng != nil {
 		_ = work.mng.Close()
 	}

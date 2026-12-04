@@ -33,29 +33,49 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 	msg := req.Message()
 
 	if msg.Method.Canonic() == sip.RequestMethodAck {
-		if !d.MatchAck(msg) {
+		if !DispatchDialogAck(d, req) {
 			return errors.Wrap(newMismatchErr("request does not match the dialog"))
 		}
-		d.mu.Lock()
-		d.recordAckLocked(req)
-		d.maybeDrainLocked()
-		d.mu.Unlock()
 		return nil
 	}
 
-	if err := d.ValidateRequest(msg); err != nil {
+	// The exact binding is captured once and re-checked at admission: a
+	// swapped or removed binding never invokes its stale hook, but an
+	// unbind landing after admission does not revoke the request already
+	// admitted.
+	var binding *reInviteBinding
+	if msg.Method.Canonic() == sip.RequestMethodInvite {
+		d.mu.Lock()
+		binding = d.reInvite
+		d.mu.Unlock()
+	}
+
+	// A managed re-INVITE is validated against its server transaction
+	// before any sequence adoption: a direct call without the working
+	// transaction consumes no remote CSeq and never reaches the hook.
+	var tx sip.ServerTransaction
+	if binding != nil {
+		var terr error
+		tx, terr = reInviteServerTransaction(ctx, msg)
+		if terr != nil {
+			return errors.Wrap(terr)
+		}
+	}
+
+	seq, err := d.validateRequest(msg, binding)
+	if err != nil {
 		var (
 			status = sip.ResponseStatusBadRequest
 			opts   []sip.ResponseOptions
 		)
 		switch {
-		case errors.Is(err, ErrTerminated), errors.Is(err, ErrMismatch):
+		case errors.Is(err, ErrTerminated), errors.Is(err, ErrMismatch), errors.Is(err, ErrInvalidState):
 			status = sip.ResponseStatusCallTransactionDoesNotExist
 		case errors.Is(err, ErrCSeqOutOfOrder):
 			status = sip.ResponseStatusServerInternalError
 		case errors.Is(err, ErrUnsupportedMethod):
 			status = sip.ResponseStatusMethodNotAllowed
-			opts = []sip.ResponseOptions{{Headers: make(sip.Headers).Set(allowMethods())}}
+			opts = []sip.ResponseOptions{{Headers: make(sip.Headers).Set(d.allowMethods())}}
 		}
 		if rerr := d.respond(ctx, req, status, opts...); rerr != nil {
 			return errors.JoinPrefixWrap("dialog request not answered:", err, rerr)
@@ -70,13 +90,35 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 		rerr := d.respond(ctx, req, sip.ResponseStatusOK)
 		Finish(d, TerminationRemoteBye, nil, nil)
 		return errors.Wrap(rerr)
+	case binding != nil:
+		return errors.Wrap(binding.recv(ctx, req, tx, seq))
 	case !sip.IsKnownRequestMethod(msg.Method):
 		return errors.Wrap(d.respond(ctx, req, sip.ResponseStatusNotImplemented))
 	default:
 		return errors.Wrap(d.respond(ctx, req, sip.ResponseStatusMethodNotAllowed, sip.ResponseOptions{
-			Headers: make(sip.Headers).Set(allowMethods()),
+			Headers: make(sip.Headers).Set(d.allowMethods()),
 		}))
 	}
+}
+
+// reInviteServerTransaction adopts the server transaction of one inbound
+// re-INVITE from ctx: it must exist and belong to exactly this request.
+// A key that cannot be computed preserves the inspection error; a
+// key-carrying but foreign transaction reports the same not-found class
+// as a missing one.
+func reInviteServerTransaction(ctx context.Context, msg *sip.Request) (sip.ServerTransaction, error) {
+	tx, ok := sip.ServerTransactionFromContext(ctx)
+	if !ok || tx == nil {
+		return nil, errors.Wrap(sip.NewTransactionNotFoundError("no server transaction for inbound re-INVITE"))
+	}
+	key, err := sip.MakeServerTransactionKey(msg)
+	if err != nil {
+		return nil, errors.Wrap(err)
+	}
+	if !tx.Key().Equal(key) {
+		return nil, errors.Wrap(sip.NewTransactionNotFoundError("server transaction does not match the inbound re-INVITE"))
+	}
+	return tx, nil
 }
 
 // respond sends one response through the server transaction carried by
@@ -99,7 +141,17 @@ func (d *Dialog) respond(
 	return errors.Wrap(tx.SendResponse(ctx, res))
 }
 
-// allowMethods advertises the in-dialog methods this receiver accepts.
-func allowMethods() header.Allow {
-	return header.Allow{sip.RequestMethodAck, sip.RequestMethodBye}
+// allowMethods advertises the in-dialog methods this receiver accepts:
+// INVITE only while an inbound re-INVITE endpoint is bound. It takes the
+// dialog lock itself and must be called outside it.
+func (d *Dialog) allowMethods() header.Allow {
+	d.mu.Lock()
+	bound := d.reInvite != nil
+	d.mu.Unlock()
+
+	allow := header.Allow{sip.RequestMethodAck, sip.RequestMethodBye}
+	if bound {
+		allow = append(allow, sip.RequestMethodInvite)
+	}
+	return allow
 }

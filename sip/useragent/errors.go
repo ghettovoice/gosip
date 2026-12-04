@@ -221,3 +221,18 @@ func NewSessionByeFailedError(cause error) error {
 		ErrClass,
 	)
 }
+
+// ErrReInvitePending reports a session that already negotiates a
+// re-INVITE exchange: a competing local reservation or a live remote
+// boundary hold bars local initiation.
+const ErrReInvitePending errors.Error = "re-INVITE negotiation pending"
+
+// newReInvitePendingErr creates an [ErrReInvitePending] error classified
+// as a conflicting user agent error.
+func newReInvitePendingErr() error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrReInvitePending),
+		ErrClass,
+		errclass.ClassConflict,
+	)
+}

@@ -105,6 +105,7 @@ func ClaimRegistration(dlg *Dialog, owner any, token uint64) bool {
 	}
 
 	dlg.reg.claimed = true
+	dlg.signalCloseStartedLocked()
 	return true
 }
 
@@ -391,6 +392,7 @@ func (d *Dialog) terminate(ctx context.Context, cause error, owner any, token ui
 		// terminal commit.
 		closeCtx, closeCancel := context.WithCancel(context.Background())
 		d.reg.claimed = true
+		d.signalCloseStartedLocked()
 		d.closeCancel = closeCancel
 		go d.runClose(closeCtx, cause)
 	}

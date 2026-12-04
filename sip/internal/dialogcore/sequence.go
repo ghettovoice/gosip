@@ -26,38 +26,52 @@ import (
 // terminated dialog reports [ErrTerminated]. No target refresh or
 // response generation happens here.
 func (d *Dialog) ValidateRequest(req *sip.Request) error {
+	_, err := d.validateRequest(req, nil)
+	return err
+}
+
+// validateRequest is [Dialog.ValidateRequest] with the managed inbound
+// re-INVITE overlay: a non-nil binding marks the request as a candidate
+// managed INVITE and must still be the dialog's exact installed binding
+// — a stale one rejects without its hook ever running. The managed path
+// requires the shared re-INVITE admission state and a strictly greater
+// remote CSeq: a lower or equal number reports [ErrCSeqOutOfOrder]. The
+// ordinary path is unchanged, including its accepted equal number. Both
+// paths only ever advance the remote baseline; nothing rolls it back.
+// It returns the validated CSeq number on success.
+func (d *Dialog) validateRequest(req *sip.Request, binding *reInviteBinding) (uint, error) {
 	if req == nil {
-		return newInvalidMsgErr("nil request")
+		return 0, newInvalidMsgErr("nil request")
 	}
 
 	cseq, err := reqCSeq(req)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	callID, err := singleCallID(req.Headers)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	from, err := singleFrom(req.Headers)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	to, err := singleTo(req.Headers)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	fromTag, fromTagged, err := tagParam(from.Params)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	toTag, toTagged, err := tagParam(to.Params)
 	if err != nil {
-		return errors.Wrap(err)
+		return 0, errors.Wrap(err)
 	}
 
 	// An inbound request in this dialog carries the remote party's tag
@@ -65,29 +79,44 @@ func (d *Dialog) ValidateRequest(req *sip.Request) error {
 	// well formed but belongs elsewhere.
 	if callID != d.id.CallID || !fromTagged || !toTagged ||
 		fromTag != d.id.RemoteTag || toTag != d.id.LocalTag {
-		return errors.Wrap(newMismatchErr("request of another dialog"))
+		return 0, errors.Wrap(newMismatchErr("request of another dialog"))
 	}
 
 	if mtd := req.Method.Canonic(); mtd == sip.RequestMethodAck || mtd == sip.RequestMethodCancel {
-		return errors.Wrap(newUnsupportedMethodErr("method %q", req.Method))
+		return 0, errors.Wrap(newUnsupportedMethodErr("method %q", req.Method))
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	if d.state == StateTerminated {
-		return errors.Wrap(newTerminatedErr())
+		return 0, errors.Wrap(newTerminatedErr())
+	}
+
+	if binding != nil {
+		if binding != d.reInvite {
+			return 0, errors.Wrap(newInvalidStateErr("re-INVITE binding is no longer installed"))
+		}
+		// Only local initiation waits for initial acknowledgment.
+		if err := d.reInviteAdmitLocked(); err != nil {
+			return 0, err
+		}
+		if cseq.SeqNum <= d.rmtCSeq {
+			return 0, errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d not above %d", cseq.SeqNum, d.rmtCSeq))
+		}
+		d.rmtCSeq = cseq.SeqNum
+		return cseq.SeqNum, nil
 	}
 
 	if cseq.SeqNum > d.rmtCSeq {
 		d.rmtCSeq = cseq.SeqNum
-		return nil
+		return cseq.SeqNum, nil
 	}
 	if cseq.SeqNum < d.rmtCSeq {
-		return errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d below %d", cseq.SeqNum, d.rmtCSeq))
+		return 0, errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d below %d", cseq.SeqNum, d.rmtCSeq))
 	}
 
-	return nil
+	return cseq.SeqNum, nil
 }
 
 // nextLocCSeqLocked allocates the next local CSeq number and must be

@@ -47,6 +47,11 @@ type Session struct {
 	outcome  error
 	done     chan struct{}
 	termSubs shared.CallbackManager[func(error)]
+
+	// reInvite is sealed as soon as dialog close starts.
+	// Its lock is leaf: no gate code ever calls back
+	// into the session.
+	reInvite reInviteState
 }
 
 // newSess attaches a fresh session to b's confirmed dialog branch,
@@ -62,12 +67,18 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	// point observes it under s.mu. An unattached session keeps the
 	// state but never transitions: its branch is nil, so Terminate
 	// reports closed and finish is unreachable.
-	s := &Session{state: sessActive, done: make(chan struct{})}
+	s := &Session{
+		state: sessActive, done: make(chan struct{}),
+		reInvite: reInviteState{closing: dialogcore.CloseStarted(b.dlg)},
+	}
 	if !b.attachSess(s) {
 		return s
 	}
 	dialogcore.SetTiming(b.dlg, timing)
 	if ua := b.ownerUA(); ua != nil {
+		if ua.opts.OnReInvite != nil {
+			dialogcore.BindReInvite(b.dlg, ua.opts.InviteServerTiming, s.recvReInvite)
+		}
 		ua.sessReg.add(s)
 	}
 	go s.watch()
@@ -151,6 +162,9 @@ func (s *Session) finish(outcome error) bool {
 		s.mu.Unlock()
 		return false
 	}
+	// The admission gate seals before the closure is published, so no
+	// new negotiation can start once termination is observable.
+	s.reInvite.seal()
 	s.state = sessClosed
 	s.outcome = outcome
 	if b := s.branch.Load(); b != nil {
@@ -185,6 +199,8 @@ func (s *Session) watch() {
 	if branch == nil {
 		return
 	}
+	<-s.reInvite.closing
+	s.reInvite.seal()
 	<-branch.dlg.Done()
 	term, _ := dialogcore.TerminalResult(branch.dlg)
 	s.finish(sessOutcome(term))

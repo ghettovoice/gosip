@@ -10,6 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
 // RequestHandler handles an inbound request claimed by the user agent. The
@@ -217,8 +218,15 @@ type claimTarget struct {
 // that seals new agent work.
 func (ua *UserAgent) InterceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	if ua.dlgMng != nil {
-		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(ctx,
-			sip.RequestReceiverFunc(func(ctx context.Context, req *sip.RequestEnvelope) error {
+		scoped := ctx
+		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
+			scoped = dialogcore.WithInboundReInviteDispatch(ctx, ua.dispatchInboundReInvite)
+		}
+		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(scoped,
+			sip.RequestReceiverFunc(func(_ context.Context, req *sip.RequestEnvelope) error {
+				// Fall through on the original context: the private
+				// dispatch scope belongs to this agent's own dialogs
+				// only and must not leak into unrelated requests.
 				return ua.interceptOwnInReq(ctx, next, req)
 			}),
 			req,
