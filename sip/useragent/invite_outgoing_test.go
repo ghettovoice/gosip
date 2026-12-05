@@ -3,7 +3,6 @@ package useragent_test
 import (
 	"context"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/ghettovoice/gosip/sip"
@@ -30,22 +29,6 @@ func reqToTag(req *sip.Request) string {
 	}
 	tag, _ := to.Tag()
 	return tag
-}
-
-// newInviteUA builds an agent with the test AOR and the supplied option
-// overrides; nil-safe defaults keep construction simple.
-func newInviteUA(tb testing.TB, o useragent.Options) *useragent.UserAgent {
-	tb.Helper()
-
-	if o.AOR == nil {
-		o.AOR = testAOR(tb)
-	}
-	ua, err := useragent.New(o)
-	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	tb.Cleanup(func() { _ = ua.Close() })
-	return ua
 }
 
 // scriptNegotiator is a recording offer/answer negotiator. Each callback

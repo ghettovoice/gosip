@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip/header"
 )
@@ -26,6 +27,10 @@ type elemCompEntry struct {
 
 // UseComponent registers a component on the element.
 //
+// An owned standalone endpoint cannot be attached as a component; registration
+// is rejected with a non-nil no-op unbind and the endpoint remains owned by its
+// own lifecycle.
+//
 // Registration is rejected once the element begins closing; the returned unbind
 // is then a non-nil no-op and the component remains caller-owned. Otherwise
 // the returned unbind is idempotent: while the element is running it removes
@@ -33,6 +38,10 @@ type elemCompEntry struct {
 // capabilities; after closing began it is a no-op because shutdown retains
 // ownership of removal and detachment.
 func (elm *Element) UseComponent(comp ElementComponent) (unbind func()) {
+	if shared.IsStandaloneEndpoint(comp) {
+		return noop
+	}
+
 	elm.ensureInit()
 
 	release, ok := elm.admitOp()

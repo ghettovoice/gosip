@@ -158,15 +158,8 @@ func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatu
 
 	resOpts := util.LastSliceElem(opts, sip.ResponseOptions{})
 
-	// RFC 3428 Section 7: a successful response to a MESSAGE request
-	// carries no message body and no Contact header.
-	if in.req.Method().Equal(sip.RequestMethodMessage) && status.IsSuccessful() {
-		if len(resOpts.Body) > 0 {
-			return errors.Wrap(NewInvalidRequestError("MESSAGE 2xx response must not carry a body"))
-		}
-		if len(resOpts.Headers.Get("Contact")) > 0 {
-			return errors.Wrap(NewInvalidRequestError("MESSAGE 2xx response must not carry Contact header"))
-		}
+	if err := validateMessageResponse(in.req, status, resOpts); err != nil {
+		return errors.Wrap(err)
 	}
 
 	// RespondStateful reuses the transaction the dispatch registered for
@@ -197,6 +190,21 @@ func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatu
 	return nil
 }
 
+// validateMessageResponse applies the RFC 3428 restriction on successful
+// MESSAGE responses before any response is sent.
+func validateMessageResponse(req *sip.RequestEnvelope, status sip.ResponseStatus, opts sip.ResponseOptions) error {
+	if !req.Method().Equal(sip.RequestMethodMessage) || !status.IsSuccessful() {
+		return nil
+	}
+	if len(opts.Body) > 0 {
+		return errors.Wrap(NewInvalidRequestError("MESSAGE 2xx response must not carry a body"))
+	}
+	if len(opts.Headers.Get("Contact")) > 0 {
+		return errors.Wrap(NewInvalidRequestError("MESSAGE 2xx response must not carry Contact header"))
+	}
+	return nil
+}
+
 // claimTarget describes how a claimed inbound request is answered: the
 // configured handler, the automatic OPTIONS capabilities answer when no
 // handler claims the method, or the inbound INVITE dispatch with its own
@@ -207,7 +215,7 @@ type claimTarget struct {
 	invite   bool
 }
 
-// InterceptInboundRequest intercepts an inbound request on the owning
+// interceptInboundRequest intercepts an inbound request on the owning
 // element's receiver chain.
 //
 // A constructed user agent delegates to its private dialog manager
@@ -216,7 +224,7 @@ type claimTarget struct {
 // the downstream receiver. The delegation runs outside the agent's
 // claim guard, so managed routes stay live during the graceful drain
 // that seals new agent work.
-func (ua *UserAgent) InterceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	if ua.dlgMng != nil {
 		scoped := ctx
 		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
@@ -236,39 +244,52 @@ func (ua *UserAgent) InterceptInboundRequest(ctx context.Context, next sip.Reque
 }
 
 // interceptOwnInReq is the agent's own claim path, reached after the
-// private dialog manager misses — or directly on a user agent that never
-// passed [New]. A sealed or never-initialized agent claims nothing, and
-// an unclaimed request passes to next unchanged. A claimed request needs
-// the receiving element to dispatch against: when the context carries
-// none the claim fails with [ErrMissingElement] before reaching next or
-// the handler.
+// private dialog manager misses. Owned CANCEL correlation is honored first,
+// including while the agent is sealed for shutdown. ACK, tagged-INVITE, and
+// unmatched-CANCEL misses cannot start a new standalone exchange. Other new
+// requests reach ordinary method handling only when their Request-URI matches
+// the AOR, the explicit Contact, or the application's detached alias view;
+// misses are offered to the synchronous fallback before passing downstream.
 func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
-	if ua.isClosed() || ua.opts.AOR == nil {
+	if ua.opts.AOR == nil {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
 
-	// CANCEL correlation precedes method claims and generic tag
-	// filtering: only a CANCEL matching the receiving element's owned
-	// INVITE server transaction is claimed; every miss — including one
-	// arriving on a different element mounting the same agent — passes
-	// unchanged to the next receiver.
-	if req.Method().Equal(sip.RequestMethodCancel) {
-		if elm, ok := sip.ElementFromContext(ctx); ok {
+	elm, _ := sip.ElementFromContext(ctx)
+	method := req.Method()
+	if method.Equal(sip.RequestMethodCancel) {
+		if elm != nil {
 			claimed, err := ua.dispatchInviteCancel(ctx, elm, req)
 			if claimed {
 				return errors.Wrap(err)
 			}
 		}
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoExchange))
+	}
+	if method.Equal(sip.RequestMethodAck) ||
+		(method.Equal(sip.RequestMethodInvite) && inviteToTagged(req.Message().Headers)) {
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoExchange))
+	}
+
+	if ua.isClosed() {
 		return errors.Wrap(next.RecvRequest(ctx, req))
+	}
+
+	ruri := req.URI()
+	local := ua.opts.AOR.Equal(ruri) || (ua.opts.Contact != nil && ua.opts.Contact.Equal(ruri))
+	if !local && ua.opts.MatchLocalRequest != nil {
+		detached := req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
+		local = ua.opts.MatchLocalRequest(ctx, detached)
+	}
+	if !local {
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNotLocal))
 	}
 
 	ct, claimed := ua.claim(req)
 	if !claimed {
-		return errors.Wrap(next.RecvRequest(ctx, req))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoHandler))
 	}
-
-	elm, ok := sip.ElementFromContext(ctx)
-	if !ok {
+	if elm == nil {
 		return errors.Wrap(NewMissingElementError())
 	}
 	if ct.invite {
@@ -423,7 +444,7 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 // set — and only non-empty headers are set, so no bare Allow, Supported,
 // or Accept header renders.
 func (ua *UserAgent) answerOptions(ctx context.Context, in *IncomingMessage) error {
-	caps := ua.Capabilities()
+	caps := ua.capabilities()
 	hdrs := sip.Headers{}
 	if h := caps.NewAllowHeader(); h != nil {
 		hdrs.Set(h)

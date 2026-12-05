@@ -27,17 +27,18 @@ server handling (UAS), a reusable dialog manager handles in-dialog dispatch,
 and the UA's session layer provides high-level session operations.
 
 The why is recorded in future-architecture.md: gosip is a composable framework
-where roles attach as components, main components come before SIP extensions,
-and the UA is the host layer for most of the planned extensions (100rel,
-Replaces, tdialog, session timers, outbound). Its internal boundaries decide
+where standalone roles attach as components, the endpoint owns its composition,
+main roles come before SIP extensions, and the UA is the host layer for most
+of the planned extensions (100rel, Replaces, tdialog, session timers,
+outbound). Its internal boundaries decide
 whether those extensions land cleanly later, which is why this design cares
 about seams more than about feature count.
 
 ## 2. Goals
 
-1. An endpoint role component: attachable to `Element` via `UseComponent`,
-   implementing the optional component interfaces, with one type exposing
-   both the inbound hooks and the public operation API.
+1. A self-contained endpoint role: one public `UserAgent` owns one private
+   `Element`, exposes the operation API directly, and keeps the endpoint's
+   inbound adapter private.
 2. RFC 3261 UAC/UAS core: outgoing operations (MESSAGE, OPTIONS, REGISTER,
    INVITE with forking), incoming request handling, dialogs, in-dialog
    requests, sessions, and BYE.
@@ -84,16 +85,17 @@ about seams more than about feature count.
 
 ## 5. Constraints
 
-- Component model: explicit construction and explicit `UseComponent`
-  registration; the component borrows the element and never starts, shuts
-  down, or closes it; one instance may serve several elements with
-  unambiguous per-request element binding (future-architecture section 1).
+- Endpoint ownership: explicit construction, explicit one-shot `Start`,
+  and public `Shutdown`/`Close`. The UA creates and owns its private Element;
+  callers never register the UA with `UseComponent` or select a processing
+  element per operation. Optional components supplied in `Options` attach
+  inside that owned endpoint before the UA's private adapter.
 - Transactions absorb retransmissions and consume non-2xx ACKs. The UA
   matches inbound CANCEL to its initial INVITE; the UAS dialog records
   end-to-end 2xx ACK. The Element send path handles eligible outbound
-  CANCEL. Even with a shared UA, CANCEL must reach the Element owning the
-  INVITE transaction. Existing transaction matching and retransmission
-  handling stay per Element.
+  CANCEL. Because the UA owns exactly one endpoint, exchange correlation and
+  teardown stay unambiguous; a separately constructed standalone component
+  still owns its own Element lifecycle.
 - Send path: `Element.SendRequestStateful` provides RFC 3263 candidate
   resolution, failover, and transaction confirmation; operations build on it.
 - Authentication: `sip.ClientAuthenticator` supplies credentials only; the
@@ -169,7 +171,7 @@ INVITE from day one (op handles, creation-time event callbacks,
 
 ```text
 sip/dialog       Dialog FSM and Manager; usable standalone or owned by a UA.
-sip/useragent    UserAgent component: operations, endpoint policy, sessions.
+sip/useragent    UserAgent endpoint: operations, endpoint policy, sessions.
 ```
 
 Import direction is strictly downward: core `sip` never imports `dialog`;
@@ -205,10 +207,10 @@ redirect handling, offer/answer, registration. Those are UA concerns.
 
 #### Phase 3: Dialog FSM and manager
 
-- The manager registers dialogs by role-relative `dialog.ID`. One UA's
-  registry is shared by all Elements it is mounted on; a standalone
-  manager also shares its registry across its attachments. Separate
-  managers have separate registries.
+- The manager registers dialogs by role-relative `dialog.ID`. The UA-owned
+  manager is scoped to the UA's one private endpoint. A standalone manager
+  may still share its registry across its own explicit attachments when an
+  application mounts it directly. Separate managers have separate registries.
 - After transaction lookup, an owned request reaches `Dialog.RecvRequest`
   using a server transaction on the receiving Element, or no transaction
   for a matching 2xx ACK. Responses use that same server transaction.
@@ -245,53 +247,73 @@ redirect handling, offer/answer, registration. Those are UA concerns.
   no separate idle watchdog. A UA-managed UAC dialog awaiting its initial
   ACK admits no ordinary send or BYE until ACK.
 
-### 7.3 `sip/useragent`: component shape
+### 7.3 `sip/useragent`: endpoint shape
 
-UserAgent construction and attachment (only the UA is registered):
+UserAgent construction and startup:
 
 ```go
-ua, err := useragent.New(useragent.Options{
-    AOR:            aor,   // required, the local identity
-    Contact:        contact, // optional; INVITE falls back to AOR
-    Authenticator:  auth,    // optional, sip.ClientAuthenticator
-    RedirectPolicy: policy,  // optional, bounded 3xx follower
-    Negotiator:     neg,     // optional, default offer/answer SPI
+opts := useragent.Options{
+    AOR:            aor,      // required, the local identity
+    Contact:        contact,  // optional; INVITE falls back to AOR
+    Authenticator:  auth,     // optional, sip.ClientAuthenticator
+    RedirectPolicy: policy,   // optional, bounded 3xx follower
+    Negotiator:     neg,      // optional, default offer/answer SPI
     OnInvite:       func(ctx context.Context, inv *useragent.IncomingInvite) {},
-    OnMessage:      func(ctx context.Context, msg *useragent.IncomingMessage) error {
+    OnMessage: func(ctx context.Context, msg *useragent.IncomingMessage) error {
         return msg.Respond(ctx, sip.ResponseStatusOK)
     },
-})
-elm.UseComponent(ua)
+}
+opts.Transports = []sip.Transport{tp}
+opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
+ua, err := useragent.New(opts)
+if err == nil {
+    err = ua.Start(ctx)
+}
 ```
 
-- `New` is pure: it validates and copies configuration and binds nothing;
-  registration is the explicit `UseComponent` call. This follows the
-  `sip/proxy` and `sip/redirector` construction pattern.
-- The type implements `MessageInterceptor` (claiming inbound requests that
-  belong to it; responses to operation transactions arrive through the client
-  transactions' response handlers), `Capabilities()` (advertising handled
-  methods), `Shutdown(ctx)`, and `io.Closer`.
-- The UA delegates to its private manager after transaction dispatch and
-  before its own claim rules. There is no second component attachment.
-  Without `OnInvite`, it does not claim initial INVITE; MESSAGE/OPTIONS
-  behavior on dialog misses stays unchanged. Standalone dialog consumers
-  can mount a separate manager directly. `BindDialogHandler` runs once
-  per public branch before its route or events become visible, not again
-  on early-to-confirmed promotion.
+- `New` validates and copies configuration, performs no network I/O, and on
+  success takes ownership of configured endpoint inputs. Empty transport
+  configuration selects the built-in UDP transport; listeners are explicit
+  and never implicit.
+- `Start` is one-shot. Pre-admission cancellation does not consume it;
+  failure after admission seals the endpoint and rolls back owned resources.
+  Startup tracks transports, attaches configured components in order, binds
+  listeners, and starts the private Element. Cancellation during startup is a
+  startup failure and rolls back partial work; the admission-scope cancellation
+  used after successful startup is bookkeeping and does not stop the detached
+  runtime or a live listener.
+- The public UA no longer implements the component registration seam.
+  Internally it installs a narrow private adapter after configured
+  components. Optional proxy/redirector or application components keep their
+  standalone behavior, but their matchers must be scoped so they do not claim
+  endpoint-local traffic accidentally.
+- The UA delegates inbound dialog work to its private manager before
+  standalone-method dispatch. Standalone dialog consumers can still mount a
+  separate manager directly. `BindDialogHandler` runs once per public branch
+  before its route or events become visible, not again on early-to-confirmed
+  promotion.
+- Inbound dispatch gives dialogs and owned CANCEL correlation priority, then
+  matches standalone requests by exact Request-URI equality with the AOR or
+  explicit Contact. `MatchLocalRequest` can extend this identity on a detached
+  clone; matching is not authorization. `OnUnhandledRequest` is the
+  synchronous fallback for not-local, no-handler, and no-exchange cases: a
+  committed final or handled result consumes; a plain decline passes
+  downstream.
 - `Shutdown(ctx)` stops new work, drains INVITE exchanges and closes
-  confirmed dialogs through the manager while their routes still work.
-  Late 2xx cleanup remains with the INVITE owner. At the deadline or on
-  `Close()`, end remaining dialogs locally without starting another BYE.
-  Neither path closes an Element or a separate standalone manager.
-- Phase 3 does not take a manager in `Options`. If replacement becomes
-  useful, prefer a factory creating one fresh implementation per owner,
-  behind a small host-defined SPI; do not borrow a shared live manager
-  implicitly. See [framework integration contracts](future-architecture.md#7-framework-and-public-integration-contracts).
+  confirmed dialogs through the manager while their routes still work, then
+  shuts down the private Element and owned resources. `Close()` is the forced
+  endpoint seal and does not start another graceful UA BYE, although Element
+  transaction cleanup may make its documented best-effort cancellation.
+  Neither lifecycle performs SIP registration, deregistration, or recovery;
+  those remain deferred.
+- The UA owns its dialog manager. If replacement becomes useful, prefer a
+  factory creating one fresh implementation per owner, behind a small
+  host-defined SPI; do not borrow a shared live manager implicitly. See
+  [framework integration contracts](future-architecture.md#7-framework-and-public-integration-contracts).
 
 ### 7.4 Operations (UAC)
 
 ```go
-ctx = sip.ContextWithElement(ctx, elm)
 op, err := ua.Message(ctx, target, useragent.MessageOperationOptions{
     Body:        []byte("hello"),
     ContentType: "text/plain",
@@ -543,7 +565,7 @@ and restoring prepared ACKs for forked 2xx responses. See the
    replay, and tagged 183 early media with CANCEL-only and same-branch
    confirmation coverage.
    Exit: standalone dialog dispatch without a UA, fallthrough on a lookup
-   miss, and a two-element UA call flow with ACK/BYE, fork, decline,
+   miss, and a two-endpoint UA call flow with ACK/BYE, fork, decline,
    CANCEL and late-2xx coverage.
 4. **Session updates.** Phase 4A shipped offered re-INVITE: `Session.ReInvite`
    and the opt-in `OnReInvite` handler, serialized negotiation, glare per

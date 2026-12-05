@@ -223,7 +223,7 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 
 	ua := newSessUA(t)
 	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	if unbind := elmA.UseComponent(ua); unbind == nil {
+	if unbind := elmA.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
 		t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
 	}
 	// The sink mounted behind the agent records anything the managed

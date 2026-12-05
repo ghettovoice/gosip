@@ -16,7 +16,7 @@ import (
 // authenticator guarding its inbound MESSAGE requests, and the call
 // records the exchange asserts on.
 type digestReceiverFixture struct {
-	*wireElement
+	*wireEndpoint
 	srv *auth.DigestServer[string]
 
 	// sendCount counts handler invocations, which equals wire sends:
@@ -56,7 +56,7 @@ func (d *digestReceiverFixture) onMsg(ctx context.Context, in *useragent.Incomin
 func newDigestReceiver(tb testing.TB) *digestReceiverFixture {
 	tb.Helper()
 
-	d := &digestReceiverFixture{wireElement: newWireElem(tb)}
+	d := &digestReceiverFixture{}
 	srv, err := auth.NewDigestServer(auth.DigestServerOptions[string]{
 		Realm: "ua.test",
 		LookupHA1: func(_ context.Context, username, _, _ string) (string, string, error) {
@@ -78,16 +78,10 @@ func newDigestReceiver(tb testing.TB) *digestReceiverFixture {
 	if err != nil {
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	uaB, err := useragent.New(useragent.Options{
+	d.wireEndpoint = newWireUAWithLocalContact(tb, useragent.Options{
 		AOR:       bob,
 		OnMessage: d.onMsg,
 	})
-	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	if unbind := d.elm.UseComponent(uaB); unbind == nil {
-		tb.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-	}
 	return d
 }
 
@@ -123,7 +117,7 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		rcv := newDigestReceiver(t)
 		fx := newAuthSender(t, newDigestClient(t, "secret"))
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -166,7 +160,7 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		rcv := newDigestReceiver(t)
 		fx := newAuthSender(t, newDigestClient(t, "wrong-secret"))
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),

@@ -8,42 +8,95 @@ on both client and server sides.
 
 ## Requirements
 
-### Requirement: Explicit construction and element registration
+### Requirement: A UserAgent constructs and owns one Element
 
-A user agent SHALL be constructed explicitly from validated, copied
-configuration and SHALL NOT register itself anywhere at construction.
-Attachment to an element SHALL be a separate explicit call, and one instance
-SHALL be attachable to several elements with unambiguous per-request element
-binding. Invalid configuration SHALL fail construction before any binding.
+A UserAgent SHALL construct and own exactly one Element. It SHALL validate and copy configuration before acquiring runtime resources. The public API SHALL NOT accept an external Element, allow mounting the UA on another Element, or allow operation contexts to select a different Element.
 
-#### Scenario: Construction binds nothing
+#### Scenario: Construction has no network activity
 
-- **WHEN** a user agent is constructed with valid configuration
-- **THEN** no element is modified and no listener, interceptor, or background processing exists until an explicit registration call
+- **WHEN** a UserAgent is constructed with valid network and component configuration
+- **THEN** the caller need not attach it, and no listener is bound or served before Start
 
 #### Scenario: Invalid configuration fails fast
 
-- **WHEN** construction receives missing required identity or contradictory options
-- **THEN** it returns an inspectable error and no partially configured instance is returned
+- **WHEN** construction receives missing required identity or contradictory configuration
+- **THEN** it returns an inspectable error before taking ownership or opening a listener
+
+#### Scenario: A context cannot switch the sender
+
+- **WHEN** an application starts an outbound operation on a running endpoint with a context that refers to a different Element
+- **THEN** signaling still uses only the endpoint's own Element
+
+### Requirement: UserAgent explicitly starts its owned network stack
+
+UserAgent SHALL start its owned network stack only through `Start`, with all configured listeners bound before serving. It SHALL reject outbound operations before startup or after shutdown begins. Failure during resource acquisition SHALL release partial resources and leave no running endpoint.
+
+#### Scenario: Endpoint becomes usable after Start
+
+- **WHEN** a UA with a UDP listener is started successfully
+- **THEN** it serves that listener and sends outbound operations without caller Element binding
+
+#### Scenario: A later listener fails to bind
+
+- **WHEN** binding fails after a previous listener was prepared
+- **THEN** startup reports the failure, closes partial resources and does not serve requests or allow a restart on that endpoint
+
+#### Scenario: Managed listener fails after Start returns
+
+- **WHEN** a managed listener has an unexpected serve failure after startup
+- **THEN** the optional endpoint runtime-error handler can observe the failure without the application managing the Element
+
+### Requirement: Configured roles precede endpoint dispatch
+
+The UA SHALL allow configured Element components to handle inbound requests before its own dispatcher, in declared order after transaction matching. The UA SHALL NOT process a request consumed by an earlier component. Standalone component behavior SHALL remain unchanged.
+
+#### Scenario: Transit and local destinations share a listener
+
+- **WHEN** a proxy is configured for transit requests but leaves local requests on the same listener unclaimed
+- **THEN** the proxy handles transit traffic and the UA handles the local traffic without both processing the same request
 
 ### Requirement: Inbound claim rules
 
-The user agent SHALL claim an inbound request only when a handler is registered for the request method, when OPTIONS auto-answer is enabled, or when CANCEL matches an owned INVITE exchange. Requests matched by the dialog manager SHALL be handled through that manager rather than claimed again by the UA interceptor. Every unclaimed request SHALL be passed to the next interceptor unchanged.
+After registered transactions and configured components, the UA SHALL match existing dialogs and owned exchanges before applying local destination rules. New requests SHALL reach ordinary method handling only when their Request-URI matches the local AOR or configured Contact or the application explicitly extends that match. A method is handled only when its normal handler or OPTIONS auto-answer applies.
 
 #### Scenario: Handler present claims request
 
-- **WHEN** an inbound MESSAGE arrives and an application handler for MESSAGE is registered
-- **THEN** the user agent claims the request and the application handler decides its response
+- **WHEN** a new MESSAGE targets the AOR or configured Contact and OnMessage is set
+- **THEN** the handler receives the request and decides its response
 
 #### Scenario: No handler passes through
 
-- **WHEN** an inbound request arrives for a method with no registered handler and auto-answer does not apply
-- **THEN** the user agent does not respond and the request reaches the next interceptor unchanged
+- **WHEN** a new local request has no ordinary handler, auto-answer does not apply, and the fallback is absent or declines without responding
+- **THEN** the UA leaves the request to the downstream receiver without answering or allocating a fallback transaction
+
+#### Scenario: A known dialog bypasses local destination matching
+
+- **WHEN** a request matches a live managed dialog but its Request-URI does not match the standalone local identity rule
+- **THEN** the dialog manager handles it through the existing dialog path
 
 #### Scenario: Tagged lookup miss preserves method-specific claim rules
 
-- **WHEN** an unmatched tagged INVITE, MESSAGE, or OPTIONS reaches the UA after dialog lookup
-- **THEN** INVITE is not claimed as an initial request, while MESSAGE and OPTIONS follow their existing standalone claim rules
+- **WHEN** a tagged INVITE misses dialog lookup
+- **THEN** it does not become an initial INVITE; standalone local MESSAGE and OPTIONS handling is unchanged
+
+#### Scenario: An application admits an alias
+
+- **WHEN** a new request misses the default local match but the application's local matching hook accepts its alias
+- **THEN** the applicable ordinary method handler can claim it
+
+### Requirement: Unhandled inbound requests reach an optional application fallback
+
+The UA SHALL offer an optional fallback with a reason for requests not handled by an earlier role, a dialog, or an ordinary method handler. The application MAY consume or respond through the stack, or decline. Declined requests without a response SHALL continue to the existing receiver. The fallback SHALL NOT answer ACK or send a second final response.
+
+#### Scenario: Foreign destination does not reach the normal handler
+
+- **WHEN** a new INVITE neither matches a configured transit role nor targets the local identity or an admitted alias
+- **THEN** OnInvite is not called and the fallback receives the request with a non-local reason if configured
+
+#### Scenario: Fallback answers or declines
+
+- **WHEN** the fallback answers an eligible request through its responder or declines a different request without responding
+- **THEN** the first request gets only that answer and the second continues to the existing receiver without creating a fallback transaction
 
 ### Requirement: Operation handles resolve once
 
@@ -193,33 +246,38 @@ matching message text.
 
 ### Requirement: Shutdown drains operations
 
-Graceful UA shutdown SHALL stop admitting new work, cancel in-flight operations, and drain initial INVITE exchanges within the shutdown budget. It SHALL retain dialog dispatch during bounded close and late-2xx cleanup, shut down its own manager, and release retained responders and transaction observers. Forced UA close SHALL close its own manager without starting new BYE exchanges. Neither path SHALL close an attached Element, unbind components, or affect a separate manager.
+Graceful shutdown SHALL seal new UA work and drain admitted operations and dialogs within the UA drain budget while its Element is still usable. It SHALL then shut down the owned Element. Forced Close SHALL finish UA work locally without initiating BYE, then close the owned Element. Neither path SHALL affect a separate endpoint.
 
 #### Scenario: In-flight operation on shutdown
 
-- **WHEN** shutdown runs while an operation is awaiting a final response
-- **THEN** the operation resolves with a canceled outcome and the shutdown completes without waiting indefinitely for the remote peer
+- **WHEN** shutdown runs while an operation awaits a final response
+- **THEN** it resolves as canceled and the UA drain does not wait indefinitely for the remote peer
 
 #### Scenario: New operation after shutdown
 
-- **WHEN** an operation is issued after shutdown has begun
+- **WHEN** an operation is issued after shutdown begins
 - **THEN** it fails immediately with a closed-component error
 
 #### Scenario: Retained inbound responder on shutdown
 
-- **WHEN** shutdown runs after an inbound handler returns without a final response
-- **THEN** the responder is canceled and released; MESSAGE/OPTIONS release registration and observers without waiting for their transaction to terminate, while a pending INVITE gets a best-effort final response if graceful shutdown still has a send budget
+- **WHEN** shutdown runs after an inbound handler returned without a final response
+- **THEN** the responder is canceled and released; MESSAGE and OPTIONS do not wait for transaction termination, and a pending INVITE gets a best-effort final while there is a graceful send budget
 
 #### Scenario: Worker drain honors the deadline
 
 - **WHEN** shutdown runs while a MESSAGE or OPTIONS completion callback is still active
-- **THEN** graceful shutdown waits for it only up to the caller's deadline, and forced Close does not wait on it
+- **THEN** the UA drain waits only up to its budget, and forced Close does not drain operation workers
 
 #### Scenario: Active sessions during graceful shutdown
 
-- **WHEN** UA shutdown starts with active sessions
-- **THEN** the dialog manager remains available during the bounded BYE drain and closes all remaining UA-managed dialogs
-- **AND** separately mounted managers and their dialogs remain unaffected
+- **WHEN** shutdown starts with active sessions
+- **THEN** dialog routing and transport remain usable for bounded close and late-2xx cleanup, then the UA releases its responders and observers, closes remaining managed dialogs and closes its Element
+- **AND** a separate endpoint remains usable
+
+#### Scenario: Close before Start
+
+- **WHEN** an endpoint is closed without starting it
+- **THEN** it releases its owned configuration resources without opening listeners or starting new protocol work
 
 ### Requirement: Capability advertisement follows configuration
 
@@ -240,19 +298,19 @@ A constructed UA SHALL advertise BYE for managed dialogs and INVITE at the Eleme
 - **WHEN** an outbound session's UA opts into incoming re-INVITE but has no initial INVITE handler
 - **THEN** the session can accept and advertise INVITE in its dialog-scoped Allow without enabling or advertising out-of-dialog INVITE
 
-### Requirement: A UserAgent owns its dialog manager
+### Requirement: A UserAgent owns its endpoint dialog dispatch
 
-Each UserAgent SHALL create and own its dialog manager. Attaching the UA alone SHALL dispatch requests to that manager after the transaction layer and before UA claims. A dialog miss SHALL preserve existing MESSAGE and OPTIONS behavior. Outgoing INVITE SHALL need no incoming handler; initial inbound INVITE SHALL be claimed and advertised only when such a handler is configured.
+Each UserAgent SHALL create and own its dialog manager and attach its own dialog dispatch internally. Outgoing INVITE SHALL need no incoming handler. Initial inbound INVITE SHALL be handled and advertised only when OnInvite is configured, subject to the local claim rules.
 
-#### Scenario: UserAgent attachment needs no separate manager
+#### Scenario: Endpoint requires no separate manager attachment
 
-- **WHEN** an application attaches a constructed UA to an Element without mounting a manager separately
-- **THEN** the UA can originate INVITE, can accept initial INVITE when an incoming handler is configured, and routes in-dialog requests before UA claims
+- **WHEN** an application starts the endpoint without separately mounting a dialog manager
+- **THEN** the UA can originate INVITE, accept local initial INVITE when OnInvite is configured, and route matching in-dialog requests
 
-#### Scenario: An attached UA shares its dialog registry across Elements
+#### Scenario: Distinct endpoints do not share a registry
 
-- **WHEN** the same UA is attached to A and B, a session is established through A, and a new matching BYE arrives on B
-- **THEN** the UA dispatches to the same dialog, which responds on B's server transaction and closes that session without creating another session
+- **WHEN** a dialog is established on endpoint A and a matching request arrives on separate endpoint B
+- **THEN** B cannot find or mutate A's dialog through its own manager
 
 ### Requirement: Applications can subscribe when the UA adds a dialog
 
@@ -329,22 +387,22 @@ A configured initial INVITE handler SHALL be able to ring, accept, or decline th
 
 ### Requirement: Incoming CANCEL is matched to its owned INVITE exchange
 
-A CANCEL matching a live UA INVITE server transaction on the Element that owns that transaction SHALL receive 200 on its own transaction. If it wins before an INVITE final response, the INVITE SHALL end with 487 and report cancellation once. If the INVITE already has a final response, the CANCEL SHALL NOT change that response or end an established session. Unowned CANCEL requests SHALL fall through unchanged.
+A CANCEL matching a live UA INVITE server transaction SHALL receive 200 on its own transaction. If it wins before the INVITE final response, the INVITE SHALL end with 487 and report cancellation once. If the INVITE has a final response, CANCEL SHALL NOT undo it or end an established session. An unowned CANCEL SHALL NOT cancel any exchange.
 
 #### Scenario: CANCEL wins against Accept
 
-- **WHEN** a matching CANCEL acquires the pending incoming exchange before Accept commits a final response
-- **THEN** CANCEL receives 200, INVITE receives one 487, the handler is notified once, and Accept does not establish a session
+- **WHEN** a matching CANCEL wins before Accept commits a final response
+- **THEN** CANCEL receives 200 and INVITE receives one 487, the handler is notified once, and Accept does not establish a session
 
 #### Scenario: Accept wins against CANCEL
 
-- **WHEN** a matching CANCEL reaches a still-live INVITE transaction on which Accept already committed 2xx
-- **THEN** CANCEL receives 200 and neither an extra INVITE final nor a session close is produced
+- **WHEN** a matching CANCEL reaches a still-live UA INVITE server transaction after Accept commits the final response
+- **THEN** CANCEL receives 200 without producing another final INVITE response or closing the session
 
 #### Scenario: CANCEL on the wrong Element
 
-- **WHEN** the same UA serves Elements A and B and a CANCEL reaches B for an INVITE transaction owned by A
-- **THEN** it falls through unchanged on B and does not affect the initial exchange on A
+- **WHEN** a CANCEL for a live INVITE owned by endpoint A arrives on separate endpoint B
+- **THEN** it does not cancel an INVITE and can reach unhandled-request processing
 
 ### Requirement: Initial INVITE negotiates opaque bodies per branch
 
@@ -539,26 +597,22 @@ undo an already committed final response.
 
 ### Requirement: Re-INVITE cleanup honors dialog teardown
 
-BYE and UA shutdown SHALL seal new re-INVITE work and cancel pending
-application negotiation without allowing application code to delay
-teardown. An unfinished inbound exchange SHALL receive best-effort 487
-while a graceful response budget remains. Bounded cleanup SHALL NOT
-reopen a closed dialog or originate an additional BYE.
+BYE and UA shutdown SHALL seal new re-INVITE work and cancel pending application negotiation without waiting indefinitely for the application. An unfinished inbound exchange SHALL receive best-effort 487 while a graceful send budget remains. Cleanup SHALL NOT reopen a closed dialog or originate an additional BYE.
 
 #### Scenario: Remote BYE races an unanswered re-INVITE
 
-- **WHEN** a remote BYE arrives while the application has not returned its answer to an inbound re-INVITE
-- **THEN** BYE receives 200, the session closes without waiting for the handler, and a late answer cannot commit 2xx or change the closed dialog
+- **WHEN** a remote BYE arrives while the application still owes a re-INVITE answer
+- **THEN** BYE receives 200 without waiting for the handler and a late answer cannot change the closed dialog
 
 #### Scenario: Shutdown during an update
 
-- **WHEN** UA shutdown begins while a re-INVITE is pending or waiting for ACK
-- **THEN** it rejects new updates, cancels application work, drains signaling only within the shutdown budget, and releases exchange state without closing an attached Element
+- **WHEN** UA shutdown begins while re-INVITE is pending or waiting for ACK
+- **THEN** it rejects new updates, cancels application work, and drains signaling within its budget before releasing exchange state and the owned Element
 
 #### Scenario: Forced close revokes retained transaction replay
 
-- **WHEN** `UserAgent.Close` finishes with an attached Element still live
-- **THEN** a retained managed re-INVITE transaction no longer replays its final response or non-2xx ACK on retransmission
+- **WHEN** the application forces its endpoint closed during retained managed re-INVITE replay
+- **THEN** replay is revoked without a new BYE and the owned Element closes
 
 ### Requirement: Failed re-INVITE signaling has bounded resolution
 

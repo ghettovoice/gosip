@@ -14,8 +14,8 @@ can be used as a navigation map into the codebase.
 gosip is a Go implementation of the SIP protocol stack per RFC 3261 and related
 RFCs (3263, 3581, 3966, 5954, 8217, 8898). It provides the **protocol-level
 mechanics** — message parsing/rendering, transports, transactions, and a
-composition root (`Element`) — shared by user agents, dialog managers,
-proxies, and future components such as registrars. It deliberately does **not**
+composition root (`Element`) — owned by each UserAgent or assembled by an
+application with standalone roles such as proxy and dialog manager. It deliberately does **not**
 own authentication or business response policy.
 
 The optional `sip/dialog` and `sip/useragent` packages add standalone dialogs
@@ -432,31 +432,37 @@ carrying the route's resolved contacts, or a failure response.
 
 ### 6.3 `sip/useragent` (`sip/useragent/`, user guide `docs/useragent.md`)
 
-An endpoint component adding the UAC and UAS roles to an element:
-outgoing MESSAGE and OPTIONS operations with bounded authentication
-retry and redirect following, plus inbound MESSAGE/OPTIONS claiming.
-INVITE establishes and publishes sessions; re-INVITE updates a confirmed
-session without creating a new dialog.
+A self-contained endpoint adding the UAC and UAS roles: outgoing MESSAGE,
+OPTIONS, and INVITE operations with bounded authentication retry and redirect
+following, plus inbound handling, managed dialogs, sessions, and re-INVITE
+updates.
 
-- `New(opts)` is pure: validates and copies options, binds nothing;
-  registration is an explicit `elm.UseComponent(ua)`; one instance may
-  serve several elements — the processing element travels in each
-  operation's or intercepted request's context.
-- Operations return handles (`*MessageOperation`, `*OptionsOperation`) exposing
-  `Wait`, `Cancel`, `Done`; a `Wait` context bounds only that waiter,
-  never the operation, and `OnComplete` fires exactly once.
-- `Options` carries the authenticator and a `RedirectPolicy` —
-  `AllowTarget` trust gate, visited-set loop detection, a shared logical
-  send budget, and one chain-wide deadline; credentials never cross
-  redirect targets.
-- Inbound: `OnMessage`/`OnOptions` handlers or the automatic OPTIONS
-  capabilities answer; `IncomingMessage.Respond` replies through a
-  per-request server transaction and commits on the first final
-  response.
-- Lifecycle: `Shutdown` seals admission, closes confirmed sessions
-  through BYE, and drains workers; `Close` is the non-draining seal that
-  additionally revokes re-INVITE transaction replay; closing an element
-  seals the shared instance while its other elements stay open.
+- `New(opts)` validates and copies configuration and takes ownership of the
+  configured endpoint inputs without network I/O. `Start(ctx)` is the
+  one-shot admission point: it tracks transports, attaches configured
+  components in order, binds explicit listeners, and starts the private
+  Element. Empty transport configuration selects the built-in UDP transport;
+  no listener is implicit.
+- A context canceled before startup admission does not consume the one-shot
+  start. Failure after admission seals the endpoint and rolls back owned
+  resources. Cancellation during startup rolls back partial work; the
+  admission-scope cancellation used after successful startup is bookkeeping
+  and does not stop the detached runtime or a live listener.
+- Configured components run before the UA's private adapter. Standalone
+  proxy and redirector roles keep their semantics there; route predicates
+  must be scoped so they do not claim endpoint-local traffic accidentally.
+- Operations use ordinary contexts and always run on the owned endpoint.
+  There is no borrowed-element registration or per-operation Element
+  selection for a UA.
+- Inbound routing gives dialogs and owned INVITE/CANCEL correlation priority,
+  then applies strict Request-URI identity against the AOR or explicit
+  Contact. `MatchLocalRequest` can extend identity on a detached clone but is
+  routing, not authorization. `OnUnhandledRequest` is the synchronous
+  not-local/no-handler/no-exchange fallback: a final answer or handled result
+  consumes; a plain decline passes downstream.
+- `Shutdown` seals and drains UA work before shutting down the owned Element
+  and resources; `Close` is the forced endpoint seal. Registration, recovery,
+  and live migration remain deferred outside the current API.
 - The UA owns a private dialog manager. Dialog owns identity, routing and CSeq;
   the receiving Element owns transactions. Session handles opaque offer/answer
   and re-INVITE admission. ACK and CANCEL stay scoped to their exchange. A

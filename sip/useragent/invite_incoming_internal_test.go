@@ -29,7 +29,10 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 
 	var in *IncomingInvite
 	ua, err := New(Options{
-		AOR:      sessAOR(t),
+		AOR: sessAOR(t),
+		MatchLocalRequest: func(_ context.Context, req *sip.RequestEnvelope) bool {
+			return req.URI().Equal(&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")})
+		},
 		OnInvite: func(_ context.Context, got *IncomingInvite) { in = got },
 	})
 	if err != nil {
@@ -72,7 +75,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 		nextReq = req
 		return nil
 	})
-	if err := ua.InterceptInboundRequest(ctx, next, inv); err != nil || in == nil || nextReq != nil {
+	if err := ua.interceptInboundRequest(ctx, next, inv); err != nil || in == nil || nextReq != nil {
 		t.Fatalf("INVITE dispatch error = %v, responder = %p, next = %p; want nil, non-nil, nil", err, in, nextReq)
 	}
 	if got := in.tx.State(); got != sip.TransactionStateTerminated {
@@ -100,7 +103,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCancelRequestEnvelope() error = %v, want nil", err)
 	}
-	if err := ua.InterceptInboundRequest(ctx, next, cancelReq); err != nil {
+	if err := ua.interceptInboundRequest(ctx, next, cancelReq); err != nil {
 		t.Errorf("CANCEL dispatch error = %v, want nil", err)
 	}
 	if nextReq != cancelReq {

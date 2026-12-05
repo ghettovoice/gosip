@@ -19,12 +19,12 @@ type OptionsOperationOptions struct {
 // The embedded operation exposes Wait, Cancel, and Done.
 type OptionsOperation struct{ *operation }
 
-// Options starts an OPTIONS operation toward target on the element bound
-// in ctx by [sip.ContextWithElement].
+// Options starts an OPTIONS operation toward target on the endpoint owned by
+// the user agent.
 //
 // The synchronous gate runs before any worker starts: a done context
-// reports [ErrCanceled], a missing element [ErrMissingElement], and a
-// zero-value or never-initialized user agent [ErrClosed]. The target is
+// reports [ErrCanceled], an unstarted endpoint [ErrNotStarted], and a sealed
+// or never-initialized user agent [ErrClosed]. The target is
 // validated and cloned — nil, typed-nil, or invalid targets report
 // [ErrInvalidRequest] — but its scheme is not restricted: non-SIP URIs are
 // left to the element's URIConverter for routing. The built request never
@@ -39,13 +39,11 @@ func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...Opt
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
 	}
-	elm, ok := sip.ElementFromContext(ctx)
-	if !ok {
-		return nil, errors.Wrap(NewMissingElementError())
+	if err := ua.admitEndpoint(); err != nil {
+		return nil, errors.Wrap(err)
 	}
-	if ua.opts.AOR == nil {
-		return nil, errors.Wrap(NewClosedError())
-	}
+	elm := ua.elm
+	ctx = sip.ContextWithElement(ctx, elm)
 
 	operOpts := util.LastSliceElem(opts, OptionsOperationOptions{})
 

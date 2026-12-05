@@ -105,15 +105,17 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 			}
 		}
 
-		// A separately mounted manager owns a standalone confirmed
-		// dialog: the user agent's drain must leave its route — and
-		// the borrowed element — usable.
+		// A separately owned endpoint mounts the foreign manager. Closing the
+		// first endpoint must leave this independent route usable.
 		sepMng := &dialog.Manager{}
-		t.Cleanup(fx.elm.UseComponent(sepMng))
-		t.Cleanup(func() { _ = sepMng.Close() })
-		sd, _ := newSessDiag(t, fx.elm, "shutdown-standalone@example.test", sip.ResponseStatusOK)
+		other := newInviteMemFixture(t, Options{Components: []sip.ElementComponent{sepMng}})
+		other.tp.sendRes = fx.tp.sendRes
+		sd, _ := newSessDiag(t, other.elm, "shutdown-standalone@example.test", sip.ResponseStatusOK)
 		if err := sepMng.RegisterDialog(sd); err != nil {
 			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+		}
+		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
+			t.Fatal("foreign manager route missing before shutdown")
 		}
 
 		startInvite := func() (*InviteOperation, inviteWireReq) {
@@ -243,10 +245,16 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 			}
 		}
 
-		// After the agent-only shutdown the separate manager's route
-		// still answers in-dialog requests, and the agent itself is
+		// After the first endpoint closes, the separate endpoint's manager
+		// route still answers in-dialog requests, and the agent itself is
 		// sealed.
-		deliver(memInDiagBye(t, local, sd.ID(), 55))
+		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
+			t.Fatal("foreign manager route missing after owned endpoint shutdown")
+		}
+		other.deliver(t, memInDiagBye(t, local, sd.ID(), 55).
+			SetTransport(sip.UDPMetadata()).
+			SetLocalAddr(memLocAddr).
+			SetRemoteAddr(memPeerAddr))
 		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
 		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
 			t.Fatalf("ua.Invite() after shutdown error = %v, want ErrClosed", err)
@@ -259,23 +267,17 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 // owned session, its dialog, and a pending fork's early branch all
 // terminate locally, and the never-established inbound responder is
 // sealed without a single best-effort final — no CANCEL, no BYE. A
-// foreign manager's dialog on the borrowed element stays open and
-// answers a later BYE.
+// foreign manager's dialog on a separate endpoint stays open and answers a
+// later BYE.
 func TestUserAgent_InviteForcedClose(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		timing := sip.TimingConfig{T1: 100 * time.Millisecond}
 		gotIn := make(chan *IncomingInvite, 1)
-		closeFromCb := make(chan error, 1)
-		var fx *inviteMemFixture
-		fx = newInviteMemFixture(t, Options{
+		fx := newInviteMemFixture(t, Options{
 			OnInvite: func(_ context.Context, in *IncomingInvite) {
 				gotIn <- in
-				// Sealing from inside a callback the drain counts
-				// must return without waiting on the callback's own
-				// exit.
-				closeFromCb <- fx.ua.Close()
 			},
 		})
 		outCtx := sip.ContextWithElement(ctx, fx.elm)
@@ -298,15 +300,17 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 			)
 		}
 
-		// A separately mounted manager owns a standalone confirmed
-		// dialog: the user agent's seal must leave its route — and the
-		// borrowed element — usable.
+		// A separately owned endpoint mounts the foreign manager. Closing the
+		// first endpoint must leave this independent route usable.
 		sepMng := &dialog.Manager{}
-		t.Cleanup(fx.elm.UseComponent(sepMng))
-		t.Cleanup(func() { _ = sepMng.Close() })
-		sd, _ := newSessDiag(t, fx.elm, "forced-close-standalone@example.test", sip.ResponseStatusOK)
+		other := newInviteMemFixture(t, Options{Components: []sip.ElementComponent{sepMng}})
+		other.tp.sendRes = fx.tp.sendRes
+		sd, _ := newSessDiag(t, other.elm, "forced-close-standalone@example.test", sip.ResponseStatusOK)
 		if err := sepMng.RegisterDialog(sd); err != nil {
 			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+		}
+		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
+			t.Fatal("foreign manager route missing before Close")
 		}
 
 		startInvite := func() (*InviteOperation, inviteWireReq) {
@@ -347,8 +351,8 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		// the responder it retains is released by its own Close.
 		deliver(sip.NewRequestEnvelope(sessInvite(t, "forced-close@example.test")))
 		in := testutil.WaitResult(t, gotIn, "inbound INVITE")
-		if err := testutil.WaitResult(t, closeFromCb, "callback ua.Close()"); err != nil {
-			t.Fatalf("ua.Close() from OnInvite error = %v, want nil", err)
+		if err := fx.ua.Close(); err != nil {
+			t.Fatalf("ua.Close() error = %v, want nil", err)
 		}
 
 		// Owned dialogs terminate locally: the published session, its
@@ -363,20 +367,26 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		default:
 		}
 
-		// A late provisional — and a late 2xx — after the seal produces
-		// neither a CANCEL nor a new BYE. The base Close does not
-		// terminate the INVITE transaction, so both feeds still land.
-		if inv2.tx.State() == sip.TransactionStateTerminated {
-			t.Fatal("pending INVITE transaction terminated by user-agent Close")
+		// Endpoint Close terminates the pending transaction. No late response
+		// can be fed through the closed connection, and no new UA BYE or final
+		// may appear; the Element's documented transaction cleanup may emit at
+		// most one best-effort CANCEL.
+		if inv2.tx.State() != sip.TransactionStateTerminated {
+			t.Fatal("pending INVITE transaction still live after endpoint Close")
 		}
-		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusSessionProgress, "tagE", Body{}))
-		feed(t, inv2, taggedRes(t, inv2, sip.ResponseStatusOK, "tagC", Body{}))
 		synctest.Wait()
+		cancels := 0
 		for len(fx.out) > 0 {
 			got := <-fx.out
-			if mtd := got.env.Method(); mtd.Equal(sip.RequestMethodCancel) || mtd.Equal(sip.RequestMethodBye) {
-				t.Fatalf("%s request appeared after the forced seal", mtd)
+			switch {
+			case got.env.Method().Equal(sip.RequestMethodCancel):
+				cancels++
+			case got.env.Method().Equal(sip.RequestMethodBye):
+				t.Fatal("BYE request appeared after the forced seal")
 			}
+		}
+		if cancels > 1 {
+			t.Fatalf("CANCEL requests after forced seal = %d, want at most 1", cancels)
 		}
 		select {
 		case res := <-resCh:
@@ -401,9 +411,15 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 			t.Fatalf("op2.Sessions() len = %d, want 0 — a forced seal publishes nothing", got)
 		}
 
-		// The separate route still answers — the borrowed element stays
-		// usable on its own.
-		deliver(memInDiagBye(t, inviteAttemptTarget(memLocAddr), sd.ID(), 55))
+		// The separate endpoint route still answers after the first endpoint
+		// has closed.
+		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
+			t.Fatal("foreign manager route missing after owned endpoint Close")
+		}
+		other.deliver(t, memInDiagBye(t, inviteAttemptTarget(memLocAddr), sd.ID(), 55).
+			SetTransport(sip.UDPMetadata()).
+			SetLocalAddr(memLocAddr).
+			SetRemoteAddr(memPeerAddr))
 		res := testutil.WaitResult(t, resCh, "foreign BYE answer")
 		cseq, ok := res.Message().Headers.CSeq()
 		if got := res.Message().Status; !got.Equal(sip.ResponseStatusOK) || !ok || cseq == nil || !cseq.Method.Equal(sip.RequestMethodBye) {

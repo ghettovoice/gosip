@@ -19,6 +19,35 @@ import (
 	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
+// clientTxRecorder is a configured endpoint component retaining the first
+// client transaction so a black-box wire test can bind transaction
+// observation without access to the endpoint's private element.
+type clientTxRecorder struct {
+	ch chan sip.ClientTransaction
+}
+
+func newClientTxRecorder() *clientTxRecorder {
+	return &clientTxRecorder{ch: make(chan sip.ClientTransaction, 1)}
+}
+
+func (r *clientTxRecorder) HandleClientTransaction(_ context.Context, tx sip.ClientTransaction) {
+	select {
+	case r.ch <- tx:
+	default:
+	}
+}
+
+func (r *clientTxRecorder) take(tb testing.TB) sip.ClientTransaction {
+	tb.Helper()
+	select {
+	case tx := <-r.ch:
+		return tx
+	case <-time.After(wireReadTimeout):
+		tb.Fatal("client transaction not registered")
+		return nil
+	}
+}
+
 func TestUserAgent_Operation_Integration(t *testing.T) {
 	t.Parallel()
 
@@ -34,13 +63,11 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		// B answers every inbound MESSAGE with a 302 redirect to C and
 		// lets the automatic answer cover OPTIONS.
 		var bRecv atomic.Int32
-		wB := newWireElem(t)
-		bTarget := uriFor(wB.addr)
 		bob, err := sip.ParseURI("sip:bob@ua.test")
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		uaB, err := useragent.New(useragent.Options{
+		endpointB := newWireUAWithLocalContact(t, useragent.Options{
 			AOR: bob,
 			OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 				bRecv.Add(1)
@@ -49,12 +76,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 				})
 			},
 		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		if unbind := wB.elm.UseComponent(uaB); unbind == nil {
-			t.Fatal("wB.elm.UseComponent() unbind = nil, want non-nil")
-		}
+		bTarget := uriFor(endpointB.addr)
 
 		// A follows the approved redirect and answers C's challenge
 		// through the digest client. The gate's detached request still
@@ -75,7 +97,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 			},
 		}, newDigestClient(t, "secret"))
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		msgOp, err := fx.ua.Message(ctx, bTarget, useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
@@ -159,7 +181,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 			completed = make([]chan useragent.Result, opCount)
 		)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		for i := range opCount {
 			peers[i] = newRawPeer(t)
 			completed[i] = make(chan useragent.Result, 2)
@@ -287,36 +309,28 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	t.Cleanup(func() { goleak.VerifyNone(t, baseline) })
 
 	fx := newMsgSender(t)
-	// newMsgSender deliberately leaves the sender unregistered, so no
-	// element lifecycle closes it: the explicit seal lands here.
+	// The explicit seal lands here.
 	t.Cleanup(func() {
 		if err := fx.ua.Close(); err != nil {
 			t.Errorf("fx.ua.Close() error = %v, want nil", err)
 		}
 	})
 
-	wB := newWireElem(t)
 	bob, err := sip.ParseURI("sip:bob@ua.test")
 	if err != nil {
 		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	uaB, err := useragent.New(useragent.Options{
+	endpointB := newWireUAWithLocalContact(t, useragent.Options{
 		AOR: bob,
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			return in.Respond(ctx, sip.ResponseStatusOK)
 		},
 	})
-	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	if unbind := wB.elm.UseComponent(uaB); unbind == nil {
-		t.Fatal("wB.elm.UseComponent() unbind = nil, want non-nil")
-	}
 
 	// A completed MESSAGE and OPTIONS exchange leaves finished
 	// operations, their transactions, and inbound handles behind.
-	ctxA := sip.ContextWithElement(t.Context(), fx.elm)
-	msgOp, err := fx.ua.Message(ctxA, uriFor(wB.addr), useragent.MessageOperationOptions{Body: []byte("ping")})
+	ctxA := t.Context()
+	msgOp, err := fx.ua.Message(ctxA, uriFor(endpointB.addr), useragent.MessageOperationOptions{Body: []byte("ping")})
 	if err != nil {
 		t.Fatalf("ua.Message() error = %v, want nil", err)
 	}
@@ -328,7 +342,7 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 		t.Fatalf("msgOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 
-	optOp, err := fx.ua.Options(ctxA, uriFor(wB.addr))
+	optOp, err := fx.ua.Options(ctxA, uriFor(endpointB.addr))
 	if err != nil {
 		t.Fatalf("ua.Options() error = %v, want nil", err)
 	}
@@ -362,21 +376,21 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 		t.Fatalf("pending.Wait() error = %v, want canceled", err)
 	}
 
-	// The registered receiver is sealed directly as well; the element
-	// teardown repeats both lifecycle paths idempotently.
-	if err := uaB.Close(); err != nil {
-		t.Fatalf("uaB.Close() error = %v, want nil", err)
+	// The receiving endpoint is sealed directly as well.
+	if err := endpointB.ua.Close(); err != nil {
+		t.Fatalf("endpointB.ua.Close() error = %v, want nil", err)
 	}
 }
 
 func TestNoCancelForMessage_Integration(t *testing.T) {
 	t.Parallel()
 
-	fx := newMsgSender(t)
+	txr := newClientTxRecorder()
+	fx := newMsgSender(t, txr)
 	peer := newRawPeer(t)
 	tap := newWireTap(t, fx.elm)
 
-	opCtx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
+	opCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	op, err := fx.ua.Message(opCtx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 		Timing: noRetransmitTiming,
@@ -403,9 +417,9 @@ func TestNoCancelForMessage_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.MakeClientTransactionKey(MESSAGE) error = %v, want nil", err)
 	}
-	tx, ok := fx.elm.LoadClientTransaction(key)
-	if !ok {
-		t.Fatal("MESSAGE client transaction not registered")
+	tx := txr.take(t)
+	if tx.Key() != key {
+		t.Fatalf("client transaction key = %v, want %v", tx.Key(), key)
 	}
 	answered := make(chan sip.ResponseStatus, 1)
 	t.Cleanup(tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {

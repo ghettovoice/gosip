@@ -157,7 +157,7 @@ func (leg *inviteAttemptLeg) retire() {
 
 // inviteAttemptObserver collects detached events from the real client
 // transactions an outbound INVITE operation creates. Transactions are
-// admitted in [UserAgent.HandleClientTransaction] before they start —
+// admitted in the private endpoint adapter before they start —
 // through the send context the attempt runner stamps for each logical
 // send leg — so every response, state transition, and error the
 // transaction produces is observed even when it is delivered before the
@@ -404,14 +404,14 @@ func (obs *inviteAttemptObserver) discardPending() {
 	obs.mu.Unlock()
 }
 
-// HandleClientTransaction implements [sip.ClientTransactionHandler] for
-// pre-Start admission. The transaction manager invokes it after a client
-// transaction is registered and before it starts, inside the send context
+// handleClientTransaction implements the pre-Start client-transaction
+// admission half of the private endpoint adapter. The transaction manager
+// invokes it after a client transaction is registered and before it starts, inside the send context
 // the attempt runner stamped with the owning INVITE leg. Only INVITE
 // transactions created under a stamped context on the observer's element
 // are admitted; foreign, non-INVITE, and cross-element transactions are
 // left untouched.
-func (ua *UserAgent) HandleClientTransaction(ctx context.Context, tx sip.ClientTransaction) {
+func (ua *UserAgent) handleClientTransaction(ctx context.Context, tx sip.ClientTransaction) {
 	if util.IsNil(tx) || tx.Type() != sip.TransactionTypeClientInvite {
 		return
 	}

@@ -140,6 +140,10 @@ func TestUserAgent_InviteShutdownCancelsMakeOffer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("useragent.New() error = %v, want nil", err)
 			}
+			if err := ua.Start(t.Context()); err != nil {
+				t.Fatalf("ua.Start() error = %v, want nil", err)
+			}
+			t.Cleanup(func() { _ = ua.Close() })
 			t.Cleanup(func() { _ = ua.Close() })
 
 			type inviteResult struct {
@@ -184,6 +188,10 @@ func TestUserAgent_InviteFailedPreparationReleasesWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
+	if err := ua.Start(t.Context()); err != nil {
+		t.Fatalf("ua.Start() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
 	ctx := sip.ContextWithElement(t.Context(), &sip.Element{})
 	op, err := ua.Invite(ctx, testInviteTarget(t))
 	if err == nil {

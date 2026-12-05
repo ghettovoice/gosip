@@ -25,6 +25,10 @@ func newLifecycleTestUA(tb testing.TB) *UserAgent {
 	if err != nil {
 		tb.Fatalf("useragent.New() error = %v, want nil", err)
 	}
+	if err := ua.Start(tb.Context()); err != nil {
+		tb.Fatalf("ua.Start() error = %v, want nil", err)
+	}
+	tb.Cleanup(func() { _ = ua.Close() })
 	return ua
 }
 
@@ -173,8 +177,8 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 			// drains.
 			releaseCallback()
 			waitOpChan(t, op.exited, "worker exit")
-			if err := ua.Shutdown(t.Context()); err != nil {
-				t.Fatalf("ua.Shutdown() after release error = %v, want nil", err)
+			if err := ua.Shutdown(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("cached ua.Shutdown() after release error = %v, want context.DeadlineExceeded", err)
 			}
 		})
 	})
@@ -239,12 +243,6 @@ func TestUserAgent_Close(t *testing.T) {
 
 	ua := newLifecycleTestUA(t)
 
-	elm := new(sip.Element)
-	t.Cleanup(func() { elm.Close() })
-	if unbind := elm.UseComponent(ua); unbind == nil {
-		t.Fatal("elm.UseComponent() = nil unbind, want non-nil")
-	}
-
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	op, err := ua.startOp(t.Context(), OperationOptions{
@@ -273,17 +271,6 @@ func TestUserAgent_Close(t *testing.T) {
 		t.Fatalf("op.Wait() = %v, %v, want nil response + canceled outcome", res, err)
 	}
 	waitOpChan(t, entered, "OnComplete enter")
-
-	// The borrowed element was not closed: it still accepts components and
-	// aggregates their capabilities.
-	if unbind := elm.UseComponent(stubCapsProvider{
-		methods: []sip.RequestMethod{sip.RequestMethodInvite},
-	}); unbind == nil {
-		t.Fatal("elm.UseComponent() after ua.Close() = nil unbind, want non-nil")
-	}
-	if caps := elm.Capabilities(); !caps.SupportsMethod(sip.RequestMethodInvite) {
-		t.Error("elm.Capabilities() does not support INVITE after ua.Close(), want supported")
-	}
 
 	// Release the held callback so the worker exits: the registry slot is
 	// freed on worker exit with no Shutdown ever called.

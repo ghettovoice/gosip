@@ -25,12 +25,7 @@ const reInviteWireTimeout = 15 * time.Second
 //nolint:paralleltest // real UDP exchanges with default transaction timers flake under -race load
 func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 	// Unlike the initial INVITE, in-dialog requests do not ask for rport.
-	// Advertise the real listener ports so the UAs can answer each other.
-	elmA, addrA := newPortedUDPElem(t, sip.UDPMetadata())
-	elmB, addrB := newPortedUDPElem(t, sip.UDPMetadata())
-	tapA, tapB := newWireTap(t, elmA), newWireTap(t, elmB)
-	ackAtA, ackAtB := observeWireReInviteAcks(t, elmA), observeWireReInviteAcks(t, elmB)
-
+	// Each endpoint advertises its real listener port in Contact.
 	holdOffer, holdAnswer := reInviteBody("hold offer"), reInviteBody("hold answer")
 	resumeOffer, resumeAnswer := reInviteBody("resume offer"), reInviteBody("resume answer")
 	onReInviteA, resume := recordWireReInvite(resumeAnswer)
@@ -38,13 +33,11 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 
 	var initialInvites, publications atomic.Int32
 	accepted := make(chan acceptResult, 1)
-	uaA := newInviteUA(t, useragent.Options{
-		Contact:    uriFor(addrA),
+	endpointA := newWireUAWithLocalContact(t, useragent.Options{
 		OnInvite:   func(context.Context, *useragent.IncomingInvite) { initialInvites.Add(1) },
 		OnReInvite: onReInviteA,
 	})
-	uaB := newInviteUA(t, useragent.Options{
-		Contact: uriFor(addrB),
+	endpointB := newWireUAWithLocalContact(t, useragent.Options{
 		OnInvite: func(ctx context.Context, in *useragent.IncomingInvite) {
 			initialInvites.Add(1)
 			sess, err := in.Accept(ctx, useragent.AcceptOptions{Body: inviteAnswer})
@@ -55,14 +48,16 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		},
 		OnReInvite: onReInviteB,
 	})
-	mountComp(t, elmA, uaA)
-	mountComp(t, elmB, uaB)
+	addrB := endpointB.addr
+	uaA := endpointA.ua
+	tapA, tapB := newWireTap(t, endpointA.elm), newWireTap(t, endpointB.elm)
+	ackAtA, ackAtB := observeWireReInviteAcks(t, endpointA.elm), observeWireReInviteAcks(t, endpointB.elm)
 
 	ctx, cancel := context.WithTimeout(t.Context(), reInviteWireTimeout)
 	t.Cleanup(cancel)
 
 	published := make(chan *useragent.Session, 1)
-	op, err := uaA.Invite(sip.ContextWithElement(ctx, elmA), uriFor(addrB), useragent.InviteOptions{
+	op, err := uaA.Invite(ctx, uriFor(addrB), useragent.InviteOptions{
 		Offer: inviteOffer,
 		OnSession: func(_ context.Context, sess *useragent.Session) {
 			publications.Add(1)
@@ -159,21 +154,20 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 
 //nolint:paralleltest // real UDP exchanges with default transaction timers flake under -race load
 func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
-	w := newWireElem(t)
 	oldPeer, newPeer := newRawPeer(t), newRawPeer(t)
 	oldURI, newURI := uriFor(msgPeerAddr(t, oldPeer)), uriFor(msgPeerAddr(t, newPeer))
-	localURI := uriFor(w.addr)
 	outOffer, outAnswer := reInviteBody("outbound offer"), reInviteBody("outbound answer")
 	inOffer, inAnswer := reInviteBody("inbound offer"), reInviteBody("inbound answer")
 	onReInvite, handled := recordWireReInvite(inAnswer)
-	ackAtUA := observeWireReInviteAcks(t, w.elm)
-	ua := newInviteUA(t, useragent.Options{Contact: localURI, OnReInvite: onReInvite})
-	mountComp(t, w.elm, ua)
+	endpoint := newWireUAWithLocalContact(t, useragent.Options{OnReInvite: onReInvite})
+	localURI := uriFor(endpoint.addr)
+	ackAtUA := observeWireReInviteAcks(t, endpoint.elm)
+	ua := endpoint.ua
 
 	ctx, cancel := context.WithTimeout(t.Context(), reInviteWireTimeout)
 	t.Cleanup(cancel)
 
-	op, err := ua.Invite(sip.ContextWithElement(ctx, w.elm), oldURI, useragent.InviteOptions{Offer: inviteOffer})
+	op, err := ua.Invite(ctx, oldURI, useragent.InviteOptions{Offer: inviteOffer})
 	if err != nil {
 		t.Fatalf("useragent: Invite() error = %v, want nil", err)
 	}
@@ -238,14 +232,14 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	}
 	invite := peerReq(sip.RequestMethodInvite)
 	invite.WithMessage(withHeader(header.Contact{{URI: oldURI}})).WithMessage(withOffer(t, inOffer))
-	sendReq(t, newPeer, w.addr, invite)
+	sendReq(t, newPeer, endpoint.addr, invite)
 	answer := readNonTrying(t, newPeer)
 	assertWireReInviteAnswer(t, answer, inAnswer)
 	if seq, ok := answer.Headers().CSeq(); !ok || seq.SeqNum != peerSeq || seq.Method != sip.RequestMethodInvite {
 		t.Fatalf("useragent: inbound re-INVITE response CSeq = %v, want %d INVITE", seq, peerSeq)
 	}
 	assertWireReInviteHandled(t, handled, sess, inOffer)
-	sendReq(t, newPeer, w.addr, peerReq(sip.RequestMethodAck))
+	sendReq(t, newPeer, endpoint.addr, peerReq(sip.RequestMethodAck))
 	waitWireReInviteAck(ctx, t, ackAtUA, callID, peerSeq)
 	exchangeWireReInviteInfo(ctx, t, sess, oldPeer, oldURI)
 }
@@ -405,7 +399,7 @@ type wireReInviteAck struct {
 
 // Like observeWireRequest, bind ahead of the claiming UA. The Call-ID is
 // not known at bind time, and the CSeq distinguishes initial ACKs from updates.
-func observeWireReInviteAcks(tb testing.TB, elm *sip.Element) <-chan wireReInviteAck {
+func observeWireReInviteAcks(tb testing.TB, elm wireObserverTarget) <-chan wireReInviteAck {
 	tb.Helper()
 	acks := make(chan wireReInviteAck, 8)
 	for tp := range elm.AllTransports() {

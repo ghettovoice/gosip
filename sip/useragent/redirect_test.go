@@ -13,7 +13,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -98,51 +97,29 @@ func replyPeerRedirect(
 	sendPeerRes(tb, peer, src, res)
 }
 
-// newRedirectUA builds a sender user agent configured with the given
-// redirect policy and authenticator. It mirrors the sender setup of
-// newAuthSender.
-func newRedirectUA(tb testing.TB, policy *useragent.RedirectPolicy, authn sip.ClientAuthenticator) *useragent.UserAgent {
+// redirectSenderOptions builds the sender endpoint configuration for the
+// given redirect policy and authenticator.
+func redirectSenderOptions(tb testing.TB, policy *useragent.RedirectPolicy, authn sip.ClientAuthenticator) useragent.Options {
 	tb.Helper()
 
 	contact, err := sip.ParseURI("sip:alice@pc.ua.test")
 	if err != nil {
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	ua, err := useragent.New(useragent.Options{
+	return useragent.Options{
 		AOR:            msgAOR(tb),
 		Contact:        contact,
 		Authenticator:  authn,
 		RedirectPolicy: policy,
-	})
-	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
 	}
-	return ua
 }
 
-// newRedirectSender builds a wire element and a redirect-enabled sender
-// user agent on it.
+// newRedirectSender builds a started redirect-enabled sender endpoint.
 func newRedirectSender(tb testing.TB, policy *useragent.RedirectPolicy, auth sip.ClientAuthenticator) *msgSenderFixture {
 	tb.Helper()
 
-	return &msgSenderFixture{
-		wireElement: newWireElem(tb),
-		ua:          newRedirectUA(tb, policy, auth),
-		aor:         msgAOR(tb),
-	}
-}
-
-// newSecureWireElem creates an element serving a loopback UDP socket whose
-// transport metadata is marked secured, so sips: operation targets resolve
-// over the same datagram peer without a real TLS stack.
-func newSecureWireElem(tb testing.TB) *wireElement {
-	tb.Helper()
-
-	meta := sip.UDPMetadata()
-	meta.Flags.SetSecured(true)
-
-	elm, addr := siptest.NewLoopbackUDPElement(tb, meta)
-	return &wireElement{elm: elm, addr: addr}
+	endpoint := newWireUA(tb, redirectSenderOptions(tb, policy, auth))
+	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: msgAOR(tb)}
 }
 
 func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
@@ -175,7 +152,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				contact.Headers = make(sip.Values).Set("X-Route", "yes")
 				wantTarget := sip.CleanRequestURI(contact)
 
-				ctx := sip.ContextWithElement(t.Context(), fx.elm)
+				ctx := t.Context()
 				op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
@@ -231,7 +208,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -280,7 +257,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				peer := newRawPeer(t)
 				tap := newWireTap(t, fx.elm)
 
-				ctx := sip.ContextWithElement(t.Context(), fx.elm)
+				ctx := t.Context()
 				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
@@ -333,7 +310,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				peer := newRawPeer(t)
 				tap := newWireTap(t, fx.elm)
 
-				ctx := sip.ContextWithElement(t.Context(), fx.elm)
+				ctx := t.Context()
 				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
@@ -390,7 +367,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -434,7 +411,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -493,7 +470,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -547,7 +524,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -612,7 +589,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -671,7 +648,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, stub)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -732,7 +709,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 		target := peerURI(t, peer, "bob")
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -784,7 +761,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -823,17 +800,17 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		t.Parallel()
 
 		var gateCalls []*sip.URI
-		fx := &msgSenderFixture{
-			wireElement: newSecureWireElem(t),
-			ua: newRedirectUA(t, &useragent.RedirectPolicy{
-				Timeout:     10 * time.Second,
-				AllowTarget: approveAll(&gateCalls),
-			}, nil),
-		}
+		meta := sip.UDPMetadata()
+		meta.Flags.SetSecured(true)
+		endpoint := newWireUAWithMetadata(t, redirectSenderOptions(t, &useragent.RedirectPolicy{
+			Timeout:     10 * time.Second,
+			AllowTarget: approveAll(&gateCalls),
+		}, nil), meta)
+		ua := endpoint.ua
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
-		op, err := fx.ua.Message(ctx, securedPeerURI(t, peer, "init"), useragent.MessageOperationOptions{
+		ctx := t.Context()
+		op, err := ua.Message(ctx, securedPeerURI(t, peer, "init"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
@@ -892,7 +869,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -943,7 +920,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, nil)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -997,7 +974,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, nil)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op1, err := fx.ua.Message(ctx, peerURI(t, peer, "i1"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("one"),
@@ -1060,7 +1037,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, nil)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1115,7 +1092,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1180,7 +1157,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, nil)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1239,7 +1216,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}, stub)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1347,7 +1324,7 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		peerA := newRawPeer(t)
 		peerB := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1445,7 +1422,7 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		peerB := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -1520,7 +1497,6 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		peerB := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx = sip.ContextWithElement(ctx, fx.elm)
 		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),

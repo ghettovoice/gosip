@@ -115,7 +115,7 @@ func TestIncomingReInvite_Dispatch(t *testing.T) {
 					return nil
 				})
 
-				if fx.ua.Capabilities().SupportsMethod(sip.RequestMethodInvite) ||
+				if fx.ua.capabilities().SupportsMethod(sip.RequestMethodInvite) ||
 					fx.elm.Capabilities().SupportsMethod(sip.RequestMethodInvite) {
 					t.Fatal("OnReInvite unexpectedly advertises initial INVITE")
 				}

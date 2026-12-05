@@ -8,14 +8,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/testutil"
-	"github.com/ghettovoice/gosip/internal/testutil/dnstest"
 	"github.com/ghettovoice/gosip/internal/testutil/siptest"
-	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -86,7 +83,7 @@ type sendGate struct {
 // intercept binds the gate on every transport the element tracks. A
 // failed gate returns err without touching the wire; a held gate runs
 // the real send first, then parks the result return.
-func (g *sendGate) intercept(tb testing.TB, elm *sip.Element) {
+func (g *sendGate) intercept(tb testing.TB, elm wireObserverTarget) {
 	tb.Helper()
 
 	for tp := range elm.AllTransports() {
@@ -118,69 +115,6 @@ func newHoldGate(status sip.ResponseStatus) *sendGate {
 		held:   make(chan struct{}),
 		hold:   make(chan struct{}),
 	}
-}
-
-// tcpWireElem is an element serving a tracked TCP transport on a
-// loopback listener; addr is the address inbound peers dial.
-type tcpWireElem struct {
-	elm  *sip.Element
-	addr netip.AddrPort
-}
-
-// newTCPWireElem creates an element serving a tracked connection-oriented
-// TCP transport on a loopback listener.
-func newTCPWireElem(tb testing.TB) *tcpWireElem {
-	tb.Helper()
-
-	elm := &sip.Element{
-		BaseLogger: log.Develop(),
-		DNSResolver: dnstest.StubResolver{
-			LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) {
-				return []net.IP{net.ParseIP("127.0.0.1")}, nil
-			},
-		},
-	}
-	tb.Cleanup(func() {
-		if err := elm.Close(); err != nil {
-			tb.Errorf("useragent: elm.Close() error = %v, want nil", err)
-		}
-	})
-
-	tp, err := transport.NewConnOrientedTransport(
-		sip.TCPMetadata(),
-		transport.TransportOptions{PublicAddr: sip.MakeHostAddr("127.0.0.1")},
-	)
-	if err != nil {
-		tb.Fatalf("useragent: transport.NewConnOrientedTransport() error = %v, want nil", err)
-	}
-	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("useragent: elm.TrackTransport() error = %v, want nil", err)
-	}
-	lis, err := elm.Listen(tb.Context(), "TCP", "127.0.0.1:0")
-	if err != nil {
-		tb.Fatalf("useragent: elm.Listen(TCP) error = %v, want nil", err)
-	}
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- lis.Serve(context.WithoutCancel(tb.Context())) }()
-	tb.Cleanup(func() {
-		if err := lis.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("useragent: lis.Close() error = %v, want nil", err)
-		}
-		select {
-		case err := <-serveDone:
-			if err != nil &&
-				!errors.Is(err, net.ErrClosed) &&
-				!errors.Is(err, context.Canceled) &&
-				!errors.Is(err, transport.ErrTransportClosed) &&
-				!errors.Is(err, transport.ErrNetworkClosed) {
-				tb.Errorf("useragent: lis.Serve() error = %v, want transport closed", err)
-			}
-		case <-time.After(10 * time.Second):
-			tb.Error("useragent: lis.Serve() did not stop within the cleanup timeout")
-		}
-	})
-
-	return &tcpWireElem{elm: elm, addr: lis.LocalAddr()}
 }
 
 // tcpPeer is a raw loopback TCP endpoint acting as the remote SIP peer:
@@ -515,17 +449,21 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 
 				var setups atomic.Int32
 				invCh := make(chan *useragent.IncomingInvite, 1)
-				w := newTCPWireElem(t)
-				ua, err := useragent.New(useragent.Options{
-					AOR:      testAOR(t),
-					OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
-				})
+				base, err := transport.NewConnOrientedTransport(
+					sip.TCPMetadata(),
+					transport.TransportOptions{PublicAddr: sip.MakeHostAddr("127.0.0.1")},
+				)
 				if err != nil {
-					t.Fatalf("useragent.New() error = %v, want nil", err)
+					t.Fatalf("useragent: transport.NewConnOrientedTransport() error = %v, want nil", err)
 				}
-				if unbind := w.elm.UseComponent(ua); unbind == nil {
-					t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-				}
+				w := newWireUAWithTransport(t, useragent.Options{
+					AOR: testAOR(t),
+					MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool {
+						return true
+					},
+					OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
+				}, base, sip.TCPMetadata().Proto)
+				ua := w.ua
 				ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
 					setups.Add(1)
 				})
@@ -649,27 +587,20 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	t.Parallel()
 
 	invCh := make(chan *useragent.IncomingInvite, 1)
-	w := newWireElem(t)
-	peer := newRawPeer(t)
-	ua, err := useragent.New(useragent.Options{
+	endpoint := newWireUAWithLocalContact(t, useragent.Options{
 		AOR:      testAOR(t),
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 	})
-	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	tap := newWireTap(t, w.elm)
+	peer := newRawPeer(t)
+	tap := newWireTap(t, endpoint.elm)
 
-	invite := newInviteReq(t, uriFor(w.addr), uriFor(peerAddr(peer)))
+	invite := newInviteReq(t, uriFor(endpoint.addr), uriFor(peerAddr(peer)))
 
-	// The claimed ACK never reaches interceptors mounted behind the
-	// user agent, so the ingress observer binds first.
+	// The claimed ACK never reaches component interceptors, so the
+	// ingress observer binds at the transport edge.
 	cid, _ := invite.Message().Headers.CallID()
-	ackSeen := observeWireRequest(t, w.elm, sip.RequestMethodAck, string(cid))
-	if unbind := w.elm.UseComponent(ua); unbind == nil {
-		t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-	}
-	fx := &wireFixture{wireElement: w, ua: ua, peer: peer}
+	ackSeen := observeWireRequest(t, endpoint.elm, sip.RequestMethodAck, string(cid))
+	fx := &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: peer}
 	var setups atomic.Int32
 	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) { setups.Add(1) })
 	gate := newHoldGate(sip.ResponseStatusOK)
@@ -1091,32 +1022,25 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
-		w := newWireElem(t)
-		peer := newRawPeer(t)
-		ua, err := useragent.New(useragent.Options{
+		endpoint := newWireUAWithLocalContact(t, useragent.Options{
 			AOR: testAOR(t),
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 				invCh <- in
 			},
 		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
+		peer := newRawPeer(t)
 		neg := &spyNegotiator{answers: make(chan onAnswerCall, 4)}
 
 		// An offerless INVITE: the accepting body is the local offer
 		// whose answer the matching ACK carries.
-		invite := newInviteReq(t, uriFor(w.addr), uriFor(peerAddr(peer)))
+		invite := newInviteReq(t, uriFor(endpoint.addr), uriFor(peerAddr(peer)))
 		seq := inviteSeq(t, invite)
 
-		// The claimed ACK never reaches interceptors mounted behind the
-		// user agent, so the ingress observer binds first.
+		// The claimed ACK never reaches component interceptors, so the
+		// ingress observer binds at the transport edge.
 		cid, _ := invite.Message().Headers.CallID()
-		ackSeen := observeWireRequest(t, w.elm, sip.RequestMethodAck, string(cid))
-		if unbind := w.elm.UseComponent(ua); unbind == nil {
-			t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-		}
-		fx := &wireFixture{wireElement: w, peer: peer}
+		ackSeen := observeWireRequest(t, endpoint.elm, sip.RequestMethodAck, string(cid))
+		fx := &wireFixture{wireEndpoint: endpoint, peer: peer}
 		sendReq(t, fx.peer, fx.addr, invite)
 		in := waitIncoming(t, invCh)
 

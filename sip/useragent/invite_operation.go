@@ -121,14 +121,13 @@ type InviteOperation struct {
 
 // Invite starts an outgoing INVITE operation toward target.
 //
-// The context must carry the outbound [sip.Element] through
-// [sip.ContextWithElement]; the operation derives its own context from
-// it, so a later cancellation reports a canceled outcome and stops new
-// publications without revoking sessions already delivered.
+// The operation uses the endpoint owned by the user agent and derives its
+// own context from ctx, so a later cancellation reports a canceled outcome
+// and stops new publications without revoking sessions already delivered.
 //
 // Validation and operation admission are synchronous and precede every
-// application callback: the context, element, and lifecycle seal are
-// settled before the offer is prepared. With a configured negotiator
+// application callback: the context, endpoint admission, and lifecycle seal
+// are settled before the offer is prepared. With a configured negotiator
 // and no explicit offer, [OfferAnswerNegotiator.MakeOffer] runs once on
 // the admitted operation's context before the initial INVITE is built —
 // a lifecycle seal landing during preparation cancels it — and on
@@ -141,10 +140,11 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 		return nil, errors.Wrap(NewCanceledError(err))
 	}
 
-	elm, ok := sip.ElementFromContext(ctx)
-	if !ok || elm == nil {
-		return nil, errors.Wrap(NewMissingElementError())
+	if err := ua.admitEndpoint(); err != nil {
+		return nil, errors.Wrap(err)
 	}
+	elm := ua.elm
+	ctx = sip.ContextWithElement(ctx, elm)
 
 	invOpts := util.LastSliceElem(opts, InviteOptions{})
 
@@ -609,9 +609,9 @@ func (op *InviteOperation) firstSess() *Session {
 // cleanup workers finished — so the drain covers every owned worker.
 func (ua *UserAgent) startInviteOp(op *InviteOperation) error {
 	ua.mu.Lock()
-	if ua.closed || ua.opts.AOR == nil {
+	if err := ua.admitEndpointLocked(); err != nil {
 		ua.mu.Unlock()
-		return errors.Wrap(NewClosedError())
+		return errors.Wrap(err)
 	}
 	if ua.inviteOps == nil {
 		ua.inviteOps = make(map[*InviteOperation]struct{})

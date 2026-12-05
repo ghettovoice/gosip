@@ -1,10 +1,10 @@
 # SIP User Agent
 
 The `github.com/ghettovoice/gosip/sip/useragent` package provides
-`UserAgent`, an element component for a `sip.Element` that adds the
-endpoint roles: outgoing request operations (the UAC side) and incoming
-request handling (the UAS side). The core `sip` package does not depend
-on `sip/useragent`.
+`UserAgent`, a self-contained SIP endpoint built on one private
+`sip.Element`. It adds the endpoint roles: outgoing request operations
+(the UAC side) and incoming request handling (the UAS side). The core
+`sip` package does not depend on `sip/useragent`.
 
 This covers the endpoint core: MESSAGE, OPTIONS, and INVITE operations,
 inbound handling for the same methods, authentication retry, bounded
@@ -24,7 +24,7 @@ redirection belongs to `sip/redirector`.
 
 ```text
 outgoing: Message/Options/Invite -> operation -> send -> auth retry / redirect -> outcome
-incoming: inbound request -> claim -> server transaction -> handler respond
+incoming: inbound request -> dialog/exchange routing -> local identity match -> handler or fallback
 ```
 
 - **Operations are per-request exchanges; INVITE additionally grows
@@ -33,11 +33,10 @@ incoming: inbound request -> claim -> server transaction -> handler respond
   and persists no dialog state. An INVITE operation tracks every fork
   and publishes a `Session` for each usable confirmed branch — see
   [INVITE and sessions](#invite-and-sessions).
-- **Claiming stays inside the inbound interceptor chain.** In-dialog
-  requests are offered to the agent's dialog manager first; a claimed
-  request is dispatched to a handler through a per-request server
-  transaction; an unclaimed request passes to the next interceptor
-  unchanged and may end at the transport-level final receiver.
+- **Routing stays inside the owned endpoint's inbound chain.** Dialogs
+  and owned exchanges have priority; a claimed local request dispatches to
+  a handler through a per-request server transaction; an unhandled request
+  is offered to the synchronous fallback before passing downstream.
 - **Cancellation follows the method.** A canceled non-INVITE operation
   ends the exchange with a canceled outcome — it never becomes a wire
   CANCEL, because there is none to send for these methods. Canceling an
@@ -45,24 +44,42 @@ incoming: inbound request -> claim -> server transaction -> handler respond
   CANCEL path end each still-pending INVITE transaction once; sessions
   already published stay owned by the application.
 
-## Constructing a UserAgent
+## Constructing and starting a UserAgent
+
+A user agent is a public endpoint. It owns a private `sip.Element`; the
+application configures identity, listeners, transports, optional components,
+and handlers, then starts the endpoint:
 
 ```go
-ua, err := useragent.New(useragent.Options{
+opts := useragent.Options{
     AOR:       aor,
+    Contact:   contact,
     OnMessage: onMessage,
-})
-unbind := elm.UseComponent(ua)
+}
+opts.Transports = []sip.Transport{tp}
+opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
+
+ua, err := useragent.New(opts)
+if err != nil {
+    // Invalid configuration; no endpoint or network runtime exists.
+    return err
+}
+if err := ua.Start(ctx); err != nil {
+    return err
+}
 ```
 
 `useragent.New` accepts optional variadic `useragent.Options` values:
 omitted, the zero options apply; when several values are supplied the
 last whole value wins — fields are not merged. The constructor validates
-and copies the options: later changes to the caller's URIs or redirect
-policy do not affect the running user agent, and the constructor binds
-no element.
+and copies scalar configuration, detached URIs, and redirect policy.
+Construction performs no network I/O and binds no listener. On success the
+user agent takes ownership of the configured transport and component inputs;
+on validation failure the caller retains them. After a successful `New`, do
+not close those inputs directly: use the user agent lifecycle, even if `Start`
+is never called.
 
-`useragent.Options` configures the user agent.
+`useragent.Options` configures the endpoint.
 
 | Field | Meaning |
 | --- | --- |
@@ -72,13 +89,19 @@ no element.
 | `RedirectPolicy` | `*useragent.RedirectPolicy` bounding automatic 3xx following. Nil disables redirect following: a redirect response is the final outcome. |
 | `MaxAuthAttempts` | Bound on authentication retries per operation. Zero selects the default of 3; negative is invalid. |
 | `DisableOptionsAutoAnswer` | Turns off the automatic 200 capabilities answer to inbound OPTIONS requests no handler claims. |
-| `OnMessage` | `useragent.RequestHandler` for inbound MESSAGE requests. Nil means MESSAGE is not claimed and passes to the next interceptor. |
+| `OnMessage` | `useragent.RequestHandler` for inbound MESSAGE requests. Nil means MESSAGE is not claimed and the unhandled-request fallback runs. |
 | `OnOptions` | `useragent.RequestHandler` for inbound OPTIONS, overriding the auto-answer. Nil falls back to the auto-answer unless it is disabled. |
-| `OnInvite` | `useragent.InviteHandler` for inbound initial INVITE requests. Nil means INVITE is not claimed and passes to the next interceptor, and the method is not advertised. |
+| `OnInvite` | `useragent.InviteHandler` for inbound initial INVITE requests. Nil means INVITE is not claimed, is not advertised, and uses the fallback when standalone. |
 | `OnReInvite` | Handler for offered re-INVITE requests on established sessions, independent of `OnInvite`. Nil answers a matching re-INVITE with 405. |
 | `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and re-INVITE server transactions and matched CANCEL requests, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
 | `Negotiator` | `useragent.OfferAnswerNegotiator` consulted by the initial INVITE exchange over opaque `useragent.Body` values. Nil disables negotiation: an explicit body passes through unchanged and the stack never synthesizes offer or answer content. |
 | `Logger` | Logger handed to the exchange's client transactions; nil lets each transaction inherit the element's logger. |
+| `Listeners` | Explicit inbound network listeners. Empty means the endpoint is outbound-only; no listener is bound implicitly. |
+| `Transports` | Transports owned by the endpoint. Empty selects the built-in UDP transport; every configured listener must have a matching transport. |
+| `Components` | Optional Element components attached before the user agent's private inbound adapter. |
+| `OnRuntimeError` | Observer for asynchronous endpoint runtime failures after startup. It must not synchronously call `Close` or `Shutdown`. |
+| `MatchLocalRequest` | Optional extension of the built-in local Request-URI identity match, evaluated on a detached clone. It is a routing alias hook, not authorization. |
+| `OnUnhandledRequest` | Synchronous fallback for a request the endpoint did not route. It may answer once or pass the request downstream. |
 
 `useragent.RedirectPolicy` bounds redirect following by an operation.
 Every limit is explicit: a chain never exceeds the configured depth,
@@ -91,45 +114,108 @@ total sends, or shared deadline.
 | `Timeout` | Single shared deadline bounding the whole chain, created once at operation entry and never refreshed between hops. Zero selects the default of 32 s; negative is invalid. |
 | `AllowTarget` | Decides whether a candidate target may be followed. Required: `New` rejects a policy without it. It runs before any send to the candidate and before any credential computation for it, and receives detached clones. |
 
-## Element binding
+## Endpoint lifecycle and composition
 
-`elm.UseComponent(ua)` returns an unbind `func()`, not an error. The
-registration stays application-owned: calling the unbind detaches the
-component from that one element and is never a shutdown path. `UseComponent` never
-returns nil: a registration rejected because the element is already
-closing yields a non-nil no-op unbind — the component stays
-caller-owned and is never registered.
+`Start` is one-shot. A context already canceled before startup admission
+fails without consuming the start, so the caller may retry with a live
+context. Once startup is admitted, any construction, bind, or runtime start
+failure seals the endpoint and rolls back the resources it owns. Startup
+tracks transports, attaches configured components in list order, binds each
+configured listener, and starts the private Element. Canceling the caller's
+context while startup is still in progress fails startup and rolls back the
+partially transferred resources. When startup completes successfully, Start
+cancels only the startup admission scope as bookkeeping; because the Element
+runtime is detached, that cancellation does not stop a live listener.
 
-Outgoing operations resolve their sending element from the operation
-context, not from a fixed field:
+Configured components run before the user agent's private adapter in the
+inbound chain. This is the composition point for optional roles: a standalone
+`sip/proxy` or `sip/redirector` keeps its normal semantics, but its route
+`MatchRequest` predicate must be scoped to requests that role owns. A broad
+proxy route can claim even a request addressed to the local endpoint before
+the user agent sees it. Matching order is composition order, not a security
+boundary.
+
+A minimal UDP endpoint can rely on the built-in transport and ask only for a
+listener:
 
 ```go
-op, err := ua.Message(sip.ContextWithElement(ctx, elm), target)
+ua, err := useragent.New(useragent.Options{
+    AOR:       aor,
+    Contact:   contact,
+    Listeners: []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}},
+})
+if err != nil {
+    return err
+}
+if err := ua.Start(ctx); err != nil {
+    return err
+}
 ```
 
-An operation context without an element fails synchronously with
-`useragent.ErrMissingElement`. One `UserAgent` instance may serve
-several elements at once: each operation runs on the element its
-context carries, and each inbound claim dispatches on the element that
-received the request.
+A custom transport or optional role is supplied explicitly. In this sketch a
+proxy is configured inside the endpoint and its matcher is deliberately
+scoped to transit traffic:
 
-Close semantics follow the shared instance. `ua.Shutdown(ctx)` seals the
-lifecycle, cancels every admitted operation — the eligible CANCEL of a
-pending INVITE included — releases inbound responders with one
-best-effort final, asks every admitted session to close through the
-shared dialog BYE path in parallel, and drains the handler and operation
-workers — completion callbacks and retained INVITE observers included —
-until they finish or the context is done; the agent-owned dialog
-manager's graceful sweep closes what is still live under the same
-budget. A caller without a deadline still bounds the whole drain by the
-default SIP Timer L. `ua.Close()` is the non-graceful seal: it
-cancels in-flight operations and returns without the drain. Both are
-idempotent and instance-wide. Closing an attached element invokes these
-component hooks, so shutting down one element seals the shared user
-agent and cancels its operations while the other elements sharing the
-instance stay open. Both hooks cancel and release retained inbound
-responders and detach their transaction observers. Neither hook closes the
-borrowed elements or calls the unbind the application holds.
+```go
+tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+    PublicAddr: sip.MakeHostAddr("203.0.113.10"),
+})
+if err != nil {
+    return err
+}
+prx, err := proxy.New([]proxy.Route{{
+    Name:         "transit",
+    MatchRequest: matchTransitOnly,
+}})
+if err != nil {
+    return err
+}
+
+opts := useragent.Options{AOR: aor, Contact: contact}
+opts.Transports = []sip.Transport{tp}
+opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "203.0.113.10:5060"}}
+opts.Components = []sip.ElementComponent{prx}
+ua, err := useragent.New(opts)
+if err != nil {
+    return err
+}
+if err := ua.Start(ctx); err != nil {
+    return err
+}
+```
+
+The proxy itself remains the standalone proxy implementation documented in
+[proxy.md](proxy.md): route evaluation, forwarding, recovery, and observation
+are unchanged. Supplying it in `Options.Components` only fixes endpoint
+composition order and ownership.
+
+`Start` errors are synchronous startup failures. Errors after the endpoint
+has started — transport serving failures, asynchronous transaction errors,
+and managed runtime failures — are reported through `OnRuntimeError`. Treat
+that hook as observation. If the application decides to close the endpoint,
+do so after returning from the callback or from another goroutine: `Close`
+and `Shutdown` must not be invoked synchronously from any callback they may
+drain.
+
+`ua.Shutdown(ctx)` is the graceful endpoint lifecycle. It seals new UA work,
+cancels admitted operations and responders, asks confirmed sessions to close
+through BYE, drains operation and handler workers within the caller's budget
+(or the default SIP Timer L budget for a context without a deadline), then
+shuts down the private Element, its components, and its transports. Final
+resource cleanup can continue beyond the caller's context budget. A repeated
+or concurrent call returns the first call's cached result.
+
+`ua.Close()` is the forced endpoint lifecycle. It finishes local UA state
+without starting a new graceful UA BYE, closes the owned dialog manager, and
+closes the private Element and all owned resources. Element transaction
+cleanup may still make its documented best-effort protocol cancellation.
+Close does not wait for the graceful drain. Both operations are idempotent.
+Neither performs SIP registration, deregistration, or state recovery; those
+remain deferred work outside this API.
+
+Operations use ordinary contexts. There is no public element registration or
+unbind for a user agent and no caller-supplied `sip.ContextWithElement` hop:
+the endpoint that sends and receives is the one the user agent owns.
 
 ## Operations
 
@@ -151,9 +237,10 @@ The target scheme is not restricted: non-SIP URIs are left to the
 element's URI converter for routing.
 
 The synchronous gate runs before any worker starts: a done context
-reports `ErrCanceled`, a missing element `ErrMissingElement`, a
-zero-value or sealed user agent `ErrClosed`, and a nil, typed-nil, or
-invalid target — or a malformed content type — `ErrInvalidRequest`.
+reports `ErrCanceled`; a zero-value or sealed user agent reports
+`ErrClosed`; an endpoint whose startup has not completed reports
+`ErrNotStarted`; and a nil, typed-nil, or invalid target — or a malformed
+content type — reports `ErrInvalidRequest`.
 
 - `Wait(waitCtx)` blocks until the operation publishes its terminal
   outcome or `waitCtx` is done, whichever comes first. A waiter's
@@ -180,10 +267,10 @@ subscribe-after-start race.
   is never delivered — each as a deep clone, and it is suppressed once
   the operation context is done. The callback runs inside the send path:
   do not call `Wait` on the same operation (the outcome cannot publish
-  while the callback blocks the send) and do not call `Shutdown` on the
-  user agent (it drains in-flight callbacks and would wait on itself).
-  Calling `Cancel` or `Close` inside a callback is allowed — `Close`
-  seals and returns without draining.
+  while the callback blocks the send), and do not synchronously call
+  `Close` or `Shutdown` from a callback they may drain. `Cancel` is the
+  operation-local escape; endpoint lifecycle belongs outside the callback
+  or in a separate goroutine.
 - `OnComplete` fires exactly once for every terminal outcome — success,
   failure, or cancellation — after the outcome is published, so the
   callback may safely call `Wait` or observe `Done`.
@@ -215,7 +302,8 @@ the broader categories through wrapped and joined errors.
 | `ErrAuthenticationLimited` | A 401/407 challenge chain reached `MaxAuthAttempts`. |
 | `ErrRedirectLoop` | A redirect chain returned to an already visited target. |
 | `ErrClosed` | Operation attempted on a sealed user agent, or an inbound responder call after shutdown; classified `errclass.ClassClosed`. |
-| `ErrMissingElement` | Operation context carries no processing element. |
+| `ErrStarted` | Duplicate or concurrent endpoint startup; classified `errclass.ClassConflict`. |
+| `ErrNotStarted` | Operation attempted before endpoint startup completed. |
 | `ErrInvalidRequest` | Request or response failed validation before any send. |
 | `ErrResponseFinal` | A second final response attempted on an answered inbound request; classified `errclass.ClassConflict`. |
 | `ErrCSeqExhausted` | A retry could not allocate a fresh CSeq: the sequence reached its maximum value. |
@@ -282,7 +370,7 @@ sess, err := op.First(ctx) // first confirmed session, ACK already sent
 res, err := op.Wait(ctx)   // response observation ended; sessions may stay open
 ```
 
-`ua.Invite` shares the synchronous operation gate — element, target,
+`ua.Invite` shares the synchronous operation gate — startup state, target,
 options, and the generated or explicit offer are validated before any
 worker starts — and returns `*InviteOperation`. Keep-all is the only
 fork policy: every usable confirmed branch publishes its own `*Session`
@@ -402,14 +490,48 @@ the peer's answer from `res.Message().Body`.
 
 ## Inbound handling
 
-The user agent claims requests inside the element's inbound interceptor
-chain. The agent-owned dialog manager gets in-dialog requests first,
-including BYE and managed re-INVITE. If it does not claim a request, the
-agent checks its endpoint handlers: initial INVITE with `OnInvite`,
-MESSAGE with `OnMessage`, and OPTIONS with `OnOptions` or automatic
-capability handling when enabled. Unclaimed requests pass to the next
-interceptor unchanged; the transport's final receiver answers 503 if no
-interceptor claims them.
+Inbound dispatch first preserves protocol ownership: registered dialogs
+receive in-dialog requests, and an owned CANCEL is correlated with its
+INVITE exchange before lifecycle or standalone-method routing. ACK and
+tagged INVITE requests are exchange-scoped and never use the local alias
+hook.
+
+Standalone local identity is strict Request-URI equality with the configured
+address of record or explicit Contact. `MatchLocalRequest` can extend that
+match on a detached clone — for example, for a DNS alias or advertised
+alternative identity — but it never replaces the built-in exact match and it
+is not authorization. Authentication, access control, and trusted-network
+policy remain application responsibilities.
+
+Once a standalone request is local, the agent checks its endpoint handlers:
+initial INVITE with `OnInvite`, MESSAGE with `OnMessage`, and OPTIONS with
+`OnOptions` or automatic capability handling when enabled. Configured
+components have already had a chance to claim the request.
+
+A request the endpoint does not route reaches `OnUnhandledRequest`
+synchronously, if configured. Its reason is one of:
+
+- `UnhandledNotLocal`: the Request-URI is not the endpoint identity;
+- `UnhandledNoHandler`: the request is local but no ordinary handler claims
+  its method;
+- `UnhandledNoExchange`: an ACK, tagged INVITE, or CANCEL has no owned
+  exchange to join.
+
+`UnhandledRequest.Request()` returns a detached clone. The hook runs before
+a fallback transaction exists; `UnhandledRequest.Respond` creates or uses a
+real server transaction only when a response is needed. The fallback may send
+only non-2xx final responses to INVITE: accepting INVITE with a dialog
+requires local routing through the endpoint identity match or
+`MatchLocalRequest`, the `OnInvite` handler, and `IncomingInvite.Accept`. A
+successfully sent final response consumes the request even if the hook later
+declines or returns an error. Returning `(true, nil)` consumes without a
+response; returning `false` with no error and no committed final passes the
+request downstream unchanged. A hook error uses the normal rejection path
+when a response is still possible, except that ACK can never be answered; a
+typed rejection with a non-final status (or a 2xx for INVITE) is normalized
+to 500. The fallback handle expires when the hook returns and cannot answer
+asynchronously afterward. Do not call endpoint `Close` or `Shutdown`
+synchronously from this callback.
 
 A claimed MESSAGE or OPTIONS request is dispatched to the handler as an
 `IncomingMessage` — a claimed initial INVITE as the `IncomingInvite`
@@ -456,16 +578,17 @@ and never reach the handler twice. The responder rules below apply to
 
 ## Example
 
-The runnable `ExampleUserAgent_Message` in
-`sip/useragent/example_test.go` wires two real elements on loopback
-UDP — the same track-transport/listen/serve shape a production
-application uses — binds a user agent on each, and sends a MESSAGE from
-one to the other; the peer's `OnMessage` handler answers `200 OK` and
-the example prints the resolved status:
+The runnable `ExampleUserAgent_Message_integration` in
+`sip/useragent/example_test.go` constructs two independent public endpoints
+on loopback UDP. Each endpoint prebinds a test socket only so the example can
+know the explicit Contact port in advance, configures transport and listener
+resources, calls `New` and then `Start`, and uses ordinary operation
+contexts. Bob's `OnMessage` handler answers `200 OK`; Alice resolves the
+operation status:
 
 ```go
 op, err := uaAlice.Message(
-    sip.ContextWithElement(opCtx, elmAlice),
+    opCtx,
     target,
     useragent.MessageOperationOptions{Body: []byte("ping")},
 )
@@ -481,8 +604,9 @@ if err != nil {
 fmt.Println(int(res.Status()))
 ```
 
-See the example source for the complete compile-checked version,
-including element construction, cleanup, and the `// Output: 200`
-assertion. `ExampleUserAgent_Invite` in the same file shows the INVITE
-flow: a downstream forked into two usable sessions, `BindDialogHandler`
-lifecycle observation, and independent per-session teardown.
+The example output is exactly `200`. `ExampleUserAgent_Invite_integration`
+shows the analogous INVITE endpoint flow: Bob accepts in `OnInvite`, Alice
+waits for `op.First`, and the published session terminates through BYE. Its
+output is `established: true` and `terminated: true`. See the example source
+for the complete compile-checked construction, short loopback timing, and
+bounded shutdown cleanup.

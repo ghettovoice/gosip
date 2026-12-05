@@ -103,7 +103,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 						passed = req
 						return nil
 					})
-					if err := fx.ua.InterceptInboundRequest(sip.ContextWithElement(t.Context(), elm), next, cancelReq); err != nil {
+					if err := fx.ua.interceptInboundRequest(sip.ContextWithElement(t.Context(), elm), next, cancelReq); err != nil {
 						t.Fatalf("CANCEL dispatch error = %v, want nil", err)
 					}
 					if passed != cancelReq || call.ctx.Err() != nil {

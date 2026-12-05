@@ -10,14 +10,24 @@ import (
 	"github.com/ghettovoice/gosip/sip/dialog"
 )
 
-// UserAgent is a SIP user agent component for an [sip.Element].
+//nolint:unused // the ownership marker is consumed through interface assertion outside this package
+type standaloneEndpoint = shared.StandaloneEndpoint
+
+// UserAgent is a SIP user agent endpoint with one owned [sip.Element].
 //
-// The zero value is not usable: build a user agent with [New] and bind it
-// to an element with [sip.Element.UseComponent].
+// The zero value is not usable: build a user agent with [New] and start its
+// endpoint with [UserAgent.Start].
 type UserAgent struct {
+	//nolint:unused // the ownership marker is consumed through interface assertion outside this package
+	standaloneEndpoint
+
 	// opts is the normalized user-agent-owned copy of the construction
 	// options.
 	opts Options
+
+	// elm is the endpoint's private SIP element. Construction only creates
+	// it; startup and component wiring remain lifecycle work.
+	elm *sip.Element
 
 	// mu serializes lifecycle transitions and the operation and inbound
 	// registries: admission and the workers count commit inside the same
@@ -29,12 +39,22 @@ type UserAgent struct {
 	// waiter goroutine that closes it once the admitted workers finish.
 	mu            sync.Mutex
 	closed        bool
+	startupDone   chan struct{}
+	cancelStartup context.CancelFunc
+	started       bool
 	ops           map[*operation]context.CancelFunc
 	inviteOps     map[*InviteOperation]struct{}
 	inbounds      map[inboundResponder]struct{}
 	reInviteWorks map[reInviteWork]struct{}
 	drained       chan struct{}
 	workers       sync.WaitGroup
+
+	shutdownOnce     sync.Once
+	shutdownErr      error
+	closeOnce        sync.Once
+	closeErr         error
+	pendingCloseOnce sync.Once
+	pendingCloseErr  error
 
 	// invites retains CANCEL correlation ownership, keyed by the
 	// receiving element and INVITE server transaction key. Entries drop
@@ -49,13 +69,12 @@ type UserAgent struct {
 	// revocation at close; entries retire on transaction termination.
 	outboundReInviteWires map[*outboundReInviteWire]struct{}
 
-	// dlgMng is the user-agent-owned dialog registry consulted
-	// before the agent's own inbound claims: a constructed agent routes
-	// every inbound request through it first, so a registered dialog
-	// keeps answering in-dialog requests on any element the agent is
-	// mounted on — including during the graceful drain that seals new
-	// agent work. The manager is created by [New]; a zero-value agent
-	// has none and intercepts nothing.
+	// dlgMng is the user-agent-owned dialog registry consulted before the
+	// agent's own standalone-method dispatch: inbound requests on the
+	// owned endpoint are offered to it first, so a registered dialog keeps
+	// answering in-dialog requests during the graceful drain that seals new
+	// agent work. The manager is created by [New]; a zero-value agent has
+	// none and intercepts nothing.
 	dlgMng *dialog.Manager
 	// dlgSubs holds the synchronous branch-setup subscriptions run by
 	// [UserAgent.registerBranch] while the dialog's notification
@@ -77,7 +96,7 @@ func (ua *UserAgent) isClosed() bool {
 	return ua.closed
 }
 
-// Capabilities advertises the methods the user agent is configured to
+// capabilities advertises the methods the user agent is configured to
 // handle: MESSAGE with an [Options.OnMessage] handler, OPTIONS with
 // an [Options.OnOptions] handler or the enabled auto answer, INVITE
 // with an [Options.OnInvite] handler, and BYE for the agent's managed
@@ -89,7 +108,7 @@ func (ua *UserAgent) isClosed() bool {
 // even BYE, since it owns no dialog manager. Each call builds a fresh
 // capability value, so mutating a returned slice never leaks into the
 // next call.
-func (ua *UserAgent) Capabilities() sip.ElementCapabilities {
+func (ua *UserAgent) capabilities() sip.ElementCapabilities {
 	// opts is immutable after construction, so the never-initialized
 	// guard is a plain read, not a lock-sensitive check.
 	if ua.opts.AOR == nil {
@@ -123,9 +142,9 @@ func (ua *UserAgent) startOp(
 	run func(context.Context) (*sip.ResponseEnvelope, error),
 ) (*operation, error) {
 	ua.mu.Lock()
-	if ua.closed || ua.opts.AOR == nil {
+	if err := ua.admitEndpointLocked(); err != nil {
 		ua.mu.Unlock()
-		return nil, errors.Wrap(NewClosedError())
+		return nil, errors.Wrap(err)
 	}
 	if ua.ops == nil {
 		ua.ops = make(map[*operation]context.CancelFunc)
@@ -263,41 +282,15 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 	return work
 }
 
-// Shutdown gracefully shuts the user agent down.
+// Shutdown gracefully shuts the user agent endpoint down. It seals new UA
+// work, drains admitted operations, responders, dialogs, and sessions within
+// the graceful budget, then shuts down the owned Element and its components
+// and transports. The final Element close has no hard context deadline.
 //
-// It is the optional element component shutdown hook: the owning element
-// invokes it before component and transport closure, and the lifecycle is
-// instance-wide — a user agent registered on several elements has one
-// shutdown that seals admission on every element. Shutdown seals the
-// lifecycle first, cancels every admitted operation — the eligible
-// CANCEL of a pending outgoing INVITE included — and releases inbound
-// responders, whose pending exchanges answer one best-effort final
-// through the existing final-decision gate. It then asks every admitted
-// session to close through the shared dialog path in parallel — while
-// the agent-owned manager keeps routing and admitting already-admitted
-// exchange cleanup — and drains the in-flight handler and operation
-// workers, completion callbacks and the INVITE operations' retained
-// response observers included, so a late successful fork is still ACKed
-// and torn down and un-ACKed branches are finished locally before the
-// owned manager's own graceful sweep runs under the same budget. A
-// caller without a deadline still bounds the whole drain by the default
-// SIP Timer L. A budget expiring before the admitted workers settle
-// reports the caller's context error; a budget expiring inside the
-// manager sweep turns the drain forced — wire-cleanup windows end and
-// the remaining owned dialogs finish locally, without new SIP — and
-// the call reports the settled result.
-//
-// Repeated and concurrent calls share the first seal's drained channel.
-// The component registration itself belongs to the caller: it is
-// detached by the unbind returned from [sip.Element.UseComponent], never
-// by Shutdown, and the borrowed elements and separately mounted
-// managers are never closed.
-//
-// No callback runs under the lifecycle lock. Shutdown must not be called
-// synchronously from an initial INVITE or MESSAGE handler, an operation
-// callback, or a synchronous INVITE negotiator call it is draining: it
-// would wait for itself. The drain does not wait for OnReInvite handlers.
-// [UserAgent.Close] remains safe from any of them.
+// Shutdown must not be called synchronously from any callback it may drain,
+// including Element runtime-error, unhandled-request, operation-completion,
+// and negotiator callbacks: doing so can wait on the caller's own callback.
+// Use a separate goroutine or return from the callback first.
 func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		//nolint:contextcheck // a nil caller context gets the independent background drain
@@ -312,8 +305,23 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 		defer cancel()
 	}
 
+	ua.shutdownOnce.Do(func() {
+		drainErr := ua.drainUA(ctx)
+		ua.stopStartup()
+		if ua.elm == nil {
+			ua.shutdownErr = drainErr
+			return
+		}
+		ua.shutdownErr = errors.Join(drainErr, ua.elm.Shutdown(ctx), ua.closePending())
+	})
+	return errors.Wrap(ua.shutdownErr)
+}
+
+// drainUA seals and drains only user-agent work; endpoint teardown remains
+// the public lifecycle's responsibility.
+func (ua *UserAgent) drainUA(ctx context.Context) error {
 	work := ua.snapshotInviteWork()
-	defer ua.endReInviteTransactions()
+	defer ua.endReInviteTransactions() //nolint:contextcheck // wire revocation is lifecycle cleanup independent of the drain ctx
 	for _, stop := range work.stops {
 		stop(ctx)
 	}
@@ -362,20 +370,30 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Close seals the user agent's lifecycle. It is the component close hook
-// of the owning element and idempotent: repeated and concurrent calls
-// share the first call's effect. Unlike [UserAgent.Shutdown], Close is
-// the non-graceful seal: it cancels every admitted operation, releases
-// inbound responders — never with a best-effort final — and finishes the
-// agent-owned manager's dialogs locally, so no new final response, no
-// CANCEL after a late provisional, and no new BYE ever leaves. It does
-// not wait for the workers to exit. Close does revoke the re-INVITE
-// transactions the agent itself manages — inbound replay wires and
-// outbound exchanges are terminated — but transaction lifetimes
-// otherwise belong to the elements; Close never closes those elements,
-// separately mounted managers, or the registration unbind the
-// application holds.
+// Close forcefully seals the user agent endpoint. It cancels admitted UA
+// work without initiating a new BYE, terminates managed re-INVITE replay,
+// finishes the owned dialog manager locally, then closes the owned Element
+// and all owned components and transports. Element transaction cleanup may
+// still make its documented best-effort protocol cancellations.
+//
+// Close must not be called synchronously from any callback it may drain,
+// including Element runtime-error, unhandled-request, operation-completion,
+// and negotiator callbacks: doing so can wait on the caller's own callback.
+// Use a separate goroutine or return from the callback first.
 func (ua *UserAgent) Close() error {
+	ua.closeOnce.Do(func() {
+		ua.forceUA()
+		ua.stopStartup()
+		if ua.elm != nil {
+			ua.closeErr = errors.Join(ua.elm.Close(), ua.closePending())
+		}
+	})
+	return errors.Wrap(ua.closeErr)
+}
+
+// forceUA is the non-graceful UA-only cleanup: it never waits for workers
+// and never initiates a new BYE.
+func (ua *UserAgent) forceUA() {
 	work := ua.snapshotInviteWork()
 	for _, stop := range work.stops {
 		stop(nil)
@@ -384,5 +402,4 @@ func (ua *UserAgent) Close() error {
 	if work.mng != nil {
 		_ = work.mng.Close()
 	}
-	return nil
 }

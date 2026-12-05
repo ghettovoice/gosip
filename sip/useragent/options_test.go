@@ -40,36 +40,28 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
 		fxA := newMsgSender(t)
-		wB := newWireElem(t)
 
-		// The capture probe is registered before the user agent, so it
-		// observes the OPTIONS request and still passes it to the
-		// auto answer.
+		// The capture probe is a configured endpoint component, so it
+		// observes the OPTIONS request before the private user-agent
+		// adapter and still passes it to the auto answer.
 		reqCh := make(chan *sip.RequestEnvelope, 1)
-		if unbind := wB.elm.UseComponent(sip.InboundRequestInterceptorFunc(func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+		probe := sip.InboundRequestInterceptorFunc(func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 			reqCh <- req
 			return next.RecvRequest(ctx, req)
-		})); unbind == nil {
-			t.Fatal("wB.elm.UseComponent() unbind = nil, want non-nil")
-		}
+		})
 
 		bob, err := sip.ParseURI("sip:bob@ua.test")
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		uaB, err := useragent.New(useragent.Options{
-			AOR:       bob,
-			OnMessage: noopReqHandler,
+		endpointB := newWireUAWithLocalContact(t, useragent.Options{
+			AOR:        bob,
+			OnMessage:  noopReqHandler,
+			Components: []sip.ElementComponent{probe},
 		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		if unbind := wB.elm.UseComponent(uaB); unbind == nil {
-			t.Fatal("wB.elm.UseComponent() unbind = nil, want non-nil")
-		}
 
-		ctx := sip.ContextWithElement(t.Context(), fxA.elm)
-		op, err := fxA.ua.Options(ctx, uriFor(wB.addr))
+		ctx := t.Context()
+		op, err := fxA.ua.Options(ctx, uriFor(endpointB.addr))
 		if err != nil {
 			t.Fatalf("uaA.Options() error = %v, want nil", err)
 		}
@@ -134,17 +126,13 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				w := newWireElem(t)
 				opts := useragent.Options{AOR: msgAOR(t), Contact: tt.contact}
-				ua, err := useragent.New(opts)
-				if err != nil {
-					t.Fatalf("useragent.New() error = %v, want nil", err)
-				}
+				endpoint := newWireUA(t, opts)
 				peer := newRawPeer(t)
 				target := uriFor(msgPeerAddr(t, peer))
 
-				ctx := sip.ContextWithElement(t.Context(), w.elm)
-				op, err := ua.Options(ctx, target)
+				ctx := t.Context()
+				op, err := endpoint.ua.Options(ctx, target)
 				if err != nil {
 					t.Fatalf("ua.Options() error = %v, want nil", err)
 				}
@@ -196,7 +184,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		var progressCalls atomic.Int32
 		complete := make(chan struct{}, 1)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
 			OnProgress: func(_ context.Context, res *sip.ResponseEnvelope) {
 				progressCalls.Add(1)
@@ -265,7 +253,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		var progressCalls atomic.Int32
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
 			OnProgress: func(_ context.Context, _ *sip.ResponseEnvelope) {
 				progressCalls.Add(1)
@@ -301,7 +289,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		// The tap counts every send attempt: a synchronous rejection
 		// must start no worker, so the count stays at zero.
 		tap := newWireTap(t, fx.elm)
-		elmCtx := sip.ContextWithElement(t.Context(), fx.elm)
+		elmCtx := t.Context()
 		target := uriFor(msgPeerAddr(t, peer))
 
 		closedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
@@ -310,6 +298,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		}
 		if err := closedUA.Close(); err != nil {
 			t.Fatalf("closedUA.Close() error = %v, want nil", err)
+		}
+		unstartedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
+		if err != nil {
+			t.Fatalf("useragent.New() error = %v, want nil", err)
 		}
 
 		var nilSIPURI *uri.SIP
@@ -336,10 +328,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 				want:   useragent.ErrInvalidRequest,
 			},
 			{
-				name:   "missing element",
-				ctx:    t.Context(),
+				name:   "unstarted user agent",
+				ua:     unstartedUA,
 				target: target,
-				want:   useragent.ErrMissingElement,
+				want:   useragent.ErrNotStarted,
 			},
 			{
 				name:   "zero user agent",
@@ -396,7 +388,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		fx := newMsgSender(t)
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
-		ctx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
+		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
 		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)))

@@ -185,159 +185,6 @@ func waitDiag(tb testing.TB, ch <-chan *dialog.Dialog) *dialog.Dialog {
 	}
 }
 
-// callIDOf extracts the request's Call-ID or fails.
-func callIDOf(tb testing.TB, req *sip.RequestEnvelope) string {
-	tb.Helper()
-
-	callID, ok := req.Headers().CallID()
-	if !ok {
-		tb.Fatalf("useragent: request has no Call-ID header")
-	}
-	return string(callID)
-}
-
-func TestIncomingInvite_Claim_Integration(t *testing.T) {
-	t.Parallel()
-
-	aor := testAOR(t)
-	w := newWireElem(t)
-
-	newClaimInvite := func(tb testing.TB, toTag string) *sip.RequestEnvelope {
-		tb.Helper()
-
-		target := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("voip.test")}
-		caller := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("voip.test")}
-		req, err := sip.NewRequest(sip.RequestMethodInvite, target, caller, target, sip.RequestOptions{RemoteTag: toTag})
-		if err != nil {
-			tb.Fatalf("sip.NewRequest(INVITE) error = %v, want nil", err)
-		}
-		return sip.NewRequestEnvelope(req).
-			SetTransport(sip.UDPMetadata()).
-			SetRemoteAddr(netip.MustParseAddrPort("127.0.0.1:5060")).
-			SetLocalAddr(w.addr)
-	}
-
-	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) {
-		t.Parallel()
-
-		ua, err := useragent.New(useragent.Options{AOR: aor})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		t.Cleanup(func() { ua.Close() })
-
-		ctx := sip.ContextWithElement(t.Context(), w.elm)
-		req := newClaimInvite(t, "")
-
-		var nextCalls atomic.Int32
-		var gotReq *sip.RequestEnvelope
-		next := sip.RequestReceiverFunc(func(_ context.Context, nextReq *sip.RequestEnvelope) error {
-			nextCalls.Add(1)
-			gotReq = nextReq
-			return errNext
-		})
-
-		if err := ua.InterceptInboundRequest(ctx, next, req); !errors.Is(err, errNext) {
-			t.Fatalf("ua.InterceptInboundRequest() error = %v, want %v", err, errNext)
-		}
-		if got := nextCalls.Load(); got != 1 {
-			t.Errorf("next receiver calls = %d, want 1", got)
-		}
-		if gotReq != req {
-			t.Errorf("next receiver request changed, want the same envelope")
-		}
-	})
-
-	t.Run("claimed invite invokes handler once", func(t *testing.T) {
-		t.Parallel()
-
-		var calls atomic.Int32
-		gotIn := make(chan *useragent.IncomingInvite, 1)
-		ua, err := useragent.New(useragent.Options{
-			AOR: aor,
-			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
-				calls.Add(1)
-				gotIn <- in
-			},
-		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		t.Cleanup(func() { ua.Close() })
-
-		ctx := sip.ContextWithElement(t.Context(), w.elm)
-		req := newClaimInvite(t, "")
-
-		var nextCalls atomic.Int32
-		next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
-			nextCalls.Add(1)
-			return errNext
-		})
-
-		if err := ua.InterceptInboundRequest(ctx, next, req); err != nil {
-			t.Fatalf("ua.InterceptInboundRequest() error = %v, want nil", err)
-		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("OnInvite calls = %d, want 1", got)
-		}
-		if got := nextCalls.Load(); got != 0 {
-			t.Errorf("next receiver calls = %d, want 0", got)
-		}
-
-		in := waitIncoming(t, gotIn)
-		if got, want := callIDOf(t, in.Request()), callIDOf(t, req); got != want {
-			t.Errorf("in.Request() Call-ID = %q, want %q", got, want)
-		}
-
-		if err := ua.InterceptInboundRequest(ctx, next, req); err != nil {
-			t.Fatalf("duplicate INVITE interception error = %v, want nil", err)
-		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("OnInvite calls after duplicate = %d, want 1", got)
-		}
-		if got := nextCalls.Load(); got != 0 {
-			t.Errorf("next receiver calls after duplicate = %d, want 0", got)
-		}
-	})
-
-	t.Run("tagged invite falls through", func(t *testing.T) {
-		t.Parallel()
-
-		var calls atomic.Int32
-		ua, err := useragent.New(useragent.Options{
-			AOR: aor,
-			OnInvite: func(context.Context, *useragent.IncomingInvite) {
-				calls.Add(
-					1,
-				)
-			},
-		})
-		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
-		}
-		t.Cleanup(func() { ua.Close() })
-
-		ctx := sip.ContextWithElement(t.Context(), w.elm)
-		req := newClaimInvite(t, "foreign")
-
-		var nextCalls atomic.Int32
-		next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
-			nextCalls.Add(1)
-			return errNext
-		})
-
-		if err := ua.InterceptInboundRequest(ctx, next, req); !errors.Is(err, errNext) {
-			t.Fatalf("ua.InterceptInboundRequest() error = %v, want %v", err, errNext)
-		}
-		if got := calls.Load(); got != 0 {
-			t.Errorf("OnInvite calls = %d, want 0", got)
-		}
-		if got := nextCalls.Load(); got != 1 {
-			t.Errorf("next receiver calls = %d, want 1", got)
-		}
-	})
-}
-
 func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 	t.Parallel()
 
@@ -720,12 +567,9 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		})
 		tap := newWireTap(t, fx.elm)
 
-		// The same user agent mounted on a second element shares dialog
-		// lookup but not transaction ownership.
-		w2 := newWireElem(t)
-		if unbind := w2.elm.UseComponent(fx.ua); unbind == nil {
-			t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-		}
+		// A distinct endpoint with the same address of record has no
+		// ownership of the first endpoint's INVITE transaction.
+		endpoint2 := newWireUA(t, useragent.Options{AOR: testAOR(t)})
 		peer2 := newRawPeer(t)
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))
@@ -735,7 +579,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		// A CANCEL whose key matches the INVITE transaction on A but
 		// arriving on B passes to the fallback and decides nothing.
 		cancel := newCancel(t, invite)
-		sendReq(t, peer2, w2.addr, cancel)
+		sendReq(t, peer2, endpoint2.addr, cancel)
 		res := readRes(t, peer2)
 		if got := res.Message().Status; got != sip.ResponseStatusServiceUnavailable {
 			t.Fatalf("CANCEL on wrong element response = %v, want %v",

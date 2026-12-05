@@ -325,8 +325,8 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				if err != nil {
 					t.Fatalf("NewRequest(OPTIONS) = %v, want nil", err)
 				}
-				if err := fx.elm.SendRequestStateless(t.Context(), sip.NewRequestEnvelope(probe)); err != nil {
-					t.Fatalf("attached Element probe = %v, want usable", err)
+				if err := fx.elm.SendRequestStateless(t.Context(), sip.NewRequestEnvelope(probe)); !errors.Is(err, sip.ErrElementClosed) {
+					t.Fatalf("owned Element probe = %v, want %v", err, sip.ErrElementClosed)
 				}
 			})
 		})

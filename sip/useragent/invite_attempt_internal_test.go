@@ -303,7 +303,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	ctx := t.Context()
 	ua := newInviteAttemptUA(t, Options{})
 	elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	t.Cleanup(elm.UseComponent(ua))
+	t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 	obs := newInviteAttemptObs(ua, elm)
 	t.Cleanup(obs.close)
@@ -572,7 +572,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		auth := &countingAuthenticator{}
 		ua := newInviteAttemptUA(t, Options{Authenticator: auth, MaxAuthAttempts: 2})
 		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(ua))
+		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 		peer := newWirePeer(t)
 		obs := newInviteAttemptObs(ua, elm)
@@ -653,7 +653,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		auth := &countingAuthenticator{}
 		ua := newInviteAttemptUA(t, Options{Authenticator: auth, MaxAuthAttempts: 1})
 		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(ua))
+		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 		peer := newWirePeer(t)
 		obs := newInviteAttemptObs(ua, elm)
@@ -705,7 +705,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		}
 		ua := newInviteAttemptUA(t, Options{RedirectPolicy: policy})
 		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(ua))
+		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 		obs := newInviteAttemptObs(ua, elm)
 		t.Cleanup(obs.close)

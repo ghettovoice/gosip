@@ -52,15 +52,12 @@ func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixtur
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
 	aor := msgAOR(tb)
-	ua, err := useragent.New(useragent.Options{
+	endpoint := newWireUA(tb, useragent.Options{
 		AOR:           aor,
 		Contact:       cnt,
 		Authenticator: auth,
 	})
-	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	return &msgSenderFixture{wireElement: newWireElem(tb), ua: ua, aor: aor}
+	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: aor}
 }
 
 // countAuthHdrs counts the Authorization and Proxy-Authorization
@@ -166,7 +163,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -270,7 +267,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		fx := newAuthSender(t, stub)
 		peer := newRawPeer(t)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -347,7 +344,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -398,7 +395,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -441,7 +438,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -490,7 +487,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx, cancel := context.WithCancel(sip.ContextWithElement(t.Context(), fx.elm))
+		ctx, cancel := context.WithCancel(t.Context())
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
@@ -544,7 +541,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		ctx := sip.ContextWithElement(t.Context(), fx.elm)
+		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),

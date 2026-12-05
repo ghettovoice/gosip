@@ -28,7 +28,7 @@ Status of the pieces discussed below:
   framework, not a fixed stack. Public integration contracts should let
   end users supply their own implementations, including from external Go
   modules, without forking gosip. No such contract is finalized here.
-- **Agreed sequencing**: the main components (`UserAgent`, `Registrar`,
+- **Agreed sequencing**: the main endpoint roles (`UserAgent`, `Registrar`,
   and peers) are developed **before** SIP extensions; extensions stay in
   view now only to avoid architectural dead ends, not to start
   implementation. The first future extension group is 100rel, Path,
@@ -47,13 +47,14 @@ There is no plan for a global retry middleware on `Element`.
 
 ### Component model
 
-Higher-level roles attach as components via `Element.UseComponent` and
-implement whichever optional interfaces they need: message interceptors on
-the four transport chains, transaction handlers, `Capabilities()`,
-`Shutdown(ctx)`, `io.Closer`. A desired default from the discussion: one
-component may both hook inbound processing *and* expose a public
-explicit-operation API on the same type; no wrapper objects are required to
-separate the two surfaces.
+Higher-level attachable units such as proxy, redirector, statistics, or a
+standalone dialog manager attach as components via `Element.UseComponent`
+and implement whichever optional interfaces they need: message interceptors
+on the four transport chains, transaction handlers, `Capabilities()`,
+`Shutdown(ctx)`, and `io.Closer`. The endpoint `UserAgent` is a different
+shape: it is a self-contained public endpoint that owns one private Element
+and is started directly, not a component that callers mount on a borrowed
+Element.
 
 Terminology: "SIP extension" is reserved for protocol extensions (new
 methods, headers, option tags). Attachable units are called "components",
@@ -61,19 +62,24 @@ not extensions.
 
 ### Construction and ownership (proposed defaults)
 
-The following defaults are recommendations from the discussion to validate
-in the next design round, not finalized decisions:
+The standalone-component defaults below remain recommendations from the
+discussion to validate in the next design round. The UserAgent ownership
+bullet records the implemented endpoint model:
 
-- Components are constructed explicitly and attached explicitly with
-  `UseComponent`; constructors do not self-register.
-- A component receives or references a configured `Element` rather than
-  creating one implicitly.
-- A component that borrows an `Element` does not start, shut down, or close
-  it; element lifecycle stays with the element's owner.
+- Standalone components are constructed explicitly and attached explicitly
+  with `UseComponent`; constructors do not self-register.
+- A standalone component receives or references a configured `Element`
+  rather than creating one implicitly.
+- A standalone component that borrows an `Element` does not start, shut
+  down, or close it; element lifecycle stays with the element's owner.
+- The endpoint `UserAgent` instead owns its configured transports,
+  listeners, components, private Element, and dialog manager. Its lifecycle
+  is the explicit one-shot `Start` followed by `Shutdown` or `Close`.
 
-When one component instance serves several elements, the processing element
-for any given request or operation must be unambiguous, and per-element
-state must stay isolated.
+When one standalone component instance serves several elements, the
+processing element for any given request or operation must be unambiguous,
+and per-element state must stay isolated. A `UserAgent` avoids that
+ambiguity by owning exactly one endpoint.
 
 ## 2. Proxy: explicit forwarding entry (`ForwardRequest`)
 
@@ -114,8 +120,8 @@ Open decisions:
 
 ## 3. UserAgent (UAS + UAC)
 
-`UserAgent` is an optional endpoint component with UAC operations, UAS
-handlers, and managed dialogs and sessions. REGISTER remains future work.
+`UserAgent` is a self-contained endpoint with UAC operations, UAS handlers,
+and managed dialogs and sessions. REGISTER remains future work.
 
 ### Transactions vs operations vs dialogs vs sessions
 
@@ -278,13 +284,15 @@ implementations. Exact package and interface boundaries are undecided.
 `Element` creates and owns its transport and transaction managers; a
 `UserAgent` follows the same model for its dialog manager and internal
 session coordination. The owner orders graceful shutdown and forced close
-of its managers. A role borrowing an `Element` never closes that Element.
-A standalone `dialog.Manager` remains usable without a UA: it owns the
+of its managers. A standalone component borrowing an `Element` never closes
+that Element; the endpoint `UserAgent` does close the private Element it
+owns. A standalone `dialog.Manager` remains usable without a UA: it owns the
 dialogs registered with it, not the Elements carrying their traffic.
 Dialog identity is local to that manager's registry, not to an Element.
 A Dialog receives its required outbound Element at construction.
-Sharing a UA or standalone dialog manager shares dialog lookup across its
-attachments, but not transaction registries. A receiving Element owns its
+Sharing a standalone dialog manager across explicit attachments shares
+dialog lookup, but not transaction registries. The UA-owned manager is
+scoped to the UA's one private endpoint. A receiving Element owns its
 inbound server transaction; the manager never chooses or changes the
 binding.
 
@@ -432,18 +440,21 @@ The next round of discussion should settle, in no particular order:
   offer, and safe composition plus capability negotiation when several
   roles coexist.
 
-Composition sketch (illustrative only, not settled ownership
-relationships):
+Composition sketch (illustrative only for future roles; the UserAgent part
+reflects current ownership):
 
 ```text
-            +--------------------------------------------------+
-            |          Element (transports, transactions)      |
-            +--------------------------------------------------+
-              |          |             |             |
-        +----------+ +-----------+ +------------+ +------------+
-        |  Proxy   | | UserAgent | | Redirector | | Registrar  |
-        +----------+ +-----------+ +------------+ +------------+
+standalone composition root        endpoint composition
++-----------------------+          +-----------------------------+
+| Element               |          | UserAgent                   |
+| (transport/tx wiring) |          |  + private Element          |
++-----------------------+          |    + configured components  |
+   |             |                 |    + private UA adapter     |
++-------+  +------------+          +-----------------------------+
+| Proxy |  | Redirector |
++-------+  +------------+
 ```
 
-The components are peers on one element, not a mandatory serial pipeline:
-each attaches independently and none implies another.
+Standalone components are peers on their borrowed Element. A UserAgent is not
+one of those peer components: it owns its endpoint and composes configured
+components inside it before its private adapter.

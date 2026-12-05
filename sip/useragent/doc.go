@@ -1,58 +1,69 @@
-// Package useragent provides a SIP user agent component for an
-// [sip.Element].
+// Package useragent provides a SIP user-agent endpoint built on the core
+// [sip.Element] runtime.
 //
-// A [UserAgent] adds the endpoint roles to an element: outgoing request
-// operations (the UAC side) and incoming request handling (the UAS side).
-// Construction and binding stay explicit: [New] validates and copies its
-// [Options] and attaches nothing, while an explicit
-// [sip.Element.UseComponent] registration binds the component to an
-// element's inbound chain and capabilities. One instance may serve several
-// elements: the processing element is carried in each request's context
-// instead of a fixed field, so the component never binds itself to a
-// single element. Close semantics follow the shared instance: closing the
-// user agent ends it for every element it is registered on, independent of
-// the elements' own lifecycle, and closing an attached element closes the
-// component instance and all its operations through the same seal, while
-// the other elements sharing the instance stay open. [UserAgent.Shutdown]
-// seals the lifecycle, cancels the admitted operations, and drains the
-// handler and operation workers before the element proceeds to close,
-// while [UserAgent.Close] is the non-graceful seal that cancels in-flight
-// operations and returns without the drain. Neither touches the borrowed
-// elements — they stay open and keep admitting components — nor the
-// registration unbind the application holds from
-// [sip.Element.UseComponent]. Operation cancellation is local: a canceled
-// operation context ends the exchange with the canceled outcome, and for
-// non-INVITE methods it never turns into a wire CANCEL — there is none to
-// send.
+// A [UserAgent] owns one private [sip.Element]. [New] validates and copies its
+// [Options] and, on success, takes ownership of the configured transports,
+// listeners, and components without performing network I/O. The built-in UDP
+// transport is used only when no transports are configured; no listener is
+// bound implicitly. [UserAgent.Start] is the one-shot admission point that
+// tracks transports, attaches configured components, binds the configured
+// listeners, and starts the endpoint runtime. Configured components run ahead
+// of the agent's private inbound adapter, so optional roles such as a proxy
+// or redirector keep their standalone semantics: scope their MatchRequest
+// predicates to the requests they own, because a broad predicate can claim a
+// local request before endpoint dispatch.
+//
+// Start admission is precise. A context already canceled before admission is
+// rejected without consuming the one-shot start, so Start may be retried with
+// a live context. Once startup is admitted, a startup or bind failure seals
+// the endpoint and rolls back its owned resources. If the caller's context
+// ends while startup is still in progress, startup fails and rollback closes
+// partially transferred resources. When startup completes successfully,
+// Start cancels only the startup admission scope as bookkeeping; because the
+// Element runtime is detached, that cancellation does not stop a live
+// listener. Start errors are therefore synchronous construction/lifecycle
+// failures; asynchronous transport, transaction, and serving failures after
+// startup are reported through [Options.OnRuntimeError]. Observe those errors
+// and close from outside the callback if needed: Close and Shutdown must not
+// be invoked synchronously from a runtime-error callback or any other
+// callback they may drain.
+//
+// Operations use ordinary contexts. The endpoint that sends or receives the
+// work is the agent's owned endpoint, never an element borrowed through
+// context. Inbound routing gives registered dialogs and owned INVITE/CANCEL
+// correlation priority. Standalone requests are local only when their
+// Request-URI is exactly the configured address of record or explicit
+// Contact; [Options.MatchLocalRequest] may extend that identity match with
+// application knowledge such as an alias, but matching is not authorization
+// and must not be treated as authentication or access control. A local
+// request with no applicable handler, a non-local request, and an unmatched
+// exchange can be inspected through [Options.OnUnhandledRequest]. The hook is
+// synchronous: sending a final response through [UnhandledRequest.Respond] or
+// returning handled consumes the request, while a plain decline passes it
+// downstream in the inbound chain unchanged. No fallback transaction exists
+// merely because the hook ran; one is created only when a response is needed.
+//
+// [UserAgent.Shutdown] gracefully seals and drains user-agent work before
+// shutting down the owned Element, its components, and its transports.
+// [UserAgent.Close] is the forced seal: it does not start a graceful UA BYE,
+// though Element transaction cleanup may make its documented best-effort
+// protocol cancellation. Endpoint resource cleanup can continue beyond the
+// caller's context budget. SIP registration, recovery, and live migration
+// remain deferred application-level concerns; neither lifecycle operation
+// registers, deregisters, or restores endpoint state.
 //
 // Outgoing operations optionally follow redirect responses under a
-// [RedirectPolicy]. The chain is bounded by a maximum hop depth (default
-// 5), a shared count of logical sends across the initial request,
-// authentication retries, and redirect hops (default 10), and a single
-// operation-wide deadline created once at operation entry (default 32 s).
-// Every candidate target is gated by the policy's AllowTarget check —
-// before any send to it and before any authentication computation for it —
-// and a visited-target set detects loops. Only SIP and SIPS contacts are
-// followed, cleaned to request URIs, and a secured operation never follows
-// a downgrade from SIPS to plain SIP.
+// [RedirectPolicy]. The chain is bounded by maximum depth, a shared logical
+// send budget, and one operation-wide deadline. Every candidate target is
+// gated before use, visited targets detect loops, and a secured operation
+// never follows a downgrade from SIPS to plain SIP.
 //
-// Every constructed user agent also owns a private [sip/dialog.Manager]:
-// inbound requests on each mounted element are offered to registered
-// dialog branches before the agent's own claims, and the agent advertises
-// INVITE with an [Options.OnInvite] handler and BYE for its managed
-// dialogs. [UserAgent.Invite] starts an outgoing INVITE operation whose
-// keep-all fork policy publishes a [Session] for every usable confirmed
-// branch once that branch's ACK left the endpoint; an inbound INVITE
-// claimed through the [Options.OnInvite] handler answers through its
-// [IncomingInvite] responder, whose accept path publishes the confirmed
-// session the same way. A [Session] binds one established session to a
-// confirmed branch: it exposes the bound dialog, a sticky Done signal, a
-// concurrency-safe shared-BYE Terminate, and once-only termination
-// subscriptions. [Session.ReInvite] sends a new offer on the existing
-// session. [Options.OnReInvite] independently enables inbound offers
-// on that session, answered through [IncomingReInvite] without publishing
-// another session or advertising initial INVITE. Offer and answer content
-// stays application-owned and opaque. Initial INVITE exchanges can
-// negotiate through the configured [OfferAnswerNegotiator]. Registration
-// is an explicit non-goal.
+// Every user agent owns a private [sip/dialog.Manager]. Inbound dialog
+// requests are routed before standalone method dispatch. [UserAgent.Invite]
+// publishes a [Session] for every usable confirmed fork once that branch's
+// ACK left the endpoint; an accepted inbound INVITE publishes the confirmed
+// session the same way. A [Session] exposes the bound dialog, a sticky Done
+// signal, concurrency-safe shared-BYE termination, termination subscriptions,
+// and re-INVITE. Offer and answer content stays application-owned and opaque.
+// Registration is an explicit non-goal.
 package useragent

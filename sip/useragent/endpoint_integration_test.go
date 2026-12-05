@@ -1,0 +1,284 @@
+package useragent_test
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/testutil"
+	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/proxy"
+	"github.com/ghettovoice/gosip/sip/useragent"
+)
+
+func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
+	t.Parallel()
+
+	tp, contact, err := exampleUDP()
+	if err != nil {
+		t.Fatalf("exampleUDP() error = %v, want nil", err)
+	}
+
+	var localCalls atomic.Int32
+	receiver, err := useragent.New(useragent.Options{
+		AOR:        testAOR(t),
+		Contact:    contact,
+		Transports: []sip.Transport{tp},
+		Listeners:  []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
+			localCalls.Add(1)
+			return in.Respond(ctx, sip.ResponseStatusOK)
+		},
+	})
+	if err != nil {
+		_ = tp.Close()
+		t.Fatalf("useragent.New(receiver) error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = receiver.Close() })
+	if err := receiver.Start(t.Context()); err != nil {
+		t.Fatalf("receiver.Start() error = %v, want nil", err)
+	}
+
+	senderAOR, err := sip.ParseURI("sip:sender@example.com")
+	if err != nil {
+		t.Fatalf("sip.ParseURI(sender) error = %v, want nil", err)
+	}
+	sender, err := useragent.New(useragent.Options{AOR: senderAOR})
+	if err != nil {
+		t.Fatalf("useragent.New(sender) error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = sender.Close() })
+
+	op, err := sender.Message(t.Context(), sip.CleanRequestURI(contact))
+	if !errors.Is(err, useragent.ErrNotStarted) {
+		t.Fatalf("sender.Message() before Start error = %v, want %v", err, useragent.ErrNotStarted)
+	}
+	if op != nil {
+		t.Fatalf("sender.Message() before Start op = %v, want nil", op)
+	}
+	if err := sender.Start(t.Context()); err != nil {
+		t.Fatalf("sender.Start() error = %v, want nil", err)
+	}
+
+	op, err = sender.Message(t.Context(), sip.CleanRequestURI(contact))
+	if err != nil {
+		t.Fatalf("sender.Message() error = %v, want nil", err)
+	}
+	res, err := op.Wait(t.Context())
+	if err != nil {
+		t.Fatalf("op.Wait() error = %v, want nil", err)
+	}
+	if got := res.Status(); got != sip.ResponseStatusOK {
+		t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+	}
+	if got := localCalls.Load(); got != 1 {
+		t.Fatalf("local MESSAGE handler calls = %d, want 1", got)
+	}
+
+	port, ok := contact.Addr.Port()
+	if !ok {
+		t.Fatalf("contact address %v has no port, want explicit port", contact.Addr)
+	}
+	boundAddr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)
+	shutdownCtx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	err = receiver.Shutdown(shutdownCtx)
+	stop()
+	if err != nil {
+		t.Fatalf("receiver.Shutdown() error = %v, want nil", err)
+	}
+	probe, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(boundAddr))
+	if err != nil {
+		t.Fatalf("net.ListenUDP(%v) after Shutdown error = %v, want nil", boundAddr, err)
+	}
+	_ = probe.Close()
+}
+
+func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {
+	t.Parallel()
+
+	upstream := newRawPeer(t)
+	downstream := newRawPeer(t)
+	downstreamAddr := msgPeerAddr(t, downstream)
+	transit := &sip.URI{User: sip.MakeUserInfo("transit"), Addr: sip.MakeHostAddr("127.0.0.1")}
+
+	var resolverCalls atomic.Int32
+	prx, err := proxy.New([]proxy.Route{{
+		Name: "transit",
+		MatchRequest: func(_ context.Context, req *sip.RequestEnvelope) bool {
+			return transit.Equal(req.URI())
+		},
+		ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
+			resolverCalls.Add(1)
+			return proxy.TargetPlan{Groups: [][]proxy.Target{{{URI: uriFor(downstreamAddr)}}}}, nil
+		},
+		ClientTransactionOptions: sip.ClientTransactionOptions{Timing: noRetransmitTiming},
+	}}, proxy.Options{ServedDomains: []string{"127.0.0.1"}})
+	if err != nil {
+		t.Fatalf("proxy.New() error = %v, want nil", err)
+	}
+
+	localCalls := make(chan *sip.RequestEnvelope, 4)
+	fallbackReasons := make(chan useragent.UnhandledReason, 4)
+	endpoint := newWireUAWithLocalContact(t, useragent.Options{
+		Components: []sip.ElementComponent{prx},
+		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
+			localCalls <- in.Request()
+			return in.Respond(ctx, sip.ResponseStatusOK)
+		},
+		OnUnhandledRequest: func(ctx context.Context, unhandled *useragent.UnhandledRequest) (bool, error) {
+			fallbackReasons <- unhandled.Reason()
+			if err := unhandled.Respond(ctx, sip.ResponseStatusNotFound); err != nil {
+				return false, err
+			}
+			return true, nil
+		},
+	})
+	localTarget := uriFor(endpoint.addr)
+
+	// Transit traffic is claimed by the configured proxy before the private
+	// user-agent adapter and is forwarded to the resolver's downstream target.
+	transitReq := newMessageReq(t, transit)
+	sendReq(t, upstream, endpoint.addr, transitReq)
+	forwarded, forwardedSrc := readReq(t, downstream)
+	if mtd := forwarded.Method(); !mtd.Equal(sip.RequestMethodMessage) {
+		t.Fatalf("forwarded method = %v, want %v", mtd, sip.RequestMethodMessage)
+	}
+	replyPeerRes(t, downstream, forwarded, forwardedSrc, sip.ResponseStatusOK)
+	res := readRes(t, upstream)
+	if got := res.Message().Status; got != sip.ResponseStatusOK {
+		t.Fatalf("transit response status = %v, want %v", got, sip.ResponseStatusOK)
+	}
+	select {
+	case req := <-localCalls:
+		t.Fatalf("local handler received transit request %v, want none", req.URI())
+	default:
+	}
+	select {
+	case reason := <-fallbackReasons:
+		t.Fatalf("fallback received transit request reason %v, want none", reason)
+	default:
+	}
+	if got := resolverCalls.Load(); got != 1 {
+		t.Fatalf("proxy resolver calls after transit = %d, want 1", got)
+	}
+
+	// A Request-URI exactly equal to the endpoint Contact bypasses the
+	// transit-only route and is answered by the local user agent.
+	sendReq(t, upstream, endpoint.addr, newMessageReq(t, localTarget))
+	res = readRes(t, upstream)
+	if got := res.Message().Status; got != sip.ResponseStatusOK {
+		t.Fatalf("local response status = %v, want %v", got, sip.ResponseStatusOK)
+	}
+	localReq := testutil.WaitResult(t, localCalls, "local MESSAGE handler call")
+	if !localReq.URI().Equal(localTarget) {
+		t.Fatalf("local handler URI = %v, want %v", localReq.URI(), localTarget)
+	}
+	if got := resolverCalls.Load(); got != 1 {
+		t.Fatalf("proxy resolver calls after local request = %d, want 1", got)
+	}
+	select {
+	case reason := <-fallbackReasons:
+		t.Fatalf("fallback received local request reason %v, want none", reason)
+	default:
+	}
+
+	// A foreign Request-URI is neither proxy transit nor endpoint-local. It
+	// reaches the synchronous fallback, which answers through a real server
+	// transaction.
+	foreign, err := sip.ParseURI("sip:foreign@example.net")
+	if err != nil {
+		t.Fatalf("sip.ParseURI(foreign) error = %v, want nil", err)
+	}
+	sendReq(t, upstream, endpoint.addr, newMessageReq(t, foreign))
+	res = readRes(t, upstream)
+	if got := res.Message().Status; got != sip.ResponseStatusNotFound {
+		t.Fatalf("foreign response status = %v, want %v", got, sip.ResponseStatusNotFound)
+	}
+	if reason := testutil.WaitResult(t, fallbackReasons, "foreign fallback reason"); reason != useragent.UnhandledNotLocal {
+		t.Fatalf("foreign fallback reason = %v, want %v", reason, useragent.UnhandledNotLocal)
+	}
+	if got := resolverCalls.Load(); got != 1 {
+		t.Fatalf("proxy resolver calls after foreign request = %d, want 1", got)
+	}
+	select {
+	case req := <-localCalls:
+		t.Fatalf("local handler received extra request %v, want none", req.URI())
+	default:
+	}
+	select {
+	case reason := <-fallbackReasons:
+		t.Fatalf("fallback received extra request reason %v, want none", reason)
+	default:
+	}
+}
+
+func TestUserAgent_EndpointDialogIsolation_Integration(t *testing.T) {
+	t.Parallel()
+
+	invites := make(chan *useragent.IncomingInvite, 1)
+	endpointA := newWireFixture(t, useragent.Options{
+		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
+			invites <- in
+		},
+	})
+	endpointB := newWireUAWithLocalContact(t, useragent.Options{
+		OnUnhandledRequest: func(ctx context.Context, unhandled *useragent.UnhandledRequest) (bool, error) {
+			if !unhandled.Request().Method().Equal(sip.RequestMethodBye) {
+				return false, nil
+			}
+			if err := unhandled.Respond(ctx, sip.ResponseStatusCallTransactionDoesNotExist); err != nil {
+				return false, err
+			}
+			return true, nil
+		},
+	})
+
+	peer := endpointA.peer
+	invite := newInviteReq(t, uriFor(endpointA.addr), uriFor(peerAddr(peer)))
+	seq := inviteSeq(t, invite)
+	sendReq(t, peer, endpointA.addr, invite)
+	in := waitIncoming(t, invites)
+
+	acceptCh := make(chan acceptResult, 1)
+	go func() {
+		sess, err := in.Accept(t.Context())
+		acceptCh <- acceptResult{sess: sess, err: err}
+	}()
+	res := readNonTrying(t, peer)
+	if got := res.Message().Status; got != sip.ResponseStatusOK {
+		t.Fatalf("initial INVITE final status = %v, want %v", got, sip.ResponseStatusOK)
+	}
+	accepted := testutil.WaitResult(t, acceptCh, "Accept result")
+	if accepted.err != nil {
+		t.Fatalf("Accept() error = %v, want nil", accepted.err)
+	}
+	sess := accepted.sess
+	if sess == nil || sess.Dialog() == nil {
+		t.Fatal("Accept() session = nil, want a routable session")
+	}
+	dlg := sess.Dialog()
+	sendReq(t, peer, endpointA.addr, newDiagReq(t, uriFor(endpointA.addr), dlg.ID(), sip.RequestMethodAck, seq))
+	waitChan(t, dlg.Acknowledged(), "dlg.Acknowledged()")
+
+	foreignBye := newInDiagBye(t, uriFor(endpointB.addr), dlg.ID(), seq+1)
+	sendReq(t, peer, endpointB.addr, foreignBye)
+	readResMatching(t, peer, "481 for foreign-dialog BYE", func(res *sip.Response) bool {
+		return resCSeqIsBye(res) && res.Status.Equal(sip.ResponseStatusCallTransactionDoesNotExist)
+	})
+	select {
+	case <-sess.Done():
+		t.Fatal("session Done() closed by foreign-dialog BYE, want open")
+	default:
+	}
+
+	localBye := newInDiagBye(t, uriFor(endpointA.addr), dlg.ID(), seq+1)
+	sendReq(t, peer, endpointA.addr, localBye)
+	readResMatching(t, peer, "200 for owned-dialog BYE", func(res *sip.Response) bool {
+		return resCSeqIsBye(res) && res.Status.Equal(sip.ResponseStatusOK)
+	})
+	waitChan(t, sess.Done(), "sess.Done()")
+}

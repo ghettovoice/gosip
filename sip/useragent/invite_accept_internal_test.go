@@ -373,7 +373,7 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
 	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	elmA.UseComponent(ua)
+	elmA.UseComponent(endpointAdapter{ua: ua})
 	peer := newSessPeer(t)
 
 	inv := wireInvite(t, peer, "accept-twice@example.test")
@@ -538,7 +538,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	}
 	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	t.Cleanup(func() { _ = ua.Close() })
-	elm.UseComponent(ua)
+	elm.UseComponent(endpointAdapter{ua: ua})
 	peer := newSessPeer(t)
 
 	const callID = "provisional-rollback@example.test"
@@ -590,7 +590,7 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testi
 	}
 	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	t.Cleanup(func() { _ = ua.Close() })
-	elm.UseComponent(ua)
+	elm.UseComponent(endpointAdapter{ua: ua})
 	peer := newSessPeer(t)
 	elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(
 		ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions,

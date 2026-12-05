@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net"
-	"net/netip"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,183 +16,10 @@ import (
 	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
-// errNext is the marker error the recording receiver returns: a
-// pass-through proves it reached the next interceptor by coming back as
-// this error.
-var errNext = errors.New("next interceptor reached")
-
-// newClaimReq builds a fully headered inbound request envelope for the
-// claim table: [sip.NewRequest] supplies the mandatory headers and the
-// envelope carries loopback addressing metadata like a wire-delivered
-// request.
-func newClaimReq(tb testing.TB, method sip.RequestMethod) *sip.RequestEnvelope {
-	tb.Helper()
-
-	target := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("voip.test")}
-	caller := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("voip.test")}
-	req, err := sip.NewRequest(method, target, caller, target)
-	if err != nil {
-		tb.Fatalf("sip.NewRequest(%q) error = %v, want nil", method, err)
-	}
-	return sip.NewRequestEnvelope(req).
-		SetTransport(sip.UDPMetadata()).
-		SetRemoteAddr(netip.MustParseAddrPort("127.0.0.1:5060")).
-		SetLocalAddr(netip.MustParseAddrPort("127.0.0.1:5061"))
-}
-
-func TestUserAgent_Claiming(t *testing.T) {
-	t.Parallel()
-
-	aor := testAOR(t)
-
-	tests := []struct {
-		name            string
-		method          sip.RequestMethod
-		onMessage       bool
-		onOptions       bool
-		disableAutoOpts bool
-		closed          bool
-		zero            bool
-		wantErr         error
-	}{
-		// Pass-through cases: an unclaimed request reaches the next
-		// interceptor with the identical envelope and context.
-		{
-			name:    "message without handler passes through",
-			method:  sip.RequestMethodMessage,
-			wantErr: errNext,
-		},
-		{
-			name:            "options without auto answer passes through",
-			method:          sip.RequestMethodOptions,
-			disableAutoOpts: true,
-			wantErr:         errNext,
-		},
-		{
-			name:      "ack passes through",
-			method:    sip.RequestMethodAck,
-			onMessage: true,
-			wantErr:   errNext,
-		},
-		{
-			name:      "cancel passes through",
-			method:    sip.RequestMethodCancel,
-			onMessage: true,
-			wantErr:   errNext,
-		},
-		{
-			name:      "unknown method passes through",
-			method:    sip.RequestMethod("FOO"),
-			onMessage: true,
-			onOptions: true,
-			wantErr:   errNext,
-		},
-		{
-			name:      "closed passes through",
-			method:    sip.RequestMethodMessage,
-			onMessage: true,
-			closed:    true,
-			wantErr:   errNext,
-		},
-		{
-			name:    "zero value passes through",
-			method:  sip.RequestMethodMessage,
-			zero:    true,
-			wantErr: errNext,
-		},
-		// Claim-selection cases: a claimed request with no element in its
-		// context fails with ErrMissingElement before reaching next or the
-		// handler. Dispatch to a claimed element lands with the inbound
-		// dispatch, so no case supplies one here.
-		{
-			name:      "message claimed",
-			method:    sip.RequestMethodMessage,
-			onMessage: true,
-			wantErr:   useragent.ErrMissingElement,
-		},
-		{
-			name:      "options claimed",
-			method:    sip.RequestMethodOptions,
-			onOptions: true,
-			wantErr:   useragent.ErrMissingElement,
-		},
-		{
-			name:    "options auto answer claimed",
-			method:  sip.RequestMethodOptions,
-			wantErr: useragent.ErrMissingElement,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var handlerCalls atomic.Int32
-			handler := useragent.RequestHandler(func(context.Context, *useragent.IncomingMessage) error {
-				handlerCalls.Add(1)
-				return nil
-			})
-
-			var ua *useragent.UserAgent
-			if tt.zero {
-				ua = new(useragent.UserAgent)
-			} else {
-				opts := useragent.Options{
-					AOR:                      aor,
-					DisableOptionsAutoAnswer: tt.disableAutoOpts,
-				}
-				if tt.onMessage {
-					opts.OnMessage = handler
-				}
-				if tt.onOptions {
-					opts.OnOptions = handler
-				}
-
-				var err error
-				ua, err = useragent.New(opts)
-				if err != nil {
-					t.Fatalf("useragent.New() error = %v, want nil", err)
-				}
-				if tt.closed {
-					if err := ua.Close(); err != nil {
-						t.Fatalf("ua.Close() error = %v, want nil", err)
-					}
-				}
-			}
-
-			ctx := t.Context()
-			req := newClaimReq(t, tt.method)
-
-			var (
-				nextCalls atomic.Int32
-				gotReq    *sip.RequestEnvelope
-				sameCtx   atomic.Bool
-			)
-			next := sip.RequestReceiverFunc(func(nextCtx context.Context, nextReq *sip.RequestEnvelope) error {
-				nextCalls.Add(1)
-				gotReq = nextReq
-				sameCtx.Store(nextCtx == ctx)
-				return errNext
-			})
-
-			err := ua.InterceptInboundRequest(ctx, next, req)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("ua.InterceptInboundRequest() error = %v, want %v", err, tt.wantErr)
-			}
-			if errors.Is(err, errNext) && (nextCalls.Load() != 1 || gotReq != req || !sameCtx.Load()) {
-				t.Fatal("pass-through replaced the request envelope or context")
-			}
-			if errors.Is(err, useragent.ErrMissingElement) && (nextCalls.Load() != 0 || handlerCalls.Load() != 0) {
-				t.Fatal("missing-element claim reached next or the handler")
-			}
-		})
-	}
-}
-
 // wireFixture bundles an element serving real loopback UDP, a registered
 // user agent, and a raw UDP peer acting as the remote endpoint.
 type wireFixture struct {
-	*wireElement
+	*wireEndpoint
 	ua   *useragent.UserAgent
 	peer *net.UDPConn
 }
@@ -201,16 +27,9 @@ type wireFixture struct {
 func newWireFixture(tb testing.TB, opts useragent.Options) *wireFixture {
 	tb.Helper()
 
-	w := newWireElem(tb)
 	opts.AOR = testAOR(tb)
-	ua, err := useragent.New(opts)
-	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
-	}
-	if unbind := w.elm.UseComponent(ua); unbind == nil {
-		tb.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-	}
-	return &wireFixture{wireElement: w, ua: ua, peer: newRawPeer(tb)}
+	endpoint := newWireUAWithLocalContact(tb, opts)
+	return &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: newRawPeer(tb)}
 }
 
 // newMessageReq builds the MESSAGE request envelope the raw peer sends to
@@ -682,7 +501,6 @@ func TestUserAgent_Options_Integration(t *testing.T) {
 		disableAutoOpts bool
 		probe           bool
 		components      []sip.ElementComponent
-		secondElement   bool
 		wantStatus      sip.ResponseStatus
 		wantAllow       header.Allow
 		wantProbeCalls  int32
@@ -726,12 +544,6 @@ func TestUserAgent_Options_Integration(t *testing.T) {
 			wantStatus: sip.ResponseStatusOK,
 			wantAllow:  header.Allow{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
-		{
-			name:          "second element answers identically",
-			secondElement: true,
-			wantStatus:    sip.ResponseStatusOK,
-			wantAllow:     header.Allow{sip.RequestMethodOptions, sip.RequestMethodBye},
-		},
 	}
 
 	for _, tt := range tests {
@@ -751,42 +563,21 @@ func TestUserAgent_Options_Integration(t *testing.T) {
 			}
 
 			var probeCalls atomic.Int32
-			fx := newWireFixture(t, opts)
-			for _, comp := range tt.components {
-				if unbind := fx.elm.UseComponent(comp); unbind == nil {
-					t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-				}
-			}
+			opts.Components = append(opts.Components, tt.components...)
 			if tt.probe {
-				// The probe sits behind the user agent in the inbound
-				// chain: an unclaimed request must reach it instead of
-				// being auto-answered.
-				if unbind := fx.elm.UseComponent(sip.InboundRequestInterceptorFunc(
+				opts.Components = append(opts.Components, sip.InboundRequestInterceptorFunc(
 					func(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 						probeCalls.Add(1)
 						return next.RecvRequest(ctx, req)
 					},
-				)); unbind == nil {
-					t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-				}
+				))
 			}
+			fx := newWireFixture(t, opts)
 
-			w := fx.wireElement
-			peer := fx.peer
-			if tt.secondElement {
-				// One user agent bound to several elements answers with
-				// identical capabilities on each of them.
-				w = newWireElem(t)
-				if unbind := w.elm.UseComponent(fx.ua); unbind == nil {
-					t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
-				}
-				peer = newRawPeer(t)
-			}
+			tap := newWireTap(t, fx.elm)
+			sendReq(t, fx.peer, fx.addr, newOptionsReq(t, uriFor(fx.addr)))
 
-			tap := newWireTap(t, w.elm)
-			sendReq(t, peer, w.addr, newOptionsReq(t, uriFor(w.addr)))
-
-			res := readRes(t, peer)
+			res := readRes(t, fx.peer)
 			if got := res.Status(); got != tt.wantStatus {
 				t.Fatalf("response status = %v, want %v", got, tt.wantStatus)
 			}

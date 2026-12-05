@@ -14,7 +14,6 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/internal/testutil/dnstest"
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -36,7 +35,7 @@ type wireTap struct {
 // response — stateless sends included — is observed. Inbound responses
 // claimed by the transaction layer never reach component interceptors,
 // so response assertions belong on the sending element.
-func newWireTap(tb testing.TB, elm *sip.Element) *wireTap {
+func newWireTap(tb testing.TB, elm wireComponentBinder) *wireTap {
 	tb.Helper()
 
 	tap := &wireTap{}
@@ -148,32 +147,55 @@ func resHasCallID(res *sip.Response, callID string) bool {
 	return ok && string(cid) == callID
 }
 
-// countSrvTxs returns how many live server transactions on
-// elm carry method.
-func countSrvTxs(elm *sip.Element, method sip.RequestMethod) int {
+// wireTxRecorder is a configured endpoint component counting client and
+// server transaction admissions by initial method. It exposes transaction
+// composition assertions without access to the endpoint's private element.
+type wireTxRecorder struct {
+	mu      sync.Mutex
+	clients []sip.RequestMethod
+	servers []sip.RequestMethod
+}
+
+func (r *wireTxRecorder) HandleClientTransaction(_ context.Context, tx sip.ClientTransaction) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.clients = append(r.clients, tx.Request().Method())
+}
+
+func (r *wireTxRecorder) HandleServerTransaction(_ context.Context, tx sip.ServerTransaction) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.servers = append(r.servers, tx.Request().Method())
+}
+
+func (r *wireTxRecorder) clientCount(method sip.RequestMethod) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var num int
-	for tx := range elm.AllServerTransactions() {
-		if tx.Request().Method().Equal(method) {
+	for _, got := range r.clients {
+		if got.Equal(method) {
 			num++
 		}
 	}
 	return num
 }
 
-// assertNoTx fails when elm holds any transaction — client or
-// server — for method.
-func assertNoTx(tb testing.TB, elm *sip.Element, method sip.RequestMethod) {
-	tb.Helper()
-
-	for tx := range elm.AllClientTransactions() {
-		if tx.Request().Method().Equal(method) {
-			tb.Fatalf("unexpected %v client transaction %v", method, tx.Key())
+func (r *wireTxRecorder) serverCount(method sip.RequestMethod) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var num int
+	for _, got := range r.servers {
+		if got.Equal(method) {
+			num++
 		}
 	}
-	for tx := range elm.AllServerTransactions() {
-		if tx.Request().Method().Equal(method) {
-			tb.Fatalf("unexpected %v server transaction %v", method, tx.Key())
-		}
+	return num
+}
+
+func (r *wireTxRecorder) assertNoTx(tb testing.TB, method sip.RequestMethod) {
+	tb.Helper()
+	if got := r.clientCount(method) + r.serverCount(method); got != 0 {
+		tb.Fatalf("%v transaction admissions = %d, want none", method, got)
 	}
 }
 
@@ -375,15 +397,11 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
 			ctx := t.Context()
 
-			elmA, addrA := newPortedUDPElem(t, sip.UDPMetadata())
-			elmB, addrB := newPortedUDPElem(t, sip.UDPMetadata())
-			tapA := newWireTap(t, elmA)
-			tapB := newWireTap(t, elmB)
+			txrA, txrB := &wireTxRecorder{}, &wireTxRecorder{}
 
 			negB := &scriptNegotiator{offer: inviteAnswer}
 			accepted := make(chan acceptResult, 1)
-			uaB := newInviteUA(t, useragent.Options{
-				Contact:    uriFor(addrB),
+			endpointB := newWireUAWithLocalContact(t, useragent.Options{
 				Negotiator: negB,
 				OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 					go func() {
@@ -391,17 +409,20 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 						accepted <- acceptResult{sess: sess, err: err}
 					}()
 				},
+				Components: []sip.ElementComponent{txrB},
 			})
-			mountComp(t, elmB, uaB)
+			addrB := endpointB.addr
+			tapB := newWireTap(t, endpointB.elm)
 
 			negA := &scriptNegotiator{offer: inviteOffer}
-			uaA := newInviteUA(t, useragent.Options{
-				Contact:    uriFor(addrA),
+			endpointA := newWireUAWithLocalContact(t, useragent.Options{
 				Negotiator: negA,
+				Components: []sip.ElementComponent{txrA},
 			})
-			mountComp(t, elmA, uaA)
+			tapA := newWireTap(t, endpointA.elm)
+			uaA := endpointA.ua
 
-			op, err := uaA.Invite(sip.ContextWithElement(ctx, elmA), uriFor(addrB), useragent.InviteOptions{
+			op, err := uaA.Invite(ctx, uriFor(addrB), useragent.InviteOptions{
 				Timing: fastInviteTiming,
 			})
 			if err != nil {
@@ -460,8 +481,8 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			if ackSeq != invSeq || !ackMtd.Equal(sip.RequestMethodAck) {
 				t.Fatalf("ACK CSeq = %d %v, want %d ACK", ackSeq, ackMtd, invSeq)
 			}
-			assertNoTx(t, elmA, sip.RequestMethodAck)
-			assertNoTx(t, elmB, sip.RequestMethodAck)
+			txrA.assertNoTx(t, sip.RequestMethodAck)
+			txrB.assertNoTx(t, sip.RequestMethodAck)
 			waitChan(t, sessB.Dialog().Acknowledged(), "sessB.Dialog().Acknowledged()")
 
 			// Whichever role closes, the BYE leaves through one client
@@ -469,11 +490,11 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			// on the peer's element.
 			var closer, other *useragent.Session
 			var closerTap, otherTap *wireTap
-			var otherElm *sip.Element
+			var otherTxr *wireTxRecorder
 			if tc.callerCloses {
-				closer, other, closerTap, otherTap, otherElm = sessA, sessB, tapA, tapB, elmB
+				closer, other, closerTap, otherTap, otherTxr = sessA, sessB, tapA, tapB, txrB
 			} else {
-				closer, other, closerTap, otherTap, otherElm = sessB, sessA, tapB, tapA, elmA
+				closer, other, closerTap, otherTap, otherTxr = sessB, sessA, tapB, tapA, txrA
 			}
 			var termCnt atomic.Int32
 			termCh := make(chan error, 1)
@@ -505,97 +526,26 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			if bye200s < 1 {
 				t.Fatal("no stateful 200 for BYE observed on the answering element")
 			}
-			if got := countSrvTxs(otherElm, sip.RequestMethodBye); got != 1 {
+			if got := otherTxr.serverCount(sip.RequestMethodBye); got != 1 {
 				t.Fatalf("BYE server transactions on the peer element = %d, want 1", got)
 			}
 		})
 	}
 }
 
-// TestUserAgent_DialogProxyFallthrough_Integration proves inbound dispatch order on
-// a composed element: with the proxy mounted after the agent, a foreign
-// tagged INVITE passes through the manager and the agent claims to reach
-// the proxy unchanged — no locally generated 481 — while an owned
-// in-dialog BYE lands on the dialog and never reaches the proxy. The
-// second arm repeats the proof with a standalone dialog.Manager mounted
-// directly and no user agent at all.
+// TestUserAgent_DialogProxyFallthrough_Integration proves inbound dispatch
+// order on a standalone composed element: a foreign tagged INVITE passes
+// through the dialog manager to the proxy unchanged, while an owned
+// in-dialog BYE lands on the dialog and never reaches the proxy. Owned
+// user-agent/proxy endpoint composition is covered by the endpoint wire
+// integration task.
 //
 //nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
 func TestUserAgent_DialogProxyFallthrough_Integration(t *testing.T) {
-	ctx := t.Context()
-
 	peer := newRawPeer(t)
 	down := newRawPeer(t)
 
-	// Arm 1: user agent mounted, proxy after it.
-	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	gotIn := make(chan *useragent.IncomingInvite, 1)
-	ua := newInviteUA(t, useragent.Options{
-		Contact: uriFor(addrA),
-		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
-			gotIn <- in
-		},
-	})
-	mountComp(t, elmA, ua)
-	claimsA := &wireTap{}
-	mountComp(t, elmA, newFallthroughProxy(t, peerAddr(down), claimsA))
-
-	// A foreign tagged INVITE is claimed by neither the dialog manager
-	// nor the agent: the proxy takes it and forwards it untouched.
-	fr1 := newTaggedInviteReq(t, uriFor(addrA), uriFor(peerAddr(peer)), "foreign-ua")
-	fr1ID := reqCallID(t, fr1.Message())
-	sendReq(t, peer, addrA, fr1)
-	fwd, fwdSrc := readReq(t, down)
-	if mtd := fwd.Method(); !mtd.Equal(sip.RequestMethodInvite) {
-		t.Fatalf("proxied method = %v, want INVITE", mtd)
-	}
-	if got := reqCallID(t, fwd.Message()); got != fr1ID {
-		t.Fatalf("proxied Call-ID = %q, want %q", got, fr1ID)
-	}
-	if got := reqToTag(fwd.Message()); got != "foreign-ua" {
-		t.Fatalf("proxied To tag = %q, want %q", got, "foreign-ua")
-	}
-	respondUDP(t, down, fwd.Message(), fwdSrc, sip.ResponseStatusBusyHere)
-	// A non-2xx final makes the proxy's INVITE client transaction emit the
-	// hop-by-hop ACK itself (RFC 3261): read it off so the stale datagram
-	// cannot poison this peer's next read.
-	readTxAck(t, down, fr1ID)
-	// The upstream answer is the proxied downstream 486; a locally
-	// generated 481 for this Call-ID fails the test on sight.
-	readResMatching(t, peer, "proxied INVITE decline", func(res *sip.Response) bool {
-		if resHasCallID(res, fr1ID) && res.Status.Equal(sip.ResponseStatusCallTransactionDoesNotExist) {
-			t.Fatalf("local 481 for the foreign INVITE, want fallthrough to the proxy")
-		}
-		return res.Status.Equal(sip.ResponseStatusBusyHere) && resHasCallID(res, fr1ID)
-	})
-
-	// A live session belongs to the agent's own dialog manager.
-	inv := newInviteReq(t, uriFor(addrA), uriFor(peerAddr(peer)))
-	sendReq(t, peer, addrA, inv)
-	in := waitIncoming(t, gotIn)
-	sess := mustAcceptInvite(ctx, t, in)
-	id := sess.Dialog().ID()
-	invSeqNum := inviteSeq(t, inv)
-	sendReq(t, peer, addrA, newDiagReq(t, uriFor(addrA), id, sip.RequestMethodAck, invSeqNum))
-	waitChan(t, sess.Dialog().Acknowledged(), "sess.Dialog().Acknowledged()")
-
-	// An owned BYE reaches the dialog and is answered statefully; it is
-	// never offered to the proxy.
-	sendReq(t, peer, addrA, newDiagReq(t, uriFor(addrA), id, sip.RequestMethodBye, invSeqNum+1))
-	readResMatching(t, peer, "owned BYE response", func(res *sip.Response) bool {
-		return res.Status.Equal(sip.ResponseStatusOK) && resCSeqIsBye(res) && resHasCallID(res, id.CallID)
-	})
-	waitChan(t, sess.Done(), "sess.Done()")
-
-	claimed := claimsA.getReqs()
-	if len(claimed) != 1 {
-		t.Fatalf("proxy claimed %d requests, want exactly the foreign INVITE", len(claimed))
-	}
-	if mtd := claimed[0].Method; !mtd.Equal(sip.RequestMethodInvite) || reqCallID(t, claimed[0]) != fr1ID {
-		t.Fatalf("proxy claimed %v %q, want INVITE %q", mtd, reqCallID(t, claimed[0]), fr1ID)
-	}
-
-	// Arm 2: standalone dialog.Manager and proxy, no user agent.
+	// Standalone dialog.Manager and proxy, no user agent.
 	elmC, addrC := newPortedUDPElem(t, sip.UDPMetadata())
 	mng := &dialog.Manager{}
 	mountComp(t, elmC, mng)
@@ -631,7 +581,7 @@ func TestUserAgent_DialogProxyFallthrough_Integration(t *testing.T) {
 	})
 	waitChan(t, sd.Done(), "sd.Done()")
 
-	claimed = claimsC.getReqs()
+	claimed := claimsC.getReqs()
 	if len(claimed) != 1 {
 		t.Fatalf("proxy claimed %d requests, want exactly the foreign INVITE", len(claimed))
 	}
@@ -652,7 +602,7 @@ type earlyMediaLeg struct {
 	uasEarly  chan *dialog.Dialog
 	canceled  chan struct{}
 	invite487 chan struct{}
-	elmB      *sip.Element
+	txrB      *wireTxRecorder
 	tapA      *wireTap
 }
 
@@ -670,14 +620,10 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 		invite487: make(chan struct{}, 1),
 	}
 
-	elmA, addrA := newPortedUDPElem(tb, sip.UDPMetadata())
-	elmB, addrB := newPortedUDPElem(tb, sip.UDPMetadata())
-	leg.elmB = elmB
-	leg.tapA = newWireTap(tb, elmA)
 	// The 487 marker signals the callee's INVITE server transaction
 	// answered the CANCEL — a concrete event in place of polling the
 	// outbound response tap.
-	unbindOut := elmB.UseComponent(sip.StdMessageInterceptor{
+	out487 := sip.StdMessageInterceptor{
 		OutboundResponseInterceptor: sip.OutboundResponseInterceptorFunc(func(
 			ctx context.Context,
 			next sip.ResponseSender,
@@ -692,26 +638,24 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 			}
 			return errors.Wrap(next.SendResponse(ctx, res, opts...))
 		}),
-	})
-	if unbindOut == nil {
-		tb.Fatal("elmB.UseComponent() unbind = nil, want non-nil")
 	}
-	tb.Cleanup(unbindOut)
 
-	uaB := newInviteUA(tb, useragent.Options{
-		Contact: uriFor(addrB),
+	leg.txrB = &wireTxRecorder{}
+	endpointB := newWireUAWithLocalContact(tb, useragent.Options{
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 			in.OnCancel(func() { close(leg.canceled) })
 			leg.gotIn <- in
 		},
+		Components: []sip.ElementComponent{out487, leg.txrB},
 	})
-	mountComp(tb, elmB, uaB)
-	uaB.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d })
+	addrB := endpointB.addr
+	endpointB.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d })
 
-	uaA := newInviteUA(tb, useragent.Options{Contact: uriFor(addrA)})
-	mountComp(tb, elmA, uaA)
+	endpointA := newWireUAWithLocalContact(tb, useragent.Options{})
+	leg.tapA = newWireTap(tb, endpointA.elm)
+	uaA := endpointA.ua
 
-	op, err := uaA.Invite(sip.ContextWithElement(tb.Context(), elmA), uriFor(addrB), useragent.InviteOptions{
+	op, err := uaA.Invite(tb.Context(), uriFor(addrB), useragent.InviteOptions{
 		Timing: earlyMediaTiming,
 		Offer:  inviteOffer,
 		OnEarlyMedia: func(_ context.Context, d *dialog.Dialog, b useragent.Body) {
@@ -795,7 +739,7 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 		if got := countTapReq(leg.tapA.getReqs(), sip.RequestMethodCancel); got < 1 {
 			t.Fatalf("outbound CANCELs on the wire = %d, want >= 1", got)
 		}
-		if got := countSrvTxs(leg.elmB, sip.RequestMethodCancel); got != 1 {
+		if got := leg.txrB.serverCount(sip.RequestMethodCancel); got != 1 {
 			t.Fatalf("CANCEL server transactions on the callee = %d, want 1", got)
 		}
 		waitChan(t, leg.invite487, "INVITE 487")
@@ -866,100 +810,4 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 			t.Fatalf("terminated handler calls = %d, want 1", got)
 		}
 	})
-}
-
-// TestUserAgent_InviteSharedIngress_Integration proves the agent-owned dialog
-// manager is shared across every element the agent is mounted on: an
-// owned in-dialog BYE arriving on element B is routed to the session
-// established through element A and answered by B's server transaction,
-// while outbound session requests keep originating from A.
-//
-//nolint:paralleltest // real UDP exchanges with millisecond transaction timers flake under -race load
-func TestUserAgent_InviteSharedIngress_Integration(t *testing.T) {
-	ctx := t.Context()
-
-	elmA, addrA := newPortedUDPElem(t, sip.UDPMetadata())
-	elmB, addrB := newPortedUDPElem(t, sip.UDPMetadata())
-	tapA := newWireTap(t, elmA)
-	tapB := newWireTap(t, elmB)
-
-	gotIn := make(chan *useragent.IncomingInvite, 1)
-	ua := newInviteUA(t, useragent.Options{
-		Contact:  uriFor(addrA),
-		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
-	})
-	mountComp(t, elmA, ua)
-	mountComp(t, elmB, ua)
-
-	// The peer establishes the session through element A only.
-	peer := newRawPeer(t)
-	invite := newInviteReq(t, uriFor(addrA), uriFor(peerAddr(peer)))
-	sendReq(t, peer, addrA, invite)
-	in := waitIncoming(t, gotIn)
-	sess := mustAcceptInvite(ctx, t, in)
-	id := sess.Dialog().ID()
-	invSeqNum := inviteSeq(t, invite)
-	sendReq(t, peer, addrA, newDiagReq(t, uriFor(addrA), id, sip.RequestMethodAck, invSeqNum))
-	waitChan(t, sess.Dialog().Acknowledged(), "sess.Dialog().Acknowledged()")
-
-	// Session.Request originates from the dialog's own element A even
-	// though the agent is also mounted on B.
-	type infoOutcome struct {
-		res *sip.ResponseEnvelope
-		err error
-	}
-	infoCh := make(chan infoOutcome, 1)
-	go func() {
-		res, err := sess.Request(ctx, sip.RequestMethodInfo)
-		infoCh <- infoOutcome{res: res, err: err}
-	}()
-	infoReq, infoSrc := readReq(t, peer)
-	if mtd := infoReq.Method(); !mtd.Equal(sip.RequestMethodInfo) {
-		t.Fatalf("peer received %v, want INFO", mtd)
-	}
-	respondUDP(t, peer, infoReq.Message(), infoSrc, sip.ResponseStatusOK)
-	if got := testutil.WaitResult(t, infoCh, "sess.Request result"); got.err != nil {
-		t.Fatalf("sess.Request(INFO) error = %v, want nil", got.err)
-	} else if sts := got.res.Status(); !sts.Equal(sip.ResponseStatusOK) {
-		t.Fatalf("INFO response status = %v, want %v", sts, sip.ResponseStatusOK)
-	}
-	if findTapReq(tapA.getReqs(), sip.RequestMethodInfo) == nil {
-		t.Fatal("outbound INFO not observed on element A")
-	}
-	if got := len(tapB.getReqs()); got != 0 {
-		t.Fatalf("%d outbound requests on element B, want 0 — the dialog stays bound to A", got)
-	}
-
-	// The remote BYE arrives on element B preserving dialog identity and
-	// remote CSeq: the shared manager claims it there and B's server
-	// transaction answers.
-	var termCnt atomic.Int32
-	termCh := make(chan error, 1)
-	sess.BindTerminatedHandler(func(err error) {
-		termCnt.Add(1)
-		termCh <- err
-	})
-	bye := newDiagReq(t, uriFor(addrB), id, sip.RequestMethodBye, invSeqNum+1)
-	byeKey, err := sip.MakeServerTransactionKey(bye.Message())
-	if err != nil {
-		t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
-	}
-	sendReq(t, peer, addrB, bye)
-	readResMatching(t, peer, "BYE response via B", func(res *sip.Response) bool {
-		return res.Status.Equal(sip.ResponseStatusOK) && resCSeqIsBye(res) && resHasCallID(res, id.CallID)
-	})
-	if _, ok := elmB.LoadServerTransaction(byeKey); !ok {
-		t.Fatal("BYE server transaction missing on element B, want the 200 sent through it")
-	}
-	if _, ok := elmA.LoadServerTransaction(byeKey); ok {
-		t.Fatal("BYE server transaction created on element A, want ingress on B only")
-	}
-
-	waitChan(t, sess.Done(), "sess.Done()")
-	if err := testutil.WaitResult(t, termCh, "termination outcome"); err != nil {
-		t.Fatalf("termination outcome = %v, want nil", err)
-	}
-	if got := termCnt.Load(); got != 1 {
-		t.Fatalf("terminated handler calls = %d, want 1", got)
-	}
 }

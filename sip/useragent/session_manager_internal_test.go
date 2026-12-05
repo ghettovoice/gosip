@@ -61,7 +61,8 @@ func sessInvite(tb testing.TB, callID string) *sip.Request {
 
 	callerURI := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("alice.example.test")}
 	calleeURI := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}
-	req, err := sip.NewRequest(sip.RequestMethodInvite, calleeURI, callerURI, calleeURI, sip.RequestOptions{
+	targetURI := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
+	req, err := sip.NewRequest(sip.RequestMethodInvite, targetURI, callerURI, calleeURI, sip.RequestOptions{
 		CallID:   callID,
 		LocalTag: "alice",
 		SeqNum:   sessInviteSeq,
@@ -522,13 +523,13 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("useragent.New() error = %v, want nil", err)
 			}
-			caps := ua.Capabilities()
+			caps := ua.capabilities()
 			if diff := cmp.Diff(tt.want, sortedMethods(caps)); diff != "" {
-				t.Fatalf("ua.Capabilities().Methods mismatch (-want +got):\n%s", diff)
+				t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
 			}
 			for _, mtd := range []sip.RequestMethod{sip.RequestMethodPrack, sip.RequestMethodUpdate} {
 				if caps.SupportsMethod(mtd) {
-					t.Errorf("ua.Capabilities() supports %s, want not advertised", mtd)
+					t.Errorf("ua.capabilities() supports %s, want not advertised", mtd)
 				}
 			}
 		})
@@ -537,22 +538,22 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	// A zero-value user agent advertises neither INVITE nor BYE — nor any
 	// phase 1 method.
 	var zero UserAgent
-	if got := zero.Capabilities(); len(got.Methods) != 0 {
-		t.Fatalf("zero.Capabilities().Methods = %v, want empty", got.Methods)
+	if got := zero.capabilities(); len(got.Methods) != 0 {
+		t.Fatalf("zero.capabilities().Methods = %v, want empty", got.Methods)
 	}
 }
 
 func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	t.Parallel()
 
-	elmA, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	elmB, addrB := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
+	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	peer := newSessPeer(t)
 
 	var inviteCalls atomic.Int32
 	msgCh := make(chan *IncomingMessage, 1)
 	ua, err := New(Options{
-		AOR: sessAOR(t),
+		AOR:               sessAOR(t),
+		MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool { return true },
 		OnInvite: func(context.Context, *IncomingInvite) {
 			inviteCalls.Add(1)
 		},
@@ -567,23 +568,21 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
-	if unbind := elmA.UseComponent(ua); unbind == nil {
-		t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
-	}
-	if unbind := elmB.UseComponent(ua); unbind == nil {
-		t.Fatal("elmB.UseComponent() unbind = nil, want non-nil")
+	t.Cleanup(func() { _ = ua.Close() })
+	if unbind := elm.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
+		t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
 	}
 	// Whatever the user agent chain passes through is recorded and
-	// claimed by the sink mounted behind it on B.
+	// claimed by the sink mounted behind it on the same element.
 	sink := &sessSink{seen: make(chan sip.RequestMethod, 8)}
-	sink.mount(elmB)
+	sink.mount(elm)
 
-	// A confirmed dialog outbound-bound to A registers directly in the
-	// user agent's private manager.
+	// A confirmed dialog outbound-bound to the serving element registers
+	// directly in the user agent's private manager.
 	inv := sessInvite(t, "call-wire@example.test")
 	inv.Headers.Set(header.Contact{{URI: sessPeerURI(peer.addr, "alice")}})
 	res := sessInviteRes(t, inv, sip.ResponseStatusOK)
-	d, err := dialog.NewUAC(elmA, inv, res)
+	d, err := dialog.NewUAC(elm, inv, res)
 	if err != nil {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
@@ -595,9 +594,9 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	termCh := make(chan dialog.Termination, 1)
 	d.BindTerminatedHandler(func(term dialog.Termination) { termCh <- term })
 
-	// The remote BYE arrives at B: the shared private manager resolves
-	// the route by dialog ID and B's own transaction answers it.
-	peer.send(t, sessDiagReq(t, id, sip.RequestMethodBye, sessInviteSeq+1), addrB)
+	// The remote BYE arrives at the same element: the private manager
+	// resolves the route by dialog ID and the element's transaction answers it.
+	peer.send(t, sessDiagReq(t, id, sip.RequestMethodBye, sessInviteSeq+1), addr)
 	if got := peer.readRes(t, id.CallID).Status; got != sip.ResponseStatusOK {
 		t.Fatalf("BYE response status = %v, want %v", got, sip.ResponseStatusOK)
 	}
@@ -622,7 +621,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	// the rest of the chain unchanged; the configured OnInvite handler is
 	// never invoked.
 	missID := dialog.ID{CallID: "call-miss@example.test", LocalTag: "b", RemoteTag: "a"}
-	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodInvite, 1), addrB)
+	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodInvite, 1), addr)
 	if got := testutil.WaitResult(t, sink.seen, "INVITE passthrough"); got != sip.RequestMethodInvite {
 		t.Fatalf("pass-through method = %v, want %v", got, sip.RequestMethodInvite)
 	}
@@ -631,7 +630,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	}
 
 	// An unowned CANCEL passes through as well.
-	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodCancel, 1), addrB)
+	peer.send(t, sessDiagReq(t, missID, sip.RequestMethodCancel, 1), addr)
 	if got := testutil.WaitResult(t, sink.seen, "CANCEL passthrough"); got != sip.RequestMethodCancel {
 		t.Fatalf("pass-through method = %v, want %v", got, sip.RequestMethodCancel)
 	}
@@ -639,7 +638,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	// Tagged MESSAGE and OPTIONS misses keep the phase 1 claim rules:
 	// the handler answers MESSAGE, and the auto answer claims OPTIONS.
 	msgID := dialog.ID{CallID: "call-msg@example.test", LocalTag: "b", RemoteTag: "a"}
-	peer.send(t, sessDiagReq(t, msgID, sip.RequestMethodMessage, 7), addrB)
+	peer.send(t, sessDiagReq(t, msgID, sip.RequestMethodMessage, 7), addr)
 	if got := peer.readRes(t, msgID.CallID).Status; got != sip.ResponseStatusOK {
 		t.Fatalf("MESSAGE response status = %v, want %v", got, sip.ResponseStatusOK)
 	}
@@ -653,7 +652,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	}
 
 	optID := dialog.ID{CallID: "call-opt@example.test", LocalTag: "b", RemoteTag: "a"}
-	peer.send(t, sessDiagReq(t, optID, sip.RequestMethodOptions, 3), addrB)
+	peer.send(t, sessDiagReq(t, optID, sip.RequestMethodOptions, 3), addr)
 	res = peer.readRes(t, optID.CallID)
 	if got := res.Status; got != sip.ResponseStatusOK {
 		t.Fatalf("OPTIONS response status = %v, want %v", got, sip.ResponseStatusOK)

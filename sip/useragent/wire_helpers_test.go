@@ -2,36 +2,260 @@ package useragent_test
 
 import (
 	"context"
+	"iter"
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/transport"
+	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
 // wireReadTimeout bounds every wire read so a missing response fails fast
 // instead of hanging the test until the package timeout.
 const wireReadTimeout = 4 * time.Second
 
-// wireElement is an element bound to a real loopback UDP socket.
-// addr is the listener address inbound peers must target.
-type wireElement struct {
-	elm  *sip.Element
+// fixedPacketListenConfig hands one prebound UDP socket to the transport's
+// first listener bind. The socket is transport-owned after the successful
+// handoff, so endpoint startup discovers the same port the test used when
+// configuring a local Contact.
+type fixedPacketListenConfig struct {
+	pc   net.PacketConn
+	used atomic.Bool
+}
+
+func (c *fixedPacketListenConfig) Listen(context.Context, string, string) (net.Listener, error) {
+	return nil, errors.Error("packet-only test listener")
+}
+
+func (c *fixedPacketListenConfig) ListenPacket(_ context.Context, _, _ string) (net.PacketConn, error) {
+	if !c.used.CompareAndSwap(false, true) {
+		return nil, errors.Error("test listener already used")
+	}
+	return c.pc, nil
+}
+
+func newWireUDPBase(tb testing.TB, meta sip.TransportMetadata) (sip.Transport, netip.AddrPort) {
+	tb.Helper()
+
+	udpAddr, err := net.ResolveUDPAddr("udp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatalf("net.ResolveUDPAddr() error = %v, want nil", err)
+	}
+	pc, err := net.ListenUDP("udp", udpAddr)
+	if err != nil {
+		tb.Fatalf("net.ListenUDP() error = %v, want nil", err)
+	}
+	base, err := transport.NewConnLessTransport(meta, transport.TransportOptions{
+		PublicAddr:   sip.MakeHostPortAddr("127.0.0.1", 0),
+		ListenConfig: &fixedPacketListenConfig{pc: pc},
+	})
+	if err != nil {
+		_ = pc.Close()
+		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+	}
+	return base, pc.LocalAddr().(*net.UDPAddr).AddrPort()
+}
+
+// wireUATransport wraps a connectionless UDP transport so a test can
+// observe the managed listener address chosen by endpoint startup and
+// install transport-edge observers through the public endpoint fixture.
+type wireUATransport struct {
+	sip.Transport
+	listenAddr chan netip.AddrPort
+
+	inMu          sync.RWMutex
+	inboundSealed bool
+	inReqs        []*wireInboundEntry
+}
+
+type wireInboundEntry struct{ interceptor sip.InboundRequestInterceptor }
+
+// bindInboundObserver registers the transport-edge hook before endpoint
+// startup. The hook consults the mutable observer list when traffic
+// arrives, so black-box fixtures can still attach observers after Start
+// even though serving listeners snapshot the real interceptor chain.
+func (tp *wireUATransport) bindInboundObserver() {
+	tp.Transport.UseInboundRequestInterceptor(sip.InboundRequestInterceptorFunc(func(
+		ctx context.Context,
+		next sip.RequestReceiver,
+		req *sip.RequestEnvelope,
+	) error {
+		return tp.runInboundObservers(ctx, next, req, 0)
+	}))
+}
+
+func (tp *wireUATransport) runInboundObservers(
+	ctx context.Context,
+	next sip.RequestReceiver,
+	req *sip.RequestEnvelope,
+	index int,
+) error {
+	tp.inMu.RLock()
+	if index >= len(tp.inReqs) {
+		tp.inMu.RUnlock()
+		return errors.Wrap(next.RecvRequest(ctx, req))
+	}
+	entry := tp.inReqs[index]
+	tp.inMu.RUnlock()
+	return errors.Wrap(entry.interceptor.InterceptInboundRequest(ctx, sip.RequestReceiverFunc(func(ctx context.Context, req *sip.RequestEnvelope) error {
+		return tp.runInboundObservers(ctx, next, req, index+1)
+	}), req))
+}
+
+func (tp *wireUATransport) Listen(ctx context.Context, addr string) (sip.TransportListener, error) {
+	tp.inMu.Lock()
+	tp.inboundSealed = true
+	tp.inMu.Unlock()
+	lis, err := tp.Transport.Listen(ctx, addr)
+	if err == nil {
+		select {
+		case tp.listenAddr <- lis.LocalAddr():
+		default:
+		}
+	}
+	return lis, errors.Wrap(err)
+}
+
+func (tp *wireUATransport) UseInboundRequestInterceptor(interceptor sip.InboundRequestInterceptor) (unbind func()) {
+	tp.inMu.Lock()
+	if !tp.inboundSealed {
+		tp.inMu.Unlock()
+		return tp.Transport.UseInboundRequestInterceptor(interceptor)
+	}
+	entry := &wireInboundEntry{interceptor: interceptor}
+	tp.inReqs = append(tp.inReqs, entry)
+	tp.inMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			tp.inMu.Lock()
+			defer tp.inMu.Unlock()
+			for i, got := range tp.inReqs {
+				if got == entry {
+					tp.inReqs = append(tp.inReqs[:i], tp.inReqs[i+1:]...)
+					return
+				}
+			}
+		})
+	}
+}
+
+func (tp *wireUATransport) UseOutboundRequestInterceptor(interceptor sip.OutboundRequestInterceptor) (unbind func()) {
+	return tp.Transport.UseOutboundRequestInterceptor(interceptor)
+}
+
+func (tp *wireUATransport) UseOutboundResponseInterceptor(interceptor sip.OutboundResponseInterceptor) (unbind func()) {
+	return tp.Transport.UseOutboundResponseInterceptor(interceptor)
+}
+
+// wireEndpointElement is a black-box observation surface for a started
+// endpoint. It is not the endpoint's private element: component interfaces
+// supported by the owned transport are forwarded to transport-edge chains.
+type wireEndpointElement struct{ tp *wireUATransport }
+
+func (elm *wireEndpointElement) UseComponent(comp sip.ElementComponent) func() {
+	var unbinds []func()
+	if interceptor, ok := comp.(sip.InboundRequestInterceptor); ok {
+		unbinds = append(unbinds, elm.tp.UseInboundRequestInterceptor(interceptor))
+	}
+	if interceptor, ok := comp.(sip.OutboundRequestInterceptor); ok {
+		unbinds = append(unbinds, elm.tp.UseOutboundRequestInterceptor(interceptor))
+	}
+	if interceptor, ok := comp.(sip.OutboundResponseInterceptor); ok {
+		unbinds = append(unbinds, elm.tp.UseOutboundResponseInterceptor(interceptor))
+	}
+	return func() {
+		for _, unbind := range unbinds {
+			unbind()
+		}
+	}
+}
+
+func (elm *wireEndpointElement) AllTransports() iter.Seq[sip.Transport] {
+	return func(yield func(sip.Transport) bool) {
+		yield(elm.tp)
+	}
+}
+
+type wireEndpoint struct {
+	ua   *useragent.UserAgent
+	elm  *wireEndpointElement
+	tp   *wireUATransport
 	addr netip.AddrPort
 }
 
-// newWireElem creates an element serving a tracked connectionless UDP
-// transport on a loopback socket via the shared siptest loopback helper.
-func newWireElem(tb testing.TB) *wireElement {
+// newWireUA constructs and starts a user agent endpoint on loopback UDP.
+func newWireUA(tb testing.TB, opts useragent.Options) *wireEndpoint {
+	tb.Helper()
+	return newWireUAWithMetadata(tb, opts, sip.UDPMetadata())
+}
+
+// newWireUAWithMetadata constructs and starts a user agent endpoint on a
+// loopback connectionless transport with the supplied metadata.
+func newWireUAWithMetadata(tb testing.TB, opts useragent.Options, meta sip.TransportMetadata) *wireEndpoint {
 	tb.Helper()
 
-	elm, addr := siptest.NewLoopbackUDPElement(tb, sip.UDPMetadata())
-	return &wireElement{elm: elm, addr: addr}
+	base, _ := newWireUDPBase(tb, meta)
+	return newWireUAWithTransport(tb, opts, base, meta.Proto)
+}
+
+// newWireUAWithLocalContact starts a UDP endpoint whose Contact explicitly
+// names its preselected loopback listener.
+func newWireUAWithLocalContact(tb testing.TB, opts useragent.Options) *wireEndpoint {
+	tb.Helper()
+
+	base, addr := newWireUDPBase(tb, sip.UDPMetadata())
+	if opts.Contact == nil {
+		opts.Contact = uriFor(addr)
+	}
+	return newWireUAWithTransport(tb, opts, base, sip.UDPMetadata().Proto)
+}
+
+// newWireUAWithTransport constructs and starts a user agent endpoint on
+// the supplied transport with one loopback managed listener.
+func newWireUAWithTransport(
+	tb testing.TB,
+	opts useragent.Options,
+	base sip.Transport,
+	proto sip.TransportProto,
+) *wireEndpoint {
+	tb.Helper()
+
+	if opts.AOR == nil {
+		opts.AOR = testAOR(tb)
+	}
+	tp := &wireUATransport{Transport: base, listenAddr: make(chan netip.AddrPort, 1)}
+	tp.bindInboundObserver()
+	opts.Transports = append([]sip.Transport{tp}, opts.Transports...)
+	opts.Listeners = append([]useragent.ListenerOptions{{Protocol: proto, Address: "127.0.0.1:0"}}, opts.Listeners...)
+	ua, err := useragent.New(opts)
+	if err != nil {
+		_ = tp.Close()
+		tb.Fatalf("useragent.New() error = %v, want nil", err)
+	}
+	if err := ua.Start(tb.Context()); err != nil {
+		_ = tp.Close()
+		tb.Fatalf("ua.Start() error = %v, want nil", err)
+	}
+	var addr netip.AddrPort
+	select {
+	case addr = <-tp.listenAddr:
+	case <-tb.Context().Done():
+		_ = tp.Close()
+		tb.Fatalf("ua.Start() did not expose a listener: %v", tb.Context().Err())
+	}
+	endpoint := &wireEndpoint{ua: ua, elm: &wireEndpointElement{tp: tp}, tp: tp, addr: addr}
+	tb.Cleanup(func() { _ = ua.Close() })
+	return endpoint
 }
 
 // newRawPeer binds an unconnected loopback UDP socket that acts as the
@@ -117,11 +341,20 @@ func readRes(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	return sip.NewResponseEnvelope(res)
 }
 
+type wireComponentBinder interface {
+	UseComponent(comp sip.ElementComponent) func()
+}
+
+type wireObserverTarget interface {
+	wireComponentBinder
+	AllTransports() iter.Seq[sip.Transport]
+}
+
 // observeWireRequest reports the downstream result of each inbound
 // request matching method and Call-ID. It binds at the transport edge
 // so requests claimed before the component chain — an ACK absorbed by
 // its INVITE transaction, for example — still produce a signal.
-func observeWireRequest(tb testing.TB, elm *sip.Element, method sip.RequestMethod, callID string) <-chan error {
+func observeWireRequest(tb testing.TB, elm wireObserverTarget, method sip.RequestMethod, callID string) <-chan error {
 	tb.Helper()
 
 	observed := make(chan error, 8)

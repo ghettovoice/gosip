@@ -12,7 +12,7 @@ import (
 )
 
 // reInviteClientCtxKey stamps the re-INVITE send context with the client
-// that owns the exchange, so [UserAgent.HandleClientTransaction] admits
+// that owns the exchange, so the private endpoint adapter admits
 // the exact transaction the element registers before it starts.
 type reInviteClientCtxKey struct{}
 

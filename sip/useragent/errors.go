@@ -42,8 +42,8 @@ func NewInvalidRequestError(args ...any) error {
 	)
 }
 
-// ErrMissingElement reports a user agent operation invoked without a
-// processing element in the operation context.
+// ErrMissingElement reports inbound dispatch without the processing element
+// in its internal context. Public operations use the endpoint's own element.
 const ErrMissingElement errors.Error = "missing element"
 
 // NewMissingElementError creates an [ErrMissingElement] error classified
@@ -51,6 +51,32 @@ const ErrMissingElement errors.Error = "missing element"
 func NewMissingElementError() error {
 	return errclass.Classify(
 		errors.GetCaller().Prefix(ErrMissingElement),
+		ErrClass,
+	)
+}
+
+// ErrStarted reports a duplicate or concurrent endpoint startup.
+const ErrStarted errors.Error = "useragent already started"
+
+// NewStartedError creates an [ErrStarted] error classified as a conflicting
+// user agent error.
+func NewStartedError() error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrStarted),
+		ErrClass,
+		errclass.ClassConflict,
+	)
+}
+
+// ErrNotStarted reports an operation attempted before endpoint startup
+// completed.
+const ErrNotStarted errors.Error = "useragent not started"
+
+// NewNotStartedError creates an [ErrNotStarted] error classified as a user
+// agent error.
+func NewNotStartedError() error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrNotStarted),
 		ErrClass,
 	)
 }

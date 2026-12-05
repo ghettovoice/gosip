@@ -3,9 +3,11 @@ package useragent
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
@@ -27,6 +29,15 @@ const (
 	// remains in the network.
 	defRedirectTimeout = 32 * time.Second
 )
+
+// ListenerOptions configures one network listener owned by a [UserAgent].
+type ListenerOptions struct {
+	// Protocol is the listener transport protocol.
+	Protocol sip.TransportProto
+	// Address is the local bind address. An explicit port zero selects a
+	// system-assigned port.
+	Address string
+}
 
 // Options configures a [UserAgent].
 type Options struct {
@@ -80,6 +91,25 @@ type Options struct {
 	// transactions. Nil lets each transaction inherit the element's
 	// logger.
 	Logger *slog.Logger
+	// Listeners configures the endpoint's inbound network listeners. An
+	// empty list makes the endpoint outbound-only.
+	Listeners []ListenerOptions
+	// Transports configures the endpoint's transports.
+	// The built-in UDP transport is used only when this list is empty.
+	// Each listener must have a matching transport.
+	Transports []sip.Transport
+	// Components configures optional element components ahead of the user
+	// agent's own inbound handling.
+	Components []sip.ElementComponent
+	// OnRuntimeError observes asynchronous endpoint runtime failures.
+	OnRuntimeError func(context.Context, error)
+	// MatchLocalRequest extends the built-in Request-URI match for standalone
+	// requests. It never replaces the AOR or explicit Contact match.
+	MatchLocalRequest func(context.Context, *sip.RequestEnvelope) bool
+	// OnUnhandledRequest inspects a request the endpoint did not route.
+	// Returning true or sending a final response consumes it; returning false
+	// without an error passes it downstream.
+	OnUnhandledRequest func(context.Context, *UnhandledRequest) (handled bool, err error)
 }
 
 // RedirectPolicy bounds automatic 3xx following by an operation. Every
@@ -102,12 +132,13 @@ type RedirectPolicy struct {
 	AllowTarget func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error)
 }
 
-// New creates a [UserAgent] component.
+// New creates a [UserAgent] endpoint.
 //
 // The options are validated and copied: later changes to the caller's
 // URIs or policy do not affect the running user agent. The constructor
-// binds nothing: an explicit [sip.Element.UseComponent] registration
-// attaches the user agent to an element's inbound chain and capabilities.
+// creates the owned element but performs no runtime setup; [UserAgent.Start]
+// tracks transports, attaches the private endpoint adapter, binds listeners,
+// and starts network work.
 //
 // Options are optional: no value selects the zero [Options], and when
 // several values are supplied the last whole value wins — option fields
@@ -120,7 +151,11 @@ func New(opts ...Options) (*UserAgent, error) {
 	}
 	o.normalize()
 
-	return &UserAgent{opts: o, dlgMng: &dialog.Manager{}}, nil
+	return &UserAgent{
+		opts:   o,
+		elm:    &sip.Element{BaseLogger: o.Logger},
+		dlgMng: &dialog.Manager{},
+	}, nil
 }
 
 // validate reports whether the options describe a usable user agent.
@@ -138,7 +173,53 @@ func (o *Options) validate() error {
 		return errors.Wrap(NewInvalidConfigError("negative max auth attempts %d", o.MaxAuthAttempts))
 	}
 	if o.RedirectPolicy != nil {
-		return errors.Wrap(o.RedirectPolicy.validate())
+		if err := o.RedirectPolicy.validate(); err != nil {
+			return errors.Wrap(err)
+		}
+	}
+	if err := o.validateComponents(); err != nil {
+		return errors.Wrap(err)
+	}
+
+	protos := make(map[sip.TransportProto]struct{}, len(o.Transports)+1)
+	if len(o.Transports) == 0 {
+		protos[sip.UDPMetadata().Canonic().Proto] = struct{}{}
+	}
+	for i, tp := range o.Transports {
+		if util.IsNil(tp) {
+			return errors.Wrap(NewInvalidConfigError("nil transport at index %d", i))
+		}
+		meta := tp.Metadata().Canonic()
+		if !meta.Proto.IsValid() {
+			return errors.Wrap(NewInvalidConfigError("invalid transport protocol %q at index %d", meta.Proto, i))
+		}
+		if _, exists := protos[meta.Proto]; exists {
+			return errors.Wrap(NewInvalidConfigError("duplicate transport protocol %q", meta.Proto))
+		}
+		protos[meta.Proto] = struct{}{}
+	}
+	for i, lis := range o.Listeners {
+		if lis.Address == "" {
+			return errors.Wrap(NewInvalidConfigError("empty listener address at index %d", i))
+		}
+		proto := lis.Protocol.Canonic()
+		if _, exists := protos[proto]; !exists {
+			return errors.Wrap(NewInvalidConfigError("listener protocol %q has no configured transport", lis.Protocol))
+		}
+	}
+	return nil
+}
+
+// validateComponents reports whether every configured component is usable by
+// the endpoint without violating lifecycle ownership.
+func (o *Options) validateComponents() error {
+	for i, comp := range o.Components {
+		if util.IsNil(comp) {
+			return errors.Wrap(NewInvalidConfigError("nil component at index %d", i))
+		}
+		if shared.IsStandaloneEndpoint(comp) {
+			return errors.Wrap(NewInvalidConfigError("standalone endpoint at component index %d", i))
+		}
 	}
 	return nil
 }
@@ -159,6 +240,9 @@ func (o *Options) normalize() {
 		p.normalize()
 		o.RedirectPolicy = &p
 	}
+	o.Listeners = slices.Clone(o.Listeners)
+	o.Transports = slices.Clone(o.Transports)
+	o.Components = slices.Clone(o.Components)
 }
 
 // validate reports whether the policy bounds are usable.

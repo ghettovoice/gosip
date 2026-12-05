@@ -1,0 +1,192 @@
+package useragent
+
+import (
+	"context"
+	"io"
+
+	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/transport"
+)
+
+// endpointAdapter is the private component seam between the owned element
+// and the user agent. It intentionally exposes neither the agent's nor the
+// element's lifecycle operations.
+type endpointAdapter struct{ ua *UserAgent }
+
+func (a endpointAdapter) InterceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+	return errors.Wrap(a.ua.interceptInboundRequest(ctx, next, req))
+}
+
+func (a endpointAdapter) HandleClientTransaction(ctx context.Context, tx sip.ClientTransaction) {
+	a.ua.handleClientTransaction(ctx, tx)
+}
+
+func (a endpointAdapter) Capabilities() sip.ElementCapabilities { return a.ua.capabilities() }
+
+// Start prepares and starts the endpoint's owned network stack. Startup is
+// one-shot: a successful endpoint belongs to the user agent until Close or
+// Shutdown, while a failure after resource acquisition seals the instance.
+func (ua *UserAgent) Start(ctx context.Context) error {
+	ua.mu.Lock()
+	if ua.closed || ua.elm == nil {
+		ua.mu.Unlock()
+		return errors.Wrap(NewClosedError())
+	}
+	if ua.startupDone != nil {
+		ua.mu.Unlock()
+		return errors.Wrap(NewStartedError())
+	}
+	if err := ctx.Err(); err != nil {
+		ua.mu.Unlock()
+		return errors.Wrap(err)
+	}
+
+	startupCtx, cancelStartup := context.WithCancel(ctx)
+	startupDone := make(chan struct{})
+	ua.startupDone = startupDone
+	ua.cancelStartup = cancelStartup
+	elm := ua.elm
+	ua.mu.Unlock()
+
+	tracked, attached, startErr := ua.startEndpoint(startupCtx)
+
+	ua.mu.Lock()
+	if startErr == nil {
+		if !ua.closed && ua.elm != nil {
+			ua.started = true
+			ua.cancelStartup = nil
+			ua.mu.Unlock()
+			cancelStartup()
+			close(startupDone)
+			return nil
+		}
+		startErr = NewClosedError()
+	}
+	ua.closed = true
+	ua.cancelStartup = nil
+	ua.mu.Unlock()
+
+	cancelStartup()
+	closeErr := elm.Close() //nolint:contextcheck // rollback Close is lifecycle cleanup and cannot wait on the startup ctx
+	cleanupErr := ua.closeUnattached(tracked, attached)
+	close(startupDone)
+	return errors.JoinWrap(startErr, closeErr, cleanupErr)
+}
+
+// startEndpoint transfers configured resources to the private element in
+// startup order. tracked and attached count the prefix of the option slices
+// whose ownership the element accepted, so rollback closes only the rest
+// directly. An implicitly created UDP transport is not part of either count.
+func (ua *UserAgent) startEndpoint(ctx context.Context) (tracked, attached int, err error) {
+	elm := ua.elm
+
+	if len(ua.opts.Transports) == 0 {
+		tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
+		if err != nil {
+			return tracked, attached, errors.Wrap(err)
+		}
+		if err := elm.TrackTransport(tp); err != nil {
+			closeErr := tp.Close()
+			return tracked, attached, errors.JoinWrap(err, closeErr)
+		}
+	} else {
+		for _, tp := range ua.opts.Transports {
+			if err := elm.TrackTransport(tp); err != nil {
+				return tracked, attached, errors.Wrap(err)
+			}
+			tracked++
+		}
+	}
+
+	for _, comp := range ua.opts.Components {
+		elm.UseComponent(comp)
+		attached++
+	}
+	elm.UseComponent(endpointAdapter{ua: ua})
+
+	if ua.opts.OnRuntimeError != nil {
+		elm.BindErrorHandler(sip.ErrorHandlerFunc(ua.opts.OnRuntimeError))
+	}
+
+	for _, lis := range ua.opts.Listeners {
+		if err := elm.ListenManaged(ctx, lis.Protocol, lis.Address); err != nil {
+			return tracked, attached, errors.Wrap(err)
+		}
+	}
+	if err := elm.Start(ctx); err != nil {
+		return tracked, attached, errors.Wrap(err)
+	}
+	return tracked, attached, nil
+}
+
+// closeUnattached closes the option resources whose ownership never reached
+// the element. Elements already transferred are closed through the element.
+func (ua *UserAgent) closeUnattached(tracked, attached int) error {
+	var errs []error
+	for _, tp := range ua.opts.Transports[tracked:] {
+		if err := tp.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, comp := range ua.opts.Components[attached:] {
+		closer, ok := comp.(io.Closer)
+		if !ok {
+			continue
+		}
+		if err := closer.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// stopStartup cancels and waits for an in-progress startup outside the UA
+// lock. A completed startup has already released its gate, so this is a
+// no-op; after the UA seal no new startup can be admitted.
+func (ua *UserAgent) stopStartup() {
+	ua.mu.Lock()
+	done := ua.startupDone
+	cancel := ua.cancelStartup
+	ua.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
+// closePending releases configured resources only when Start was never
+// admitted. During or after startup, Start rollback or the owned Element
+// owns those resources instead.
+func (ua *UserAgent) closePending() error {
+	ua.mu.Lock()
+	pending := ua.startupDone == nil
+	ua.mu.Unlock()
+	if !pending {
+		return nil
+	}
+	ua.pendingCloseOnce.Do(func() {
+		ua.pendingCloseErr = ua.closeUnattached(0, 0)
+	})
+	return errors.Wrap(ua.pendingCloseErr)
+}
+
+// admitEndpointLocked reports whether endpoint work may start under mu.
+func (ua *UserAgent) admitEndpointLocked() error {
+	if ua.closed || ua.elm == nil {
+		return errors.Wrap(NewClosedError())
+	}
+	if !ua.started {
+		return errors.Wrap(NewNotStartedError())
+	}
+	return nil
+}
+
+// admitEndpoint reports whether endpoint work may start.
+func (ua *UserAgent) admitEndpoint() error {
+	ua.mu.Lock()
+	defer ua.mu.Unlock()
+	return ua.admitEndpointLocked()
+}

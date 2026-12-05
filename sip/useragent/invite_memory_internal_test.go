@@ -105,13 +105,23 @@ func newLocatedInviteMemFixture(tb testing.TB, o Options, lctr sip.RemoteServerL
 	fx.tp = &inviteMemTransp{Transport: base}
 	fx.tp.send = fx.captureSend
 
-	fx.elm = &sip.Element{ServerLocator: lctr}
-	if err := fx.elm.TrackTransport(fx.tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+	o.Transports = []sip.Transport{fx.tp}
+	if o.MatchLocalRequest == nil {
+		// The shared synthetic INVITE targets bob@bob.example.test. Treating
+		// that fixture target as an explicit alias keeps these protocol tests
+		// focused on their state machine rather than endpoint identity setup.
+		fixtureTarget := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}
+		identityTarget := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("example.com")}
+		o.MatchLocalRequest = func(_ context.Context, req *sip.RequestEnvelope) bool {
+			return req.URI().Equal(fixtureTarget) || req.URI().Equal(identityTarget)
+		}
 	}
 	fx.ua = newInviteAttemptUA(tb, o)
-	tb.Cleanup(fx.elm.UseComponent(fx.ua))
-	tb.Cleanup(func() { _ = fx.elm.Close() })
+	fx.elm = fx.ua.elm
+	fx.elm.ServerLocator = lctr
+	if err := fx.ua.Start(tb.Context()); err != nil {
+		tb.Fatalf("ua.Start() error = %v, want nil", err)
+	}
 	tb.Cleanup(func() { _ = fx.ua.Close() })
 	return fx
 }
@@ -166,14 +176,23 @@ func (fx *inviteMemFixture) quiet(tb testing.TB, what string) {
 func (fx *inviteMemFixture) deliver(tb testing.TB, req *sip.RequestEnvelope) {
 	tb.Helper()
 
+	fx.deliverTo(tb, req, sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
+		return nil
+	}))
+}
+
+// deliverTo is deliver with the end of the inbound chain supplied by the
+// test, so pass-through behavior is observable without remounting the user
+// agent on another element.
+func (fx *inviteMemFixture) deliverTo(tb testing.TB, req *sip.RequestEnvelope, next sip.RequestReceiver) {
+	tb.Helper()
+
 	recv := sip.InterceptInboundRequest(
 		slices.Collect(util.SeqFilter(
 			fx.base.InboundRequestInterceptors.All(),
 			func(i sip.InboundRequestInterceptor) bool { return i != nil },
 		)),
-		sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
-			return nil
-		}),
+		next,
 	)
 	ctx := sip.ContextWithElement(tb.Context(), fx.elm)
 	ctx = sip.ContextWithTransport(ctx, fx.tp)
