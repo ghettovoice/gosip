@@ -549,6 +549,12 @@ func (tx *clientTx) resend() {
 }
 
 func (tx *clientTx) passUp() {
+	// delete() closes tx.responses concurrently (layer shutdown / Timer K
+	// expiry racing a late response delivery) - sending on the closed channel
+	// would panic the whole process. Dropping the response is the correct
+	// outcome; same guard style as transportErr/timeoutErr above.
+	defer func() { recover() }()
+
 	tx.mu.RLock()
 	lastResp := tx.lastResp
 	tx.mu.RUnlock()
