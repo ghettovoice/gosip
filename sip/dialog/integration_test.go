@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 // TestDialog_LoopbackExchange_Integration drives a complete INVITE/2xx/ACK/BYE

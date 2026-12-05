@@ -9,8 +9,8 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
-	"github.com/ghettovoice/gosip/internal/testutil/siptest"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 func TestStreamReader_Read_FragmentedMessage(t *testing.T) {
