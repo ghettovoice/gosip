@@ -16,6 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 	"github.com/ghettovoice/gosip/sip/stats"
 )
@@ -42,7 +43,7 @@ type statsTxState interface {
 }
 
 type stubStatsTransact struct {
-	stubTxDefaults
+	siptest.TransactionDefaults
 	typ   sip.TransactionType
 	hdlrs []sip.TransactionStateHandler
 }
@@ -75,7 +76,7 @@ func (tx *stubStatsTransact) fireState(ctx context.Context, to sip.TransactionSt
 
 type stubStatsClnTransact struct {
 	*stubStatsTransact
-	stubClnTxDefaults
+	siptest.ClientTransactionDefaults
 }
 
 func newStubStatsClnTransact(typ sip.TransactionType) *stubStatsClnTransact {
@@ -94,7 +95,7 @@ func (*stubStatsClnTransact) Key() sip.ClientTransactionKey {
 
 type stubStatsSrvTransact struct {
 	*stubStatsTransact
-	stubSrvTxDefaults
+	siptest.ServerTransactionDefaults
 }
 
 func newStubStatsSrvTransact(typ sip.TransactionType) *stubStatsSrvTransact {
@@ -659,7 +660,7 @@ func TestRecorder_Proxy(t *testing.T) {
 			unbind := prx.BindEventHandler(rcdr)
 			t.Cleanup(unbind)
 			injErr := errors.ErrorWrap("udp write failed")
-			tp.sendReqHook = func(sendReqCall, int) error { return injErr }
+			tp.SetSendRequestHook(func(siptest.SendRequestCall, int) error { return injErr })
 
 			fwdIntercept(t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".rcdr-fail", laddr, raddr))
 			synctest.Wait()

@@ -115,7 +115,7 @@ func TestProxy_StatefulForward(t *testing.T) {
 			fwdIntercept(t, elm, prx, req)
 			synctest.Wait()
 
-			sent := testutil.WaitResult(t, tp.sendReqCalls, "outbound request send").req
+			sent := testutil.WaitResult(t, tp.SentRequests(), "outbound request send").Request
 			clnTx := fwdClnTx(t, elm, sent)
 
 			var resToTag string
@@ -405,7 +405,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
-			sent := testutil.WaitResult(t, tp.sendReqCalls, "transit request send").req
+			sent := testutil.WaitResult(t, tp.SentRequests(), "transit request send").Request
 			if !sent.Forwarded() {
 				t.Fatal("sent request lost provenance")
 			}
@@ -444,7 +444,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 			fwdIntercept(t, elm, prx, req)
 			synctest.Wait()
 
-			sent := testutil.WaitResult(t, tp.sendReqCalls, "outbound request send").req
+			sent := testutil.WaitResult(t, tp.SentRequests(), "outbound request send").Request
 			clnTx := fwdClnTx(t, elm, sent)
 
 			var downTag string

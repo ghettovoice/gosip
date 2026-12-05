@@ -13,6 +13,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 func TestNonInviteClientTransaction_BindStateHandler_ReplayContext(t *testing.T) {
@@ -61,12 +62,12 @@ func TestNonInviteClientTransaction_LifecycleUnreliable(t *testing.T) {
 		startClnTx(t, tx)
 
 		call := tp.waitSendReq(t)
-		if call.req.Method() != sip.RequestMethodInfo {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInfo)
+		if call.Request.Method() != sip.RequestMethodInfo {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInfo)
 		}
 
-		if call.req.RemoteAddr() != remote {
-			t.Fatalf("initial send remote addr = %v, want %v", call.req.RemoteAddr(), remote)
+		if call.Request.RemoteAddr() != remote {
+			t.Fatalf("initial send remote addr = %v, want %v", call.Request.RemoteAddr(), remote)
 		}
 
 		if got, want := tx.State(), sip.TransactionStateTrying; got != want {
@@ -75,8 +76,8 @@ func TestNonInviteClientTransaction_LifecycleUnreliable(t *testing.T) {
 
 		// Timer E should retransmit the request while waiting for a response on unreliable transports.
 		retrans := tp.waitSendReq(t)
-		if retrans.req.Method() != sip.RequestMethodInfo {
-			t.Fatalf("retransmit method = %q, want %q", retrans.req.Method(), sip.RequestMethodInfo)
+		if retrans.Request.Method() != sip.RequestMethodInfo {
+			t.Fatalf("retransmit method = %q, want %q", retrans.Request.Method(), sip.RequestMethodInfo)
 		}
 
 		resCh := make(chan *sip.ResponseEnvelope, 2)
@@ -161,8 +162,8 @@ func TestNonInviteClientTransaction_TryingPreservesTimerF(t *testing.T) {
 		// resent when the original deadline passes in Proceeding.
 		time.Sleep(time.Until(tmrEDeadline))
 		retrans := tp.waitSendReq(t)
-		if retrans.req.Method() != sip.RequestMethodInfo {
-			t.Fatalf("timer E retransmission method = %q, want %q", retrans.req.Method(), sip.RequestMethodInfo)
+		if retrans.Request.Method() != sip.RequestMethodInfo {
+			t.Fatalf("timer E retransmission method = %q, want %q", retrans.Request.Method(), sip.RequestMethodInfo)
 		}
 	})
 }
@@ -183,8 +184,8 @@ func TestNonInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		startClnTx(t, tx)
 
 		call := origTP.waitSendReq(t)
-		if call.req.Method() != sip.RequestMethodInfo {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInfo)
+		if call.Request.Method() != sip.RequestMethodInfo {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInfo)
 		}
 
 		ctx := t.Context()
@@ -424,8 +425,8 @@ func TestNonInviteClientTransaction_RecvResponse_WaitsForStart(t *testing.T) {
 		}
 
 		startClnTx(t, tx)
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInfo {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInfo)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInfo {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInfo)
 		}
 
 		if err := <-errCh; err != nil {
@@ -512,11 +513,11 @@ func TestNonInviteClientTransaction_Terminate_DuringInitialSend(t *testing.T) {
 
 		entered := make(chan struct{})
 		release := make(chan struct{})
-		tp.sendReqHook = func(sendReqCall, int) error {
+		tp.SetSendRequestHook(func(siptest.SendRequestCall, int) error {
 			close(entered)
 			<-release
 			return nil
-		}
+		})
 
 		tx, err := sip.NewNonInviteClientTransaction(req, tp)
 		if err != nil {

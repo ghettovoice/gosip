@@ -528,8 +528,8 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						if err := rtx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
 							t.Fatalf("restored.RecvResponse(486) error = %v, want nil", err)
 						}
-						if call := rTP.waitSendReq(t); call.req.Method() != sip.RequestMethodAck {
-							t.Fatalf("resent request method = %q, want ACK", call.req.Method())
+						if call := rTP.waitSendReq(t); call.Request.Method() != sip.RequestMethodAck {
+							t.Fatalf("resent request method = %q, want ACK", call.Request.Method())
 						}
 					},
 				}
@@ -1294,7 +1294,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 			}
 			assertPropagationCtx(t, testutil.WaitResult(t, startCtxs, "transaction start context"), tx, tp, "start")
 			if clientTx, ok := tx.(sip.ClientTransaction); ok {
-				assertPropagationCtx(t, tp.waitSendReq(t).ctx, tx, tp, "start")
+				assertPropagationCtx(t, tp.waitSendReq(t).Context, tx, tp, "start")
 				responseCtx := context.WithValue(t.Context(), testCtxKey{}, "response")
 				if err := clientTx.RecvResponse(responseCtx, newInRes(t, clientTx.Request(), sip.ResponseStatusRinging)); err != nil {
 					t.Fatalf("clientTx.RecvResponse(180) error = %v, want nil", err)
@@ -1356,51 +1356,4 @@ func registerTxCleanup(tb testing.TB, tx sip.Transaction) {
 			tb.Errorf("tx.Terminate() cleanup error = %v, want nil", errors.Wrap(err))
 		}
 	})
-}
-
-type stubTxDefaults struct{}
-
-func (stubTxDefaults) MatchMessage(sip.Message) bool            { return true }
-func (stubTxDefaults) LastError() error                         { return nil }
-func (stubTxDefaults) BindErrorHandler(sip.ErrorHandler) func() { return func() {} }
-func (stubTxDefaults) Terminate(context.Context, error) error   { return nil }
-
-type stubClnTxDefaults struct{}
-
-func (stubClnTxDefaults) Request() *sip.RequestEnvelope { return nil }
-func (stubClnTxDefaults) LastResponse() *sip.ResponseEnvelope {
-	return nil
-}
-
-func (stubClnTxDefaults) Transport() sip.ClientTransport { return nil }
-func (stubClnTxDefaults) RecvResponse(context.Context, *sip.ResponseEnvelope) error {
-	return nil
-}
-
-func (stubClnTxDefaults) BindResponseHandler(sip.InboundResponseHandler) func() {
-	return func() {}
-}
-
-type stubSrvTxDefaults struct{}
-
-func (stubSrvTxDefaults) Request() *sip.RequestEnvelope { return nil }
-func (stubSrvTxDefaults) LastResponse() *sip.ResponseEnvelope {
-	return nil
-}
-
-func (stubSrvTxDefaults) Transport() sip.ServerTransport { return nil }
-func (stubSrvTxDefaults) RecvRequest(context.Context, *sip.RequestEnvelope) error {
-	return nil
-}
-
-func (stubSrvTxDefaults) SendResponse(
-	context.Context,
-	*sip.ResponseEnvelope,
-	...sip.SendResponseOptions,
-) error {
-	return nil
-}
-
-func (stubSrvTxDefaults) Respond(context.Context, sip.ResponseStatus, ...sip.RespondOptions) error {
-	return nil
 }

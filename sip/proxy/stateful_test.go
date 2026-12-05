@@ -13,6 +13,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
@@ -57,8 +58,8 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 		// coordinator: admission installs ownership and event subscriptions
 		// before the transaction starts.
 		var insideRecv atomic.Int32
-		tp.sendReqHook = func(call sendReqCall, _ int) error {
-			key, err := sip.MakeClientTransactionKey(call.req)
+		tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+			key, err := sip.MakeClientTransactionKey(call.Request)
 			if err != nil {
 				return err
 			}
@@ -66,13 +67,13 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 			if !ok {
 				return errors.ErrorWrap("client transaction not registered at send")
 			}
-			res := newInRes(t, call.req, sip.ResponseStatusRinging)
-			if err := tx.RecvResponse(call.ctx, res); err != nil {
+			res := newInRes(t, call.Request, sip.ResponseStatusRinging)
+			if err := tx.RecvResponse(call.Context, res); err != nil {
 				return err
 			}
 			insideRecv.Add(1)
 			return nil
-		}
+		})
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".proxy-admit", laddr, raddr)
 		next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
@@ -280,12 +281,12 @@ func TestProxy_ForkScheduling(t *testing.T) {
 				nil,
 			), forkOpts)
 			var cStarted atomic.Bool
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if targetID(call.req) == "C" {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if targetID(call.Request) == "C" {
 					cStarted.Store(true)
 				}
 				return nil
-			}
+			})
 
 			intercept(t, ctx, elm, prx, sip.MagicCookie+".fork-groups")
 			synctest.Wait()
@@ -876,7 +877,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			))
 			opts := proxy.Options{ServedDomains: []string{"alice.voip.com"}}
 			elm1, prx1, tp1 := newAttemptTestProxy(t, route, opts, loc)
-			tp1.sendReqHook = attemptRecSend(log, names)
+			tp1.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm1, prx1, newInInviteReq(t, "UDP", sip.MagicCookie+".rest-retry", laddr, raddr))
 			synctest.Wait()
@@ -919,7 +920,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			attA.TimerCDeadline = time.Time{}
 
 			elm2, prx2, tp2 := newAttemptTestProxy(t, route, opts, loc)
-			tp2.sendReqHook = attemptRecSend(log, names)
+			tp2.SetSendRequestHook(attemptRecSend(log, names))
 			srvTx2, err := sip.RestoreServerTransaction(srvSnap, tp2)
 			if err != nil {
 				t.Fatalf("sip.RestoreServerTransaction() error = %v, want nil", err)
@@ -949,7 +950,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			if got := len(sends); got != 1 {
 				t.Fatalf("outbound sends after activation=%d, want 1", got)
 			}
-			if got := attemptSendNamer(sendReqCall{req: sends[0]}, names); got != "second" {
+			if got := attemptSendNamer(siptest.SendRequestCall{Request: sends[0]}, names); got != "second" {
 				t.Fatalf("resumed attempt candidate=%q, want %q", got, "second")
 			}
 

@@ -14,6 +14,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
@@ -59,12 +60,12 @@ func countReqMethod(reqs []*sip.RequestEnvelope, mtd sip.RequestMethod) int {
 // waitCancelSend waits for the next sent request to carry the CANCEL
 // method, skipping branch ACKs a settled INVITE transaction emits on a
 // non-2xx final response.
-func waitCancelSend(tb testing.TB, tp *stubTransp) sendReqCall {
+func waitCancelSend(tb testing.TB, tp *stubTransp) siptest.SendRequestCall {
 	tb.Helper()
 
 	for {
-		call := testutil.WaitResult(tb, tp.sendReqCalls, "downstream CANCEL")
-		if call.req != nil && call.req.Method().Equal(sip.RequestMethodCancel) {
+		call := testutil.WaitResult(tb, tp.SentRequests(), "downstream CANCEL")
+		if call.Request != nil && call.Request.Method().Equal(sip.RequestMethodCancel) {
 			return call
 		}
 	}
@@ -249,12 +250,12 @@ func TestProxy_Cancel(t *testing.T) {
 				},
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req != nil && call.req.Method().Equal(sip.RequestMethodCancel) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request != nil && call.Request.Method().Equal(sip.RequestMethodCancel) {
 					cancelSendCount.Add(1)
 				}
 				return nil
-			}
+			})
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".cancel-matched", laddr, raddr)
 			intercept(t, ctx, elm, prx, req)
@@ -318,8 +319,8 @@ func TestProxy_Cancel(t *testing.T) {
 				t.Fatalf("txA.RecvResponse: %v", err)
 			}
 			call := waitCancelSend(t, tp)
-			if !call.req.Method().Equal(sip.RequestMethodCancel) {
-				t.Fatalf("downstream cancel method = %v, want CANCEL", call.req.Method())
+			if !call.Request.Method().Equal(sip.RequestMethodCancel) {
+				t.Fatalf("downstream cancel method = %v, want CANCEL", call.Request.Method())
 			}
 			if got := cancelSendCount.Load(); got != 1 {
 				t.Fatalf("cancelled after provisional, sends=%d, want 1", got)
@@ -363,12 +364,12 @@ func TestProxy_Cancel(t *testing.T) {
 				},
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req != nil && call.req.Method().Equal(sip.RequestMethodCancel) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request != nil && call.Request.Method().Equal(sip.RequestMethodCancel) {
 					cancelSendCount.Add(1)
 				}
 				return nil
-			}
+			})
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".cancel-final", laddr, raddr)
 			intercept(t, ctx, elm, prx, req)
@@ -442,12 +443,12 @@ func TestProxy_Cancel(t *testing.T) {
 				},
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req != nil && call.req.Method().Equal(sip.RequestMethodCancel) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request != nil && call.Request.Method().Equal(sip.RequestMethodCancel) {
 					cancelSendCount.Add(1)
 				}
 				return nil
-			}
+			})
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".cancel-dup", laddr, raddr)
 			intercept(t, ctx, elm, prx, req)
@@ -584,12 +585,12 @@ func TestProxy_Cancel(t *testing.T) {
 				},
 			}
 			elm, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served})
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req != nil && call.req.Method().Equal(sip.RequestMethodCancel) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request != nil && call.Request.Method().Equal(sip.RequestMethodCancel) {
 					cancelSendCount.Add(1)
 				}
 				return nil
-			}
+			})
 
 			// RFC 9.1: the CANCEL shares the INVITE's From header field,
 			// including a missing tag.
@@ -625,7 +626,7 @@ func TestProxy_Cancel(t *testing.T) {
 			if got := cancelSendCount.Load(); got != 1 {
 				t.Fatalf("cancel sends=%d, want 1 (tagless From builds fine)", got)
 			}
-			if tag, ok := cancelFromTag(t, call.req); ok {
+			if tag, ok := cancelFromTag(t, call.Request); ok {
 				t.Fatalf("downstream CANCEL From tag = %q, want tagless (shared with INVITE)", tag)
 			}
 			synctest.Wait()

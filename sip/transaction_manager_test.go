@@ -16,11 +16,12 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/stats"
 )
 
 type stubTransact struct {
-	stubTxDefaults
+	siptest.TransactionDefaults
 
 	typ           sip.TransactionType
 	started       bool
@@ -50,7 +51,7 @@ func (tx *stubTransact) start(ctx context.Context) {
 
 type stubClnTransact struct {
 	stubTransact
-	stubClnTxDefaults
+	siptest.ClientTransactionDefaults
 
 	key        sip.ClientTransactionKey
 	recvCalled atomic.Bool
@@ -97,8 +98,8 @@ func TestTransactionManager_NewCancelClientTransaction(t *testing.T) {
 		}
 
 		startClnTx(t, invTx)
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 
 		if err := invTx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
@@ -114,16 +115,16 @@ func TestTransactionManager_NewCancelClientTransaction(t *testing.T) {
 		}
 
 		select {
-		case call := <-tp.sendReqCalls:
-			t.Fatalf("unexpected send before CANCEL start with method %v", call.req.Method())
+		case call := <-tp.SentRequests():
+			t.Fatalf("unexpected send before CANCEL start with method %v", call.Request.Method())
 		default:
 		}
 
 		if err := cancelTx.Start(ctx); err != nil {
 			t.Fatalf("cancelTx.Start() error = %v, want nil", err)
 		}
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodCancel {
-			t.Fatalf("cancel send method = %q, want %q", call.req.Method(), sip.RequestMethodCancel)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodCancel {
+			t.Fatalf("cancel send method = %q, want %q", call.Request.Method(), sip.RequestMethodCancel)
 		}
 
 		if _, err := txm.NewCancelClientTransaction(ctx, invTx); !errors.Is(err, sip.ErrTransactionDuplicate) {
@@ -137,8 +138,8 @@ func TestTransactionManager_NewCancelClientTransaction(t *testing.T) {
 		if err := invTx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
 			t.Fatalf("invTx.RecvResponse(486) error = %v, want nil", err)
 		}
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodAck {
-			t.Fatalf("INVITE final response ACK method = %q, want %q", call.req.Method(), sip.RequestMethodAck)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodAck {
+			t.Fatalf("INVITE final response ACK method = %q, want %q", call.Request.Method(), sip.RequestMethodAck)
 		}
 
 		if _, err := txm.NewCancelClientTransaction(ctx, invTx); !errors.Is(err, sip.ErrTransactionDuplicate) {
@@ -770,8 +771,8 @@ func TestTransactionManager_NewClientTransaction_Duplicate(t *testing.T) {
 		}
 
 		startClnTx(t, tx)
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
@@ -1512,8 +1513,8 @@ func TestTransactionManager_RegisterClientTransaction(t *testing.T) {
 		}
 
 		startClnTx(t, tx)
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 		if err := <-errCh; err != nil {
 			t.Fatalf("InterceptInboundResponse() error = %v, want nil", err)
@@ -1807,7 +1808,7 @@ func (tx *replayTermClnTransact) BindStartHandler(fn sip.TransactionStartHandler
 
 type stubSrvTransact struct {
 	stubTransact
-	stubSrvTxDefaults
+	siptest.ServerTransactionDefaults
 
 	key sip.ServerTransactionKey
 	req *sip.RequestEnvelope
@@ -2549,7 +2550,7 @@ func TestTransactionManager_RegisterServerTransaction_RejectedPreservesMergedKey
 }
 
 type customTxCore struct {
-	stubTxDefaults
+	siptest.TransactionDefaults
 	typ     sip.TransactionType
 	mu      sync.Mutex
 	state   sip.TransactionState
@@ -2676,7 +2677,7 @@ func (tx *customTxCore) terminate(ctx context.Context, err error) error {
 
 type customClnTransact struct {
 	customTxCore
-	stubClnTxDefaults
+	siptest.ClientTransactionDefaults
 
 	key sip.ClientTransactionKey
 	req *sip.RequestEnvelope
@@ -2694,7 +2695,7 @@ func (tx *customClnTransact) Transport() sip.ClientTransport { return tx.tp }
 
 type customSrvTransact struct {
 	customTxCore
-	stubSrvTxDefaults
+	siptest.ServerTransactionDefaults
 
 	key sip.ServerTransactionKey
 	req *sip.RequestEnvelope

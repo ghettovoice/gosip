@@ -17,6 +17,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
@@ -78,7 +79,7 @@ func TestProxy_foreign_via_ownership(t *testing.T) {
 					if err := prxA.InterceptInboundRequest(sip.ContextWithElement(t.Context(), elmA), next, in); err != nil {
 						t.Fatalf("A first traversal error = %v, want nil", err)
 					}
-					sentA := testutil.WaitResult(t, tpA.sendReqCalls, "A emitted request").req
+					sentA := testutil.WaitResult(t, tpA.SentRequests(), "A emitted request").Request
 					viaA, ok := sentA.Message().Headers.FirstVia()
 					if !ok || !tpA.MatchSentBy(viaA.Addr) || tpB.MatchSentBy(viaA.Addr) {
 						t.Fatal("A emitted Via must belong only to A's tracked transport")
@@ -88,7 +89,7 @@ func TestProxy_foreign_via_ownership(t *testing.T) {
 					if err := prxB.InterceptInboundRequest(sip.ContextWithElement(t.Context(), elmB), next, inB); err != nil {
 						t.Fatalf("B first traversal with foreign Via error = %v, want nil", err)
 					}
-					sentB := testutil.WaitResult(t, tpB.sendReqCalls, "B emitted request").req
+					sentB := testutil.WaitResult(t, tpB.SentRequests(), "B emitted request").Request
 					viaB, ok := sentB.Message().Headers.FirstVia()
 					if !ok || !tpB.MatchSentBy(viaB.Addr) || tpA.MatchSentBy(viaB.Addr) {
 						t.Fatal("B emitted Via must belong only to B's tracked transport")
@@ -107,7 +108,7 @@ func TestProxy_foreign_via_ownership(t *testing.T) {
 						if err != nil {
 							t.Fatalf("B returning request error = %v, want nil with detection disabled", err)
 						}
-						testutil.WaitResult(t, tpB.sendReqCalls, "B disabled loop control")
+						testutil.WaitResult(t, tpB.SentRequests(), "B disabled loop control")
 						return
 					}
 					var rej *sip.RequestRejectedError
@@ -198,13 +199,13 @@ func TestProxy_StatelessDispatch(t *testing.T) {
 // destination tests: it records every send and reports an injected failure
 // without ever dialing another destination.
 type statelessBoundClnTransp struct {
-	sendReqCalls chan sendReqCall
+	sendReqCalls chan siptest.SendRequestCall
 	sendErr      error
 	sends        atomic.Int32
 }
 
 func newStatelessBoundClnTransp() *statelessBoundClnTransp {
-	return &statelessBoundClnTransp{sendReqCalls: make(chan sendReqCall, 8)}
+	return &statelessBoundClnTransp{sendReqCalls: make(chan siptest.SendRequestCall, 8)}
 }
 
 func (*statelessBoundClnTransp) Metadata() sip.TransportMetadata { return sip.UDPMetadata() }
@@ -218,9 +219,9 @@ func (tp *statelessBoundClnTransp) SendRequest(
 	if tp.sendErr != nil {
 		return errors.Wrap(tp.sendErr)
 	}
-	call := sendReqCall{ctx: ctx, req: req}
+	call := siptest.SendRequestCall{Context: ctx, Request: req}
 	if len(opts) > 0 {
-		call.opts = opts[len(opts)-1]
+		call.Options = opts[len(opts)-1]
 	}
 	tp.sendReqCalls <- call
 	return nil
@@ -1075,7 +1076,7 @@ func TestProxy_sips_forwarding(t *testing.T) {
 						}, &sip.Element{ServerLocator: loc})
 						tls := newStubTransp()
 						tls.md = sip.TLSMetadata()
-						tls.reliable = true
+						tls.RecordingClientTransport = siptest.NewRecordingClientTransport(true)
 						if err := elm.TrackTransport(tls); err != nil {
 							t.Fatalf("elm.TrackTransport(TLS) error = %v, want nil", err)
 						}
@@ -1101,7 +1102,7 @@ func TestProxy_sips_forwarding(t *testing.T) {
 
 						sent := append(drainReqs(udp), drainReqs(tls)...)
 						for len(bound.sendReqCalls) > 0 {
-							sent = append(sent, (<-bound.sendReqCalls).req)
+							sent = append(sent, (<-bound.sendReqCalls).Request)
 						}
 						wantSends := 0
 						if tt.wantSend {
@@ -1213,14 +1214,14 @@ func TestProxy_StatelessDestination(t *testing.T) {
 			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
-		sent := testutil.WaitResult(t, tp.sendReqCalls, "stateless outbound request send")
+		sent := testutil.WaitResult(t, tp.SentRequests(), "stateless outbound request send")
 		if destinations := len(drainReqs(tp)); destinations != 0 {
 			t.Fatalf("extra destinations=%d, want 0 more", destinations)
 		}
-		if got, want := sent.req.RemoteAddr(), netip.MustParseAddrPort("198.51.100.10:5060"); got != want {
+		if got, want := sent.Request.RemoteAddr(), netip.MustParseAddrPort("198.51.100.10:5060"); got != want {
 			t.Fatalf("sent destination = %v, want %v", got, want)
 		}
-		branch := statelessTopBranch(t, sent.req)
+		branch := statelessTopBranch(t, sent.Request)
 		if !strings.HasPrefix(branch, sip.MagicCookie+".proxy-stateless.") {
 			t.Fatalf("top via branch = %q, want proxy-stateless mark", branch)
 		}
@@ -1233,8 +1234,8 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		retrans := testutil.WaitResult(t, tp.sendReqCalls, "stateless retransmission send")
-		if got := statelessTopBranch(t, retrans.req); got != branch {
+		retrans := testutil.WaitResult(t, tp.SentRequests(), "stateless retransmission send")
+		if got := statelessTopBranch(t, retrans.Request); got != branch {
 			t.Fatalf("retransmission branch = %q, want identical %q", got, branch)
 		}
 		if got := countAllTxs(elm); got != 0 {
@@ -1288,8 +1289,8 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		// The promoted send is owned by the stateful client transaction:
 		// the proxy-stateless mark is reserved for genuine stateless sends
 		// because the inbound response path attributes ownership by it.
-		sent := testutil.WaitResult(t, tp.sendReqCalls, "promoted stateful send")
-		if branch := statelessTopBranch(t, sent.req); !strings.HasPrefix(branch, sip.MagicCookie+".proxy-stateful.") {
+		sent := testutil.WaitResult(t, tp.SentRequests(), "promoted stateful send")
+		if branch := statelessTopBranch(t, sent.Request); !strings.HasPrefix(branch, sip.MagicCookie+".proxy-stateful.") {
 			t.Fatalf("promoted top via branch = %q, want proxy-stateful mark", branch)
 		}
 	})
@@ -1325,7 +1326,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		}
 
 		sent := testutil.WaitResult(t, bound.sendReqCalls, "bound stateless send")
-		if got, want := sent.req.RemoteAddr(), netip.MustParseAddrPort("198.51.100.77:5060"); got != want {
+		if got, want := sent.Request.RemoteAddr(), netip.MustParseAddrPort("198.51.100.77:5060"); got != want {
 			t.Fatalf("bound destination = %v, want %v", got, want)
 		}
 		if got := resolved.Load(); got != 1 {
@@ -1417,11 +1418,11 @@ func TestProxy_StatelessDestination(t *testing.T) {
 			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
-		sent := testutil.WaitResult(t, tp.sendReqCalls, "stateless CANCEL send")
-		if !sent.req.Method().Equal(sip.RequestMethodCancel) {
-			t.Fatalf("sent method = %v, want CANCEL", sent.req.Method())
+		sent := testutil.WaitResult(t, tp.SentRequests(), "stateless CANCEL send")
+		if !sent.Request.Method().Equal(sip.RequestMethodCancel) {
+			t.Fatalf("sent method = %v, want CANCEL", sent.Request.Method())
 		}
-		if branch := statelessTopBranch(t, sent.req); !strings.HasPrefix(branch, sip.MagicCookie+".proxy-stateless.") {
+		if branch := statelessTopBranch(t, sent.Request); !strings.HasPrefix(branch, sip.MagicCookie+".proxy-stateless.") {
 			t.Fatalf("top via branch = %q, want proxy-stateless mark", branch)
 		}
 		if got := countAllTxs(elm); got != 0 {
@@ -1570,7 +1571,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		return testutil.WaitResult(tb, tp.sendReqCalls, "stateless outbound send").req
+		return testutil.WaitResult(tb, tp.SentRequests(), "stateless outbound send").Request
 	}
 
 	t.Run("stateless owned forwarded", func(t *testing.T) {
@@ -1867,7 +1868,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			}
 			synctest.Wait()
 
-			stOut := testutil.WaitResult(t, tp.sendReqCalls, "stateful outbound send").req
+			stOut := testutil.WaitResult(t, tp.SentRequests(), "stateful outbound send").Request
 			key, err := sip.MakeClientTransactionKey(stOut)
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -2006,7 +2007,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 						if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, incoming.req); err != nil {
 							t.Fatalf("%s prx.InterceptInboundRequest() error = %v, want nil", incoming.name, err)
 						}
-						sent := testutil.WaitResult(t, tp.sendReqCalls, "stateless "+incoming.name+" send").req
+						sent := testutil.WaitResult(t, tp.SentRequests(), "stateless "+incoming.name+" send").Request
 						branch := statelessTopBranch(t, sent)
 						if wantBranch == "" {
 							wantBranch = branch
@@ -2049,7 +2050,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, invite); err != nil {
 						t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 					}
-					invBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.sendReqCalls, "stateless INVITE send").req)
+					invBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.SentRequests(), "stateless INVITE send").Request)
 					if got := countAllTxs(elm); got != 0 {
 						t.Fatalf("transactions = %d, want 0", got)
 					}
@@ -2070,7 +2071,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err != nil {
 						t.Fatalf("ACK prx.InterceptInboundRequest() error = %v, want nil", err)
 					}
-					ackBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.sendReqCalls, "stateless ACK send").req)
+					ackBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.SentRequests(), "stateless ACK send").Request)
 					if ackBranch == invBranch {
 						t.Fatalf("distinct upstream transaction kept branch %q", ackBranch)
 					}
@@ -2095,7 +2096,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, invite); err != nil {
 						t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 					}
-					out := testutil.WaitResult(t, tp.sendReqCalls, "stateless INVITE send").req
+					out := testutil.WaitResult(t, tp.SentRequests(), "stateless INVITE send").Request
 					if got := countAllTxs(elm); got != 0 {
 						t.Fatalf("transactions = %d, want 0", got)
 					}
@@ -2142,7 +2143,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, spiral); err != nil {
 						t.Fatalf("spiral prx.InterceptInboundRequest() error = %v, want nil", err)
 					}
-					sent := testutil.WaitResult(t, tp.sendReqCalls, "spiral forward send").req
+					sent := testutil.WaitResult(t, tp.SentRequests(), "spiral forward send").Request
 					if got, want := sent.RemoteAddr(), netip.MustParseAddrPort("192.0.2.55:5060"); got != want {
 						t.Fatalf("spiral destination = %v, want %v", got, want)
 					}
@@ -2196,7 +2197,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		return testutil.WaitResult(tb, tp.sendReqCalls, "stateless outbound send").req
+		return testutil.WaitResult(tb, tp.SentRequests(), "stateless outbound send").Request
 	}
 	reqStamp := func(tb testing.TB, env *sip.RequestEnvelope) proxy.Metadata {
 		tb.Helper()
@@ -2343,7 +2344,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		sent1 := testutil.WaitResult(t, tp.sendReqCalls, "first stateless send").req
+		sent1 := testutil.WaitResult(t, tp.SentRequests(), "first stateless send").Request
 		md1 := reqStamp(t, req)
 
 		// A retransmission mints a distinct operation identity, but the
@@ -2351,7 +2352,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		sent2 := testutil.WaitResult(t, tp.sendReqCalls, "stateless retransmission send").req
+		sent2 := testutil.WaitResult(t, tp.SentRequests(), "stateless retransmission send").Request
 		md2 := reqStamp(t, req)
 
 		if md1.RequestID == "" || md1.RequestID == md2.RequestID {
@@ -2449,7 +2450,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
 			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
-		out := testutil.WaitResult(t, tp.sendReqCalls, "stateless outbound send").req
+		out := testutil.WaitResult(t, tp.SentRequests(), "stateless outbound send").Request
 
 		res := newInRes(t, out, sip.ResponseStatusNotFound)
 		next := sip.ResponseReceiverFunc(func(context.Context, *sip.ResponseEnvelope) error { return nil })

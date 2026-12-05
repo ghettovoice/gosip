@@ -66,7 +66,7 @@ func drainAuthChal(tb testing.TB, tp *stubTransp) *sip.ResponseEnvelope {
 	if got := res.Message().Headers.Get("WWW-Authenticate"); len(got) != 0 {
 		tb.Fatalf("WWW-Authenticate headers = %d, want 0 (proxy leg only)", len(got))
 	}
-	if got := len(tp.sendReqCalls); got != 0 {
+	if got := len(tp.SentRequests()); got != 0 {
 		tb.Fatalf("forwarded requests = %d, want 0", got)
 	}
 	return res

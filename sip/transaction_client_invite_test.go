@@ -18,6 +18,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 func TestInviteClientTransaction_BindErrorHandler_Context(t *testing.T) {
@@ -27,9 +28,9 @@ func TestInviteClientTransaction_BindErrorHandler_Context(t *testing.T) {
 	remoteAddr := netip.MustParseAddrPort("55.55.55.55:5060")
 	tp := newPrxStubTransp()
 	const sendErr errors.Error = "request send failed"
-	tp.sendReqHook = func(sendReqCall, int) error {
+	tp.SetSendRequestHook(func(siptest.SendRequestCall, int) error {
 		return errors.Wrap(sendErr)
-	}
+	})
 	req := newOutInviteReq(t, "UDP", sip.MagicCookie+".error-context", localAddr, remoteAddr)
 	tx, err := sip.NewInviteClientTransaction(req, tp)
 	if err != nil {
@@ -195,16 +196,16 @@ func TestInviteClientTransaction_Start(t *testing.T) {
 		}
 
 		select {
-		case call := <-tp.sendReqCalls:
-			t.Fatalf("unexpected initial send with method %v", call.req.Method())
+		case call := <-tp.SentRequests():
+			t.Fatalf("unexpected initial send with method %v", call.Request.Method())
 		default:
 		}
 
 		if err := tx.Start(t.Context()); err != nil {
 			t.Fatalf("tx.Start() error = %v, want nil", err)
 		}
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 		if err := tx.Start(t.Context()); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 			t.Fatalf("tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
@@ -319,11 +320,11 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 		startClnTx(t, tx)
 
 		call := tp.waitSendReq(t)
-		if call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
-		if call.req.RemoteAddr() != remote {
-			t.Fatalf("initial send remote addr = %v, want %v", call.req.RemoteAddr(), remote)
+		if call.Request.RemoteAddr() != remote {
+			t.Fatalf("initial send remote addr = %v, want %v", call.Request.RemoteAddr(), remote)
 		}
 		if got, want := tx.State(), sip.TransactionStateCalling; got != want {
 			t.Fatalf("tx.State() = %q, want %q", got, want)
@@ -387,8 +388,8 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		startClnTx(t, tx)
 
 		call := tp.waitSendReq(t)
-		if call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 
 		resCh := make(chan *sip.ResponseEnvelope, 2)
@@ -417,8 +418,8 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		}
 
 		ackCall := tp.waitSendReq(t)
-		if ackCall.req.Method() != sip.RequestMethodAck {
-			t.Fatalf("sent %v, want ACK", ackCall.req.Method())
+		if ackCall.Request.Method() != sip.RequestMethodAck {
+			t.Fatalf("sent %v, want ACK", ackCall.Request.Method())
 		}
 
 		// Retransmitted final response should trigger another ACK send.
@@ -428,8 +429,8 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		}
 
 		retransAck := tp.waitSendReq(t)
-		if retransAck.req.Method() != sip.RequestMethodAck {
-			t.Fatalf("sent %v, want ACK retransmit", retransAck.req.Method())
+		if retransAck.Request.Method() != sip.RequestMethodAck {
+			t.Fatalf("sent %v, want ACK retransmit", retransAck.Request.Method())
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateTerminated, sip.TimeD+200*time.Millisecond)
@@ -453,8 +454,8 @@ func TestInviteClientTransaction_Timeout(t *testing.T) {
 		startClnTx(t, tx)
 
 		call := tp.waitSendReq(t)
-		if call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 
 		resCh := make(chan *sip.ResponseEnvelope, 1)
@@ -495,8 +496,8 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		startClnTx(t, tx)
 
 		initial := origTP.waitSendReq(t)
-		if initial.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", initial.req.Method(), sip.RequestMethodInvite)
+		if initial.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", initial.Request.Method(), sip.RequestMethodInvite)
 		}
 
 		origTP.drainSendReqs()
@@ -508,8 +509,8 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		}
 
 		ackCall := origTP.waitSendReq(t)
-		if ackCall.req.Method() != sip.RequestMethodAck {
-			t.Fatalf("sent %v, want ACK", ackCall.req.Method())
+		if ackCall.Request.Method() != sip.RequestMethodAck {
+			t.Fatalf("sent %v, want ACK", ackCall.Request.Method())
 		}
 
 		snap := mustClnTxSnapshot(t, tx)
@@ -551,8 +552,8 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		}
 
 		ack := restoredTP.waitSendReq(t)
-		if ack.req.Method() != sip.RequestMethodAck {
-			t.Fatalf("sent %v, want ACK retransmit", ack.req.Method())
+		if ack.Request.Method() != sip.RequestMethodAck {
+			t.Fatalf("sent %v, want ACK retransmit", ack.Request.Method())
 		}
 
 		waitForTxState(t, restored, sip.TransactionStateTerminated, sip.TimeD+200*time.Millisecond)
@@ -814,8 +815,8 @@ func TestInviteClientTransaction_RecvResponse_WaitsForStart(t *testing.T) {
 
 		startClnTx(t, tx)
 
-		if call := tp.waitSendReq(t); call.req.Method() != sip.RequestMethodInvite {
-			t.Fatalf("initial send method = %q, want %q", call.req.Method(), sip.RequestMethodInvite)
+		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
+			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 		if err := <-errCh; err != nil {
 			t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
@@ -1143,11 +1144,11 @@ func TestInviteClientTransaction_Terminate_DuringInitialSend(t *testing.T) {
 
 		entered := make(chan struct{})
 		release := make(chan struct{})
-		tp.sendReqHook = func(sendReqCall, int) error {
+		tp.SetSendRequestHook(func(siptest.SendRequestCall, int) error {
 			close(entered)
 			<-release
 			return nil
-		}
+		})
 
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
@@ -2014,7 +2015,7 @@ func TestRestoreInviteClientTransaction_TimerContext(t *testing.T) {
 		}
 
 		time.Sleep(timing.TimeA() + time.Millisecond)
-		assertPropagationCtx(t, tp.waitSendReq(t).ctx, restored, tp, "restored")
+		assertPropagationCtx(t, tp.waitSendReq(t).Context, restored, tp, "restored")
 		if err := restored.Terminate(t.Context(), nil); err != nil {
 			t.Fatalf("restored.Terminate() error = %v, want nil", err)
 		}

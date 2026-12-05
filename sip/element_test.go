@@ -24,6 +24,7 @@ import (
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/transport"
 	"github.com/ghettovoice/gosip/uri"
 )
@@ -3438,7 +3439,7 @@ var errStubRun = errors.New("stub runtime failure")
 // invocations, and returns a configured error.
 
 type startStubTransact struct {
-	stubTxDefaults
+	siptest.TransactionDefaults
 	typ   sip.TransactionType
 	state sip.TransactionState
 
@@ -3520,7 +3521,7 @@ func (tx *startStubTransact) Start(ctx context.Context) error {
 // startStubClnTransact adapts startStubTransact to [sip.ClientTransaction].
 type startStubClnTransact struct {
 	*startStubTransact
-	stubClnTxDefaults
+	siptest.ClientTransactionDefaults
 	key sip.ClientTransactionKey
 }
 
@@ -3536,7 +3537,7 @@ func (tx *startStubClnTransact) Key() sip.ClientTransactionKey { return tx.key }
 // startStubSrvTransact adapts startStubTransact to [sip.ServerTransaction].
 type startStubSrvTransact struct {
 	*startStubTransact
-	stubSrvTxDefaults
+	siptest.ServerTransactionDefaults
 	key sip.ServerTransactionKey
 	req *sip.RequestEnvelope
 }
@@ -5387,13 +5388,13 @@ func TestElement_ProduceRequestAttempts_ContextOwner(t *testing.T) {
 		if err := attempt.DoStateless(t.Context()); err != nil {
 			t.Fatalf("attempt.DoStateless() error = %v, want nil", err)
 		}
-		assertElemOwner(t, tp.waitSendReq(t).ctx, elm)
+		assertElemOwner(t, tp.waitSendReq(t).Context, elm)
 
 		tx, err := attempt.DoStateful(t.Context())
 		if err != nil {
 			t.Fatalf("attempt.DoStateful() error = %v, want nil", err)
 		}
-		assertElemOwner(t, tp.waitSendReq(t).ctx, elm)
+		assertElemOwner(t, tp.waitSendReq(t).Context, elm)
 		if err := tx.Terminate(t.Context(), nil); err != nil {
 			t.Fatalf("tx.Terminate() error = %v, want nil", err)
 		}

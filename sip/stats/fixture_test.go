@@ -4,85 +4,14 @@ import (
 	"context"
 	"net/netip"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
-
-type sendReqCall struct {
-	ctx  context.Context
-	req  *sip.RequestEnvelope
-	opts sip.SendRequestOptions
-}
-
-// stubClnTransp is a client transport stub recording outbound request sends.
-type stubClnTransp struct {
-	reliable bool
-
-	sendReqCalls chan sendReqCall
-
-	mu          sync.Mutex
-	sendReqHook func(sendReqCall, int) error
-	sendReqCnt  int
-}
-
-func newStubClnTransp(reliable bool) *stubClnTransp {
-	return &stubClnTransp{
-		reliable:     reliable,
-		sendReqCalls: make(chan sendReqCall, 64),
-	}
-}
-
-func (tp *stubClnTransp) Metadata() sip.TransportMetadata {
-	if tp == nil {
-		return sip.TransportMetadata{}
-	}
-
-	var flags sip.TransportFlags
-
-	flags.SetReliable(tp.reliable)
-
-	return sip.TransportMetadata{Flags: flags}
-}
-
-func (tp *stubClnTransp) SendRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	opts ...sip.SendRequestOptions,
-) error {
-	var reqCopy *sip.RequestEnvelope
-	if req != nil {
-		reqCopy = req.Clone().(*sip.RequestEnvelope)
-	}
-
-	call := sendReqCall{
-		ctx:  ctx,
-		req:  reqCopy,
-		opts: util.LastSliceElem(opts, sip.SendRequestOptions{}),
-	}
-
-	tp.mu.Lock()
-	idx := tp.sendReqCnt
-	tp.sendReqCnt++
-	hook := tp.sendReqHook
-	tp.mu.Unlock()
-
-	if hook != nil {
-		if err := hook(call, idx); err != nil {
-			return errors.Wrap(err)
-		}
-	}
-
-	tp.sendReqCalls <- call
-
-	return nil
-}
 
 type sendResCall struct {
 	ctx context.Context
@@ -95,7 +24,7 @@ type sendResCall struct {
 type stubTransp struct {
 	sip.StdMsgInterceptChain
 
-	*stubClnTransp
+	*siptest.RecordingClientTransport
 	md sip.TransportMetadata
 
 	sendResCalls chan sendResCall
@@ -105,9 +34,9 @@ type stubTransp struct {
 
 func newStubTransp() *stubTransp {
 	return &stubTransp{
-		stubClnTransp: newStubClnTransp(false),
-		md:            sip.UDPMetadata(),
-		sendResCalls:  make(chan sendResCall, 64),
+		RecordingClientTransport: siptest.NewRecordingClientTransport(false),
+		md:                       sip.UDPMetadata(),
+		sendResCalls:             make(chan sendResCall, 64),
 	}
 }
 
@@ -195,8 +124,8 @@ func drainReqs(tp *stubTransp) []*sip.RequestEnvelope {
 	var reqs []*sip.RequestEnvelope
 	for {
 		select {
-		case call := <-tp.sendReqCalls:
-			reqs = append(reqs, call.req)
+		case call := <-tp.SentRequests():
+			reqs = append(reqs, call.Request)
 		default:
 			return reqs
 		}
@@ -257,7 +186,6 @@ func newInInviteReq(
 	locAddr, rmtAddr netip.AddrPort,
 ) *sip.RequestEnvelope {
 	tb.Helper()
-
 	return siptest.NewInboundInvite(tb, tp, branch, locAddr, rmtAddr)
 }
 
@@ -268,14 +196,12 @@ func newOutInviteReq(
 	locAddr, rmtAddr netip.AddrPort,
 ) *sip.RequestEnvelope {
 	tb.Helper()
-
 	return siptest.NewInboundInvite(tb, tp, branch, locAddr, locAddr).
 		SetRemoteAddr(rmtAddr)
 }
 
 func newInRes(tb testing.TB, req *sip.RequestEnvelope, sts sip.ResponseStatus) *sip.ResponseEnvelope {
 	tb.Helper()
-
 	return siptest.NewInboundResponse(tb, req, sts)
 }
 
@@ -288,7 +214,6 @@ func newInNonInviteReq(
 	locAddr, rmtAddr netip.AddrPort,
 ) *sip.RequestEnvelope {
 	tb.Helper()
-
 	return markReqNonInvite(newInInviteReq(tb, tp, branch, locAddr, rmtAddr))
 }
 
@@ -300,7 +225,6 @@ func newOutNonInviteReq(
 	locAddr, rmtAddr netip.AddrPort,
 ) *sip.RequestEnvelope {
 	tb.Helper()
-
 	return markReqNonInvite(newOutInviteReq(tb, tp, branch, locAddr, rmtAddr))
 }
 
@@ -328,51 +252,4 @@ func fwdClnTx(tb testing.TB, elm *sip.Element, outReq *sip.RequestEnvelope) sip.
 		tb.Fatal("forwarding client transaction not registered")
 	}
 	return tx
-}
-
-type stubTxDefaults struct{}
-
-func (stubTxDefaults) MatchMessage(sip.Message) bool            { return true }
-func (stubTxDefaults) LastError() error                         { return nil }
-func (stubTxDefaults) BindErrorHandler(sip.ErrorHandler) func() { return func() {} }
-func (stubTxDefaults) Terminate(context.Context, error) error   { return nil }
-
-type stubClnTxDefaults struct{}
-
-func (stubClnTxDefaults) Request() *sip.RequestEnvelope { return nil }
-func (stubClnTxDefaults) LastResponse() *sip.ResponseEnvelope {
-	return nil
-}
-
-func (stubClnTxDefaults) Transport() sip.ClientTransport { return nil }
-func (stubClnTxDefaults) RecvResponse(context.Context, *sip.ResponseEnvelope) error {
-	return nil
-}
-
-func (stubClnTxDefaults) BindResponseHandler(sip.InboundResponseHandler) func() {
-	return func() {}
-}
-
-type stubSrvTxDefaults struct{}
-
-func (stubSrvTxDefaults) Request() *sip.RequestEnvelope { return nil }
-func (stubSrvTxDefaults) LastResponse() *sip.ResponseEnvelope {
-	return nil
-}
-
-func (stubSrvTxDefaults) Transport() sip.ServerTransport { return nil }
-func (stubSrvTxDefaults) RecvRequest(context.Context, *sip.RequestEnvelope) error {
-	return nil
-}
-
-func (stubSrvTxDefaults) SendResponse(
-	context.Context,
-	*sip.ResponseEnvelope,
-	...sip.SendResponseOptions,
-) error {
-	return nil
-}
-
-func (stubSrvTxDefaults) Respond(context.Context, sip.ResponseStatus, ...sip.RespondOptions) error {
-	return nil
 }

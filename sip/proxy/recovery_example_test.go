@@ -270,8 +270,8 @@ func ExampleRequestSnapshot_finalCandidateIndex() {
 
 	var out *sip.RequestEnvelope
 	select {
-	case call := <-tp.sendReqCalls:
-		out = call.req
+	case call := <-tp.SentRequests():
+		out = call.Request
 	case <-ctx.Done():
 		fmt.Println("error waiting for outgoing request:", ctx.Err())
 		return

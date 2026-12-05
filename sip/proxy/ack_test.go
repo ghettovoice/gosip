@@ -52,7 +52,7 @@ func admitInviteAndSettle(
 	}
 	synctest.Wait()
 
-	outReq := testutil.WaitResult(tb, tp.sendReqCalls, "outbound INVITE").req
+	outReq := testutil.WaitResult(tb, tp.SentRequests(), "outbound INVITE").Request
 	clnKey, err := sip.MakeClientTransactionKey(outReq)
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -137,7 +137,7 @@ func TestProxy_Ack(t *testing.T) {
 			if len(tp.sendResCalls) != 0 {
 				t.Fatal("ACK received a SIP response")
 			}
-			if got := len(tp.sendReqCalls); got != 0 {
+			if got := len(tp.SentRequests()); got != 0 {
 				t.Fatalf("hop-by-hop ACK forwarded downstream, sends=%d, want 0", got)
 			}
 		})
@@ -164,7 +164,7 @@ func TestProxy_Ack(t *testing.T) {
 				t.Fatalf("prx.InterceptInboundRequest(ACK) error = %v, want nil", err)
 			}
 
-			sent := testutil.WaitResult(t, tp.sendReqCalls, "forwarded end-to-end ACK").req
+			sent := testutil.WaitResult(t, tp.SentRequests(), "forwarded end-to-end ACK").Request
 			if !sent.Method().Equal(sip.RequestMethodAck) {
 				t.Fatalf("sent method = %v, want ACK", sent.Method())
 			}
@@ -205,7 +205,7 @@ func TestProxy_Ack(t *testing.T) {
 		if len(tp.sendResCalls) != 0 {
 			t.Fatal("ACK received a SIP response")
 		}
-		if got := len(tp.sendReqCalls); got != 0 {
+		if got := len(tp.SentRequests()); got != 0 {
 			t.Fatalf("unroutable ACK sends=%d, want 0", got)
 		}
 		if got := countAckTxs(elm); got != 0 {

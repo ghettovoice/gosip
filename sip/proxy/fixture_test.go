@@ -3,84 +3,12 @@ package proxy_test
 import (
 	"context"
 	"net/netip"
-	"sync"
 	"testing"
 
-	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
-
-type sendReqCall struct {
-	ctx  context.Context
-	req  *sip.RequestEnvelope
-	opts sip.SendRequestOptions
-}
-
-// stubClnTransp is a client transport stub recording outbound request sends.
-type stubClnTransp struct {
-	reliable bool
-
-	sendReqCalls chan sendReqCall
-
-	mu          sync.Mutex
-	sendReqHook func(sendReqCall, int) error
-	sendReqCnt  int
-}
-
-func newStubClnTransp(reliable bool) *stubClnTransp {
-	return &stubClnTransp{
-		reliable:     reliable,
-		sendReqCalls: make(chan sendReqCall, 64),
-	}
-}
-
-func (tp *stubClnTransp) Metadata() sip.TransportMetadata {
-	if tp == nil {
-		return sip.TransportMetadata{}
-	}
-
-	var flags sip.TransportFlags
-
-	flags.SetReliable(tp.reliable)
-
-	return sip.TransportMetadata{Flags: flags}
-}
-
-func (tp *stubClnTransp) SendRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	opts ...sip.SendRequestOptions,
-) error {
-	var reqCopy *sip.RequestEnvelope
-	if req != nil {
-		reqCopy = req.Clone().(*sip.RequestEnvelope)
-	}
-
-	call := sendReqCall{
-		ctx:  ctx,
-		req:  reqCopy,
-		opts: util.LastSliceElem(opts, sip.SendRequestOptions{}),
-	}
-
-	tp.mu.Lock()
-	idx := tp.sendReqCnt
-	tp.sendReqCnt++
-	hook := tp.sendReqHook
-	tp.mu.Unlock()
-
-	if hook != nil {
-		if err := hook(call, idx); err != nil {
-			return errors.Wrap(err)
-		}
-	}
-
-	tp.sendReqCalls <- call
-
-	return nil
-}
 
 type sendResCall struct {
 	ctx context.Context

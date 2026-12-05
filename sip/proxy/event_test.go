@@ -20,6 +20,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 	"github.com/ghettovoice/gosip/sip/stats"
 )
@@ -271,7 +272,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			elm, prx, tp := newConfiguredTestProxy(t, obsRoute("obs-fail", obsLitPlan("A")), opts)
 			prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 			injErr := errors.ErrorWrap("udp write failed")
-			tp.sendReqHook = func(sendReqCall, int) error { return injErr }
+			tp.SetSendRequestHook(func(siptest.SendRequestCall, int) error { return injErr })
 
 			fwdIntercept(t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".obs-fail", laddr, raddr))
 			synctest.Wait()
@@ -402,8 +403,8 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			injErr := errors.ErrorWrap("first candidate write failed")
 			var failed atomic.Bool
 			failed.Store(true)
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				log.add("send:" + attemptSendNamer(call, names) + "@UDP")
@@ -411,7 +412,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 					return injErr
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".obs-retry", laddr, raddr))
 			synctest.Wait()
@@ -461,16 +462,16 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			if err := elm.TrackTransport(tcp); err != nil {
 				t.Fatalf("elm.TrackTransport(tcp) error = %v, want nil", err)
 			}
-			tcp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req.Method().Equal(sip.RequestMethodInvite) {
+			tcp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request.Method().Equal(sip.RequestMethodInvite) {
 					log.add("send:" + attemptSendNamer(call, names) + "@TCP")
 				}
 				return nil
-			}
+			})
 			var tooLarge atomic.Bool
 			tooLarge.Store(true)
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				log.add("send:" + attemptSendNamer(call, names) + "@UDP")
@@ -478,7 +479,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 					return sip.ErrMessageTooLarge
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".obs-switch", laddr, raddr))
 			synctest.Wait()

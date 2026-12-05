@@ -583,7 +583,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			synctest.Wait()
 
-			outReq := testutil.WaitResult(t, tp.sendReqCalls, "outbound branch send").req
+			outReq := testutil.WaitResult(t, tp.SentRequests(), "outbound branch send").Request
 			key, err := sip.MakeClientTransactionKey(outReq)
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -745,7 +745,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			// Ordinary forwarding through the custom transaction works: the
 			// downstream branch is established and its final response crosses
 			// upstream.
-			outReq := testutil.WaitResult(t, tp.sendReqCalls, "outbound branch send").req
+			outReq := testutil.WaitResult(t, tp.SentRequests(), "outbound branch send").Request
 			key, err := sip.MakeClientTransactionKey(outReq)
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -817,7 +817,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			synctest.Wait()
 
-			outReq := testutil.WaitResult(t, tp.sendReqCalls, "outbound branch send").req
+			outReq := testutil.WaitResult(t, tp.SentRequests(), "outbound branch send").Request
 			key, err := sip.MakeClientTransactionKey(outReq)
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -1562,7 +1562,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			}
 			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
 
-			outReq := testutil.WaitResult(t, tp.sendReqCalls, "outbound branch send").req
+			outReq := testutil.WaitResult(t, tp.SentRequests(), "outbound branch send").Request
 			clnKey, err := sip.MakeClientTransactionKey(outReq)
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -2323,7 +2323,7 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 		}
 		synctest.Wait()
 
-		outReq := testutil.WaitResult(t, tp1.sendReqCalls, "outbound branch send").req
+		outReq := testutil.WaitResult(t, tp1.SentRequests(), "outbound branch send").Request
 		clnKey, err := sip.MakeClientTransactionKey(outReq)
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)

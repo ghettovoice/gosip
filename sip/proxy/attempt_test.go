@@ -15,6 +15,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
@@ -119,8 +120,8 @@ func newAttemptTestProxy(
 
 // attemptSendNamer maps an outbound request to its candidate name through the
 // per-subtest remote-address table.
-func attemptSendNamer(call sendReqCall, names map[string]string) string {
-	addr := call.req.RemoteAddr().Addr().String()
+func attemptSendNamer(call siptest.SendRequestCall, names map[string]string) string {
+	addr := call.Request.RemoteAddr().Addr().String()
 	if name, ok := names[addr]; ok {
 		return name
 	}
@@ -141,13 +142,13 @@ func attemptInviteSends(reqs []*sip.RequestEnvelope) []*sip.RequestEnvelope {
 
 // attemptRecSend returns a sendReqHook that records "send:<name>@<proto>"
 // actions for INVITE sends only; retransmitted ACKs are ignored.
-func attemptRecSend(log *attemptActionLog, names map[string]string) func(sendReqCall, int) error {
-	return func(call sendReqCall, _ int) error {
-		if !call.req.Method().Equal(sip.RequestMethodInvite) {
+func attemptRecSend(log *attemptActionLog, names map[string]string) func(siptest.SendRequestCall, int) error {
+	return func(call siptest.SendRequestCall, _ int) error {
+		if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 			return nil
 		}
 		name := attemptSendNamer(call, names)
-		log.add("send:" + name + "@" + string(call.req.Transport().Proto))
+		log.add("send:" + name + "@" + string(call.Request.Transport().Proto))
 		return nil
 	}
 }
@@ -214,10 +215,10 @@ func TestProxy_FinalResponseResolver_AddressRetry(t *testing.T) {
 			return 0, nil
 		}
 		elm, prx, tp := newAttemptTestProxy(t, route, proxy.Options{ServedDomains: []string{"alice.voip.com"}}, loc)
-		tp.sendReqHook = attemptRecSend(log, map[string]string{
+		tp.SetSendRequestHook(attemptRecSend(log, map[string]string{
 			"10.0.0.9":  "a-first",
 			"10.0.0.10": "a-second",
-		})
+		}))
 		req := newInInviteReq(t,
 			"UDP", sip.MagicCookie+".resolver-address-retry",
 			netip.MustParseAddrPort("192.168.1.100:5060"),
@@ -332,7 +333,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				prxOpts,
 				loc,
 			)
-			tp.sendReqHook = attemptRecSend(log, names)
+			tp.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".lazy"))
 			synctest.Wait()
@@ -398,8 +399,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			var sentMu sync.Mutex
 			var sentReqs []*sip.RequestEnvelope
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 
@@ -407,7 +408,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				log.add("send:" + name + "@UDP")
 
 				sentMu.Lock()
-				sentReqs = append(sentReqs, call.req)
+				sentReqs = append(sentReqs, call.Request)
 				sentMu.Unlock()
 
 				switch name {
@@ -421,7 +422,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				default:
 					return nil
 				}
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".retry"))
 			synctest.Wait()
@@ -531,7 +532,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				prxOpts,
 				loc,
 			)
-			tp.sendReqHook = attemptRecSend(log, names)
+			tp.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".no-tp"))
 			synctest.Wait()
@@ -587,7 +588,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				prxOpts,
 				loc,
 			)
-			tp.sendReqHook = attemptRecSend(log, names)
+			tp.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".sips-abort"))
 			synctest.Wait()
@@ -638,7 +639,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				prxOpts,
 				loc,
 			)
-			tp.sendReqHook = attemptRecSend(log, names)
+			tp.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".failover"))
 			synctest.Wait()
@@ -723,37 +724,37 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			var sentMu sync.Mutex
 			var udpSends, tcpSends []*sip.RequestEnvelope
-			tcp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tcp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 
 				log.add("send:" + attemptSendNamer(call, names) + "@TCP")
 
 				sentMu.Lock()
-				tcpSends = append(tcpSends, call.req)
+				tcpSends = append(tcpSends, call.Request)
 				sentMu.Unlock()
 				return nil
-			}
+			})
 
 			var tooLarge atomic.Bool
 			tooLarge.Store(true)
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 
 				log.add("send:" + attemptSendNamer(call, names) + "@UDP")
 
 				sentMu.Lock()
-				udpSends = append(udpSends, call.req)
+				udpSends = append(udpSends, call.Request)
 				sentMu.Unlock()
 
 				if tooLarge.CompareAndSwap(true, false) {
 					return sip.ErrMessageTooLarge
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".size-switch"))
 			synctest.Wait()
@@ -828,8 +829,8 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				loc,
 			)
 
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				name := attemptSendNamer(call, names)
@@ -838,9 +839,9 @@ func TestProxy_AttemptFailover(t *testing.T) {
 					return nil
 				}
 				// Deliver the 503 while the outer send is still in flight.
-				tx := attemptClnTx(t, elm, call.req)
-				return tx.RecvResponse(call.ctx, newInRes(t, call.req, sip.ResponseStatusServiceUnavailable))
-			}
+				tx := attemptClnTx(t, elm, call.Request)
+				return tx.RecvResponse(call.Context, newInRes(t, call.Request, sip.ResponseStatusServiceUnavailable))
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".in-send"))
 			synctest.Wait()
@@ -894,7 +895,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 				prxOpts,
 				loc,
 			)
-			tp.sendReqHook = attemptRecSend(log, names)
+			tp.SetSendRequestHook(attemptRecSend(log, names))
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".bound-fail"))
 			synctest.Wait()
@@ -952,12 +953,12 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			boundTp = tp
 			_ = elm
 
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if call.Request.Method().Equal(sip.RequestMethodInvite) {
 					log.add("send:bound")
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInbound(t, sip.MagicCookie+".bound-ok"))
 			synctest.Wait()

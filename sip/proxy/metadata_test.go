@@ -18,6 +18,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
@@ -716,19 +717,19 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 
 			var sentMu sync.Mutex
 			var sentReqs []*sip.RequestEnvelope
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				sentMu.Lock()
-				sentReqs = append(sentReqs, call.req)
+				sentReqs = append(sentReqs, call.Request)
 				first := len(sentReqs) == 1
 				sentMu.Unlock()
 				if first {
 					return errors.ErrorWrap("first candidate write failed")
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(ctx, t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".attr-retry", laddr, raddr))
 			synctest.Wait()
@@ -771,12 +772,12 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			// exist before the send runs.
 			resErr := make(chan error, 1)
 			var once sync.Once
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				once.Do(func() {
-					key, err := sip.MakeClientTransactionKey(call.req)
+					key, err := sip.MakeClientTransactionKey(call.Request)
 					if err != nil {
 						resErr <- errors.Wrap(err)
 						return
@@ -786,16 +787,16 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 						resErr <- errors.ErrorWrap("forwarding client transaction not registered inside send")
 						return
 					}
-					msg, err := call.req.Message().NewResponse(sip.ResponseStatusRinging)
+					msg, err := call.Request.Message().NewResponse(sip.ResponseStatusRinging)
 					if err != nil {
 						resErr <- errors.Wrap(err)
 						return
 					}
 					res := sip.NewResponseEnvelope(msg)
-					go func() { resErr <- errors.Wrap(tx.RecvResponse(call.ctx, res)) }()
+					go func() { resErr <- errors.Wrap(tx.RecvResponse(call.Context, res)) }()
 				})
 				return nil
-			}
+			})
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".attr-early", laddr, raddr)
 			fwdIntercept(t, elm, prx, req)
@@ -859,29 +860,29 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 
 			var sentMu sync.Mutex
 			var udpSends, tcpSends []*sip.RequestEnvelope
-			tcp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tcp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				sentMu.Lock()
-				tcpSends = append(tcpSends, call.req)
+				tcpSends = append(tcpSends, call.Request)
 				sentMu.Unlock()
 				return nil
-			}
+			})
 			var tooLarge atomic.Bool
 			tooLarge.Store(true)
-			tp.sendReqHook = func(call sendReqCall, _ int) error {
-				if !call.req.Method().Equal(sip.RequestMethodInvite) {
+			tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
+				if !call.Request.Method().Equal(sip.RequestMethodInvite) {
 					return nil
 				}
 				sentMu.Lock()
-				udpSends = append(udpSends, call.req)
+				udpSends = append(udpSends, call.Request)
 				sentMu.Unlock()
 				if tooLarge.CompareAndSwap(true, false) {
 					return sip.ErrMessageTooLarge
 				}
 				return nil
-			}
+			})
 
 			admitAttemptReq(t.Context(), t, elm, prx, newInInviteReq(t, "UDP", sip.MagicCookie+".attr-switch", laddr, raddr))
 			synctest.Wait()

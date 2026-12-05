@@ -17,13 +17,14 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
 type stubTransp struct {
 	sip.StdMsgInterceptChain
 
-	*stubClnTransp
+	*siptest.RecordingClientTransport
 	md sip.TransportMetadata
 
 	sendResCalls chan sendResCall
@@ -33,9 +34,9 @@ type stubTransp struct {
 
 func newStubTransp() *stubTransp {
 	return &stubTransp{
-		stubClnTransp: newStubClnTransp(false),
-		md:            sip.UDPMetadata(),
-		sendResCalls:  make(chan sendResCall, 64),
+		RecordingClientTransport: siptest.NewRecordingClientTransport(false),
+		md:                       sip.UDPMetadata(),
+		sendResCalls:             make(chan sendResCall, 64),
 	}
 }
 
@@ -48,7 +49,7 @@ func (tp *preparationTransp) SendRequest(ctx context.Context, req *sip.RequestEn
 	// Preparation snapshots provenance before acquiring the message lock.
 	req.PrepareVia(tp.md.Proto, sip.MakeHostPortAddr("192.0.2.1", 5060))
 	req.EnsureFromTag()
-	return errors.Wrap(tp.stubClnTransp.SendRequest(ctx, req, opts...))
+	return errors.Wrap(tp.RecordingClientTransport.SendRequest(ctx, req, opts...))
 }
 
 // SendRequest mirrors the real transport send path: the outbound request
@@ -61,7 +62,7 @@ func (tp *stubTransp) SendRequest(
 ) error {
 	sender := sip.InterceptOutboundRequest(
 		slices.Collect(tp.OutboundRequestInterceptors.All()),
-		sip.RequestSenderFunc(tp.stubClnTransp.SendRequest),
+		sip.RequestSenderFunc(tp.RecordingClientTransport.SendRequest),
 	)
 	return errors.Wrap(sender.SendRequest(ctx, req, opts...))
 }
@@ -190,8 +191,8 @@ func drainReqs(tp *stubTransp) []*sip.RequestEnvelope {
 	var reqs []*sip.RequestEnvelope
 	for {
 		select {
-		case call := <-tp.sendReqCalls:
-			reqs = append(reqs, call.req)
+		case call := <-tp.SentRequests():
+			reqs = append(reqs, call.Request)
 		default:
 			return reqs
 		}
@@ -1112,8 +1113,8 @@ func TestProxy_ElementIsolation(t *testing.T) {
 				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
-			if call := waitCancelSend(t, a.tp); !call.req.Method().Equal(sip.RequestMethodCancel) {
-				t.Fatalf("element A downstream cancel method = %v, want CANCEL", call.req.Method())
+			if call := waitCancelSend(t, a.tp); !call.Request.Method().Equal(sip.RequestMethodCancel) {
+				t.Fatalf("element A downstream cancel method = %v, want CANCEL", call.Request.Method())
 			}
 			if got := countReqMethod(drainReqs(b.tp), sip.RequestMethodCancel); got != 0 {
 				t.Fatalf("element B downstream CANCEL sends=%d, want 0 (foreign cancel never associates)", got)
@@ -1238,8 +1239,8 @@ func TestProxy_ElementFallbackKeys(t *testing.T) {
 		tb.Helper()
 
 		interceptShared(ctx, tb, side, prx, req)
-		call := testutil.WaitResult(tb, side.tp.sendReqCalls, "stateless CANCEL send")
-		branch := statelessTopBranch(tb, call.req)
+		call := testutil.WaitResult(tb, side.tp.SentRequests(), "stateless CANCEL send")
+		branch := statelessTopBranch(tb, call.Request)
 		return branch[strings.LastIndex(branch, ".")+1:]
 	}
 
@@ -1978,7 +1979,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			call := waitCancelSend(t, tp)
 			synctest.Wait()
 
-			dwn := mustStamp(t, call.req)
+			dwn := mustStamp(t, call.Request)
 			if dwn.RequestID != child.RequestID {
 				t.Errorf("downstream CANCEL RequestID = %q, want the child operation %q", dwn.RequestID, child.RequestID)
 			}
@@ -1992,7 +1993,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			if dwn.RouteName != "rel-cancel" || dwn.Mode != proxy.ForwardModeStateful {
 				t.Errorf("downstream CANCEL stamp = %+v, want route rel-cancel in stateful mode", dwn)
 			}
-			if !call.req.Forwarded() || call.req.ForwardedViaBranch() != sends[0].ForwardedViaBranch() {
+			if !call.Request.Forwarded() || call.Request.ForwardedViaBranch() != sends[0].ForwardedViaBranch() {
 				t.Error("downstream CANCEL lost the INVITE branch's forwarding provenance")
 			}
 		})
@@ -2080,7 +2081,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			if len(tp.sendResCalls) != 0 {
 				t.Error("ACK received a SIP response")
 			}
-			if got := len(tp.sendReqCalls); got != 0 {
+			if got := len(tp.SentRequests()); got != 0 {
 				t.Errorf("hop-by-hop ACK forwarded downstream, sends=%d, want 0", got)
 			}
 		})
@@ -2105,7 +2106,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			ack := newInAckReq(t, invite, newInRes(t, invite, sip.ResponseStatusOK))
 			fwdIntercept(t, elm, prx, ack)
 
-			sent := testutil.WaitResult(t, tp.sendReqCalls, "forwarded end-to-end ACK").req
+			sent := testutil.WaitResult(t, tp.SentRequests(), "forwarded end-to-end ACK").Request
 			if !sent.Method().Equal(sip.RequestMethodAck) {
 				t.Fatalf("sent method = %v, want ACK", sent.Method())
 			}
@@ -2170,7 +2171,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			// and carries proxy attribution — its own lightweight identity
 			// linked to the parent request and the cancelled attempt —
 			// recorded before the send.
-			dwn := mustStamp(t, call.req)
+			dwn := mustStamp(t, call.Request)
 			if dwn.RequestID == "" || dwn.RequestID == parent.RequestID {
 				t.Errorf("downstream CANCEL RequestID = %q, want a nonempty lightweight ID distinct from parent %q",
 					dwn.RequestID, parent.RequestID)
@@ -2185,7 +2186,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			if dwn.RouteName != "rel-dwn" || dwn.Mode != proxy.ForwardModeStateful {
 				t.Errorf("downstream CANCEL stamp = %+v, want route rel-dwn in stateful mode", dwn)
 			}
-			if !call.req.Forwarded() || call.req.ForwardedViaBranch() != byTarget["B"].ForwardedViaBranch() {
+			if !call.Request.Forwarded() || call.Request.ForwardedViaBranch() != byTarget["B"].ForwardedViaBranch() {
 				t.Error("downstream CANCEL lost the branch's forwarding provenance")
 			}
 		})
