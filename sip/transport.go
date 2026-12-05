@@ -66,10 +66,5 @@ type TransportConn interface {
 	// Context can be used to yield last error and stop the iterator.
 	Messages(ctx context.Context) iter.Seq2[Message, error]
 	// WriteMessage writes a message to the connection.
-	WriteMessage(
-		ctx context.Context,
-		msg Message,
-		raddr netip.AddrPort,
-		opts ...RenderOptions,
-	) error
+	WriteMessage(ctx context.Context, msg Message, raddr netip.AddrPort, opts ...RenderOptions) error
 }

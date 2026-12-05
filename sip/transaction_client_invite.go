@@ -50,10 +50,10 @@ func NewInviteClientTransaction(
 		return nil, errors.Wrap(NewRequestMethodNotAllowedError())
 	}
 
-	o := util.LastSliceElem(opts, ClientTransactionOptions{})
+	txOpts := util.LastSliceElem(opts, ClientTransactionOptions{})
 
 	tx := new(InviteClientTransaction)
-	base, err := newBaseClnTransact(TransactionTypeClientInvite, tx, req, tp, o)
+	base, err := newBaseClnTransact(TransactionTypeClientInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -61,7 +61,6 @@ func NewInviteClientTransaction(
 	if err := tx.initFSM(TransactionStateCalling); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	return tx, nil
 }
 
@@ -76,6 +75,7 @@ func (tx *InviteClientTransaction) Start(ctx context.Context) error {
 	if !tx.admitStart(ctx) {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
+
 	defer tx.finishStart(ctx)
 
 	if tx.isTerminated() {
@@ -102,18 +102,21 @@ func (tx *InviteClientTransaction) activateRestored(ctx context.Context) {
 
 	if tmr := tx.tmrB.Load(); tmr != nil && tmr.Expired() && tx.State() == TransactionStateCalling && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrB(ctx, tmr)
 		tx.activate(ctx)
 		return
 	}
 	if tmr := tx.tmrD.Load(); tmr != nil && tmr.Expired() && tx.State() == TransactionStateCompleted && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrD(ctx, tmr)
 		tx.activate(ctx)
 		return
 	}
 	if tmr := tx.tmrM.Load(); tmr != nil && tmr.Expired() && tx.State() == TransactionStateAccepted && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrM(ctx, tmr)
 		tx.activate(ctx)
 		return
@@ -142,6 +145,7 @@ func (tx *InviteClientTransaction) activateRestored(ctx context.Context) {
 		)
 	}
 	tx.activateLocked()
+
 	tx.lcMu.Unlock()
 }
 
@@ -240,7 +244,6 @@ func (tx *InviteClientTransaction) getAck() *RequestEnvelope {
 		Proto:   protoVer20,
 		Headers: make(Headers),
 	}
-
 	tx.req.WithMessage(func(req *Request) {
 		msg.URI = req.URI.Clone()
 
@@ -313,8 +316,8 @@ func (tx *InviteClientTransaction) actCalling(ctx context.Context, _ ...any) err
 }
 
 func (tx *InviteClientTransaction) onTmrA(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer A expired", slog.Any("transaction", tx))
 
@@ -329,8 +332,8 @@ func (tx *InviteClientTransaction) onTmrA(ctx context.Context, tmr *timeutil.Tim
 }
 
 func (tx *InviteClientTransaction) onTmrB(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer B expired", slog.Any("transaction", tx))
 
@@ -344,7 +347,6 @@ func (tx *InviteClientTransaction) actProceeding(ctx context.Context, args ...an
 	if tx.stopTmr(&tx.tmrA) {
 		tx.log.DebugContext(ctx, "timer A stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrB) {
 		tx.log.DebugContext(ctx, "timer B stopped", slog.Any("transaction", tx))
 	}
@@ -358,7 +360,6 @@ func (tx *InviteClientTransaction) actCompleted(ctx context.Context, args ...any
 	if tx.stopTmr(&tx.tmrA) {
 		tx.log.DebugContext(ctx, "timer A stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrB) {
 		tx.log.DebugContext(ctx, "timer B stopped", slog.Any("transaction", tx))
 	}
@@ -382,8 +383,8 @@ func (tx *InviteClientTransaction) actCompleted(ctx context.Context, args ...any
 }
 
 func (tx *InviteClientTransaction) onTmrD(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer D expired", slog.Any("transaction", tx))
 
@@ -397,7 +398,6 @@ func (tx *InviteClientTransaction) actAccepted(ctx context.Context, _ ...any) er
 	if tx.stopTmr(&tx.tmrA) {
 		tx.log.DebugContext(ctx, "timer A stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrB) {
 		tx.log.DebugContext(ctx, "timer B stopped", slog.Any("transaction", tx))
 	}
@@ -417,8 +417,8 @@ func (tx *InviteClientTransaction) actAccepted(ctx context.Context, _ ...any) er
 }
 
 func (tx *InviteClientTransaction) onTmrM(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer M expired", slog.Any("transaction", tx))
 
@@ -432,15 +432,12 @@ func (tx *InviteClientTransaction) actTerminated(ctx context.Context, args ...an
 	if tx.stopTmr(&tx.tmrA) {
 		tx.log.DebugContext(ctx, "timer A stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrB) {
 		tx.log.DebugContext(ctx, "timer B stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrD) {
 		tx.log.DebugContext(ctx, "timer D stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrM) {
 		tx.log.DebugContext(ctx, "timer M stopped", slog.Any("transaction", tx))
 	}
@@ -448,7 +445,7 @@ func (tx *InviteClientTransaction) actTerminated(ctx context.Context, args ...an
 	return nil
 }
 
-func (tx *InviteClientTransaction) takeSnapshot() *ClientTransactionSnapshot {
+func (tx *InviteClientTransaction) takeSnap() *ClientTransactionSnapshot {
 	return &ClientTransactionSnapshot{
 		Time:             time.Now(),
 		Type:             tx.Type(),
@@ -476,9 +473,9 @@ func RestoreInviteClientTransaction(
 		return nil, errors.Wrap(err)
 	}
 
-	o := util.LastSliceElem(opts, ClientTransactionOptions{})
-	o.SendOptions = snap.SendOptions
-	o.Timing = snap.Timing
+	txOpts := util.LastSliceElem(opts, ClientTransactionOptions{})
+	txOpts.SendOptions = snap.SendOptions
+	txOpts.Timing = snap.Timing
 
 	req := snap.Request.Clone().(*RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
 	// Legacy checkpoints carry provenance only in this scalar. Restore it
@@ -486,7 +483,7 @@ func RestoreInviteClientTransaction(
 	restoreReqForwarded(req, snap.ForwardedRequest)
 
 	tx := new(InviteClientTransaction)
-	base, err := newBaseClnTransact(TransactionTypeClientInvite, tx, req, tp, o)
+	base, err := newBaseClnTransact(TransactionTypeClientInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -502,7 +499,7 @@ func RestoreInviteClientTransaction(
 	if err := tx.restoreTmrs(snap); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	tx.saveSnapshot()
+	tx.saveSnap()
 
 	return tx, nil
 }

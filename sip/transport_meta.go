@@ -238,12 +238,9 @@ func (p *stdTranspMetaProvider) TransportMetadataByNAPTRService(service string) 
 }
 
 func (p *stdTranspMetaProvider) AllTransportMetadata() iter.Seq[TransportMetadata] {
-	return slices.Values(slices.SortedFunc(
-		maps.Values(p.metas),
-		func(a, b TransportMetadata) int {
-			return cmp.Compare(a.Priority, b.Priority)
-		},
-	))
+	return slices.Values(slices.SortedFunc(maps.Values(p.metas), func(a, b TransportMetadata) int {
+		return cmp.Compare(a.Priority, b.Priority)
+	}))
 }
 
 var defTranspMetaProvider = &stdTranspMetaProvider{

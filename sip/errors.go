@@ -32,42 +32,6 @@ func NewNoAddressError(args ...any) error {
 	)
 }
 
-// func errClasses(message string) ClassError {
-// 	switch message {
-// 	case string(ErrInvalidMessage),
-// 		string(ErrEntityTooLarge),
-// 		string(ErrMessageTooLarge),
-// 		string(ErrMethodNotAllowed),
-// 		string(ErrMessageNotMatched),
-// 		string(ErrUnhandledMessage):
-// 		return ErrClassMessage
-
-// 	case string(ErrNoTransport):
-// 		return ErrClassTransport | ErrClassNotFound
-// 	case string(ErrTransportManagerClosed):
-// 		return ErrClassTransport | ErrClassClosed
-
-// 	case string(ErrActionNotAllowed):
-// 		return ErrClassTransaction | ErrClassInvalidState
-// 	case string(ErrTransactionNotFound):
-// 		return ErrClassTransaction | ErrClassNotFound
-// 	case string(ErrTransactionTimedOut):
-// 		return ErrClassTransaction | ErrClassTimeout
-// 	case string(ErrDuplicateTransaction):
-// 		return ErrClassTransaction | ErrClassConflict
-// 	case string(ErrTransactionManagerClosed):
-// 		return ErrClassTransaction | ErrClassClosed
-
-// 	case string(ErrElementClosed):
-// 		return ErrClassElement | ErrClassClosed
-// 	case string(ErrNoAddress):
-// 		return ErrClassElement | ErrClassNotFound
-
-// 	default:
-// 		return 0
-// 	}
-// }
-
 type RequestRejectedError struct {
 	cause   error
 	resSts  ResponseStatus

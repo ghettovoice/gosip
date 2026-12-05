@@ -70,15 +70,14 @@ func NewInviteServerTransaction(
 	if err := req.Validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	if !req.Method().Equal(RequestMethodInvite) {
 		return nil, errors.Wrap(NewRequestMethodNotAllowedError())
 	}
 
-	o := util.LastSliceElem(opts, ServerTransactionOptions{})
+	txOpts := util.LastSliceElem(opts, ServerTransactionOptions{})
 
 	tx := new(InviteServerTransaction)
-	base, err := newBaseSrvTransact(TransactionTypeServerInvite, tx, req, tp, o)
+	base, err := newBaseSrvTransact(TransactionTypeServerInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -86,7 +85,6 @@ func NewInviteServerTransaction(
 	if err := tx.initFSM(TransactionStateProceeding); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	return tx, nil
 }
 
@@ -172,6 +170,7 @@ func (tx *InviteServerTransaction) activateRestored(ctx context.Context) {
 		)
 	}
 	tx.activateLocked()
+
 	tx.lcMu.Unlock()
 }
 
@@ -261,6 +260,9 @@ func (tx *InviteServerTransaction) actAcceptedExpired(_ context.Context, _ ...an
 	return nil
 }
 
+// validateRes leaves INVITE response-status restrictions to the FSM.
+func (*InviteServerTransaction) validateRes(*ResponseEnvelope) error { return nil }
+
 func (tx *InviteServerTransaction) actSend100(ctx context.Context, _ ...any) error {
 	res, err := tx.req.NewResponse(ResponseStatusTrying)
 	if err != nil {
@@ -333,8 +335,8 @@ func (tx *InviteServerTransaction) actProceeding(ctx context.Context, args ...an
 }
 
 func (tx *InviteServerTransaction) onTmr1xx(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "1xx timer expired", slog.Any("transaction", tx))
 
@@ -361,8 +363,8 @@ func (tx *InviteServerTransaction) actAccepted(ctx context.Context, _ ...any) er
 }
 
 func (tx *InviteServerTransaction) onTmrL(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer L expired", slog.Any("transaction", tx))
 
@@ -403,8 +405,8 @@ func (tx *InviteServerTransaction) actCompleted(ctx context.Context, args ...any
 }
 
 func (tx *InviteServerTransaction) onTmrG(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer G expired", slog.Any("transaction", tx))
 
@@ -419,8 +421,8 @@ func (tx *InviteServerTransaction) onTmrG(ctx context.Context, tmr *timeutil.Tim
 }
 
 func (tx *InviteServerTransaction) onTmrH(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer H expired", slog.Any("transaction", tx))
 
@@ -434,7 +436,6 @@ func (tx *InviteServerTransaction) actConfirmed(ctx context.Context, _ ...any) e
 	if tx.stopTmr(&tx.tmrH) {
 		tx.log.DebugContext(ctx, "timer H stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrG) {
 		tx.log.DebugContext(ctx, "timer G stopped", slog.Any("transaction", tx))
 	}
@@ -459,8 +460,8 @@ func (tx *InviteServerTransaction) actConfirmed(ctx context.Context, _ ...any) e
 }
 
 func (tx *InviteServerTransaction) onTmrI(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer I expired", slog.Any("transaction", tx))
 
@@ -474,20 +475,16 @@ func (tx *InviteServerTransaction) actTerminated(ctx context.Context, args ...an
 	if tx.stopTmr(&tx.tmr1xx) {
 		tx.log.DebugContext(ctx, "1xx timer stopped", slog.Any("transaction", tx))
 	}
-
 	// timer G can be active after transition to here by timer H
 	if tx.stopTmr(&tx.tmrG) {
 		tx.log.DebugContext(ctx, "timer G stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrH) {
 		tx.log.DebugContext(ctx, "timer H stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrI) {
 		tx.log.DebugContext(ctx, "timer I stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrL) {
 		tx.log.DebugContext(ctx, "timer L stopped", slog.Any("transaction", tx))
 	}
@@ -532,7 +529,7 @@ func (tx *InviteServerTransaction) BindAckHandler(fn InboundRequestHandler) (unb
 	return tx.onAck.Add(fn)
 }
 
-func (tx *InviteServerTransaction) takeSnapshot() *ServerTransactionSnapshot {
+func (tx *InviteServerTransaction) takeSnap() *ServerTransactionSnapshot {
 	lastRes := tx.LastResponse()
 	return &ServerTransactionSnapshot{
 		Time:                  time.Now(),
@@ -576,13 +573,13 @@ func RestoreInviteServerTransaction(
 		return nil, errors.Wrap(err)
 	}
 
-	o := util.LastSliceElem(opts, ServerTransactionOptions{})
-	o.Timing = snap.Timing
+	txOpts := util.LastSliceElem(opts, ServerTransactionOptions{})
+	txOpts.Timing = snap.Timing
 
 	req := snap.Request.Clone().(*RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
 
 	tx := new(InviteServerTransaction)
-	base, err := newBaseSrvTransact(TransactionTypeServerInvite, tx, req, tp, o)
+	base, err := newBaseSrvTransact(TransactionTypeServerInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -599,12 +596,10 @@ func RestoreInviteServerTransaction(
 		return nil, errors.Wrap(err)
 	}
 	tx.restored = true
-
 	if err := tx.restoreTmrs(snap); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	tx.saveSnapshot()
-
+	tx.saveSnap()
 	return tx, nil
 }
 

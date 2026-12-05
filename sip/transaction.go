@@ -208,8 +208,8 @@ type baseTransact struct {
 
 type transactImpl interface {
 	Transaction
-	saveSnapshotLocked()
-	snapshotNotificationLocked(ctx context.Context) func()
+	saveSnapLocked()
+	snapNotificationLocked(ctx context.Context) func()
 }
 
 type pendingTxState struct {
@@ -241,6 +241,7 @@ func (tx *baseTransact) State() TransactionState {
 }
 
 func (tx *baseTransact) Logger() *slog.Logger { return tx.log }
+
 func (tx *baseTransact) Started() bool {
 	tx.lcMu.Lock()
 	defer tx.lcMu.Unlock()
@@ -275,61 +276,61 @@ func (tx *baseTransact) finishStart(ctx context.Context) {
 	defer tx.lcMu.Unlock()
 
 	tx.starting = false
-	tx.finishSnapshotUpdateLocked(ctx)
+	tx.finishSnapUpdateLocked(ctx)
 }
 
-func (tx *baseTransact) saveSnapshot() {
+func (tx *baseTransact) saveSnap() {
 	tx.lcMu.Lock()
-	tx.saveSnapshotLocked()
+	tx.saveSnapLocked()
 	tx.lcMu.Unlock()
 }
 
-func (tx *baseTransact) saveSnapshotLocked() {
-	tx.impl.saveSnapshotLocked()
+func (tx *baseTransact) saveSnapLocked() {
+	tx.impl.saveSnapLocked()
 }
 
-// beginSnapshotUpdate marks the start of a tracked state mutation.
+// beginSnapUpdate marks the start of a tracked state mutation.
 // Every call must be paired with [baseTransact.finishSnapshotUpdate].
-func (tx *baseTransact) beginSnapshotUpdate() {
+func (tx *baseTransact) beginSnapUpdate() {
 	tx.lcMu.Lock()
 	tx.snapUpdating++
 	tx.lcMu.Unlock()
 }
 
-// finishSnapshotUpdate ends a tracked state mutation.
+// finishSnapUpdate ends a tracked state mutation.
 // When the last overlapping mutation completes outside of Start, it stores a
 // new stable snapshot and queues its notification. Overlapping and nested
 // operations are intentionally coalesced into a single publication made after
 // all mutations complete.
-func (tx *baseTransact) finishSnapshotUpdate(ctx context.Context) {
+func (tx *baseTransact) finishSnapUpdate(ctx context.Context) {
 	tx.lcMu.Lock()
 	defer tx.lcMu.Unlock()
-	tx.finishSnapshotUpdateLocked(ctx)
+	tx.finishSnapUpdateLocked(ctx)
 }
 
-func (tx *baseTransact) finishSnapshotUpdateLocked(ctx context.Context) {
+func (tx *baseTransact) finishSnapUpdateLocked(ctx context.Context) {
 	tx.snapUpdating--
 	if tx.snapUpdating > 0 || tx.starting {
 		return
 	}
-	tx.saveSnapshotLocked()
-	if notify := tx.impl.snapshotNotificationLocked(ctx); notify != nil {
-		tx.queueSnapshotNotificationLocked(notify)
+	tx.saveSnapLocked()
+	if notify := tx.impl.snapNotificationLocked(ctx); notify != nil {
+		tx.queueSnapNotificationLocked(notify)
 	}
 }
 
-// queueSnapshotNotificationLocked appends notify to the FIFO queue and drains
+// queueSnapNotificationLocked appends notify to the FIFO queue and drains
 // it synchronously when no other goroutine is draining. It must be called with
 // lcMu held; the lock is released around each notification call.
-func (tx *baseTransact) queueSnapshotNotificationLocked(notify func()) {
+func (tx *baseTransact) queueSnapNotificationLocked(notify func()) {
 	tx.snapQueue = append(tx.snapQueue, notify)
 	if tx.snapDraining {
 		return
 	}
-	tx.drainSnapshotNotificationsLocked()
+	tx.drainSnapNotificationsLocked()
 }
 
-func (tx *baseTransact) drainSnapshotNotificationsLocked() {
+func (tx *baseTransact) drainSnapNotificationsLocked() {
 	tx.snapDraining = true
 	defer func() { tx.snapDraining = false }()
 
@@ -404,6 +405,7 @@ func (tx *baseTransact) armTmrLocked(
 	if st := tmr.State(); st == timeutil.TimerStateRunning || st == timeutil.TimerStateExpired {
 		tmr.SetCallback(tx.guardTmr(slot, tmr, allowed, func() { fire(tmr) }))
 	}
+
 	return true
 }
 
@@ -445,6 +447,7 @@ func (tx *baseTransact) resetTmr(
 ) bool {
 	tx.lcMu.Lock()
 	defer tx.lcMu.Unlock()
+
 	if tmr == nil || slot.Load() != tmr || tx.isTerminated() || !isTxStateIn(tx.State(), allowed...) {
 		return false
 	}
@@ -652,8 +655,8 @@ func (tx *baseTransact) Terminate(ctx context.Context, cause error) error {
 		return nil
 	}
 
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	if cause == nil {
 		cause = errors.New("undefined termination cause")

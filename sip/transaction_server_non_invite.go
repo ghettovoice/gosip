@@ -49,19 +49,18 @@ func NewNonInviteServerTransaction(
 	if err := req.Validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	if mtd := req.Method(); mtd.Equal(RequestMethodInvite) || mtd.Equal(RequestMethodAck) {
 		return nil, errors.Wrap(NewRequestMethodNotAllowedError())
 	}
 
-	o := util.LastSliceElem(opts, ServerTransactionOptions{})
-	if !o.NonInviteServerTransactionBehavior.supported() {
-		return nil, errors.ErrorfWrap("invalid non-INVITE server transaction behavior %d", o.NonInviteServerTransactionBehavior)
+	txOpts := util.LastSliceElem(opts, ServerTransactionOptions{})
+	if !txOpts.NonInviteServerTransactionBehavior.supported() {
+		return nil, errors.ErrorfWrap("invalid non-INVITE server transaction behavior %d", txOpts.NonInviteServerTransactionBehavior)
 	}
 
 	tx := new(NonInviteServerTransaction)
-	tx.behavior = o.NonInviteServerTransactionBehavior
-	base, err := newBaseSrvTransact(TransactionTypeServerNonInvite, tx, req, tp, o)
+	tx.behavior = txOpts.NonInviteServerTransactionBehavior
+	base, err := newBaseSrvTransact(TransactionTypeServerNonInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -69,7 +68,6 @@ func NewNonInviteServerTransaction(
 	if err := tx.initFSM(TransactionStateTrying); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	return tx, nil
 }
 
@@ -149,6 +147,7 @@ func (tx *NonInviteServerTransaction) activateRestored(ctx context.Context) {
 		)
 	}
 	tx.activateLocked()
+
 	tx.lcMu.Unlock()
 }
 
@@ -216,7 +215,6 @@ func (tx *NonInviteServerTransaction) initFSM(start TransactionState) error {
 //nolint:unparam // uniform signature with the other FSM actions
 func (tx *NonInviteServerTransaction) actTrying(ctx context.Context, _ ...any) error {
 	tx.log.DebugContext(ctx, "transaction trying", slog.Any("transaction", tx))
-
 	return nil
 }
 
@@ -243,8 +241,8 @@ func (tx *NonInviteServerTransaction) actCompleted(ctx context.Context, args ...
 }
 
 func (tx *NonInviteServerTransaction) onTmrJ(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer J expired", slog.Any("transaction", tx))
 
@@ -268,7 +266,6 @@ func (tx *NonInviteServerTransaction) actTerminated(ctx context.Context, args ..
 	if tx.stopTmr(&tx.tmrTrying) {
 		tx.log.DebugContext(ctx, "delayed trying timer stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrJ) {
 		tx.log.DebugContext(ctx, "timer J stopped", slog.Any("transaction", tx))
 	}
@@ -276,7 +273,7 @@ func (tx *NonInviteServerTransaction) actTerminated(ctx context.Context, args ..
 	return nil
 }
 
-func (tx *NonInviteServerTransaction) takeSnapshot() *ServerTransactionSnapshot {
+func (tx *NonInviteServerTransaction) takeSnap() *ServerTransactionSnapshot {
 	lastRes := tx.LastResponse()
 	return &ServerTransactionSnapshot{
 		Time:                               time.Now(),
@@ -318,8 +315,8 @@ func RestoreNonInviteServerTransaction(
 		return nil, errors.Wrap(err)
 	}
 
-	o := util.LastSliceElem(opts, ServerTransactionOptions{})
-	o.Timing = snap.Timing
+	txOpts := util.LastSliceElem(opts, ServerTransactionOptions{})
+	txOpts.Timing = snap.Timing
 
 	req := snap.Request.Clone().(*RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
 
@@ -327,7 +324,7 @@ func RestoreNonInviteServerTransaction(
 	// The saved mode wins over the creation options, like Timing: a snapshot
 	// without the field restores as Legacy.
 	tx.behavior = snap.NonInviteServerTransactionBehavior
-	base, err := newBaseSrvTransact(TransactionTypeServerNonInvite, tx, req, tp, o)
+	base, err := newBaseSrvTransact(TransactionTypeServerNonInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -344,12 +341,10 @@ func RestoreNonInviteServerTransaction(
 		return nil, errors.Wrap(err)
 	}
 	tx.restored = true
-
 	if err := tx.restoreTmrs(snap); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	tx.saveSnapshot()
-
+	tx.saveSnap()
 	return tx, nil
 }
 
@@ -378,24 +373,16 @@ func (tx *NonInviteServerTransaction) restoreTmrs(snap *ServerTransactionSnapsho
 	return nil
 }
 
-// validateNonInviteRes enforces the RFC 4320 response restrictions when
-// the RFC 4320 behavior profile is selected: no provisional responses other
-// than 100 Trying, no 408 Request Timeout, and no early 100 Trying over
-// unreliable transport (reliable transport permits an explicit earlier 100).
-// Final responses are unaffected.
-//
-// It runs inside the transaction lifecycle serialization before the response
-// reaches the FSM transition, so a rejected response is neither sent nor
-// mutates transaction state. It is a no-op for INVITE transactions and for
-// the Legacy profile.
-func (tx *baseSrvTransact) validateNonInviteRes(sts ResponseStatus, reliable bool, now time.Time) error {
-	ntx, ok := tx.impl.(*NonInviteServerTransaction)
-	if !ok || ntx.behavior != NonInviteServerTransactionBehaviorRFC4320 {
+// validateRes enforces RFC 4320 response restrictions before the FSM
+// processes the response. The Legacy profile adds no restrictions.
+func (tx *NonInviteServerTransaction) validateRes(res *ResponseEnvelope) error {
+	if tx.behavior != NonInviteServerTransactionBehaviorRFC4320 {
 		return nil
 	}
 
+	sts := res.Status()
 	switch {
-	case sts == ResponseStatusTrying && !reliable && now.Before(ntx.tryingDeadline):
+	case sts == ResponseStatusTrying && !tx.tp.Metadata().Reliable() && time.Now().Before(tx.tryingDeadline):
 		// RFC 4320 section 2: over unreliable transport a 100 Trying is
 		// suppressed until client Timer E backoff would reach T2.
 		return errors.Wrap(NewTransactionActionNotAllowedError("early %q response over unreliable transport", sts))
@@ -443,8 +430,8 @@ func (tx *NonInviteServerTransaction) armTmrTrying(ctx context.Context) {
 }
 
 func (tx *NonInviteServerTransaction) onTmrTrying(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "delayed trying timer expired", slog.Any("transaction", tx))
 

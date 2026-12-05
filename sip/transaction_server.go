@@ -226,7 +226,8 @@ func newBaseSrvTransact(
 type srvTransactImpl interface {
 	transactImpl
 	ServerTransaction
-	takeSnapshot() *ServerTransactionSnapshot
+	takeSnap() *ServerTransactionSnapshot
+	validateRes(res *ResponseEnvelope) error
 }
 
 func (tx *baseSrvTransact) srvTransactImpl() srvTransactImpl {
@@ -377,8 +378,9 @@ func (tx *baseSrvTransact) RecvRequest(ctx context.Context, req *RequestEnvelope
 	if err := tx.waitActive(ctx); err != nil {
 		return errors.Wrap(err)
 	}
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	if v, ok := tx.impl.(interface {
 		recvReq(ctx context.Context, req *RequestEnvelope) error
@@ -420,14 +422,15 @@ func (tx *baseSrvTransact) SendResponse(
 	if !tx.isActive() {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
 
-	sts := res.Status()
-	if err := tx.validateNonInviteRes(sts, tx.tp.Metadata().Reliable(), time.Now()); err != nil {
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
+
+	if err := tx.srvTransactImpl().validateRes(res); err != nil {
 		return errors.Wrap(err)
 	}
 
+	sts := res.Status()
 	switch {
 	case sts.IsProvisional():
 		return errors.Wrap(tx.fsm.FireCtx(ctx, txEvtSend1xx, res, opts))
@@ -441,8 +444,8 @@ func (tx *baseSrvTransact) SendResponse(
 func (tx *baseSrvTransact) sendRes(ctx context.Context, res *ResponseEnvelope, opts ...SendResponseOptions) error {
 	if err := tx.tp.SendResponse(ctx, res, opts...); err != nil {
 		err = errors.ErrorfWrap("send %q response: %w", res.Status(), err)
-		if ferr := tx.fsm.FireCtx(ctx, txEvtTpErr, err); ferr != nil && !errors.Is(ferr, ErrTransactionActionNotAllowed) {
-			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), ferr)))
+		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, err); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
+			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), fe)))
 		}
 		return errors.Wrap(err)
 	}
@@ -525,14 +528,12 @@ func (tx *baseSrvTransact) actResendRes(ctx context.Context, _ ...any) error {
 
 func (tx *baseSrvTransact) actProceeding(ctx context.Context, _ ...any) error {
 	tx.log.DebugContext(ctx, "transaction proceeding", slog.Any("transaction", tx.impl))
-
 	return nil
 }
 
 //nolint:unparam // uniform signature with the other FSM actions
 func (tx *baseSrvTransact) actCompleted(ctx context.Context, _ ...any) error {
 	tx.log.DebugContext(ctx, "transaction completed", slog.Any("transaction", tx.impl))
-
 	return nil
 }
 
@@ -550,11 +551,11 @@ func (tx *baseSrvTransact) BindSnapshotHandler(fn ServerTransactionSnapshotHandl
 	return tx.onSnap.Add(fn)
 }
 
-func (tx *baseSrvTransact) saveSnapshotLocked() {
-	tx.snapshot.Store(tx.srvTransactImpl().takeSnapshot())
+func (tx *baseSrvTransact) saveSnapLocked() {
+	tx.snapshot.Store(tx.srvTransactImpl().takeSnap())
 }
 
-func (tx *baseSrvTransact) snapshotNotificationLocked(ctx context.Context) func() {
+func (tx *baseSrvTransact) snapNotificationLocked(ctx context.Context) func() {
 	snap := tx.snapshot.Load()
 	handlers := slices.Collect(tx.onSnap.All())
 	if snap == nil || len(handlers) == 0 {
@@ -576,10 +577,10 @@ func (tx *baseSrvTransact) Snapshot() (*ServerTransactionSnapshot, error) {
 
 	state := tx.State()
 	terminalRestore := tx.restored && state == TransactionStateTerminated
-	if tx.starting || (!tx.started && !terminalRestore) ||
-		(!tx.isActive() && state != TransactionStateTerminated) {
+	if tx.starting || (!tx.started && !terminalRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
+
 	snap := tx.snapshot.Load()
 	if snap == nil {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
@@ -592,6 +593,7 @@ func (tx *baseSrvTransact) MarshalJSON() ([]byte, error) {
 	if tx == nil {
 		return jsonNull, nil
 	}
+
 	snap, err := tx.Snapshot()
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -749,7 +751,6 @@ func (snap *ServerTransactionSnapshot) validate(wantType TransactionType) error 
 
 func (snap *ServerTransactionSnapshot) validateLastRes() error {
 	res := snap.LastResponse
-
 	switch snap.State {
 	case TransactionStateTrying:
 		if res != nil {
@@ -776,7 +777,6 @@ func (snap *ServerTransactionSnapshot) validateLastRes() error {
 		}
 	case TransactionStateCalling, TransactionStateTerminated:
 	}
-
 	return nil
 }
 
@@ -787,7 +787,6 @@ func (snap *ServerTransactionSnapshot) validateTmrs() error {
 	}
 
 	var specs []tmrSpec
-
 	switch snap.Type {
 	case TransactionTypeServerInvite:
 		specs = []tmrSpec{
@@ -807,8 +806,7 @@ func (snap *ServerTransactionSnapshot) validateTmrs() error {
 		// pending Trying deadline; without it the snapshot is malformed -
 		// restore must not guess a delay.
 		if snap.NonInviteServerTransactionBehavior == NonInviteServerTransactionBehaviorRFC4320 &&
-			snap.State == TransactionStateTrying &&
-			snap.TimerTrying == nil {
+			snap.State == TransactionStateTrying && snap.TimerTrying == nil {
 			return errors.Wrap(NewInvalidTransactionSnapshotError("missing trying timer"))
 		}
 	default:
@@ -827,6 +825,7 @@ func (snap *ServerTransactionSnapshot) validateTmrs() error {
 			return errors.Wrap(err)
 		}
 	}
+
 	for _, tmr := range foreign {
 		if tmr == nil {
 			continue
@@ -1021,7 +1020,6 @@ func (k ServerTransactionKey) LogValue() slog.Value {
 			slog.Any("method", k.Method),
 		)
 	}
-
 	return slog.GroupValue(
 		slog.Any("method", k.Method),
 		slog.Any("uri", k.URI),
@@ -1140,7 +1138,6 @@ func parseSrvTxKey(data []byte) (ServerTransactionKey, bool) {
 		err  error
 		key  ServerTransactionKey
 	)
-
 	switch data[0] {
 	case srvTxKeyHash3261:
 		if key.Branch, rest, err = util.ConsumePrefixedString(rest); err != nil {

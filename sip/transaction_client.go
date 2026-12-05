@@ -187,8 +187,8 @@ type baseClnTransact struct {
 	pendingRess shared.Queue[pendingTxRes]
 	lastRes     atomic.Pointer[ResponseEnvelope]
 
-	onSnap   shared.CallbackManager[ClientTransactionSnapshotHandler]
-	snapshot atomic.Pointer[ClientTransactionSnapshot]
+	onSnap shared.CallbackManager[ClientTransactionSnapshotHandler]
+	snap   atomic.Pointer[ClientTransactionSnapshot]
 }
 
 type pendingTxRes struct {
@@ -242,17 +242,17 @@ func newBaseClnTransact(
 type clnTransactImpl interface {
 	transactImpl
 	ClientTransaction
-	takeSnapshot() *ClientTransactionSnapshot
+	takeSnap() *ClientTransactionSnapshot
 }
 
-func (tx *baseClnTransact) clnTransactImpl() clnTransactImpl {
+func (tx *baseClnTransact) clnTxImpl() clnTransactImpl {
 	return tx.impl.(clnTransactImpl) //nolint:forcetypeassert // the concrete type is fixed by construction
 }
 
 // Key returns the transaction key.
-
 func (tx *baseClnTransact) Key() ClientTransactionKey { return tx.key }
 
+// Request returns the initial request that started this transaction.
 func (tx *baseClnTransact) Request() *RequestEnvelope {
 	return tx.req.Clone().(*RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
 }
@@ -292,8 +292,9 @@ func (tx *baseClnTransact) RecvResponse(ctx context.Context, res *ResponseEnvelo
 	if err := tx.waitActive(ctx); err != nil {
 		return errors.Wrap(err)
 	}
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	switch {
 	case res.Status().IsProvisional():
@@ -308,8 +309,8 @@ func (tx *baseClnTransact) RecvResponse(ctx context.Context, res *ResponseEnvelo
 func (tx *baseClnTransact) sendReq(ctx context.Context, req *RequestEnvelope) error {
 	if err := tx.tp.SendRequest(ctx, req, tx.sendOpts); err != nil {
 		err = errors.ErrorfWrap("send %q request: %w", req.Method(), err)
-		if ferr := tx.fsm.FireCtx(ctx, txEvtTpErr, err); ferr != nil && !errors.Is(ferr, ErrTransactionActionNotAllowed) {
-			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), ferr)))
+		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, err); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
+			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), fe)))
 		}
 		return errors.Wrap(err)
 	}
@@ -378,14 +379,12 @@ func (tx *baseClnTransact) deliverPendingRess() {
 
 func (tx *baseClnTransact) actProceeding(ctx context.Context, _ ...any) error {
 	tx.log.DebugContext(ctx, "transaction proceeding", slog.Any("transaction", tx.impl))
-
 	return nil
 }
 
 //nolint:unparam // uniform signature with the other FSM actions
 func (tx *baseClnTransact) actCompleted(ctx context.Context, _ ...any) error {
 	tx.log.DebugContext(ctx, "transaction completed", slog.Any("transaction", tx.impl))
-
 	return nil
 }
 
@@ -413,12 +412,12 @@ func (tx *baseClnTransact) BindSnapshotHandler(fn ClientTransactionSnapshotHandl
 	return tx.onSnap.Add(fn)
 }
 
-func (tx *baseClnTransact) saveSnapshotLocked() {
-	tx.snapshot.Store(tx.clnTransactImpl().takeSnapshot())
+func (tx *baseClnTransact) saveSnapLocked() {
+	tx.snap.Store(tx.clnTxImpl().takeSnap())
 }
 
-func (tx *baseClnTransact) snapshotNotificationLocked(ctx context.Context) func() {
-	snap := tx.snapshot.Load()
+func (tx *baseClnTransact) snapNotificationLocked(ctx context.Context) func() {
+	snap := tx.snap.Load()
 	handlers := slices.Collect(tx.onSnap.All())
 	if snap == nil || len(handlers) == 0 {
 		return nil
@@ -442,7 +441,8 @@ func (tx *baseClnTransact) Snapshot() (*ClientTransactionSnapshot, error) {
 	if tx.starting || (!tx.started && !terminalRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-	snap := tx.snapshot.Load()
+
+	snap := tx.snap.Load()
 	if snap == nil {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
@@ -454,6 +454,7 @@ func (tx *baseClnTransact) MarshalJSON() ([]byte, error) {
 	if tx == nil {
 		return jsonNull, nil
 	}
+
 	snap, err := tx.Snapshot()
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -600,7 +601,6 @@ func (snap *ClientTransactionSnapshot) validate(wantType TransactionType) error 
 
 func (snap *ClientTransactionSnapshot) validateLastRes() error {
 	res := snap.LastResponse
-
 	switch snap.State {
 	case TransactionStateCalling, TransactionStateTrying:
 		if res != nil {
@@ -623,7 +623,6 @@ func (snap *ClientTransactionSnapshot) validateLastRes() error {
 		}
 	case TransactionStateConfirmed, TransactionStateTerminated:
 	}
-
 	return nil
 }
 
@@ -634,7 +633,6 @@ func (snap *ClientTransactionSnapshot) validateTmrs() error {
 	}
 
 	var specs []tmrSpec
-
 	switch snap.Type {
 	case TransactionTypeClientInvite:
 		specs = []tmrSpec{
@@ -729,6 +727,7 @@ func MakeClientTransactionKey(msg Message) (ClientTransactionKey, error) {
 
 	cseq, _ := hdrs.CSeq()
 	k.Method = string(cseq.Method.ToUpper())
+
 	return k, nil
 }
 

@@ -99,6 +99,7 @@ func (r *txRegistration[T]) addUnbind(fn func()) {
 		return
 	}
 	r.mu.Unlock()
+
 	fn()
 }
 
@@ -117,6 +118,7 @@ func (r *txRegistration[T]) noteCtx(ctx context.Context) {
 func (r *txRegistration[T]) notifyCtxOr(ctx context.Context) context.Context {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.lastCtx == nil {
 		return ctx
 	}
@@ -158,11 +160,7 @@ func (r *txRegistration[T]) watchStart(
 	timeout time.Duration,
 	onTimeout func(context.Context, Transaction),
 ) {
-	if timeout <= 0 || !r.isUsable() {
-		return
-	}
-
-	if r.tx.Started() {
+	if timeout <= 0 || !r.isUsable() || r.tx.Started() {
 		return
 	}
 
@@ -241,12 +239,12 @@ func (r *txRegistration[T]) watchStale(
 		return
 	}
 
-	var watcher *timeutil.Watchdog
-	watcher = timeutil.NewWatchdog(timeout, func() {
-		r.expireStaleWatcher(ctx, watcher, onTimeout)
+	var w *timeutil.Watchdog
+	w = timeutil.NewWatchdog(timeout, func() {
+		r.expireStaleWatcher(ctx, w, onTimeout)
 	})
-	r.staleWatcher = watcher
-	watcher.Start()
+	r.staleWatcher = w
+	w.Start()
 }
 
 func (r *txRegistration[T]) expireStaleWatcher(
@@ -391,7 +389,8 @@ func (txm *TransactionManager) InterceptInboundRequest(
 			}
 			if respondErr := Respond(
 				ContextWithTransaction(ctx, tx),
-				req, sts, tx, rejectErr.RespondOptions(),
+				req, sts, tx,
+				rejectErr.RespondOptions(),
 			); respondErr != nil {
 				txm.log().WarnContext(ctx, "failed to respond via server transaction",
 					slog.Any("error", respondErr),
@@ -542,7 +541,6 @@ func (*TransactionManager) checkClnTx(tx ClientTransaction) error {
 	if tx.State() == TransactionStateTerminated {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	return nil
 }
 
@@ -567,6 +565,7 @@ func (txm *TransactionManager) RegisterClientTransaction(ctx context.Context, tx
 	if err := txm.checkClnTx(tx); err != nil {
 		return errors.Wrap(err)
 	}
+
 	ctx = ContextWithTransaction(ctx, tx)
 	txKey := tx.Key()
 
@@ -668,7 +667,6 @@ func (txm *TransactionManager) NewClientTransaction(
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	if err := txm.RegisterClientTransaction(ctx, tx); err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -721,7 +719,6 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 	if util.IsNil(invTx) {
 		return nil, errors.ErrorWrap("nil transaction")
 	}
-
 	if invTx.Type() != TransactionTypeClientInvite {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
@@ -735,7 +732,6 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	if _, ok := txm.LoadClientTransaction(cncKey); ok {
 		return nil, errors.Wrap(NewTransactionDuplicateError())
 	}
@@ -743,11 +739,9 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 	if !invTx.Started() {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	if invTx.State() > TransactionStateProceeding {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	if invTx.State() == TransactionStateProceeding {
 		return errors.Wrap2(txm.NewClientTransaction(ctx, cncReq, invTx.Transport(), opts...))
 	}
@@ -779,11 +773,9 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 		if err != nil {
 			return nil, errors.Wrap(err)
 		}
-
 		if invTx.State() != TransactionStateProceeding {
 			return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 		}
-
 		return errors.Wrap2(txm.NewClientTransaction(ctx, cncReq, invTx.Transport(), opts...))
 	}
 }
@@ -801,7 +793,6 @@ func (*TransactionManager) checkSrvTx(tx ServerTransaction) error {
 	if tx.State() == TransactionStateTerminated {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	return nil
 }
 
@@ -827,12 +818,14 @@ func (txm *TransactionManager) RegisterServerTransaction(ctx context.Context, tx
 	if err := txm.checkSrvTx(tx); err != nil {
 		return errors.Wrap(err)
 	}
+
 	ctx = ContextWithTransaction(ctx, tx)
 
 	mergedKey, err := makeMergedReqKey(tx.Request())
 	if err != nil {
 		return errors.Wrap(err)
 	}
+
 	txKey := tx.Key()
 
 	rec := &srvTxRegistration{txKey: txKey, mergedKey: mergedKey}
@@ -900,7 +893,6 @@ func (txm *TransactionManager) srvTxStateHdlr(rec *srvTxRegistration) Transactio
 			rec.drop()
 			return
 		}
-
 		rec.watchStale(ctx, txm.staleTxTimeout(), txm.handleTxTimeout)
 	}
 }

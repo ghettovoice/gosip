@@ -41,10 +41,10 @@ func NewNonInviteClientTransaction(
 		return nil, errors.Wrap(NewRequestMethodNotAllowedError())
 	}
 
-	o := util.LastSliceElem(opts, ClientTransactionOptions{})
+	txOpts := util.LastSliceElem(opts, ClientTransactionOptions{})
 
 	tx := new(NonInviteClientTransaction)
-	base, err := newBaseClnTransact(TransactionTypeClientNonInvite, tx, req, tp, o)
+	base, err := newBaseClnTransact(TransactionTypeClientNonInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -52,7 +52,6 @@ func NewNonInviteClientTransaction(
 	if err := tx.initFSM(TransactionStateTrying); err != nil {
 		return nil, errors.Wrap(err)
 	}
-
 	return tx, nil
 }
 
@@ -91,15 +90,18 @@ func (tx *NonInviteClientTransaction) Start(ctx context.Context) error {
 
 func (tx *NonInviteClientTransaction) activateRestored(ctx context.Context) {
 	tx.lcMu.Lock()
+
 	states := []TransactionState{TransactionStateTrying, TransactionStateProceeding}
 	if tmr := tx.tmrF.Load(); tmr != nil && tmr.Expired() && isTxStateIn(tx.State(), states...) && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrF(ctx, tmr)
 		tx.activate(ctx)
 		return
 	}
 	if tmr := tx.tmrK.Load(); tmr != nil && tmr.Expired() && tx.State() == TransactionStateCompleted && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrK(ctx, tmr)
 		tx.activate(ctx)
 		return
@@ -115,6 +117,7 @@ func (tx *NonInviteClientTransaction) activateRestored(ctx context.Context) {
 		)
 	}
 	tx.activateLocked()
+
 	tx.lcMu.Unlock()
 }
 
@@ -209,8 +212,8 @@ func (tx *NonInviteClientTransaction) actTrying(ctx context.Context, _ ...any) e
 }
 
 func (tx *NonInviteClientTransaction) onTmrE(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer E expired", slog.Any("transaction", tx))
 
@@ -231,8 +234,8 @@ func (tx *NonInviteClientTransaction) onTmrE(ctx context.Context, tmr *timeutil.
 }
 
 func (tx *NonInviteClientTransaction) onTmrF(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer F expired", slog.Any("transaction", tx))
 
@@ -246,7 +249,6 @@ func (tx *NonInviteClientTransaction) actCompleted(ctx context.Context, args ...
 	if tx.stopTmr(&tx.tmrE) {
 		tx.log.DebugContext(ctx, "timer E stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrF) {
 		tx.log.DebugContext(ctx, "timer F stopped", slog.Any("transaction", tx))
 	}
@@ -271,8 +273,8 @@ func (tx *NonInviteClientTransaction) actCompleted(ctx context.Context, args ...
 }
 
 func (tx *NonInviteClientTransaction) onTmrK(ctx context.Context, tmr *timeutil.Timer) {
-	tx.beginSnapshotUpdate()
-	defer tx.finishSnapshotUpdate(ctx)
+	tx.beginSnapUpdate()
+	defer tx.finishSnapUpdate(ctx)
 
 	tx.log.DebugContext(ctx, "timer K expired", slog.Any("transaction", tx))
 
@@ -286,11 +288,9 @@ func (tx *NonInviteClientTransaction) actTerminated(ctx context.Context, args ..
 	if tx.stopTmr(&tx.tmrE) {
 		tx.log.DebugContext(ctx, "timer E stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrF) {
 		tx.log.DebugContext(ctx, "timer F stopped", slog.Any("transaction", tx))
 	}
-
 	if tx.stopTmr(&tx.tmrK) {
 		tx.log.DebugContext(ctx, "timer K stopped", slog.Any("transaction", tx))
 	}
@@ -298,7 +298,7 @@ func (tx *NonInviteClientTransaction) actTerminated(ctx context.Context, args ..
 	return nil
 }
 
-func (tx *NonInviteClientTransaction) takeSnapshot() *ClientTransactionSnapshot {
+func (tx *NonInviteClientTransaction) takeSnap() *ClientTransactionSnapshot {
 	return &ClientTransactionSnapshot{
 		Time:             time.Now(),
 		Type:             tx.Type(),
@@ -325,9 +325,9 @@ func RestoreNonInviteClientTransaction(
 		return nil, errors.Wrap(err)
 	}
 
-	o := util.LastSliceElem(opts, ClientTransactionOptions{})
-	o.SendOptions = snap.SendOptions
-	o.Timing = snap.Timing
+	txOpts := util.LastSliceElem(opts, ClientTransactionOptions{})
+	txOpts.SendOptions = snap.SendOptions
+	txOpts.Timing = snap.Timing
 
 	req := snap.Request.Clone().(*RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
 	// Legacy checkpoints carry provenance only in this scalar. Restore it
@@ -335,7 +335,7 @@ func RestoreNonInviteClientTransaction(
 	restoreReqForwarded(req, snap.ForwardedRequest)
 
 	tx := new(NonInviteClientTransaction)
-	base, err := newBaseClnTransact(TransactionTypeClientNonInvite, tx, req, tp, o)
+	base, err := newBaseClnTransact(TransactionTypeClientNonInvite, tx, req, tp, txOpts)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -351,7 +351,7 @@ func RestoreNonInviteClientTransaction(
 	if err := tx.restoreTmrs(snap); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	tx.saveSnapshot()
+	tx.saveSnap()
 
 	return tx, nil
 }
