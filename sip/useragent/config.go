@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
@@ -217,7 +216,7 @@ func (o *Options) validateComponents() error {
 		if util.IsNil(comp) {
 			return errors.Wrap(NewInvalidConfigError("nil component at index %d", i))
 		}
-		if shared.IsStandaloneEndpoint(comp) {
+		if sip.IsStandaloneEndpoint(comp) {
 			return errors.Wrap(NewInvalidConfigError("standalone endpoint at component index %d", i))
 		}
 	}

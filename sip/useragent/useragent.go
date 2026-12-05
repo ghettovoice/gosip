@@ -11,7 +11,7 @@ import (
 )
 
 //nolint:unused // the ownership marker is consumed through interface assertion outside this package
-type standaloneEndpoint = shared.StandaloneEndpoint
+type standaloneEndpoint = sip.StandaloneEndpoint
 
 // UserAgent is a SIP user agent endpoint with one owned [sip.Element].
 //

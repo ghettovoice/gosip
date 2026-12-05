@@ -189,6 +189,11 @@ The proxy itself remains the standalone proxy implementation documented in
 are unchanged. Supplying it in `Options.Components` only fixes endpoint
 composition order and ownership.
 
+An application-defined endpoint that owns its own lifecycle can embed
+`sip.StandaloneEndpoint`. This prevents a foreign `Element.UseComponent`
+from mounting or managing it. `useragent.Options.Components` also rejects
+marked endpoints.
+
 `Start` errors are synchronous startup failures. Errors after the endpoint
 has started — transport serving failures, asynchronous transaction errors,
 and managed runtime failures — are reported through `OnRuntimeError`. Treat

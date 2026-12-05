@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip/header"
 )
@@ -38,7 +37,7 @@ type elemCompEntry struct {
 // capabilities; after closing began it is a no-op because shutdown retains
 // ownership of removal and detachment.
 func (elm *Element) UseComponent(comp ElementComponent) (unbind func()) {
-	if shared.IsStandaloneEndpoint(comp) {
+	if IsStandaloneEndpoint(comp) {
 		return noop
 	}
 
