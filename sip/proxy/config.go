@@ -101,9 +101,9 @@ type Route struct {
 	// A nil resolver relies on the RFC predetermined target and otherwise
 	// produces the documented no-contact rejection.
 	ResolveRequestTargets func(context.Context, *sip.RequestEnvelope) (TargetPlan, error)
-	// AuthorizeRequest authorizes the inbound request.
-	// A nil authorizer allows forwarding; returning [sip.RequestRejectedError]
-	// produces the carried SIP rejection.
+	// AuthorizeRequest authorizes the inbound request. A nil authorizer allows
+	// forwarding; returning [sip.RequestRejectedError] produces the carried SIP
+	// rejection.
 	AuthorizeRequest func(context.Context, *sip.RequestEnvelope) error
 	// PreprocessRoute inspects or rewrites routing information on an owned
 	// working copy before the proxy consumes a local Route header field
@@ -140,9 +140,10 @@ type Route struct {
 	// An error or invalid selection produces [OutcomeAbandoned], classified with
 	// [ErrClass], and a generated outer 500 through the usable original upstream
 	// transaction. Even a [sip.RequestRejectedError] cannot override that status
-	// or supply response options; its cause remains inspectable in the error chain.
-	// Selection does not bypass lone-503-to-500 mapping or authentication-challenge
-	// aggregation; a selected 503 among multiple final candidates remains 503.
+	// or supply response options; its cause remains inspectable in the error
+	// chain. Selection does not bypass lone-503-to-500 mapping or
+	// authentication-challenge aggregation; a selected 503 among multiple final
+	// candidates remains 503.
 	//
 	// The hook runs outside the request mutex, but the serial drain waits for
 	// it to return. There is no execution pool, automatic timeout, or latency

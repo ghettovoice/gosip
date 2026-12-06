@@ -13,20 +13,17 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// Header represents a generic SIP header.
-// See [header.Header].
+// Header represents a generic SIP header. See [header.Header].
 type Header = header.Header
 
-// ParseHeader parses a generic SIP header.
-// See [header.Parse].
+// ParseHeader parses a generic SIP header. See [header.Parse].
 func ParseHeader[T ~string | ~[]byte](s T) (Header, error) { return errors.Wrap2(header.Parse(s)) }
 
-// HeaderName represents a SIP header name.
-// See [header.Name].
+// HeaderName represents a SIP header name. See [header.Name].
 type HeaderName = header.Name
 
-// CanonicHeaderName returns a canonicalized header name.
-// See [header.CanonicName].
+// CanonicHeaderName returns a canonicalized header name. See
+// [header.CanonicName].
 func CanonicHeaderName[T ~string](name T) HeaderName { return header.CanonicName(name) }
 
 // Headers maps string header name to a list of headers.

@@ -18,13 +18,12 @@ import (
 // either wins admission under the gate or is rejected there without
 // consuming a sequence number.
 //
-// It returns [ErrClosed] on an unattached session. Every other rejection
-// is classified by the dialog: [dialog.ErrInvalidMessage] for an invalid
-// method token or options, [dialog.ErrUnsupportedMethod] for the
-// reserved ACK, CANCEL, BYE, INVITE, or UPDATE methods,
-// [dialog.ErrInvalidState] on a detached, unconfirmed, closing, or
-// ACK-pending dialog, and [dialog.ErrTerminated] after the terminal
-// commit.
+// It returns [ErrClosed] on an unattached session. Every other rejection is
+// classified by the dialog: [dialog.ErrInvalidMessage] for an invalid method
+// token or options, [dialog.ErrUnsupportedMethod] for the reserved ACK, CANCEL,
+// BYE, INVITE, or UPDATE methods, [dialog.ErrInvalidState] on a detached,
+// unconfirmed, closing, or ACK-pending dialog, and [dialog.ErrTerminated] after
+// the terminal commit.
 func (s *Session) Request(
 	ctx context.Context,
 	method sip.RequestMethod,

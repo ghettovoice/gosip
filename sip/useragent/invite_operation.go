@@ -98,9 +98,9 @@ type InviteOperation struct {
 	// always see exactly one winner. The operation context's end implies
 	// the same outcome.
 	canceling bool
-	// forced records the forced-teardown commit under mu: cleanup
-	// admission after it lands finishes branches locally through
-	// [dialogcore.Finish] instead of opening a graceful BYE exchange.
+	// forced records the forced-teardown commit under mu: cleanup admission after
+	// it lands finishes branches locally through [dialogcore.Finish] instead of
+	// opening a graceful BYE exchange.
 	forced bool
 	// settled guards the once-only outcome commit: a canceled operation
 	// settles before its wire cleanup drains, then settles again

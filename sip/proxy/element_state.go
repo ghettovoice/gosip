@@ -14,11 +14,11 @@ import (
 // several elements keeps an independent request, rejection, and
 // stateless-fallback namespace under each.
 //
-// Element identity is the *[sip.Element] pointer alone — never its
-// InstanceID or advertised addresses. Per-scope synchronization keeps the
-// same locking split the flat indexes had: index lookups and updates run
-// under the scope's request guard, rejection records under its rejection
-// guard, and no effect or callback runs under either.
+// Element identity is the [*sip.Element] pointer alone — never its InstanceID
+// or advertised addresses. Per-scope synchronization keeps the same locking
+// split the flat indexes had: index lookups and updates run under the scope's
+// request guard, rejection records under its rejection guard, and no effect or
+// callback runs under either.
 type elemState struct {
 	// reqsMu guards srvRqs, the index of requests this proxy owns under
 	// the element, keyed by their upstream server transaction key.

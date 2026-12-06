@@ -9,14 +9,13 @@ import (
 	"github.com/ghettovoice/gosip/sip/stats"
 )
 
-// ExampleRecorder_proxy composes one [stats.Recorder] for both of
-// its observer roles. Bound as an element component it counts transport
-// traffic and transaction lifecycles exactly as before; bound to the proxy
-// it derives the cumulative [stats.Proxy] counters of
-// [stats.Report.Proxy] from the committed [proxy.Event] stream. The
-// two roles measure different layers — one request counts once in
-// RequestsHandled while each forked branch settles as its own forward
-// attempt — so a single recorder never counts one logical event twice.
+// ExampleRecorder_proxy composes one [stats.Recorder] for both of its observer
+// roles. Bound as an element component it counts transport traffic and
+// transaction lifecycles exactly as before; bound to the proxy it derives the
+// cumulative [stats.Proxy] counters of [stats.Report.Proxy] from the committed
+// [proxy.Event] stream. The two roles measure different layers — one request
+// counts once in RequestsHandled while each forked branch settles as its own
+// forward attempt — so a single recorder never counts one logical event twice.
 //
 // The proxy counters are subscription-lifetime observed totals: binding
 // sees future events only, nothing is replayed, and they carry no

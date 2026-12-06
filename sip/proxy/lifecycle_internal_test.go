@@ -122,8 +122,9 @@ func countInternalRes(tp *internalTransp) int {
 	}
 }
 
-// lcProbeComponent is a component carrying only the optional element shutdown hook,
-// used to observe the proxy shutdown ordering inside sip.Element.Shutdown.
+// lcProbeComponent is a component carrying only the optional element shutdown
+// hook, used to observe the proxy shutdown ordering inside
+// [sip.Element.Shutdown].
 type lcProbeComponent struct {
 	onShutdown func(ctx context.Context)
 }

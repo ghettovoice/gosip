@@ -53,10 +53,10 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 			ServedDomains: []string{"alice.voip.com"},
 		})
 
-		// A downstream response delivered inside sip.RequestAttempt.DoStateful —
+		// A downstream response delivered inside [sip.RequestAttempt.DoStateful] —
 		// before the outer send call returns — must still reach the request
-		// coordinator: admission installs ownership and event subscriptions
-		// before the transaction starts.
+		// coordinator: admission installs ownership and event subscriptions before
+		// the transaction starts.
 		var insideRecv atomic.Int32
 		tp.SetSendRequestHook(func(call siptest.SendRequestCall, _ int) error {
 			key, err := sip.MakeClientTransactionKey(call.Request)

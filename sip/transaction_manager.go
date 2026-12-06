@@ -39,8 +39,7 @@ type TransactionManager struct {
 	// If 0, 1 minute is used. If negative, unstarted transactions are never terminated
 	// automatically.
 	TransactionStartTimeout time.Duration
-	// Logger is the logger.
-	// If nil, the [log.Default] is used.
+	// Logger is the logger. If nil, the [log.Default] is used.
 	Logger *slog.Logger
 
 	NoopMessageInterceptor

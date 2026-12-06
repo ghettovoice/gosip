@@ -10,12 +10,11 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
-// sessBranch associates one constructed dialog branch with the single
-// session it may admit once confirmed. The branch never owns the dialog
-// route: registration, routing, and retirement stay with the owning
-// [dialog.Manager]; the branch only gates session attachment. An early
-// branch carries no session, and a sealed branch — abandoned by a failed
-// setup — admits none.
+// sessBranch associates one constructed dialog branch with the single session
+// it may admit once confirmed. The branch never owns the dialog route:
+// registration, routing, and retirement stay with the owning [dialog.Manager];
+// the branch only gates session attachment. An early branch carries no session,
+// and a sealed branch — abandoned by a failed setup — admits none.
 type sessBranch struct {
 	// dlg is the branch dialog bound at construction; it carries its own
 	// outbound element, so the branch retains no transport state.
@@ -128,22 +127,21 @@ func (ua *UserAgent) BindDialogHandler(fn func(context.Context, *dialog.Dialog))
 // registerBranch runs the user-agent branch setup and publishes the branch's
 // dialog in the private manager.
 //
-// For a public branch (notify true) the agent first checks admission — a
-// sealed or never-initialized agent reports [ErrClosed] — then snapshots
-// the bound setup handlers and runs them, in bind order, inside
-// [dialogcore.WithBranchSetup] together with the route registration: the
-// route stays invisible and no queued lifecycle notification drains while
-// a handler is still running, and a setup failure discards the
-// notifications queued during the aborted setup. A cleanup-only branch
-// (notify false) skips the admission check and the setup handlers; only
-// the route registers.
+// For a public branch (notify true) the agent first checks admission — a sealed
+// or never-initialized agent reports [ErrClosed] — then snapshots the bound
+// setup handlers and runs them, in bind order, inside
+// [dialogcore.WithBranchSetup] together with the route registration: the route
+// stays invisible and no queued lifecycle notification drains while a handler
+// is still running, and a setup failure discards the notifications queued
+// during the aborted setup. A cleanup-only branch (notify false) skips the
+// admission check and the setup handlers; only the route registers.
 //
-// A failed setup abandons the branch: the branch is sealed against a
-// late session attachment, and its dialog is finished locally with
+// A failed setup abandons the branch: the branch is sealed against a late
+// session attachment, and its dialog is finished locally with
 // [dialogcore.Finish] — no BYE is sent and no abandoned notification is
-// delivered — unless the dialog is still the route this manager resolved
-// for its ID, in which case the live route owns its own terminal path.
-// Registration failures propagate [dialog.ErrInvalidRegistration],
+// delivered — unless the dialog is still the route this manager resolved for
+// its ID, in which case the live route owns its own terminal path. Registration
+// failures propagate [dialog.ErrInvalidRegistration],
 // [dialog.ErrDuplicateRegistration], or [dialog.ErrManagerClosed].
 func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, notify bool) error {
 	if branch == nil || branch.dlg == nil {

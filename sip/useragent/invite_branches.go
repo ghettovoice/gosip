@@ -260,9 +260,9 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 	op.sendAck(branch)
 }
 
-// newBranch constructs the dialog branch for a 2xx that never saw an
-// early response: dialog.NewUAC on the attempt's element produces a
-// directly confirmed dialog. It reports nil for a non-establishing 2xx.
+// newBranch constructs the dialog branch for a 2xx that never saw an early
+// response: [dialog.NewUAC] on the attempt's element produces a directly
+// confirmed dialog. It reports nil for a non-establishing 2xx.
 func (op *InviteOperation) newBranch(key inviteBranchKey, evt inviteAttemptEvent, res *sip.Response) *inviteBranch {
 	elm := attemptElem(evt)
 	dlg, err := dialog.NewUAC(elm, evt.req.Message(), res)

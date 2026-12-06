@@ -193,8 +193,8 @@ then carries `error="invalid_token"` and a later candidate may still
 succeed — while any other error is an ordinary operational failure that
 stops processing immediately. Issuer, audience, expiry, scope acceptance,
 and decryption are all the validator's job; reference tokens that are not
-JWTs are fully supported. A missing-token challenge advertises realm, AS,
-and scope without an error parameter.
+JWTs are fully supported. A missing-token challenge advertises the realm,
+authorization-server URI, and optional scope without an error parameter.
 
 **Token protection.** Bearer credentials are only as protected as the path
 they travel. TLS protects each hop, not end-to-end — a token visible to an
@@ -259,7 +259,7 @@ Run them with `go test ./sip/auth -run '^Example' -count=1`.
   Digest traffic and ensure Bearer tokens are only visible to authorized SIP
   elements (TLS plus token protection as appropriate under RFC 8898).
 - Bearer challenges carry an authorization-server URI per RFC 8898; clients
-  must only act on a trusted configured AS and never fetch or follow a
+  must use only the configured trusted URI and never fetch or follow a
   challenged URL.
 - In-memory Digest nonce tracking does not span restarts or replicas and uses
   strict nonce-count replay checks; reordered requests may be re-challenged.

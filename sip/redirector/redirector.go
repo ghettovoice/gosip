@@ -1,7 +1,7 @@
 // Package redirector provides a SIP redirect-server component for an
-// [sip.Element]. It claims inbound requests matching its routes and
-// answers them: a redirection response carrying the resolved contacts on
-// success, or a failure response.
+// [sip.Element]. It claims inbound requests matching its routes and answers
+// them: a redirection response carrying the resolved contacts on success, or a
+// failure response.
 package redirector
 
 import (
@@ -20,9 +20,9 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// Redirector is a SIP redirect-server component for an [sip.Element].
-// It claims inbound requests matching its routes and answers them with
-// the route's response.
+// Redirector is a SIP redirect-server component for an [sip.Element]. It claims
+// inbound requests matching its routes and answers them with the route's
+// response.
 type Redirector struct {
 	routes []Route
 	// log is the configured fallback logger. The processing element's
@@ -57,12 +57,11 @@ func NewMissingElementError() error {
 
 // New creates a [Redirector] component.
 //
-// Routes are validated and copied: later changes to the caller's slice do
-// not affect the running redirector. The constructor rejects a route
-// without a contact resolver or with a non-zero constant status outside
-// {300, 301, 302}. It binds nothing: an explicit
-// [sip.Element.UseComponent] registration attaches the redirector to an
-// element's processing chain.
+// Routes are validated and copied: later changes to the caller's slice do not
+// affect the running redirector. The constructor rejects a route without a
+// contact resolver or with a non-zero constant status outside {300, 301, 302}.
+// It binds nothing: an explicit [sip.Element.UseComponent] registration
+// attaches the redirector to an element's processing chain.
 //
 // Options are optional: no value selects the zero [Options], and when
 // several values are supplied the last whole value wins — option fields
@@ -89,9 +88,9 @@ func New(routes []Route, opts ...Options) (*Redirector, error) {
 // sealed: a request that would match a route is no longer claimed and
 // passes through unchanged.
 //
-// The redirector owns no goroutines, subscriptions, or request state, so
-// Close only stores the closed flag; unbinding from an element happens
-// through the [sip.Element.UseComponent] unbind the application holds.
+// The redirector owns no goroutines, subscriptions, or request state, so Close
+// only stores the closed flag; unbinding from an element happens through the
+// [sip.Element.UseComponent] unbind the application holds.
 func (rdr *Redirector) Close() error {
 	rdr.closeOnce.Do(func() {
 		rdr.closed.Store(true)

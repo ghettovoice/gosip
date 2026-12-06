@@ -11,13 +11,12 @@ import (
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
-// reqCheckpoint is the application-coordinated checkpoint of one
-// proxied request: the orchestration snapshot captured through
-// [proxy.Request.Snapshot] pairs with the upstream and downstream
-// transaction snapshots captured separately through the transaction
-// snapshotter contracts. The application owns the capture order and any
-// persistence of these independent records — together they are not an
-// atomic durable checkpoint.
+// reqCheckpoint is the application-coordinated checkpoint of one proxied
+// request: the orchestration snapshot captured through [proxy.Request.Snapshot]
+// pairs with the upstream and downstream transaction snapshots captured
+// separately through the transaction snapshotter contracts. The application
+// owns the capture order and any persistence of these independent records —
+// together they are not an atomic durable checkpoint.
 type reqCheckpoint struct {
 	req  *proxy.RequestSnapshot
 	srv  *sip.ServerTransactionSnapshot
@@ -53,16 +52,15 @@ func rebindDeliveryFlows(
 	return flows, nil
 }
 
-// ExampleProxy_RestoreRequest composes the application-owned recovery of
-// one proxied request. Capture and restore are separate halves: before
-// shutdown the application snapshots the request coordinator and each
-// transaction independently; after restart it rebuilds dormant
-// transaction bindings and rebound delivery flows, installs the request
-// dormant under the explicit element binding of
-// [proxy.RestoreBindings.Element] through [proxy.Proxy.RestoreRequest],
-// and activates it with the once-only [proxy.Request.Start] only after
-// the restore has installed the coordinator subscriptions and the
-// upstream index entry.
+// ExampleProxy_RestoreRequest composes the application-owned recovery of one
+// proxied request. Capture and restore are separate halves: before shutdown the
+// application snapshots the request coordinator and each transaction
+// independently; after restart it rebuilds dormant transaction bindings and
+// rebound delivery flows, installs the request dormant under the explicit
+// element binding of [proxy.RestoreBindings.Element] through
+// [proxy.Proxy.RestoreRequest], and activates it with the once-only
+// [proxy.Request.Start] only after the restore has installed the coordinator
+// subscriptions and the upstream index entry.
 func ExampleProxy_RestoreRequest() {
 	// capture is the live-side half: the request coordinator and each of
 	// its transactions are snapshotted independently — the application
@@ -152,13 +150,12 @@ func ExampleProxy_RestoreRequest() {
 			clnTxs[key] = tx
 		}
 
-		// RestoreRequest validates the checkpoint against the bindings
-		// and installs the request dormant — no sends, no callbacks, and
-		// no snapshot revisions until activation. Element is required and
-		// authoritative: it overrides the element carried by ctx while the
-		// context's other values survive, a nil element fails with
-		// proxy.ErrMissingElement before anything is staged, and ownership
-		// is never inferred from the context or a transaction key.
+		// RestoreRequest validates the checkpoint against the bindings and installs
+		// the request dormant — no sends, no callbacks, and no snapshot revisions
+		// until activation. Element is required and authoritative: it overrides the
+		// element carried by ctx while the context's other values survive, a nil
+		// element fails with [proxy.ErrMissingElement] before anything is staged, and
+		// ownership is never inferred from the context or a transaction key.
 		rq, err := prx.RestoreRequest(ctx, ckpt.req, proxy.RestoreBindings{
 			Element:            elm,
 			ServerTransaction:  srvTx,

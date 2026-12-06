@@ -116,7 +116,7 @@ The HA1 callback avoids requiring the server to retrieve plaintext passwords. Ex
 
 Server validation receives a detached request so the application can check token audience and its binding to the service/request. The library does not parse unverified claims or treat a token's non-empty spelling as authentication.
 
-Missing callbacks, invalid/non-HTTPS AS URIs, empty realms, negative TTL/capacity, unsupported algorithms, duplicate algorithm entries, and explicitly empty algorithm lists fail construction. HTTPS AS validation requires an absolute URL with a non-empty host and no userinfo or fragment, not merely a URI with an https scheme token. The server nonce capacity must fit at least one complete set of enabled algorithm challenges, so issuing a response does not evict that response's own preferred nonce. Algorithm names are case-insensitive and normalized to their canonical spelling. URI/options slices are copied. There is no default credential source or accept-all validator.
+Missing callbacks, invalid/non-HTTPS authorization-server URIs, empty realms, negative TTL/capacity, unsupported algorithms, duplicate algorithm entries, and explicitly empty algorithm lists fail construction. HTTPS authorization-server validation requires an absolute URL with a non-empty host and no userinfo or fragment, not merely a URI with an https scheme token. The server nonce capacity must fit at least one complete set of enabled algorithm challenges, so issuing a response does not evict that response's own preferred nonce. Algorithm names are case-insensitive and normalized to their canonical spelling. URI/options slices are copied. There is no default credential source or accept-all validator.
 
 **Alternatives:** Fixed password/token fields are simpler for a demo but do not provide target-aware credential selection or typed account lookup. A general provider/store hierarchy adds interfaces without a current consumer. Callbacks keep the base implementations small and leave storage, secrets, and network policy with the application.
 
@@ -144,7 +144,7 @@ ACK and CANCEL are not new authentication exchanges. Both client and server impl
 
 An aggregated 401/407 can contain both WWW-Authenticate and Proxy-Authenticate. Inspect each family independently, selecting at most one supported challenge for the configured realm in each family. Digest prefers SHA-256 over MD5 among compatible enabled candidates and preserves wire order among candidates using the same algorithm. This is explicit local policy under RFC 8760 Section 2.4. Unrelated or unsupported schemes/realms are ignored.
 
-Bearer additionally compares the challenge AS URI's rendered representation byte-for-byte with the copied configured HTTPS URI's rendered representation. It adds no auth-specific normalization of host case, default ports, path segments, percent encoding, or trailing slashes, and follows no redirects. A different spelling requires explicit trust configuration rather than being treated as an implicit alias.
+Bearer additionally compares the rendered authorization-server URI in the challenge byte-for-byte with the copied configured HTTPS URI's rendered representation. It adds no auth-specific normalization of host case, default ports, path segments, percent encoding, or trailing slashes, and follows no redirects. A different spelling requires explicit trust configuration rather than being treated as an implicit alias.
 
 The client prepares all selected credentials before editing the request. A provider error or invalid returned token leaves the request unchanged. If neither family has a compatible challenge, return `ErrUnsupportedChallenge` and do not call a provider.
 
@@ -210,15 +210,15 @@ The server hashes `URIText`, not a normalized URI. Separately, its default targe
 
 ### 8. Bearer remains an opaque, application-validated credential
 
-The server advertises its configured realm, HTTPS AS URI, and optional scope using `header.BearerChallenge`. Invalid/expired tokens add `error="invalid_token"`; an initial missing-token challenge has no error parameter. Different realms/services must be distinguished by token validation, not by a realm field invented on BearerCredentials.
+The server advertises its configured realm, HTTPS authorization-server URI, and optional scope using `header.BearerChallenge`. Invalid/expired tokens add `error="invalid_token"`; an initial missing-token challenge has no error parameter. Different realms/services must be distinguished by token validation, not by a realm field invented on BearerCredentials.
 
 The server checks all Bearer credentials in the configured header family, passing each token and detached request to `ValidateToken`. A valid callback result returns `P`; an explicit invalid result can continue to another candidate; an operational error stops processing. Token signature, audience, issuer, expiry, scope acceptance, and decryption remain the validator's responsibility.
 
-The client calls `Token` only after the realm and trusted AS match. It never fetches the challenge URL, follows redirects, or sends a refresh token. A returned token must be non-empty and match the Bearer token grammar, excluding whitespace/CRLF injection.
+The client calls `Token` only after the realm and authorization-server URI match the trusted configuration. It never fetches the challenge URL, follows redirects, or sends a refresh token. A returned token must be non-empty and match the Bearer token grammar, excluding whitespace/CRLF injection.
 
 Because a Bearer credential contains no realm, an existing value cannot safely be assigned to the current realm by parsing alone. The client adds its provider-returned token unless an identical Bearer token is already present, preserving other Bearer tokens and other schemes. It does not blindly replace every Bearer header. This operation is idempotent for the same token but does not promise old-token pruning; a future exchange owner can manage that with explicit protection-space ownership.
 
-**Alternatives:** Treating every token as a JWT rejects legitimate reference tokens. Blindly using a challenged AS URL risks token disclosure and unintended outbound requests. Overwriting all Bearer credentials can break another proxy's authentication.
+**Alternatives:** Treating every token as a JWT rejects legitimate reference tokens. Blindly using a challenged authorization-server URL risks token disclosure and unintended outbound requests. Overwriting all Bearer credentials can break another proxy's authentication.
 
 ### 9. Keep principal ownership and protocol orchestration with the caller
 
@@ -235,7 +235,7 @@ Future `sip` exchange helpers can consume these interfaces and own retries, chal
 - [MD5 is obsolete] -> SHA-256-only default; MD5 requires explicit opt-in and a documented compatibility warning.
 - [An attacker can remove stronger challenges when weak fallback is allowed] -> Prefer SHA-256 when present, do not claim this detects challenge stripping, and use a trusted protected transport or disable MD5.
 - [Authentication is not transport security] -> No send/protection guarantee is implied. Applications must protect Digest traffic and ensure Bearer tokens are visible only to authorized SIP elements, using TLS plus encrypted tokens or equivalent trusted-path protection as appropriate under RFC 8898.
-- [Application validator mistakes remain security-sensitive] -> No built-in accept-all behavior; document issuer/audience/expiry/scope checks, trusted AS selection, and token protection requirements.
+- [Application validator mistakes remain security-sensitive] -> No built-in accept-all behavior; document issuer/audience/expiry/scope checks, trusted authorization server selection, and token protection requirements.
 - [Equivalent challenges do not guarantee equal account-lookup timing] -> Constant-time digest comparison is not a whole-request timing guarantee. Applications must control lookup behavior, rate limiting, and transport exposure; this initial mechanism does not promise timing-resistant account lookup.
 - [In-memory nonces do not span restarts/replicas] -> Restart/eviction produces a new challenge; deployments need instance affinity or a custom server authenticator for distributed verification.
 - [Strict nonce counts can reject reordered valid requests] -> Document the policy and test fail-closed behavior; a replay window is a separate future capability.
@@ -255,7 +255,7 @@ Rollback consists of removing an application's configured authenticator and rest
 
 The user has agreed on separate client/server mechanisms, contracts consumable by future helpers, stateful Digest nonce tracking, generics for the server, and direct `P` return.
 
-The exact client signature, constructor/callback shapes (including the proxy-leg flag), SHA-256-only/stronger-first client policy, explicit MD5 opt-in, qop subset, 401 default with `Proxy: true` for 407, nonce defaults, HA1 lookup, trusted-AS configuration/equality, and Bearer header-preservation rule are concrete proposals in this document. They are ready for review, not claims of earlier user approval.
+The exact client signature, constructor/callback shapes (including the proxy-leg flag), SHA-256-only/stronger-first client policy, explicit MD5 opt-in, qop subset, 401 default with `Proxy: true` for 407, nonce defaults, HA1 lookup, trusted authorization-server configuration/equality, and Bearer header-preservation rule are concrete proposals in this document. They are ready for review, not claims of earlier user approval.
 
 First review and approve the updated OpenSpec change. Prepare the detailed implementation plan only after that approval, and begin code changes only after the plan is agreed.
 

@@ -156,15 +156,15 @@ func ExampleRoute_targetSelector() {
 	// [a]
 }
 
-// ExampleNew configures a proxy with a single route that claims every
-// request addressed to a served domain and resolves a static literal-IP
-// target plan. sip.ServerTransactionOptions stay at their zero value, so the
-// upstream non-INVITE transactions keep the default-off RFC 4320 behavior.
+// ExampleNew configures a proxy with a single route that claims every request
+// addressed to a served domain and resolves a static literal-IP target plan.
+// [sip.ServerTransactionOptions] stay at their zero value, so the upstream
+// non-INVITE transactions keep the default-off RFC 4320 behavior.
 //
-// Construction is pure: proxy.New installs nothing. An explicit
-// elm.UseComponent registration attaches the proxy to the element's
-// processing chain, and the returned unbind detaches only that
-// registration — it is never a shutdown path.
+// Construction is pure: [proxy.New] installs nothing. An explicit
+// elm.UseComponent registration attaches the proxy to the element's processing
+// chain, and the returned unbind detaches only that registration — it is never
+// a shutdown path.
 func ExampleNew() {
 	elm := &sip.Element{}
 	defer func() { _ = elm.Close() }()
@@ -214,22 +214,22 @@ func ExampleNew() {
 }
 
 // ExampleProxy_stateless configures a route that forwards requests without
-// transactions. An explicit stable StatelessKey is required: proxy.New
+// transactions. An explicit stable StatelessKey is required: [proxy.New]
 // rejects a stateless route configured without one, because the key
-// authenticates the deterministic branch derivation that lets the proxy
-// emit an identical request on every retransmission and recognize its own
-// responses afterwards.
+// authenticates the deterministic branch derivation that lets the proxy emit an
+// identical request on every retransmission and recognize its own responses
+// afterwards.
 //
 // Stateless forwarding commits to exactly one destination — a final remote
 // address and a bound client transport — selected before the first send. A
 // literal-IP target like the one below uses the built-in deterministic
 // selection; a hostname or otherwise custom target is reachable statelessly
-// only through proxy.Options.ResolveStatelessDestination, because ordinary
+// only through [proxy.Options.ResolveStatelessDestination], because ordinary
 // mutable or weighted DNS ordering is not a determinism guarantee. When the
-// invariants cannot be established a response-eligible request is promoted
-// to stateful forwarding before the first send; after the send there is no
-// failover to an alternate destination. RFC 5626 Outbound is not supported:
-// the proxy never advertises the outbound option tag.
+// invariants cannot be established a response-eligible request is promoted to
+// stateful forwarding before the first send; after the send there is no
+// failover to an alternate destination. RFC 5626 Outbound is not supported: the
+// proxy never advertises the outbound option tag.
 func ExampleProxy_stateless() {
 	elm := &sip.Element{}
 	defer func() { _ = elm.Close() }()
@@ -281,13 +281,13 @@ func ExampleProxy_stateless() {
 }
 
 // ExampleProxy_statelessDestination shows the
-// proxy.Options.ResolveStatelessDestination callback contract a hostname or
-// otherwise custom stateless target needs. The callback must return exactly
-// one stable destination — a bound client transport plus the final remote
-// address — identical for every retransmission of the request; a result
-// drawn from ordinary DNS resolution order is not stable enough. A nil
-// transport or an invalid remote address is rejected, and an error promotes
-// a response-eligible request to stateful forwarding before the first send.
+// [proxy.Options.ResolveStatelessDestination] callback contract a hostname or
+// otherwise custom stateless target needs. The callback must return exactly one
+// stable destination — a bound client transport plus the final remote address —
+// identical for every retransmission of the request; a result drawn from
+// ordinary DNS resolution order is not stable enough. A nil transport or an
+// invalid remote address is rejected, and an error promotes a response-eligible
+// request to stateful forwarding before the first send.
 func ExampleProxy_statelessDestination() {
 	elm := &sip.Element{}
 	defer func() { _ = elm.Close() }()

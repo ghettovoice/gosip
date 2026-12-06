@@ -8,12 +8,12 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// recRouteSet extracts the message's Record-Route header set as a flat
-// list of owned route hops in wire order, reversing the whole list when
-// reverse is set (the UAC direction, RFC 3261 section 12.1.2). Every
-// Record-Route field must be a nonempty header.RecordRoute and every hop
-// must carry a usable SIP or SIPS URI and valid parameters; a malformed
-// entry fails the whole set so no partial routes can be installed.
+// recRouteSet extracts the message's Record-Route header set as a flat list of
+// owned route hops in wire order, reversing the whole list when reverse is set
+// (the UAC direction, RFC 3261 section 12.1.2). Every Record-Route field must
+// be a nonempty [header.RecordRoute] and every hop must carry a usable SIP or
+// SIPS URI and valid parameters; a malformed entry fails the whole set so no
+// partial routes can be installed.
 func recRouteSet(hdrs sip.Headers, reverse bool) ([]header.RouteHop, error) {
 	for _, h := range hdrs.Get("Record-Route") {
 		rr, ok := h.(header.RecordRoute)

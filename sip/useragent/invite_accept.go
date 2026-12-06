@@ -197,12 +197,12 @@ func (in *IncomingInvite) acceptTiming() sip.TimingConfig {
 	return in.ua.opts.InviteServerTiming
 }
 
-// publishAccepted runs inside the [dialogcore.ConfirmUAS] staging scope:
-// it attaches the session, binds the initial INVITE transaction for ACK
-// and Timer L observation, registers the route for a first-2xx branch,
-// and sends the accepting 2xx through the exchange's response send
-// slot. registered reports whether the branch's route is already
-// published by an earlier provisional registration.
+// publishAccepted runs inside the [dialogcore.ConfirmUAS] staging scope: it
+// attaches the session, binds the initial INVITE transaction for ACK and Timer
+// L observation, registers the route for a first-2xx branch, and sends the
+// accepting 2xx through the exchange's response send slot. registered reports
+// whether the branch's route is already published by an earlier provisional
+// registration.
 func (in *IncomingInvite) publishAccepted(
 	ctx context.Context,
 	res *sip.ResponseEnvelope,

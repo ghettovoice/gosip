@@ -21,8 +21,8 @@ type (
 	Snapshot = dialogcore.Snapshot
 	// Dialog is a single SIP dialog leg created by an INVITE exchange.
 	Dialog = dialogcore.Dialog
-	// RequestOptions carries the optional payload of an ordinary
-	// in-dialog request built by [Dialog.NewRequest].
+	// RequestOptions carries the optional payload of an ordinary in-dialog request
+	// built by [dialogcore.Dialog.NewRequest].
 	RequestOptions = dialogcore.RequestOptions
 	// Termination is the committed terminal result of a [Dialog].
 	Termination = dialogcore.Termination

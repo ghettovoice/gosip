@@ -460,7 +460,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 			}
 			synctest.Wait()
 
-			// sip.Transport send path: the forwarded copy crossed the outbound
+			// [sip.Transport] send path: the forwarded copy crossed the outbound
 			// interceptor chain and the wire endpoint untouched.
 			fwd := testutil.WaitResult(t, tp.sendResCalls, "upstream response send").res
 			assertTagAndBody := func(env *sip.ResponseEnvelope, what string) {
@@ -484,8 +484,8 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 			}
 			assertTagAndBody(fwd, "transport send")
 
-			// sip.Element send path: re-sending the same forwarded copy through
-			// the element outbound response helper keeps tag and body too.
+			// [sip.Element] send path: re-sending the same forwarded copy through the
+			// element outbound response helper keeps tag and body too.
 			var viaElm *sip.ResponseEnvelope
 			sender := sip.ResponseSenderFunc(func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 				viaElm = res

@@ -8,16 +8,14 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// buildReq builds the endpoint request an outgoing operation sends.
-// The request carries the user agent's address of record as the From
-// identity and the operation target as both Request-URI and To identity;
-// the sequence number, Via branch, Call-ID, and tags follow
-// [sip.NewRequest] defaults. The configured contact is attached only to
-// OPTIONS requests: a MESSAGE request never carries Contact by package
-// contract. A
-// non-empty body always gets a Content-Type — the parsed contentType when
-// one was supplied so media-type parameters survive, otherwise the
-// text/plain default.
+// buildReq builds the endpoint request an outgoing operation sends. The request
+// carries the user agent's address of record as the From identity and the
+// operation target as both Request-URI and To identity; the sequence number,
+// Via branch, Call-ID, and tags follow [sip.NewRequest] defaults. The
+// configured contact is attached only to OPTIONS requests: a MESSAGE request
+// never carries Contact by package contract. A non-empty body always gets a
+// Content-Type — the parsed contentType when one was supplied so media-type
+// parameters survive, otherwise the text/plain default.
 func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body []byte, contentType string) (*sip.RequestEnvelope, error) {
 	hdrs := make(sip.Headers)
 
@@ -48,21 +46,20 @@ func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body 
 	return sip.NewRequestEnvelope(req), nil
 }
 
-// runOp performs the operation's send through elm and resolves with
-// the transaction's final response. The element owns RFC 3263 candidate
-// failover inside a single logical send, so a send error — a transport or
-// timeout failure, or the 503 that ends confirmation — propagates with its
-// [sip.RequestAttemptError] chain intact instead of becoming a fake
-// response. A 401/407 final response with a configured authenticator
-// enters the authentication retry chain: each leg re-sends a clone of the
-// transaction's request after the provider applied credentials, bounded
-// by [Options.MaxAuthAttempts]. With a configured redirect policy, a
-// 300/301/302 response enqueues its surviving contacts and the operation
-// retargets the first approved one: the shared send budget also gates
-// authentication retries, a new target's first send never carries
-// credentials, and an ordinary final failure from a selected contact falls
-// back to the redirect's next pending sibling while a 6xx global failure
-// ends the chain.
+// runOp performs the operation's send through elm and resolves with the
+// transaction's final response. The element owns RFC 3263 candidate failover
+// inside a single logical send, so a send error — a transport or timeout
+// failure, or the 503 that ends confirmation — propagates with its
+// [sip.RequestAttemptError] chain intact instead of becoming a fake response. A
+// 401/407 final response with a configured authenticator enters the
+// authentication retry chain: each leg re-sends a clone of the transaction's
+// request after the provider applied credentials, bounded by
+// [Options.MaxAuthAttempts]. With a configured redirect policy, a 300/301/302
+// response enqueues its surviving contacts and the operation retargets the
+// first approved one: the shared send budget also gates authentication retries,
+// a new target's first send never carries credentials, and an ordinary final
+// failure from a selected contact falls back to the redirect's next pending
+// sibling while a 6xx global failure ends the chain.
 func (ua *UserAgent) runOp(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, opts OperationOptions) (*sip.ResponseEnvelope, error) {
 	// The progress adapter reports only received 101-199 responses — the
 	// element cannot surface a bare 100 — and hands the application a deep

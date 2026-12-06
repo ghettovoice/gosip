@@ -49,12 +49,12 @@ func cancelMatchKey(req *sip.RequestEnvelope) (sip.ServerTransactionKey, error) 
 	return key, nil
 }
 
-// admitMatchedCancel owns one CANCEL that matched a live response context.
-// It creates the CANCEL's own upstream server transaction through the same
-// seam as the related request's — the route's sip.ServerTransactionOptions,
-// including sip.NonInviteServerTransactionBehavior, pass through unchanged — answers the CANCEL
-// with a 200, and records the cancellation intent on the related request
-// coordinator. The intent is enqueued before the acknowledgement so an
+// admitMatchedCancel owns one CANCEL that matched a live response context. It
+// creates the CANCEL's own upstream server transaction through the same seam as
+// the related request's — the route's [sip.ServerTransactionOptions], including
+// [sip.NonInviteServerTransactionBehavior], pass through unchanged — answers
+// the CANCEL with a 200, and records the cancellation intent on the related
+// request coordinator. The intent is enqueued before the acknowledgement so an
 // accepted CANCEL cannot leave a still-scheduling coordinator behind.
 //
 // A retransmitted CANCEL maps to the already admitted transaction and is

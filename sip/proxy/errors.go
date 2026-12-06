@@ -75,11 +75,11 @@ func NewInvalidSnapshotError(args ...any) error {
 	)
 }
 
-// ErrSnapshotUnsupported reports a [RequestSnapshot] capture
-// the request cannot support: an upstream transaction without the
-// [sip.ServerTransactionSnapshotter] contract, a non-INVITE transaction
-// without the [sip.NonInviteServerTransactionBehaviorProvider] contract,
-// or an opaque metadata value that cannot be serialized.
+// ErrSnapshotUnsupported reports a [RequestSnapshot] capture the request cannot
+// support: an upstream transaction without the
+// [sip.ServerTransactionSnapshotter] contract, a non-INVITE transaction without
+// the [sip.NonInviteServerTransactionBehaviorProvider] contract, or an opaque
+// metadata value that cannot be serialized.
 const ErrSnapshotUnsupported errors.Error = "proxy request snapshot unsupported"
 
 // NewSnapshotUnsupportedError creates an [ErrSnapshotUnsupported]

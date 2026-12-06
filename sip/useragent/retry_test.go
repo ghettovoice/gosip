@@ -17,8 +17,8 @@ import (
 	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
-// stubAuthenticator is a recording [sip.ClientAuthenticator] stub: calls
-// counts every invocation and fn, when set, supplies the call behavior.
+// stubAuthenticator is a recording [sip.ClientAuthenticator] stub: calls counts
+// every invocation and fn, when set, supplies the call behavior.
 type stubAuthenticator struct {
 	calls atomic.Int32
 	fn    func(context.Context, *sip.RequestEnvelope, *sip.ResponseEnvelope) error

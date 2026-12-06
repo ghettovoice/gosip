@@ -8,8 +8,8 @@
 // bound implicitly. [UserAgent.Start] is the one-shot admission point that
 // tracks transports, attaches configured components, binds the configured
 // listeners, and starts the endpoint runtime. Configured components run ahead
-// of the agent's private inbound adapter, so optional roles such as a proxy
-// or redirector keep their standalone semantics: scope their MatchRequest
+// of the agent's private inbound adapter, so optional roles such as a proxy or
+// redirector keep their standalone semantics: scope their MatchRequest
 // predicates to the requests they own, because a broad predicate can claim a
 // local request before endpoint dispatch.
 //
@@ -58,12 +58,12 @@
 // gated before use, visited targets detect loops, and a secured operation
 // never follows a downgrade from SIPS to plain SIP.
 //
-// Every user agent owns a private [sip/dialog.Manager]. Inbound dialog
-// requests are routed before standalone method dispatch. [UserAgent.Invite]
-// publishes a [Session] for every usable confirmed fork once that branch's
-// ACK left the endpoint; an accepted inbound INVITE publishes the confirmed
-// session the same way. A [Session] exposes the bound dialog, a sticky Done
-// signal, concurrency-safe shared-BYE termination, termination subscriptions,
-// and re-INVITE. Offer and answer content stays application-owned and opaque.
+// Every user agent owns a private [dialog.Manager]. Inbound dialog requests are
+// routed before standalone method dispatch. [UserAgent.Invite] publishes a
+// [Session] for every usable confirmed fork once that branch's ACK left the
+// endpoint; an accepted inbound INVITE publishes the confirmed session the same
+// way. A [Session] exposes the bound dialog, a sticky Done signal,
+// concurrency-safe shared-BYE termination, termination subscriptions, and
+// re-INVITE. Offer and answer content stays application-owned and opaque.
 // Registration is an explicit non-goal.
 package useragent

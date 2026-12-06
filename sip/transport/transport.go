@@ -49,19 +49,19 @@ type TransportOptions struct {
 	//
 	// The final sent-by is always determined by the transport during message sending.
 	PublicAddr sip.Addr
-	// Parser is a parser used to parse inbound SIP messages.
-	// If nil, [sip.DefaultParser] is used.
+	// Parser is a parser used to parse inbound SIP messages. If nil,
+	// [sip.DefaultParser] is used.
 	Parser sip.Parser
-	// ClientLocator is used to locate remote clients for response routing.
-	// If nil, a new [sip.RemoteElementLocator] is created with [TransportOptions.DNSResolver]
-	// and current transport metadata.
+	// ClientLocator is used to locate remote clients for response routing. If nil,
+	// a new [sip.RemoteElementLocator] is created with
+	// [TransportOptions.DNSResolver] and current transport metadata.
 	ClientLocator sip.RemoteClientLocator
 	// DNSResolver is used only when [TransportOptions.ClientLocator] is nil to
-	// create new [sip.RemoteElementLocator].
-	// If nil, [dns.DefaultResolver] is used.
+	// create new [sip.RemoteElementLocator]. If nil, [dns.DefaultResolver] is
+	// used.
 	DNSResolver sip.DNSResolver
-	// Logger is a logger used to log transport events, warnings and errors.
-	// If nil, [log.Default] is used.
+	// Logger is a logger used to log transport events, warnings and errors. If
+	// nil, [log.Default] is used.
 	Logger *slog.Logger
 	// ListenConfig is used to setup network listener: [net.PacketConn] or [net.Listener].
 	// If nil, zero [NetListenConfig] is used.
@@ -87,10 +87,10 @@ type TransportOptions struct {
 	ConnIdleTimeout time.Duration
 	// HandleCustomMessage is called when a custom message is received.
 	//
-	// Custom message is the message that implements [sip.Message] interface
-	// but not of [sip.Request] or [sip.Response] type.
-	// Callback will be called for each such inbound message.
-	// The [sip.Message] passed to the callback actually has value of type
+	// Custom message is the message that implements [sip.Message] interface but
+	// not of [sip.Request] or [sip.Response] type. Callback will be called for
+	// each such inbound message. The [sip.Message] passed to the callback actually
+	// has value of type
 	// sip.MessageEnvelope[sip.Message] with filled transport, local and remote
 	// address data.
 	HandleCustomMessage func(msg sip.Message)
@@ -1164,9 +1164,10 @@ func (tb *transpBase[L]) recvRes(ctx context.Context, res *sip.ResponseEnvelope,
 //
 // Context can be used to cancel the request sending process through the deadline.
 //
-// The request must have the [header.Via] header with at least one [header.ViaHop] element,
-// this element can have zero transport and address fields, they will be filled by the transport.
-// In case of reliable transport, Content-Length header will be added automatically if it is missing.
+// The request must have the [header.Via] header with at least one
+// [header.ViaHop] element, this element can have zero transport and address
+// fields, they will be filled by the transport. In case of reliable transport,
+// Content-Length header will be added automatically if it is missing.
 //
 // Options are optional, if nil is passed, default options are used (see [SendRequestOptions]).
 func (tb *transpBase[L]) SendRequest(
@@ -1251,8 +1252,9 @@ func (tb *transpBase[L]) sendReq(
 //
 // Context can be used to cancel the response sending process through the deadline.
 //
-// The topmost [header.ViaHop] transport must match the transport protocol.
-// In case of reliable transport, Content-Length header will be added automatically if it is missing.
+// The topmost [header.ViaHop] transport must match the transport protocol. In
+// case of reliable transport, Content-Length header will be added automatically
+// if it is missing.
 //
 // Options are optional, if nil is passed, default options are used (see [SendResponseOptions]).
 func (tb *transpBase[L]) SendResponse(

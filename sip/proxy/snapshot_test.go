@@ -23,10 +23,11 @@ import (
 	"github.com/ghettovoice/gosip/sip/proxy"
 )
 
-// noSnapSrvTransact wraps a built-in server transaction while hiding its optional
-// snapshot interfaces: forwarding through it works exactly like the wrapped
-// transaction, but it implements neither [sip.ServerTransactionSnapshotter]
-// nor [sip.NonInviteServerTransactionBehaviorProvider].
+// noSnapSrvTransact wraps a built-in server transaction while hiding its
+// optional snapshot interfaces: forwarding through it works exactly like the
+// wrapped transaction, but it implements neither
+// [sip.ServerTransactionSnapshotter] nor
+// [sip.NonInviteServerTransactionBehaviorProvider].
 type noSnapSrvTransact struct{ sip.ServerTransaction }
 
 func snapTargetURI(host string) *sip.URI {

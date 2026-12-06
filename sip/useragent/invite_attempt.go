@@ -438,33 +438,31 @@ func (ua *UserAgent) handleClientTransaction(ctx context.Context, tx sip.ClientT
 }
 
 // runInviteAttempts performs an outbound INVITE operation's logical sends
-// through elm while feeding every observed attempt event to observer.
-// Each logical send — the initial request and every authentication or
-// redirect retry — runs on a stamped leg context so the transactions the
-// element creates are admitted by the pre-Start observer; the observer,
-// never [sip.Element]'s progress hook, is the only source of provisional
-// and 2xx events.
+// through elm while feeding every observed attempt event to observer. Each
+// logical send — the initial request and every authentication or redirect retry
+// — runs on a stamped leg context so the transactions the element creates are
+// admitted by the pre-Start observer; the observer, never [sip.Element]'s
+// progress hook, is the only source of provisional and 2xx events.
 //
-// RFC 3263 candidate policy stays inside [sip.Element.SendRequestStateful]:
-// its OnAttemptError snapshots the 503 that ended one candidate of the
-// current logical send, so an exhausted resolution reports the captured
-// response together with the element's own error, a later candidate
-// success discards it, and transport-only failures produce no fabricated
-// response. The selected transaction's LastResponse drives the nextSend
-// retry decision only; it is never used to enumerate forks. A successful
-// branch observed on the leg outranks every other send outcome and never
-// lets another logical retry start. Event delivery does not wait for the
-// send call to return: callbacks enqueue detached copies while
-// [sip.Element.SendRequestStateful] is still waiting for a final.
+// RFC 3263 candidate policy stays inside [sip.Element.SendRequestStateful]: its
+// OnAttemptError snapshots the 503 that ended one candidate of the current
+// logical send, so an exhausted resolution reports the captured response
+// together with the element's own error, a later candidate success discards it,
+// and transport-only failures produce no fabricated response. The selected
+// transaction's LastResponse drives the nextSend retry decision only; it is
+// never used to enumerate forks. A successful branch observed on the leg
+// outranks every other send outcome and never lets another logical retry start.
+// Event delivery does not wait for the send call to return: callbacks enqueue
+// detached copies while [sip.Element.SendRequestStateful] is still waiting for
+// a final.
 //
-// cancelCtx is the operation-owned wire-cleanup scope forwarded to the
-// element as [sip.SendRequestStatefulOptions.CancelContext]: it bounds
-// the element's automatic CANCEL after the send context ends without
-// tying that work to the canceled send. cancelOperation, when non-nil,
-// commits the operation's own context with the private
-// [errInviteRedirectDeadline] cause when the policy's send clock wins —
-// ending publication and arming the cleanup deadline while the wire
-// scope itself stays open for the admitted CANCEL and late ACK/BYE.
+// cancelCtx is the operation-owned wire-cleanup scope forwarded to the element
+// as [sip.SendRequestStatefulOptions.CancelContext]: it bounds the element's
+// automatic CANCEL after the send context ends without tying that work to the
+// canceled send. cancelOperation, when non-nil, commits the operation's own
+// context with the private [errInviteRedirectDeadline] cause when the policy's
+// send clock wins — ending publication and arming the cleanup deadline while
+// the wire scope itself stays open for the admitted CANCEL and late ACK/BYE.
 func (ua *UserAgent) runInviteAttempts(
 	ctx context.Context,
 	cancelCtx context.Context,

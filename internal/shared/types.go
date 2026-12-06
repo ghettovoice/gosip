@@ -48,8 +48,8 @@ type Validatable interface {
 	Validate() error
 }
 
-// Validate validates the value if it has method `Validate() error`,
-// otherwise returns an [errorutil.ErrInvalidArgument] error.
+// Validate calls the value's Validate method. It returns an error if the
+// value is nil or does not implement [Validatable].
 func Validate(v any) error {
 	if v == nil {
 		return errors.ErrorWrap("nil value")

@@ -8,14 +8,12 @@ import (
 	"github.com/ghettovoice/gosip/uri"
 )
 
-// URI represents a SIP or SIPS URI.
-// See [sip.URI].
+// URI represents a SIP or SIPS URI. See [uri.SIP].
 type URI = uri.SIP
 
 func ParseURI[T ~string | ~[]byte](s T) (*URI, error) { return errors.Wrap2(uri.ParseSIP(s)) }
 
-// UserInfo represents user info for a [URI].
-// See [sip.UserInfo].
+// UserInfo represents user info for a [URI]. See [uri.UserInfo].
 type UserInfo = uri.UserInfo
 
 func MakeUserInfo(usrname string) UserInfo { return uri.MakeUserInfo(usrname) }
@@ -24,12 +22,11 @@ func MakeUserPasswordInfo(usrname, passwd string) UserInfo {
 	return uri.MakeUserPasswordInfo(usrname, passwd)
 }
 
-// AnyURI represents generic AnyURI (SIP, SIPS, Tel, ...etc).
-// See [uri.AnyURI].
+// AnyURI represents generic AnyURI (SIP, SIPS, Tel, ...etc). See [uri.URI].
 type AnyURI = uri.URI
 
-// ParseAnyURI parses any URI from a given input s (string or []byte).
-// See [uri.Parse].
+// ParseAnyURI parses any URI from a given input s (string or []byte). See
+// [uri.Parse].
 func ParseAnyURI[T ~string | ~[]byte](s T) (AnyURI, error) { return errors.Wrap2(uri.Parse(s)) }
 
 // URIConverter converts any URI to a SIP URI.
@@ -44,9 +41,9 @@ var defURIConverter = &StdURIConverter{}
 
 func DefaultURIConverter() *StdURIConverter { return defURIConverter }
 
-// ConvertURI converts any URI to a SIP URI.
-// It supports SIP, SIPS, and Tel URIs.
-// Converting from Tel URI doesn't use any external services, it just uses [uri.Tel.ToSIP] method.
+// ConvertURI converts any URI to a SIP URI. It supports SIP, SIPS, and Tel
+// URIs. Converting from Tel URI doesn't use any external services, it just uses
+// [uri.Tel.ToSIP] method.
 func (*StdURIConverter) ConvertURI(_ context.Context, anyURI AnyURI) (*URI, error) {
 	switch util.ToLower(anyURI.Scheme()) {
 	case "sip", "sips":

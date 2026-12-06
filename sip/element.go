@@ -49,14 +49,14 @@ type Element struct {
 	// If nil, a new [RemoteElementLocator] is created with [Element.DNSResolver]
 	// and current transport metadata.
 	ServerLocator RemoteServerLocator
-	// DNSResolver is used only to create new [RemoteElementLocator] when [Element.ServerLocator] is nil.
-	// If nil, [dns.DefaultResolver] is used.
+	// DNSResolver is used only to create new [RemoteElementLocator] when
+	// [Element.ServerLocator] is nil. If nil, [dns.DefaultResolver] is used.
 	DNSResolver DNSResolver
 	// URIConverter is used to convert URIs to SIP URIs.
 	// If nil, [DefaultURIConverter] is used.
 	URIConverter URIConverter
-	// BaseLogger is the base logger used by the element.
-	// If nil, the [log.Default] is used.
+	// BaseLogger is the base logger used by the element. If nil, the [log.Default]
+	// is used.
 	BaseLogger *slog.Logger
 	// ServerTransactionFactory is the server transaction factory.
 	// If nil, a [NewServerTransaction] is used.
@@ -1827,8 +1827,8 @@ type SendResponseStatefulOptions struct {
 	// Timing is the SIP timing config that will be used with the transaction.
 	// If zero, [DefaultTimings] will be used.
 	Timing TimingConfig
-	// Logger is the logger that will be used with the transaction.
-	// If nil, the [log.Default] will be used.
+	// Logger is the logger that will be used with the transaction. If nil, the
+	// [log.Default] will be used.
 	Logger *slog.Logger
 }
 

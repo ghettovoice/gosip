@@ -9,8 +9,8 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// stubSendFailTransp is a sip.ServerTransport whose SendResponse fails
-// with a scripted error until nil is scripted.
+// stubSendFailTransp is a [sip.ServerTransport] whose SendResponse fails with a
+// scripted error until nil is scripted.
 type stubSendFailTransp struct {
 	err error
 }

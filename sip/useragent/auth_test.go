@@ -28,11 +28,11 @@ type digestReceiverFixture struct {
 	principal   atomic.Value // string
 }
 
-// onMsg is the receiving user agent's MESSAGE handler. It
-// authenticates the inbound request with the digest server: a typed
-// [sip.RequestRejectedError] challenge is answered through its carried
-// status and respond options, an operational failure propagates, and a
-// valid proof is answered 200 with the resolved principal recorded.
+// onMsg is the receiving user agent's MESSAGE handler. It authenticates the
+// inbound request with the digest server: a typed [sip.RequestRejectedError]
+// challenge is answered through its carried status and respond options, an
+// operational failure propagates, and a valid proof is answered 200 with the
+// resolved principal recorded.
 func (d *digestReceiverFixture) onMsg(ctx context.Context, in *useragent.IncomingMessage) error {
 	d.sendCount.Add(1)
 

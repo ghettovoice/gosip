@@ -952,8 +952,8 @@ func (tx *barrierInviteSrvTx) BindAckHandler(fn sip.InboundRequestHandler) (unbi
 	}
 }
 
-// rollbackStubSrvTransp is a minimal [sip.ServerTransport] for a
-// transaction that never sends responses in this test.
+// rollbackStubSrvTransp is a minimal [sip.ServerTransport] for a transaction
+// that never sends responses in this test.
 type rollbackStubSrvTransp struct{}
 
 func (rollbackStubSrvTransp) Metadata() sip.TransportMetadata { return sip.UDPMetadata() }

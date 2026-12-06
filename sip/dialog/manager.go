@@ -10,10 +10,10 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
-// Manager is the registry and inbound dispatcher of live dialogs for one
-// owner. It works without a user agent: standalone consumers mount one
-// manager on every receiving element and register constructed dialogs by
-// [ID]. It is an [sip.InboundRequestInterceptor] when mounted through
+// Manager is the registry and inbound dispatcher of live dialogs for one owner.
+// It works without a user agent: standalone consumers mount one manager on
+// every receiving element and register constructed dialogs by [ID]. It is an
+// [sip.InboundRequestInterceptor] when mounted through
 // [sip.Element.UseComponent].
 //
 // The zero value is ready for use. A registration stores the dialog
@@ -317,29 +317,26 @@ func (m *Manager) Close() error {
 	return nil
 }
 
-// Shutdown gracefully drains the manager: it seals registration
-// admission, then ends every dialog it still owns. Each confirmed
-// dialog goes through the dialog's own shared close exchange —
-// [dialogcore.TerminateRegistered] scoped to this manager's
-// registration — so it sends its single bounded BYE after its
-// acknowledgment gate opens, at the dialog's selected timing. Early
-// dialogs finish locally without touching the initial INVITE exchange:
-// no BYE and no CANCEL. Entries detached before the drain reaches them
-// are skipped entirely.
-// Inbound routes stay usable while the drain runs, so a crossed remote
-// BYE is still answered and still wins its terminal commit.
+// Shutdown gracefully drains the manager: it seals registration admission, then
+// ends every dialog it still owns. Each confirmed dialog goes through the
+// dialog's own shared close exchange — [dialogcore.TerminateRegistered] scoped
+// to this manager's registration — so it sends its single bounded BYE after its
+// acknowledgment gate opens, at the dialog's selected timing. Early dialogs
+// finish locally without touching the initial INVITE exchange: no BYE and no
+// CANCEL. Entries detached before the drain reaches them are skipped entirely.
+// Inbound routes stay usable while the drain runs, so a crossed remote BYE is
+// still answered and still wins its terminal commit.
 //
-// The drain is bounded: ctx bounds the whole drain, and a caller
-// without a deadline gets the default Timer L bound — the lifetime of
-// any unopened acknowledgment gate. An expired drain — or a racing
-// forced [Manager.Close] — finishes the remaining dialogs locally with
-// [dialogcore.Finish] and cancels their pending wire work; that forced
-// path sends no SIP, preserves already-committed terminal results, and
-// never waits for observers. A caller whose own ctx expired during the
-// wait reports the context error; a settled drain — even one that had
-// to force-finish its stragglers — reports nil. Repeated and concurrent
-// calls share the first drain — they never send again — and the call
-// never closes an element.
+// The drain is bounded: ctx bounds the whole drain, and a caller without a
+// deadline gets the default Timer L bound — the lifetime of any unopened
+// acknowledgment gate. An expired drain — or a racing forced [Manager.Close] —
+// finishes the remaining dialogs locally with [dialogcore.Finish] and cancels
+// their pending wire work; that forced path sends no SIP, preserves
+// already-committed terminal results, and never waits for observers. A caller
+// whose own ctx expired during the wait reports the context error; a settled
+// drain — even one that had to force-finish its stragglers — reports nil.
+// Repeated and concurrent calls share the first drain — they never send again —
+// and the call never closes an element.
 func (m *Manager) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		//nolint:contextcheck // a nil caller context gets the independent background drain
@@ -374,14 +371,14 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 }
 
-// drain runs the manager's single graceful shutdown: it runs one
-// context-aware owner-scoped close per snapshot entry concurrently —
-// [dialogcore.TerminateRegistered] finishes confirmed dialogs through
-// the shared BYE exchange, ends early dialogs locally, and skips
-// entries this manager no longer owns — then waits only for the workers.
-// An expired ctx force-finishes the entries still owned before drained
-// closes; the forced finish cancels pending wire work and preserves any
-// already-committed terminal result.
+// drain runs the manager's single graceful shutdown: it runs one context-aware
+// owner-scoped close per snapshot entry concurrently —
+// [dialogcore.TerminateRegistered] finishes confirmed dialogs through the
+// shared BYE exchange, ends early dialogs locally, and skips entries this
+// manager no longer owns — then waits only for the workers. An expired ctx
+// force-finishes the entries still owned before drained closes; the forced
+// finish cancels pending wire work and preserves any already-committed terminal
+// result.
 func (m *Manager) drain(ctx context.Context, entries []regEntry) {
 	defer close(m.drained)
 

@@ -19,11 +19,11 @@ type ServerOptions struct {
 	Proxy bool
 }
 
-// authRejection builds the shared challenge rejection: a Debug
-// level *sip.RequestRejectedError carrying the leg's status and typed
-// challenge headers. The caller supplies the fully built cause — callers
-// inspect it with errors.Is/As — and headers for the configured family.
-// It never sends a response.
+// authRejection builds the shared challenge rejection: a Debug level
+// [*sip.RequestRejectedError] carrying the leg's status and typed challenge
+// headers. The caller supplies the fully built cause — callers inspect it with
+// errors.Is/As — and headers for the configured family. It never sends a
+// response.
 func authRejection(proxy bool, cause error, hdrs sip.Headers) error {
 	status := sip.ResponseStatusUnauthorized
 	if proxy {

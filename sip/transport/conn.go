@@ -31,11 +31,11 @@ const (
 )
 
 type ConnOptions struct {
-	// Parser is the parser to use for the connection.
-	// If nil, [sip.DefaultParser] is used.
+	// Parser is the parser to use for the connection. If nil, [sip.DefaultParser]
+	// is used.
 	Parser sip.Parser
-	// Logger is the logger to use for the connection.
-	// If nil, [log.Default] is used.
+	// Logger is the logger to use for the connection. If nil, [log.Default] is
+	// used.
 	Logger *slog.Logger
 	// MaxMessageReadSize is the maximum buffer size for reading messages from the connection.
 	// If zero, [math.MaxUint16] is used.
@@ -51,11 +51,11 @@ type ConnOptions struct {
 	WriteTimeout time.Duration
 	// IdleTimeout is the timeout for idle connections.
 	//
-	// Idle timer resets every time a new message is received or sent.
-	// If negative, no idle timer is used and connections stay
-	// opened until transport shutdown.
-	// If zero, the value of [sip.TimingConfig.TimeC] + [sip.TimeD]
-	// is used, which is 5m32s by default.
+	// Idle timer resets every time a new message is received or sent. If negative,
+	// no idle timer is used and connections stay opened until transport shutdown.
+	// If zero, the value of [sip.TimingConfig.TimeC]
+	// + [sip.TimeD] is used, which is 5m32s by
+	// default.
 	IdleTimeout time.Duration
 }
 

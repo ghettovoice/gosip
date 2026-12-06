@@ -17,8 +17,8 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
-// captureClientTransp is a minimal [sip.ClientTransport] that records
-// the requests the client transaction hands it without sending anything.
+// captureClientTransp is a minimal [sip.ClientTransport] that records the
+// requests the client transaction hands it without sending anything.
 type captureClientTransp struct {
 	mu   sync.Mutex
 	reqs []*sip.RequestEnvelope

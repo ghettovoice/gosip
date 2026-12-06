@@ -45,7 +45,7 @@ Basic authenticators SHALL validate required callbacks and realm/trust configura
 
 #### Scenario: Configuration ownership
 
-- **WHEN** the application mutates its source algorithm slice or AS URI after construction
+- **WHEN** the application mutates its source algorithm slice or authorization-server URI after construction
 - **THEN** the authenticator's policy remains unchanged.
 
 #### Scenario: Nonce capacity cannot hold one challenge set
@@ -287,21 +287,21 @@ Client and server nonce state SHALL have finite configurable limits and SHALL NO
 
 ### Requirement: Bearer challenge trust is explicit
 
-Bearer servers SHALL issue challenges containing a configured HTTPS authz_server and realm, with optional scope. HTTPS AS URLs SHALL be absolute with a host and no userinfo/fragment. Clients SHALL require matching realms and byte-identical rendered AS URIs, without additional normalization, before invoking the provider. Authenticators SHALL NOT contact a challenged URL, discover an AS, or follow redirects automatically.
+Bearer servers SHALL issue challenges containing a configured HTTPS authz_server and realm, with optional scope. HTTPS authorization-server URLs SHALL be absolute with a host and no userinfo/fragment. Clients SHALL require matching realms and byte-identical rendered authorization-server URIs, without additional normalization, before invoking the provider. Authenticators SHALL NOT contact a challenged URL, discover an authorization server, or follow redirects automatically.
 
 #### Scenario: Untrusted authorization server
 
-- **WHEN** a Bearer challenge advertises a different AS URI, a missing AS, or a non-HTTPS AS
+- **WHEN** a Bearer challenge advertises a different authorization-server URI, omits the URI, or advertises a non-HTTPS URI
 - **THEN** the client does not invoke its provider or apply a token.
 
 #### Scenario: Trusted challenge
 
-- **WHEN** realm and trusted AS match
+- **WHEN** the realm and authorization-server URI match the trusted configuration
 - **THEN** the token provider receives detached challenge/request data, including any scope and error fields.
 
-#### Scenario: Different spelling of an AS URL
+#### Scenario: Different spelling of an authorization-server URL
 
-- **WHEN** a challenge AS URI renders differently from the trusted configuration, even due to an explicit default port or trailing slash
+- **WHEN** the authorization-server URI in a challenge renders differently from the trusted configuration, even due to an explicit default port or trailing slash
 - **THEN** it is not an implicit trusted alias and the token provider is not called.
 
 ### Requirement: Bearer validation returns only verified principals
@@ -353,7 +353,7 @@ Authenticators SHALL support concurrent calls on distinct requests, invoke appli
 
 ### Requirement: Integration and security boundaries are documented
 
-Documentation SHALL show explicit client invocation and a proxy hook that handles typed `P` without changing hook signatures. It SHALL distinguish authentication from authorization and document replay/replica/reordering limits, token protection, trusted AS policy, and sensitive message logging. Library-authored error messages and examples SHALL NOT embed secrets or automatically log arbitrary principals; applications remain responsible for safe callback error text.
+Documentation SHALL show explicit client invocation and a proxy hook that handles typed `P` without changing hook signatures. It SHALL distinguish authentication from authorization and document replay/replica/reordering limits, token protection, trusted authorization server policy, and sensitive message logging. Library-authored error messages and examples SHALL NOT embed secrets or automatically log arbitrary principals; applications remain responsible for safe callback error text.
 
 #### Scenario: Application-owned authorization
 

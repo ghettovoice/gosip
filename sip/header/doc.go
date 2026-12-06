@@ -13,10 +13,11 @@
 // Via, and many others. Custom or extension headers can be handled through the Any
 // type or by registering custom parsers.
 //
-// All header types implement the [Header] interface, which combines [shared.Renderer],
-// [shared.Cloneable[Header]], [shared.ValidFlag], and [shared.Equalable]. This ensures
-// consistent behavior across all header implementations for rendering, cloning,
-// validation, and equality comparisons.
+// All header types implement the [Header] interface, which combines
+// [shared.Renderer], [shared.Cloneable] instantiated with [Header],
+// [shared.ValidFlag], and [shared.Equalable]. This ensures consistent behavior
+// across all header implementations for rendering, cloning, validation, and
+// equality comparisons.
 //
 // # Parsing
 //
@@ -128,8 +129,9 @@
 //	hdr.RenderTo(writer, opts)             // writes to io.Writer
 //
 // [RenderOptions] can be nil for default formatting: headers are rendered with
-// canonical names. Short names can be enabled with [RenderOptions.Compact] flag,
-// then headers that support short names are rendered with single character names.
+// canonical names. Short names can be enabled with
+// [shared.RenderOptions.Compact] flag, then headers that support short names
+// are rendered with single character names.
 //
 // # JSON Serialization
 //

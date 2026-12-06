@@ -14,16 +14,16 @@ import (
 //
 // The checks run in protocol order and never reject a request merely for an
 // unknown method or an unrelated extension header. A failed check produces an
-// inspectable [sip.RequestRejectedError] carrying the suggested response and its
-// options; non-rejection failures propagate unchanged. Method response rules
-// are applied last: an ACK is never answered, so a rejected ACK is silently
-// consumed instead, and a CANCEL is never authentication-challenged.
+// inspectable [sip.RequestRejectedError] carrying the suggested response and
+// its options; non-rejection failures propagate unchanged. Method response
+// rules are applied last: an ACK is never answered, so a rejected ACK is
+// silently consumed instead, and a CANCEL is never authentication-challenged.
 func (prx *Proxy) validateReq(_ context.Context, elm *sip.Element, _ *Route, req *sip.RequestEnvelope) error {
 	return adjustReqRejection(req, prx.checkReq(elm, req))
 }
 
-// checkReq runs the RFC 3261 Section 16.3 checks in order and reports a
-// failed check as a [sip.RequestRejectedError].
+// checkReq runs the RFC 3261 Section 16.3 checks in order and reports a failed
+// check as a [sip.RequestRejectedError].
 func (prx *Proxy) checkReq(elm *sip.Element, req *sip.RequestEnvelope) error {
 	// 1. Reasonable syntax check.
 	if err := req.Validate(); err != nil {

@@ -16,12 +16,10 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// RequestMethod represents a SIP request method.
-// See [shared.RequestMethod].
+// RequestMethod represents a SIP request method. See [shared.RequestMethod].
 type RequestMethod = shared.RequestMethod
 
-// Request method constants.
-// See [shared.RequestMethod].
+// Request method constants. See [shared.RequestMethod].
 const (
 	RequestMethodAck       = shared.RequestMethodAck
 	RequestMethodBye       = shared.RequestMethodBye

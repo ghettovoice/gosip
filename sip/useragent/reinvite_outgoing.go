@@ -278,10 +278,10 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClientEvent, bool) 
 // final returns with a nil error.
 //
 // It returns [ErrInvalidRequest] for an empty or invalid offer, an
-// [ErrCanceled]-class error for caller cancellation, [ErrReInvitePending]
-// for a conflicting exchange, [dialog.ErrInvalidState] for a dialog not
-// yet ready (initial ACK pending) or already closing, and [ErrClosed] on
-// a terminated session.
+// [ErrCanceled]-class error for caller cancellation, [ErrReInvitePending] for a
+// conflicting exchange, [dialog.ErrInvalidState] for a dialog not yet ready
+// (initial ACK pending) or already closing, and [ErrClosed] on a terminated
+// session.
 //
 //nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
 func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelope, error) {

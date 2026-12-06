@@ -63,11 +63,11 @@ type Transaction struct {
 	NonInviteServerTransactionsTotal uint64 `json:"non_invite_server_transactions_total"`
 }
 
-// Proxy contains cumulative statistics derived from [proxy.Event]
-// observations. The counters are subscription-lifetime observed totals:
-// they count the events the recorder observed since it was bound, they
-// keep no per-request or per-target labels, and they do not retain the
-// history of requests that completed before the binding.
+// Proxy contains cumulative statistics derived from [proxy.Event] observations.
+// The counters are subscription-lifetime observed totals: they count the events
+// the recorder observed since it was bound, they keep no per-request or
+// per-target labels, and they do not retain the history of requests that
+// completed before the binding.
 type Proxy struct {
 	// RequestsHandled is a number of inbound requests claimed by a proxy
 	// route that entered the forwarding pipeline.
@@ -98,12 +98,12 @@ type Proxy struct {
 	RequestsCancelled uint64 `json:"requests_cancelled"`
 }
 
-// Recorder records various SIP statistics.
-// It implements [sip.MessageInterceptor], [sip.TransactionHandler] and
-// [proxy.EventHandler] interfaces: it can be used as a component for
-// Element and as a proxy observation event handler at the same time —
-// the proxy counters count committed forwarding events only, so one
-// recorder serving both roles never counts a logical event twice.
+// Recorder records various SIP statistics. It implements
+// [sip.MessageInterceptor], [sip.TransactionHandler] and [proxy.EventHandler]
+// interfaces: it can be used as a component for Element and as a proxy
+// observation event handler at the same time — the proxy counters count
+// committed forwarding events only, so one recorder serving both roles never
+// counts a logical event twice.
 type Recorder struct {
 	transpsStats
 	transactStats

@@ -14,10 +14,12 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 )
 
-// Lookup is the interface implemented by DNS resolution backends.
-// It is satisfied by [Resolver] and [CachedResolver] and is structurally
-// assignable to the sip.DNSResolver interface, so a Lookup value can be
-// injected anywhere SIP DNS resolution is expected.
+// Lookup is the interface implemented by DNS resolution backends. It is
+// satisfied by [Resolver] and [CachedResolver] and is structurally assignable
+// to the [sip.DNSResolver] interface, so a Lookup value can be injected
+// anywhere SIP DNS resolution is expected.
+//
+// [sip.DNSResolver]: https://pkg.go.dev/github.com/ghettovoice/gosip/sip#DNSResolver
 type Lookup interface {
 	// LookupIP looks up IP addresses for the given network and host.
 	LookupIP(ctx context.Context, network, host string) ([]net.IP, error)

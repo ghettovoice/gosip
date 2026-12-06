@@ -94,11 +94,10 @@ func normalizeBody(body Body) (dialog.RequestOptions, error) {
 	return opts, nil
 }
 
-// msgBody extracts the detached opaque body of a received message: the
-// payload bytes plus their Content-Type rendered as a media type string.
-// A nonempty payload without a Content-Type — or one whose type fails
-// validation — is rejected as [sip.ErrInvalidMessage]; an empty payload
-// never needs a type.
+// msgBody extracts the detached opaque body of a received message: the payload
+// bytes plus their Content-Type rendered as a media type string. A nonempty
+// payload without a Content-Type — or one whose type fails validation — is
+// rejected as [sip.ErrInvalidMessage]; an empty payload never needs a type.
 func msgBody(data []byte, hdrs sip.Headers) (Body, error) {
 	ct, ok := hdrs.ContentType()
 	if !ok {
@@ -113,15 +112,14 @@ func msgBody(data []byte, hdrs sip.Headers) (Body, error) {
 	return Body{Data: bytes.Clone(data), ContentType: ct.RenderValue()}, nil
 }
 
-// sameAnswer reports whether two previously supplied nonempty bodies
-// carry the same payload and equal parsed media type and parameter sets.
-// The comparison uses only the typed [header.ContentType] support —
-// payloads compare byte for byte and are never parsed — so it stays
-// media-agnostic; it is how the INVITE exchange checks that a branch's
-// provisional answer preview and its final answer match. Parameter
-// equality is a strict set equality: a parameter present on only one
-// side always makes the answers differ. An empty or malformed input is
-// not an eligible answer and never matches.
+// sameAnswer reports whether two previously supplied nonempty bodies carry the
+// same payload and equal parsed media type and parameter sets. The comparison
+// uses only the typed [header.ContentType] support — payloads compare byte for
+// byte and are never parsed — so it stays media-agnostic; it is how the INVITE
+// exchange checks that a branch's provisional answer preview and its final
+// answer match. Parameter equality is a strict set equality: a parameter
+// present on only one side always makes the answers differ. An empty or
+// malformed input is not an eligible answer and never matches.
 func sameAnswer(a, b Body) bool {
 	if len(a.Data) == 0 || len(b.Data) == 0 {
 		return false
@@ -137,13 +135,13 @@ func sameAnswer(a, b Body) bool {
 	return bytes.Equal(a.Data, b.Data) && sameMediaType(cta, ctb)
 }
 
-// sameMediaType reports whether two parsed content types name the same
-// media type and carry equal parameter sets: the type and subtype
-// compare case-insensitively, and both sides must hold identical
-// parameter names, each with equal values. It deliberately does not use
-// [header.MIMEType.Equal]: header-level equality ignores non-special
-// parameters present on only one side, which is right for URI and
-// header matching but would accept a different offer/answer body type.
+// sameMediaType reports whether two parsed content types name the same media
+// type and carry equal parameter sets: the type and subtype compare
+// case-insensitively, and both sides must hold identical parameter names, each
+// with equal values. It deliberately does not use [header.MIMEType.Equal]:
+// header-level equality ignores non-special parameters present on only one
+// side, which is right for URI and header matching but would accept a different
+// offer/answer body type.
 func sameMediaType(a, b *header.ContentType) bool {
 	ma, mb := header.MIMEType(*a), header.MIMEType(*b)
 	if !util.EqualFold(ma.Type, mb.Type) || !util.EqualFold(ma.Subtype, mb.Subtype) {

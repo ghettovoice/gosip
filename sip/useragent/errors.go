@@ -237,10 +237,9 @@ func NewInviteAckTimeoutError() error {
 // attached to the constructed error.
 const ErrSessionByeFailed errors.Error = "session BYE failed"
 
-// NewSessionByeFailedError creates an [ErrSessionByeFailed] error
-// classified as a user agent error, keeping cause for [errors.Is]
-// inspection. A nil cause still yields a live [ErrSessionByeFailed]
-// error, never a typed nil.
+// NewSessionByeFailedError creates an [ErrSessionByeFailed] error classified as
+// a user agent error, keeping cause for [errors.Is] inspection. A nil cause
+// still yields a live [ErrSessionByeFailed] error, never a typed nil.
 func NewSessionByeFailedError(cause error) error {
 	return errclass.Classify(
 		errors.GetCaller().Prefix(ErrSessionByeFailed, cause),

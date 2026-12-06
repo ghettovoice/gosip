@@ -8,8 +8,8 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// MetadataKey is the [sip.MessageMetadata] key under which the proxy
-// stores the serializable [Metadata] of a processed message.
+// MetadataKey is the [sip.MessageMetadata] key under which the proxy stores the
+// serializable [Metadata] of a processed message.
 const MetadataKey = "sip.proxy"
 
 // Stage names the proxy processing phase a [Metadata] value describes.
@@ -52,11 +52,11 @@ func (s Stage) supported() bool {
 // Metadata is the serializable proxy state attached to a message envelope
 // under [MetadataKey].
 //
-// A stored value travels inside [sip.MessageMetadata]: it survives
-// envelope cloning and JSON serialization while never appearing in the
-// rendered SIP message. It is local, non-authenticated state recorded by
-// the processing proxy; a value decoded from received metadata asserts
-// only what the producing application stored.
+// A stored value travels inside [sip.MessageMetadata]: it survives envelope
+// cloning and JSON serialization while never appearing in the rendered SIP
+// message. It is local, non-authenticated state recorded by the processing
+// proxy; a value decoded from received metadata asserts only what the producing
+// application stored.
 //
 // Each stamp describes the processing boundary that produced it: the
 // [Stage] names the boundary and the remaining fields carry the

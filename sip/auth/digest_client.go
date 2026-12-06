@@ -50,11 +50,11 @@ type DigestClientOptions struct {
 	) (username, password string, err error)
 }
 
-// DigestClient implements sip.ClientAuthenticator for RFC 7616 Digest over
+// DigestClient implements [sip.ClientAuthenticator] for RFC 7616 Digest over
 // SIP. It only applies credential headers to the caller-owned retry request:
-// sending, retries, correlation, and CSeq/Via ownership stay with the
-// caller. Nonce-count state is finite, instance-local, and does not span
-// restarts or replicas.
+// sending, retries, correlation, and CSeq/Via ownership stay with the caller.
+// Nonce-count state is finite, instance-local, and does not span restarts or
+// replicas.
 type DigestClient struct {
 	realm     string
 	algos     []string
@@ -236,14 +236,13 @@ func (c *DigestClient) nextNonceCount(proxy bool, nonce string) (string, uint32,
 	}
 }
 
-// AuthenticateRequest answers the Digest challenges of a 401/407 response
-// by applying credentials to the caller-owned request. Both challenge
-// families are processed independently; providers are consulted with
-// detached request/challenge clones, and the request is mutated only after
-// every selected leg is prepared — any provider error, invalid result, or
+// AuthenticateRequest answers the Digest challenges of a 401/407 response by
+// applying credentials to the caller-owned request. Both challenge families are
+// processed independently; providers are consulted with detached
+// request/challenge clones, and the request is mutated only after every
+// selected leg is prepared — any provider error, invalid result, or
 // cancellation leaves it unchanged. ACK and CANCEL return
-// sip.ErrRequestMethodNotAllowed. It sends nothing and owns no retry
-// policy.
+// [sip.ErrRequestMethodNotAllowed]. It sends nothing and owns no retry policy.
 func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) error {
 	if c == nil {
 		return errors.ErrorWrap("nil digest client")

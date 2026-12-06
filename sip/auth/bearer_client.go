@@ -9,7 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/uri"
 )
 
-// BearerClientOptions configures a Bearer client authenticator for one
+// BearerClientOptions configures a [BearerClient] authenticator for one
 // protection space and one trusted authorization server.
 type BearerClientOptions struct {
 	// Realm is the non-empty, case-sensitive protection space the instance
@@ -17,33 +17,33 @@ type BearerClientOptions struct {
 	Realm string
 	// AuthzServer is the trusted authorization-server URI: it must render
 	// as an absolute HTTPS URL with a host and no userinfo or fragment.
-	// Challenged AS URIs are compared byte-for-byte against its rendered
-	// form — a different spelling, including a default port or a trailing
-	// slash, is a different trust root.
+	// The rendered authorization-server URI in a challenge is compared
+	// byte-for-byte against the configured URI's rendered form. A different
+	// spelling, including a default port or a trailing slash, is a different
+	// trust root.
 	AuthzServer uri.URI
 	// Token returns the token for a challenge. It receives detached clones
 	// of the request and challenge plus the leg flag — false for
 	// WWW-Authenticate/Authorization, true for Proxy-Authenticate/
 	// Proxy-Authorization. Challenge Scope and Error parameters are
 	// forwarded inside the cloned challenge; the callback decides their
-	// meaning. Token acquisition is application-owned — it may contact the
-	// application's configured trusted AS, but an untrusted challenge URI
-	// must never be treated as permission for arbitrary network access.
-	// The library itself performs no AS network access, ever. The callback
+	// meaning. The application owns token acquisition and may contact the
+	// trusted authorization server, but an untrusted challenge URI must
+	// never be treated as permission for arbitrary network access. The
+	// library itself never contacts the authorization server. The callback
 	// must not log the token.
 	Token func(ctx context.Context, req *sip.Request, chal *header.BearerChallenge, proxy bool) (string, error)
 }
 
-// BearerClient implements sip.ClientAuthenticator for RFC 8898 Bearer over
-// SIP. It answers only challenges for the configured realm and trusted AS
-// and applies provider tokens as Bearer credentials; it never sends,
-// retries, fetches the authorization-server URL, or interprets tokens.
-// Bearer credentials carry no realm, so previously applied tokens are never
-// claimed or pruned — the exchange owner manages stale-token lifetime.
-// Tokens are only as protected as the path they travel: TLS is
-// hop-by-hop, so deployments needing end-to-end protection require
-// encrypted tokens or an equivalent authorized-path guarantee per
-// RFC 8898.
+// BearerClient implements [sip.ClientAuthenticator] for RFC 8898 Bearer over
+// SIP. It answers only challenges for the configured realm and trusted
+// authorization server and applies provider tokens as Bearer credentials. It
+// never sends, retries, fetches the authorization-server URL, or interprets
+// tokens. Bearer credentials carry no realm, so previously applied tokens are
+// never claimed or pruned — the exchange owner manages stale-token lifetime.
+// Tokens are only as protected as the path they travel: TLS is hop-by-hop, so
+// deployments needing end-to-end protection require encrypted tokens or an
+// equivalent authorized-path guarantee per RFC 8898.
 type BearerClient struct {
 	realm    string
 	authzSrv string
@@ -71,8 +71,8 @@ func NewBearerClient(opts BearerClientOptions) (*BearerClient, error) {
 // first — each provider sees detached request/challenge clones plus its leg
 // flag — and committed once, so any failure or cancellation leaves the
 // request unchanged. A challenge matches only when it is a structurally
-// valid Bearer challenge for the exact realm whose rendered AS URI is
-// byte-identical to the configured trusted URI; scope and error values
+// valid Bearer challenge for the exact realm whose rendered authorization-server
+// URI is byte-identical to the configured trusted URI; scope and error values
 // are forwarded to the provider uninterpreted.
 func (c *BearerClient) AuthenticateRequest(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) error {
 	if c == nil || c.token == nil {
@@ -126,10 +126,9 @@ func (c *BearerClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 	}))
 }
 
-// selectChal returns the first wire-order structurally valid Bearer
-// challenge in the family that names the exact configured realm and the
-// byte-identical trusted AS. Digest, other-scheme, and untrusted values
-// are skipped silently.
+// selectChal returns the first structurally valid Bearer challenge in wire
+// order whose realm and rendered authorization-server URI match the trusted
+// configuration. Digest, other-scheme, and untrusted values are skipped.
 func (c *BearerClient) selectChal(hdrs sip.Headers, proxy bool) *header.BearerChallenge {
 	seq := hdrs.AuthenticateChallenges
 	if proxy {

@@ -17,12 +17,10 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 )
 
-// ResponseStatus represents a SIP response status.
-// See [shared.ResponseStatus].
+// ResponseStatus represents a SIP response status. See [shared.ResponseStatus].
 type ResponseStatus = shared.ResponseStatus
 
-// Response status constants.
-// See [shared.ResponseStatus].
+// Response status constants. See [shared.ResponseStatus].
 const (
 	ResponseStatusTrying                = shared.ResponseStatusTrying
 	ResponseStatusRinging               = shared.ResponseStatusRinging
@@ -107,8 +105,7 @@ const (
 	ResponseStatusRejected             = shared.ResponseStatusRejected
 )
 
-// ResponseReason represents a SIP response reason.
-// See [shared.ResponseReason].
+// ResponseReason represents a SIP response reason. See [shared.ResponseReason].
 type ResponseReason = shared.ResponseReason
 
 // Response represents a SIP response message.

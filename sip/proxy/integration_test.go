@@ -329,9 +329,9 @@ func (p *wirePeer) sendDialedTo(tb testing.TB, msg sip.Message, dst netip.AddrPo
 	}
 }
 
-// recv reads and parses the next wire message. On TCP the first call blocks
-// for the proxy's outbound connection accept, and accepted-side reads use
-// the shared [siptest.StreamReader].
+// recv reads and parses the next wire message. On TCP the first call blocks for
+// the proxy's outbound connection accept, and accepted-side reads use the
+// shared [siptest.StreamReader].
 func (p *wirePeer) recv(tb testing.TB) sip.Message {
 	tb.Helper()
 
@@ -414,11 +414,11 @@ func (p *wirePeer) tryRecv(tb testing.TB, d time.Duration) (sip.Message, bool) {
 		}
 		return msg, true
 	case "TCP":
-		// Follow the newest accepted connection: a Via-routed response
-		// may be dialed to the endpoint on a fresh connection, and the
-		// dial can race an in-flight read on the previous one. Reads go
-		// through the framed [siptest.StreamReader] so messages coalesced
-		// into one segment are never dropped.
+		// Follow the newest accepted connection: a Via-routed response may be dialed
+		// to the endpoint on a fresh connection, and the dial can race an in-flight
+		// read on the previous one. Reads go through the framed
+		// [siptest.StreamReader] so messages coalesced into one segment are never
+		// dropped.
 		deadline := time.Now().Add(d)
 		adopt := func(conn net.Conn) {
 			tb.Cleanup(func() { conn.Close() })
@@ -1286,7 +1286,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 	}
 	// Stream transports need an explicit Content-Length for framing;
-	// sip.EnsureMessageContentLength skips empty bodies.
+	// [sip.EnsureMessageContentLength] skips empty bodies.
 	cnc.WithMessage(func(r *sip.Request) {
 		r.Headers.Set(header.ContentLength(0))
 	})

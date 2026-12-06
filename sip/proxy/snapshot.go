@@ -21,15 +21,14 @@ const reqSnapVer uint32 = 1
 // RequestSnapshot is a detached, serializable view of one proxied
 // request's orchestration state.
 //
-// The snapshot stores orchestration references and classified outcomes only:
-// it never embeds transaction snapshots — the upstream and downstream
-// transaction snapshots are captured separately through the transaction
-// snapshot contracts — and it never carries the processing element, live
-// transaction handles, callbacks, iterators, transports, or arbitrary
-// error objects. The element is runtime binding, not serialized
-// orchestration state: a restore installs the request under the explicit
-// [RestoreBindings.Element], and observers read it from the callback
-// context through [sip.ElementFromContext].
+// The snapshot stores orchestration references and classified outcomes only: it
+// never embeds transaction snapshots — the upstream and downstream transaction
+// snapshots are captured separately through the transaction snapshot contracts
+// — and it never carries the processing element, live transaction handles,
+// callbacks, iterators, transports, or arbitrary error objects. The element is
+// runtime binding, not serialized orchestration state: a restore installs the
+// request under the explicit [RestoreBindings.Element], and observers read it
+// from the callback context through [sip.ElementFromContext].
 //
 // Every captured message envelope, URI, map, and slice is a detached clone:
 // mutating a returned snapshot or a clone delivered to a snapshot handler
@@ -229,10 +228,9 @@ type AttemptSnapshot struct {
 // handlers are invoked outside the coordinator mutation locks, so they may
 // reentrantly bind and unbind.
 //
-// The delivered context carries the element the observed request runs
-// under — read through [sip.ElementFromContext]: the element is
-// context-only observation data and is never part of the serialized
-// snapshot.
+// The delivered context carries the element the observed request runs under —
+// read through [sip.ElementFromContext]: the element is context-only
+// observation data and is never part of the serialized snapshot.
 type RequestSnapshotHandler interface {
 	HandleRequestSnapshot(ctx context.Context, snapshot *RequestSnapshot)
 }
@@ -263,9 +261,9 @@ func (prx *Proxy) BindSnapshotHandler(h RequestSnapshotHandler) (unbind func()) 
 }
 
 // LookupRequest returns the request coordinator associated with the given
-// upstream server transaction key inside elm's processing namespace. A nil
-// or unseen element reports no association and never allocates a scope:
-// element identity is the *[sip.Element] pointer alone.
+// upstream server transaction key inside elm's processing namespace. A nil or
+// unseen element reports no association and never allocates a scope: element
+// identity is the [*sip.Element] pointer alone.
 func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) (*Request, bool) {
 	return prx.loadSrvReq(elm, key)
 }
@@ -273,15 +271,15 @@ func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) 
 // Snapshot returns a detached [RequestSnapshot] of the committed
 // coordinator state.
 //
-// The capture runs only at an ownership boundary: while a branch decision
-// is still partial — before the plan is committed or while a
-// client-transaction admission is pending — it fails with
-// [errSnapUnstable] instead of capturing a partial decision. A
-// request whose upstream transaction does not implement
+// The capture runs only at an ownership boundary: while a branch decision is
+// still partial — before the plan is committed or while a client-transaction
+// admission is pending — it fails with [errSnapUnstable] instead of capturing a
+// partial decision. A request whose upstream transaction does not implement
 // [sip.ServerTransactionSnapshotter] — or whose non-INVITE transaction cannot
-// report its frozen behavior through [sip.NonInviteServerTransactionBehaviorProvider] — fails
-// with [ErrSnapshotUnsupported]: such a request forwards normally but
-// its snapshot could never be restored. Opaque metadata values that are not
+// report its frozen behavior through
+// [sip.NonInviteServerTransactionBehaviorProvider] — fails with
+// [ErrSnapshotUnsupported]: such a request forwards normally but its snapshot
+// could never be restored. Opaque metadata values that are not
 // JSON-serializable fail the capture the same way.
 func (rq *Request) Snapshot() (*RequestSnapshot, error) {
 	rq.mu.Lock()
@@ -537,12 +535,12 @@ func snapMetaErr(what string, meta *sip.MessageMetadata) error {
 // [Proxy.RestoreRequest] for one restored request.
 //
 // Every supplied transaction must be dormant: created through
-// [RestoreServerTransaction] or [RestoreClientTransaction] and never
-// started or terminated. Restoration claims the transactions through the
-// same ownership-token admission seam the transaction-manager callback
-// path uses, installs the event subscriptions, and indexes the request —
-// without starting the supplied transactions, so a dormant request emits
-// no sends and no callbacks until its explicit activation.
+// [sip.RestoreServerTransaction] or [sip.RestoreClientTransaction] and never
+// started or terminated. Restoration claims the transactions through the same
+// ownership-token admission seam the transaction-manager callback path uses,
+// installs the event subscriptions, and indexes the request — without starting
+// the supplied transactions, so a dormant request emits no sends and no
+// callbacks until its explicit activation.
 type RestoreBindings struct {
 	// Element is the processing element the restored request continues
 	// under. It is required and authoritative: it overrides the element
@@ -606,13 +604,13 @@ type restoreStage struct {
 // carrying a nonzero [DeliveryRef] requires its rebound flow and
 // fails without resolving or dialing a replacement.
 //
-// The saved non-INVITE server behavior of the checkpoint is verified
-// against the supplied dormant binding through
-// [sip.NonInviteServerTransactionBehaviorProvider] — never through the snapshotter contract,
-// which a dormant transaction cannot serve before termination. The saved
-// mode wins over current route creation defaults; a binding lacking the
-// provider fails with [ErrSnapshotUnsupported] for the recoverable
-// mode check while remaining usable for ordinary forwarding.
+// The saved non-INVITE server behavior of the checkpoint is verified against
+// the supplied dormant binding through
+// [sip.NonInviteServerTransactionBehaviorProvider] — never through the
+// snapshotter contract, which a dormant transaction cannot serve before
+// termination. The saved mode wins over current route creation defaults; a
+// binding lacking the provider fails with [ErrSnapshotUnsupported] for the
+// recoverable mode check while remaining usable for ordinary forwarding.
 //
 // A successful restore installs the coordinator, its event
 // subscriptions, and the upstream index entry without starting the
@@ -1097,10 +1095,10 @@ func validateRestoreFinalStatus(invite bool, snap *RequestSnapshot) error {
 	return nil
 }
 
-// validateRestoreServer checks the required dormant upstream server
-// transaction binding: its type, key, initial request and lifecycle state
-// must match the snapshot, and a non-INVITE binding must reproduce the
-// saved behavior through [sip.NonInviteServerTransactionBehaviorProvider] — never through the
+// validateRestoreServer checks the required dormant upstream server transaction
+// binding: its type, key, initial request and lifecycle state must match the
+// snapshot, and a non-INVITE binding must reproduce the saved behavior through
+// [sip.NonInviteServerTransactionBehaviorProvider] — never through the
 // snapshotter contract a dormant transaction cannot serve.
 func validateRestoreServer(invite bool, snap *RequestSnapshot, tx sip.ServerTransaction) error {
 	if util.IsNil(tx) {

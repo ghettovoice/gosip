@@ -182,9 +182,9 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 	})
 }
 
-// capSrvTransp captures every response the INVITE server transaction
-// hands the transport; it is the focused [sip.ServerTransport] double
-// the acceptance schedule test needs.
+// capSrvTransp captures every response the INVITE server transaction hands the
+// transport; it is the focused [sip.ServerTransport] double the acceptance
+// schedule test needs.
 type capSrvTransp struct {
 	ress chan *sip.ResponseEnvelope
 }
@@ -323,8 +323,8 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 			nextRetx(t, fx.tp, fmt.Sprintf("retransmission %d", i), true)
 		}
 
-		// A non-matching ACK is refused as [dialogcore.ErrMismatch] and
-		// leaves the schedule running: another copy lands after a full T2.
+		// A non-matching ACK is refused as [dialogcore.ErrMismatch] and leaves the
+		// schedule running: another copy lands after a full T2.
 		wrong := sessDiagReq(t, fx.dlg.ID(), sip.RequestMethodAck, sessInviteSeq+7)
 		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(wrong)); !errors.Is(err, dialogcore.ErrMismatch) {
 			t.Fatalf("fx.dlg.RecvRequest(wrong ACK) error = %v, want %v", err, dialogcore.ErrMismatch)

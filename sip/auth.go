@@ -14,8 +14,10 @@ import (
 // request with the challenge response. The caller must exclusively own the
 // supplied request for the duration of the call.
 //
-// The optional sip/auth package provides basic implementations; applications
+// The optional [sip/auth] package provides basic implementations; applications
 // may also supply their own conformance.
+//
+// [sip/auth]: https://pkg.go.dev/github.com/ghettovoice/gosip/sip/auth
 type ClientAuthenticator interface {
 	// AuthenticateRequest updates req with credentials answering the
 	// challenges in res.

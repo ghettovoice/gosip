@@ -199,12 +199,11 @@ func (r *wireTxRecorder) assertNoTx(tb testing.TB, method sip.RequestMethod) {
 	}
 }
 
-// newPortedUDPElem mirrors siptest.NewLoopbackUDPElement but
-// advertises the host:0 public-address placeholder: the transport
-// merges the listener's real port into every Via sent-by, so responses
-// to element-originated requests route back by address alone — the
-// realistically configured counterpart for tests whose two real
-// elements exchange requests.
+// newPortedUDPElem mirrors [siptest.NewLoopbackUDPElement] but advertises the
+// host:0 public-address placeholder: the transport merges the listener's real
+// port into every Via sent-by, so responses to element-originated requests
+// route back by address alone — the realistically configured counterpart for
+// tests whose two real elements exchange requests.
 func newPortedUDPElem(tb testing.TB, meta sip.TransportMetadata) (*sip.Element, netip.AddrPort) {
 	tb.Helper()
 
@@ -545,7 +544,7 @@ func TestUserAgent_DialogProxyFallthrough_Integration(t *testing.T) {
 	peer := newRawPeer(t)
 	down := newRawPeer(t)
 
-	// Standalone dialog.Manager and proxy, no user agent.
+	// Standalone [dialog.Manager] and proxy, no user agent.
 	elmC, addrC := newPortedUDPElem(t, sip.UDPMetadata())
 	mng := &dialog.Manager{}
 	mountComp(t, elmC, mng)

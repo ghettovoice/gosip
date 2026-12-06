@@ -15,15 +15,15 @@ import (
 // response-send correlation token.
 type sendCtxKey struct{}
 
-// send is transient send bookkeeping for one proxy-initiated upstream
-// response send. It correlates the send submitted through
-// [sip.ServerTransaction.SendResponse] with the actual wire result observed by
-// [Proxy.InterceptOutboundResponse]: the first intercepted send under the
-// token records the real result once and enqueues it for the owning request
-// coordinator. Automatic transaction retransmissions inheriting the token
-// pass through without settling it again, and unrelated traffic never
-// carries a token. A token is never a serialized callback and never a
-// stateless response context.
+// send is transient send bookkeeping for one proxy-initiated upstream response
+// send. It correlates the send submitted through
+// [sip.ResponseSender.SendResponse] with the actual wire result observed by
+// [Proxy.InterceptOutboundResponse]: the first intercepted send under the token
+// records the real result once and enqueues it for the owning request
+// coordinator. Automatic transaction retransmissions inheriting the token pass
+// through without settling it again, and unrelated traffic never carries a
+// token. A token is never a serialized callback and never a stateless response
+// context.
 type send struct {
 	rq       *Request
 	res      *sip.ResponseEnvelope
@@ -438,12 +438,11 @@ func (rq *Request) sendUpstream(
 	// effect context happened to carry.
 	ctx = sip.ContextWithElement(ctx, rq.elm)
 
-	// The forwarded copy is answered through the original upstream
-	// transaction, so it must carry the upstream addressing of the held
-	// request — never the downstream source the inbound response envelope
-	// brought along. A locally generated response already carries the same
-	// addressing through [sip.RequestEnvelope.NewResponse], so re-applying it
-	// stays idempotent.
+	// The forwarded copy is answered through the original upstream transaction, so
+	// it must carry the upstream addressing of the held request — never the
+	// downstream source the inbound response envelope brought along. A locally
+	// generated response already carries the same addressing through
+	// [sip.RequestEnvelope.NewResponse], so re-applying it stays idempotent.
 	res.SetLocalAddr(rq.req.LocalAddr()).
 		SetRemoteAddr(rq.req.RemoteAddr())
 
@@ -467,10 +466,10 @@ func (rq *Request) sendUpstream(
 // through the same rules a pipeline exit applies: a carried
 // [sip.RequestRejectedError] keeps its suggested response, any other failure is
 // answered with a generated 500, and a method that may never be answered
-// consumes the rejection silently. A transaction already gone by the time
-// the effect runs discards the response — no replacement transaction is
-// ever fabricated — while terminating the transaction keeps releasing the
-// request index entry through the usual lifecycle event.
+// consumes the rejection silently. A transaction already gone by the time the
+// effect runs discards the response — no replacement transaction is ever
+// fabricated — while terminating the transaction keeps releasing the request
+// index entry through the usual lifecycle event.
 func (rq *Request) rejectUpstream(
 	ctx context.Context,
 	req *sip.RequestEnvelope,

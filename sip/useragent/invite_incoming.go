@@ -481,12 +481,12 @@ func (in *IncomingInvite) newRes(sts sip.ResponseStatus, body dialog.RequestOpti
 	return res, errors.Wrap(err)
 }
 
-// ensureEarly constructs and registers the early dialog branch the first
-// tagged provisional exposes: [dialog.NewUAS] binds the UAS role from
-// the request and the establishing response, then the branch is
-// registered through the owning agent — setup handlers and route
-// publication included — before the response may be sent. Send admission
-// rechecks the returned branch in case a preceding send retired it.
+// ensureEarly constructs and registers the early dialog branch the first tagged
+// provisional exposes: [dialog.NewUAS] binds the UAS role from the request and
+// the establishing response, then the branch is registered through the owning
+// agent — setup handlers and route publication included — before the response
+// may be sent. Send admission rechecks the returned branch in case a preceding
+// send retired it.
 func (in *IncomingInvite) ensureEarly(res *sip.ResponseEnvelope) (*sessBranch, error) {
 	in.estMu.Lock()
 	defer in.estMu.Unlock()
@@ -535,13 +535,13 @@ func (in *IncomingInvite) retireEarlyLocked() {
 	}
 }
 
-// abandonBranch ends the exchange's early branch locally when it is
-// abandoned before a session can own it: [dialogcore.Finish] commits the
-// terminal state and retires the route without sending a BYE — a public
-// [dialog.Dialog.Terminate] is never used for internal forced cleanup.
-// A branch that already admitted its session is left to the session's
-// own lifecycle: the INVITE transaction's termination must not finish a
-// live accepted dialog.
+// abandonBranch ends the exchange's early branch locally when it is abandoned
+// before a session can own it: [dialogcore.Finish] commits the terminal state
+// and retires the route without sending a BYE — a public
+// [dialogcore.Dialog.Terminate] is never used for internal forced cleanup. A
+// branch that already admitted its session is left to the session's own
+// lifecycle: the INVITE transaction's termination must not finish a live
+// accepted dialog.
 func (in *IncomingInvite) abandonBranch() {
 	in.estMu.Lock()
 	b := in.branch

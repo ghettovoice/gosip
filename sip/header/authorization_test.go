@@ -16,7 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/uri"
 )
 
-// renderSpyURI is a uri.URI test double that records render options and can
+// renderSpyURI is a [uri.URI] test double that records render options and can
 // fail rendering; DigestCredentials.RenderTo must propagate both faithfully.
 type renderSpyURI struct {
 	text     string

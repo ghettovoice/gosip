@@ -13,11 +13,10 @@ import (
 // an ordinary request. It allocates no CSeq number, creates no client
 // transaction, and invokes no authenticator.
 //
-// The caller sends the envelope through [sip.Element.SendRequest], keeps
-// it per fork/attempt until the response observation ends — a
-// retransmitted 2xx is answered with the same prepared ACK — and must
-// not log the copied credential values. An ACK is not rebuilt after
-// termination.
+// The caller sends the envelope through [sip.Element.SendRequest], keeps it per
+// fork/attempt until the response observation ends — a retransmitted 2xx is
+// answered with the same prepared ACK — and must not log the copied credential
+// values. An ACK is not rebuilt after termination.
 //
 // It returns [ErrInvalidMessage] for a malformed INVITE or response,
 // [ErrNotEstablishing] for a non-2xx response, [ErrMismatch] for a

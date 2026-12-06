@@ -485,7 +485,7 @@ func attemptFinalizeFatal(err error) bool {
 // message errors and explicit terminal errors stop the failover; anything
 // else advances to the next candidate.
 //
-// Parity note: [sip.Element.runReqAttempts] compares against ctx.Err() of the
+// Parity note: Element.runReqAttempts compares against ctx.Err() of the
 // sending call, and the runner's drain context never cancels, so context
 // errors surfacing from inside the transport machinery (for example dial
 // deadlines) stay retryable exactly as they do for the element.

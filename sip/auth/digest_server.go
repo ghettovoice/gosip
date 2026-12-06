@@ -38,28 +38,28 @@ type DigestServerOptions[P any] struct {
 	// is an error, and it must hold at least one complete algorithm
 	// challenge set.
 	MaxNonces int
-	// LookupHA1 returns the lowercase algorithm-sized hexadecimal HA1 —
-	// computed with DigestHA1 or stored precomputed — and the principal
-	// for an account. Return sip.ErrInvalidCredentials for a missing or
-	// unacceptable account; any other error is an ordinary operational
-	// failure, never a challenge. The callback must not log or otherwise
-	// expose the HA1, the account password, or the presented proof.
+	// LookupHA1 returns the lowercase algorithm-sized hexadecimal HA1 — computed
+	// with DigestHA1 or stored precomputed — and the principal for an account.
+	// Return [sip.ErrInvalidCredentials] for a missing or unacceptable account;
+	// any other error is an ordinary operational failure, never a challenge. The
+	// callback must not log or otherwise expose the HA1, the account password, or
+	// the presented proof.
 	LookupHA1 func(ctx context.Context, username, realm, algorithm string) (ha1 string, principal P, err error)
-	// ValidateURI, when supplied, replaces the default target check —
-	// the parsed credential URI's Equal against the request URI — and
-	// must accept only the direct or legitimately forwarded targets the
-	// application is willing to authenticate. It receives detached
-	// clones. Return sip.ErrInvalidCredentials to reject the target; any
-	// other error is an operational failure.
+	// ValidateURI, when supplied, replaces the default target check — the parsed
+	// credential URI's Equal against the request URI — and must accept only the
+	// direct or legitimately forwarded targets the application is willing to
+	// authenticate. It receives detached clones. Return
+	// [sip.ErrInvalidCredentials] to reject the target; any other error is an
+	// operational failure.
 	ValidateURI func(ctx context.Context, req *sip.Request, target uri.URI) error
 }
 
-// DigestServer implements sip.ServerAuthenticator for RFC 7616 Digest
-// over SIP. It validates Authorization/Proxy-Authorization credentials on
-// the caller's request and returns the lookup's principal directly — the
-// zero value of P on every failure. It never sends a response, mutates
-// the request, authorizes the resulting action, or treats request fields
-// such as From as identity.
+// DigestServer implements [sip.ServerAuthenticator] for RFC 7616 Digest over
+// SIP. It validates Authorization/Proxy-Authorization credentials on the
+// caller's request and returns the lookup's principal directly — the zero value
+// of P on every failure. It never sends a response, mutates the request,
+// authorizes the resulting action, or treats request fields such as From as
+// identity.
 //
 // Issued nonces live in bounded in-memory state (default five-minute TTL,
 // 4096 oldest-evicted records) that is local to the instance: it does not
@@ -127,20 +127,20 @@ func NewDigestServer[P any](opts DigestServerOptions[P]) (*DigestServer[P], erro
 }
 
 // AuthenticateRequest verifies the request's Digest credentials for the
-// configured realm and leg. On success it returns the lookup's principal,
-// which the application owns and may store or wrap as it sees fit; on every
-// failure it returns the zero P plus either an ordinary error or a
-// *sip.RequestRejectedError challenge — the caller decides whether and how
-// to answer.
+// configured realm and leg. On success it returns the lookup's principal, which
+// the application owns and may store or wrap as it sees fit; on every failure
+// it returns the zero P plus either an ordinary error or a
+// [*sip.RequestRejectedError] challenge — the caller decides whether and how to
+// answer.
 //
-// Missing, malformed, replayed, and wrong-realm credentials produce a
-// fresh challenge; a known-but-expired nonce with an otherwise valid proof
-// produces a stale=true challenge. LookupHA1's sip.ErrInvalidCredentials
-// additionally marks the challenge cause as an explicit negative result,
-// while any other callback error is an ordinary operational failure, never
-// a challenge. Nothing here logs or exposes usernames, passwords, HA1
-// values, or proofs, and proof verification gives no whole-request
-// constant-time guarantee for the account lookup itself.
+// Missing, malformed, replayed, and wrong-realm credentials produce a fresh
+// challenge; a known-but-expired nonce with an otherwise valid proof produces a
+// stale=true challenge. LookupHA1's [sip.ErrInvalidCredentials] additionally
+// marks the challenge cause as an explicit negative result, while any other
+// callback error is an ordinary operational failure, never a challenge. Nothing
+// here logs or exposes usernames, passwords, HA1 values, or proofs, and proof
+// verification gives no whole-request constant-time guarantee for the account
+// lookup itself.
 func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.RequestEnvelope) (P, error) {
 	var zero P
 	if s == nil || s.store == nil {

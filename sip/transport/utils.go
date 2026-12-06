@@ -7,7 +7,8 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// singleTpMetaProvider is a [sip.TransportMetadataProvider] backed by a single TransportMetadata.
+// singleTpMetaProvider is a [sip.TransportMetadataProvider] backed by a single
+// TransportMetadata.
 type singleTpMetaProvider struct {
 	meta sip.TransportMetadata
 }

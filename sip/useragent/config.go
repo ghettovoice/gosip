@@ -23,9 +23,8 @@ const (
 	// defRedirectMaxAttempts is the default bound on total request sends
 	// across a redirect chain, including the initial send.
 	defRedirectMaxAttempts = 10
-	// defRedirectTimeout is the default shared deadline of a redirect
-	// chain; it matches [sip.TimeD], the maximum duration a message
-	// remains in the network.
+	// defRedirectTimeout is the default shared deadline of a redirect chain; it
+	// matches [sip.TimeD], the maximum duration a message remains in the network.
 	defRedirectTimeout = 32 * time.Second
 )
 

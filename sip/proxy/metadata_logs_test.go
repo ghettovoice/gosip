@@ -113,9 +113,9 @@ func logRecsByMsg(recs []logRec, msg string) []logRec {
 	return out
 }
 
-// wantGroup renders the expected proxy group of md as the JSON decoder
-// sees it: empty correlation fields stay absent and mode keeps its
-// readable [proxy.ForwardMode] name.
+// wantGroup renders the expected proxy group of md as the JSON decoder sees it:
+// empty correlation fields stay absent and mode keeps its readable
+// [proxy.ForwardMode] name.
 func wantGroup(md proxy.Metadata) map[string]any {
 	grp := make(map[string]any)
 	if md.RequestID != "" {
@@ -138,9 +138,9 @@ func wantGroup(md proxy.Metadata) map[string]any {
 	return grp
 }
 
-// assertLogRec asserts one expected proxy log record: the severity stays
-// as before, exactly one proxy group is attached, and the group equals
-// want's [proxy.Metadata.LogValue] rendering.
+// assertLogRec asserts one expected proxy log record: the severity stays as
+// before, exactly one proxy group is attached, and the group equals want's
+// [proxy.Metadata.LogValue] rendering.
 func assertLogRec(tb testing.TB, e logRec, level string, want proxy.Metadata) {
 	tb.Helper()
 

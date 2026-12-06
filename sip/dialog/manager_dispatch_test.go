@@ -372,11 +372,10 @@ func wireDiagReq(tb testing.TB, id dialog.ID, method sip.RequestMethod, seq uint
 	return req
 }
 
-// reqSink records the inbound requests that reach it — those the
-// manager passed through to the rest of the chain. The optional hook
-// answers the request; the sink claims it otherwise so the element
-// sends no rejection. It mounts as the inbound half of a
-// [sip.StdMessageInterceptor].
+// reqSink records the inbound requests that reach it — those the manager passed
+// through to the rest of the chain. The optional hook answers the request; the
+// sink claims it otherwise so the element sends no rejection. It mounts as the
+// inbound half of a [sip.StdMessageInterceptor].
 type reqSink struct {
 	mu   sync.Mutex
 	reqs []*sip.Request
@@ -895,8 +894,8 @@ func TestDialog_InboundRequestFallbacks_Integration(t *testing.T) {
 	}
 }
 
-// outReqSpy records the requests sent through an element's transports.
-// It mounts as the outbound half of a [sip.StdMessageInterceptor].
+// outReqSpy records the requests sent through an element's transports. It
+// mounts as the outbound half of a [sip.StdMessageInterceptor].
 type outReqSpy struct {
 	mu   sync.Mutex
 	reqs []*sip.Request

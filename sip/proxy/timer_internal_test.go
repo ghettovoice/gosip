@@ -142,7 +142,7 @@ func TestProxy_TimerC(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// A pathological sip.T1 drives every transaction timer but must not
+			// A pathological [sip.T1] drives every transaction timer but must not
 			// shorten the independent Timer C deadline.
 			route := litRoute("timer-c-t1")
 			route.ClientTransactionOptions = sip.ClientTransactionOptions{

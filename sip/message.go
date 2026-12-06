@@ -269,9 +269,9 @@ func EnsureMessageContentLength(msg Message) {
 	hdrs.Set(header.ContentLength(len(body)))
 }
 
-// MessageMetadata is a thread-safe key-value store for arbitrary data.
-// It wraps [syncutil.RWMap] with JSON serialization support.
-// Values in the metadata expected to be serializable to JSON.
+// MessageMetadata is a thread-safe key-value store for arbitrary data. It wraps
+// [syncutil.RWMap] with JSON serialization support. Values in the metadata
+// expected to be serializable to JSON.
 type MessageMetadata struct {
 	data syncutil.RWMap[string, any]
 }

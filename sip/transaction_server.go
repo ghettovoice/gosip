@@ -152,8 +152,8 @@ type ServerTransactionOptions struct {
 	// Timing is the SIP timing config that will be used with the transaction.
 	// If zero, [DefaultTimings] will be used.
 	Timing TimingConfig
-	// Logger is the logger that will be used with the transaction.
-	// If nil, the [log.Default] will be used.
+	// Logger is the logger that will be used with the transaction. If nil, the
+	// [log.Default] will be used.
 	Logger *slog.Logger
 	// NonInviteServerTransactionBehavior selects the behavior profile of a non-INVITE server transaction.
 	// The zero value [NonInviteServerTransactionBehaviorLegacy] preserves the existing behavior;
@@ -255,7 +255,7 @@ func (tx *baseSrvTransact) LastResponse() *ResponseEnvelope {
 func (tx *baseSrvTransact) Transport() ServerTransport { return tx.tp }
 
 // MatchMessage checks whether the message matches the server transaction.
-// It implements the matching rules defined in RFC 3261 section 17.2.3.
+// It implements the matching rules defined in RFC 3261 Section 17.2.3.
 func (tx *baseSrvTransact) MatchMessage(msg Message) bool {
 	var (
 		isReq, isRes bool

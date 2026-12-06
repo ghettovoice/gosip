@@ -15,9 +15,9 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// Proxy is a SIP proxy component for an [sip.Element].
-// It claims inbound requests matching its routes and forwards them according
-// to the route configuration.
+// Proxy is a SIP proxy component for an [sip.Element]. It claims inbound
+// requests matching its routes and forwards them according to the route
+// configuration.
 type Proxy struct {
 	routes      []Route
 	opts        Options
@@ -40,12 +40,11 @@ type Proxy struct {
 	subSeq uint64
 	subs   map[uint64]func()
 
-	// reqsMu guards elms, the per-element processing scopes of
-	// [elemState] keyed by the *sip.Element pointer. It only protects
-	// scope map lookups and creation; index and rejection state stay
-	// serialized inside each scope's own guards, and request decisions
-	// inside each request's own drain. A created scope lives until global
-	// shutdown.
+	// reqsMu guards elms, the per-element processing scopes of [elemState] keyed
+	// by the [*sip.Element] pointer. It only protects scope map lookups and
+	// creation; index and rejection state stay serialized inside each scope's own
+	// guards, and request decisions inside each request's own drain. A created
+	// scope lives until global shutdown.
 	reqsMu sync.Mutex
 	elms   map[*sip.Element]*elemState
 
@@ -68,11 +67,11 @@ var (
 //
 // Routes and options are validated and copied: later changes to the caller's
 // slices, maps, and URIs do not affect the running proxy, and a failed
-// construction installs nothing. The constructor has no element and performs
-// no attachment work: an explicit [sip.Element.UseComponent] registration
-// binds the proxy to an element's processing chain, and every claimed
-// interception resolves its processing element from the interception context.
-// The constructor rejects duplicate route names, unsupported forward modes or
+// construction installs nothing. The constructor has no element and performs no
+// attachment work: an explicit [sip.Element.UseComponent] registration binds
+// the proxy to an element's processing chain, and every claimed interception
+// resolves its processing element from the interception context. The
+// constructor rejects duplicate route names, unsupported forward modes or
 // non-INVITE server transaction behaviors, and out-of-range Timer C values.
 func New(routes []Route, opts ...Options) (*Proxy, error) {
 	o := util.LastSliceElem(opts, Options{}).clone()
@@ -677,19 +676,18 @@ func (prx *Proxy) InterceptInboundResponse(
 // It is the optional element component shutdown hook: the owning element
 // invokes it before component and transport closure, and a direct call is
 // equivalent to [Proxy.Close]. The lifecycle is instance-wide: a proxy
-// registered on several elements has one shutdown that seals admission on
-// every element. Shutdown seals admission first — new inbound requests
-// pass through unclaimed and no new coordinator, restore, or observer
-// subscription can register — then releases every tracked subscription,
-// retires each owned request coordinator under the element that claimed
-// it, and clears every element scope so no later lookup or registration
-// can resurrect one. The component registration itself belongs to the
-// caller: it is detached by the unbind returned from
-// [sip.Element.UseComponent], never by shutdown. Coordinator retirement
-// drops queued scheduling, disarms owned timers, detaches staged
-// transaction subscriptions, and terminates owned transactions; borrowed
-// transports, application storage, and transactions the proxy does not own
-// are never closed.
+// registered on several elements has one shutdown that seals admission on every
+// element. Shutdown seals admission first — new inbound requests pass through
+// unclaimed and no new coordinator, restore, or observer subscription can
+// register — then releases every tracked subscription, retires each owned
+// request coordinator under the element that claimed it, and clears every
+// element scope so no later lookup or registration can resurrect one. The
+// component registration itself belongs to the caller: it is detached by the
+// unbind returned from [sip.Element.UseComponent], never by shutdown.
+// Coordinator retirement drops queued scheduling, disarms owned timers,
+// detaches staged transaction subscriptions, and terminates owned transactions;
+// borrowed transports, application storage, and transactions the proxy does not
+// own are never closed.
 //
 // No callback, application bind, or transaction effect runs under a lock,
 // and Shutdown never waits on an in-flight dispatch that already captured
@@ -747,9 +745,9 @@ func (prx *Proxy) shutdown(ctx context.Context) {
 	clear(prx.elms)
 	prx.reqsMu.Unlock()
 
-	// The component registration detachment belongs to the caller's
-	// explicit [sip.Element.UseComponent] unbind; shutdown releases only
-	// the subscriptions the proxy itself tracked.
+	// The component registration detachment belongs to the caller's explicit
+	// [sip.Element.UseComponent] unbind; shutdown releases only the subscriptions
+	// the proxy itself tracked.
 	for _, unbind := range subs {
 		unbind()
 	}

@@ -560,7 +560,8 @@ func (tx *InviteServerTransaction) takeSnap() *ServerTransactionSnapshot {
 //
 // The restored transaction is suspended and not activated: timers are restored
 // without callbacks, no entry actions or sends are replayed, and no state or
-// response events are emitted. [Start] activates the preserved timer deadlines.
+// response events are emitted. [InviteServerTransaction.Start] activates
+// the preserved timer deadlines.
 // A terminated snapshot can be rehydrated for inspection only, it can be
 // neither started nor registered.
 func RestoreInviteServerTransaction(

@@ -163,8 +163,8 @@ type ClientTransactionOptions struct {
 	Timing TimingConfig
 	// SendOptions are the options that will be used to send the requests.
 	SendOptions SendRequestOptions
-	// Logger is the logger that will be used with the transaction.
-	// If nil, the [log.Default] will be used.
+	// Logger is the logger that will be used with the transaction. If nil, the
+	// [log.Default] will be used.
 	Logger *slog.Logger
 }
 
@@ -392,7 +392,8 @@ func (tx *baseClnTransact) actCompleted(ctx context.Context, _ ...any) error {
 //
 // The callback can be unbound by calling the returned cancel function.
 // Multiple callbacks can be registered, they will be called in the order they were registered.
-// Context passed to the callback is the context passed to [ClientTransport.RecvResponse].
+// The callback receives the context passed to the transaction's [ResponseReceiver.RecvResponse],
+// with the transaction attached.
 func (tx *baseClnTransact) BindResponseHandler(fn InboundResponseHandler) (unbind func()) {
 	defer tx.deliverPendingRess()
 	return tx.onRes.Add(fn)

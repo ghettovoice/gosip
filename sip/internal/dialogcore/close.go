@@ -510,7 +510,7 @@ func (d *Dialog) waitGate(ctx context.Context, timing sip.TimingConfig, cause er
 // wire traffic and no sequence number, and a UAC dialog awaiting its
 // initial ACK rejects ordinary sends as well. The admitted close
 // exchange's own request is the one send allowed while closing and goes
-// through [sendClose].
+// through sendClose.
 //
 // It reports ErrInvalidState on a detached or non-sendable dialog and
 // ErrTerminated after the terminal commit.

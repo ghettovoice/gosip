@@ -1283,7 +1283,8 @@ func checkObsCtxs(tb testing.TB, what string, ctxs []obsCtx, owner *sip.Element,
 // invocation and every asynchronous effect sees the request's own immutable
 // element through [sip.ElementFromContext] — stamped immediately before
 // dispatch even when the triggering transient context is empty or carries a
-// conflicting element — while neither payload type gains an element field.
+// conflicting element — while neither payload
+// type gains an element field.
 func TestProxy_ObserverElementContext(t *testing.T) {
 	t.Parallel()
 

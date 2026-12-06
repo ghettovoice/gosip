@@ -290,7 +290,7 @@ func (tx *baseTransact) saveSnapLocked() {
 }
 
 // beginSnapUpdate marks the start of a tracked state mutation.
-// Every call must be paired with [baseTransact.finishSnapshotUpdate].
+// Every call must be paired with finishSnapUpdate.
 func (tx *baseTransact) beginSnapUpdate() {
 	tx.lcMu.Lock()
 	tx.snapUpdating++
