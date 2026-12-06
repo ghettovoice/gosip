@@ -2,7 +2,7 @@
 
 ## 1. Dialog identity and state
 
-- [x] 1.1 Add `sip/dialog` with role-relative identity, detached views,
+- [x] 1.1 Add `sip/dialog` with role-relative identity, detached snapshots,
   and explicit early, confirmed, and terminated transitions. In external
   package tests, verify reversed tags across roles, fork isolation, direct
   2xx establishment, confirmation exactly once, no state change on a late

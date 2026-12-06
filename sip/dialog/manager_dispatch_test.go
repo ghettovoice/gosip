@@ -626,14 +626,14 @@ func TestManager_TransactionFirst_Integration(t *testing.T) {
 	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusMethodNotAllowed {
 		t.Fatalf("REFER response status = %v, want %v", res.Status, sip.ResponseStatusMethodNotAllowed)
 	}
-	if got := uas.View().RemoteCSeq; got != 45 {
+	if got := uas.Snapshot().RemoteCSeq; got != 45 {
 		t.Fatalf("RemoteCSeq after REFER = %d, want 45", got)
 	}
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodRefer, 44, nil), env.addrB)
 	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusServerInternalError {
 		t.Fatalf("low-CSeq response status = %v, want %v", res.Status, sip.ResponseStatusServerInternalError)
 	}
-	if got := uas.View().RemoteCSeq; got != 45 {
+	if got := uas.Snapshot().RemoteCSeq; got != 45 {
 		t.Fatalf("RemoteCSeq after rejected request = %d, want 45", got)
 	}
 
@@ -735,8 +735,8 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 		release := sync.OnceFunc(func() { close(gate) })
 		defer release()
 		entered := make(chan struct{}, 1)
-		var confirmed []dialog.View
-		uas.BindConfirmedHandler(func(v dialog.View) {
+		var confirmed []dialog.Snapshot
+		uas.BindConfirmedHandler(func(v dialog.Snapshot) {
 			evMu.Lock()
 			confirmed = append(confirmed, v)
 			events = append(events, "confirmed")
@@ -758,7 +758,7 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 			t.Fatal("timed out waiting for the confirmation replay")
 		}
 		if len(confirmed) != 1 || confirmed[0].State != dialog.StateConfirmed {
-			t.Fatalf("confirmation replay views = %+v, want one confirmed view", confirmed)
+			t.Fatalf("confirmation replay snapshots = %+v, want one confirmed snapshot", confirmed)
 		}
 
 		// The first matching ACK wins; the duplicate with different
@@ -812,14 +812,14 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 		var (
 			lateMu   sync.Mutex
 			lateTerm []dialog.Termination
-			lateConf []dialog.View
+			lateConf []dialog.Snapshot
 		)
 		uas.BindTerminatedHandler(func(term dialog.Termination) {
 			lateMu.Lock()
 			lateTerm = append(lateTerm, term)
 			lateMu.Unlock()
 		})
-		uas.BindConfirmedHandler(func(v dialog.View) {
+		uas.BindConfirmedHandler(func(v dialog.Snapshot) {
 			lateMu.Lock()
 			lateConf = append(lateConf, v)
 			lateMu.Unlock()
@@ -1078,10 +1078,10 @@ func TestDialog_Request_Integration(t *testing.T) {
 	if mtds := spyB.methods(); len(mtds) != 0 {
 		t.Fatalf("B outbound request methods after detach = %v, want none", mtds)
 	}
-	if got := uac.View().LocalCSeq; got != testInviteSeq+1 {
+	if got := uac.Snapshot().LocalCSeq; got != testInviteSeq+1 {
 		t.Fatalf("LocalCSeq after rejected send = %d, want %d (no allocation)", got, testInviteSeq+1)
 	}
-	if v := uac.View(); v.State != dialog.StateConfirmed {
+	if v := uac.Snapshot(); v.State != dialog.StateConfirmed {
 		t.Fatalf("dialog state after detach = %v, want %v", v.State, dialog.StateConfirmed)
 	}
 	select {
@@ -1119,7 +1119,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		if err := fx.mng.RegisterDialog(uac); err != nil {
 			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 		}
-		before := uac.View()
+		before := uac.Snapshot()
 
 		// The INVITE wire send parks on releaseInv inside the transport,
 		// so the shared first-send gate is observably held while a
@@ -1210,7 +1210,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 			t.Fatalf("outbound %v while the re-INVITE send is held, want none", early.req.Message().Method)
 		default:
 		}
-		if got := uac.View().LocalCSeq; got != before.LocalCSeq+1 {
+		if got := uac.Snapshot().LocalCSeq; got != before.LocalCSeq+1 {
 			t.Fatalf("LocalCSeq while the re-INVITE send is held = %d, want %d (INFO not allocated)", got, before.LocalCSeq+1)
 		}
 
@@ -1379,7 +1379,7 @@ func TestManagedReInvite_FirstSendError(t *testing.T) {
 		fx.tpA.onSend = func(closeMemSend) error { return sip.NewMessageTooLargeError(4096) }
 
 		body, ct := reInviteOffer()
-		before := uac.View().LocalCSeq
+		before := uac.Snapshot().LocalCSeq
 		_, tx, err := dialogcore.StartReInvite(t.Context(), t.Context(), uac, dialog.RequestOptions{Body: body, ContentType: ct}, peerURI(fx.addrA, "alice"))
 		if !errors.Is(err, sip.ErrMessageTooLarge) {
 			t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, sip.ErrMessageTooLarge)
@@ -1407,7 +1407,7 @@ func TestManagedReInvite_FirstSendError(t *testing.T) {
 			t.Errorf("TCP transport saw %v, want no fallback send", extra.req.Message().Method)
 		default:
 		}
-		if got := uac.View().LocalCSeq; got != before+1 {
+		if got := uac.Snapshot().LocalCSeq; got != before+1 {
 			t.Errorf("LocalCSeq after failed first send = %d, want consumed %d", got, before+1)
 		}
 	})
@@ -1578,7 +1578,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 		}
 		id := uas.ID()
-		before := uas.View()
+		before := uas.Snapshot()
 
 		const seqX, seqY = 100, 101
 		ackedX, releaseX := dialogcore.TrackReInviteAck(uas, seqX)
@@ -1627,7 +1627,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		if mtds := srvTxMethods(fx.elmB); len(mtds) != 0 {
 			t.Errorf("B server transaction methods after ACKs = %v, want none", mtds)
 		}
-		if after := uas.View(); after.LocalCSeq != before.LocalCSeq || after.RemoteCSeq != before.RemoteCSeq {
+		if after := uas.Snapshot(); after.LocalCSeq != before.LocalCSeq || after.RemoteCSeq != before.RemoteCSeq {
 			t.Errorf("CSeq after ACK = %d/%d, want %d/%d",
 				after.LocalCSeq, after.RemoteCSeq,
 				before.LocalCSeq, before.RemoteCSeq,

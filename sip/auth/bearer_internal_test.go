@@ -165,8 +165,8 @@ func TestBearerConfiguration(t *testing.T) {
 				t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
 			}
 			caller.(*uri.Any).Host = "evil.example"
-			if srv.asURI == nil || shared.Render(srv.asURI) != "https://as.example/token" {
-				t.Fatalf("retained AS = %v after caller mutation, want original", srv.asURI)
+			if srv.authzSrvURI == nil || shared.Render(srv.authzSrvURI) != "https://as.example/token" {
+				t.Fatalf("retained AS = %v after caller mutation, want original", srv.authzSrvURI)
 			}
 			if srv.scope != "write" {
 				t.Fatalf("scope = %q, want write", srv.scope)

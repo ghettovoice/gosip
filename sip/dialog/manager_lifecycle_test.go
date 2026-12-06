@@ -190,7 +190,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			if err := uac.Terminate(ctxC, nil); !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled Terminate() error = %v, want %v", err, context.Canceled)
 			}
-			if got := uac.View().State; got != dialog.StateConfirmed {
+			if got := uac.Snapshot().State; got != dialog.StateConfirmed {
 				t.Fatalf("dialog state after canceled caller = %v, want %v (nothing started)", got, dialog.StateConfirmed)
 			}
 			fx.quiet(t, "after canceled caller")

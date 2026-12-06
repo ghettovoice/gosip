@@ -159,14 +159,14 @@ func TestManager_StaleRegistration(t *testing.T) {
 		t.Fatalf("mng.LookupDialog() after stale detach = (%v, %v), want (%v, true)", got, ok, repl)
 	}
 	for name, dlg := range map[string]*dialog.Dialog{"old": old, "replacement": repl} {
-		if got := dlg.View().State; got != dialog.StateConfirmed {
-			t.Errorf("%s.View().State after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
+		if got := dlg.Snapshot().State; got != dialog.StateConfirmed {
+			t.Errorf("%s.Snapshot().State after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
 		}
 	}
 
 	// Explicit detach and re-registration of the same live pointer
 	// restores its route; the dialog itself is untouched.
-	before := repl.View()
+	before := repl.Snapshot()
 	if !mng.UnregisterDialog(repl) {
 		t.Fatal("mng.UnregisterDialog(replacement) = false, want true")
 	}
@@ -176,7 +176,7 @@ func TestManager_StaleRegistration(t *testing.T) {
 	if got, ok := mng.LookupDialog(repl.ID()); !ok || got != repl {
 		t.Fatalf("mng.LookupDialog() after re-register = (%v, %v), want (%v, true)", got, ok, repl)
 	}
-	assertSameView(t, before, repl.View())
+	assertSameSnap(t, before, repl.Snapshot())
 
 	if mng.UnregisterDialog(nil) {
 		t.Error("mng.UnregisterDialog(nil) = true, want false")

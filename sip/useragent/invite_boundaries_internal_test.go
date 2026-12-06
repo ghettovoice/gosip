@@ -117,7 +117,7 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 				if got, ok := fx.ua.dlgMng.LookupDialog(existing.ID()); !ok || got != existing {
 					t.Fatalf("LookupDialog() = %v, %t, want the pre-registered dialog", got, ok)
 				}
-				if got := existing.View().State; got != dialog.StateConfirmed {
+				if got := existing.Snapshot().State; got != dialog.StateConfirmed {
 					t.Fatalf("existing dialog state = %v, want %v", got, dialog.StateConfirmed)
 				}
 				fx.quiet(t, "after the duplicate")

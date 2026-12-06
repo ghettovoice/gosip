@@ -71,6 +71,7 @@ func (s *nonceStore) issue(ctx context.Context, realm string, algos []string, tt
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -92,9 +93,9 @@ func (s *nonceStore) issue(ctx context.Context, realm string, algos []string, tt
 	return nonces, nil
 }
 
-// snapshot returns an immutable copy of an issued record. Reading a nonce
+// snap returns an immutable copy of an issued record. Reading a nonce
 // never binds a username, advances a count, or installs a record.
-func (s *nonceStore) snapshot(nonce string) (nonceRecord, bool) {
+func (s *nonceStore) snap(nonce string) (nonceRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

@@ -461,11 +461,11 @@ const (
 )
 
 // Proxy request snapshot errors.
-// errSnapshotUnstable reports a capture attempted outside a
+// errSnapUnstable reports a capture attempted outside a
 // committed ownership boundary — before the plan is committed or while
 // a client-transaction admission is pending — where the branch decision
 // is still partial.
-const errSnapshotUnstable errors.Error = "unstable proxy request state"
+const errSnapUnstable errors.Error = "unstable proxy request state"
 
 // authorizeReq runs the route's authorization hook.
 //

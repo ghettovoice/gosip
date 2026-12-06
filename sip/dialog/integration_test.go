@@ -205,8 +205,8 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	if !uas.MatchAck(ackMsg) {
 		t.Fatal("uas.MatchAck() = false, want true")
 	}
-	if got, want := uas.View().RemoteCSeq, uint(testInviteSeq); got != want {
-		t.Fatalf("uas.View().RemoteCSeq = %d, want %d (ACK consumed nothing)", got, want)
+	if got, want := uas.Snapshot().RemoteCSeq, uint(testInviteSeq); got != want {
+		t.Fatalf("uas.Snapshot().RemoteCSeq = %d, want %d (ACK consumed nothing)", got, want)
 	}
 
 	// Ordinary BYE over a second stateful transaction. The loopback
@@ -270,8 +270,8 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	if cseq, ok := byeRes.tx.LastResponse().Headers().CSeq(); !ok || cseq.SeqNum != 43 || cseq.Method != sip.RequestMethodBye {
 		t.Errorf("BYE final wire CSeq = %v, want 43 BYE", cseq)
 	}
-	if got, want := uas.View().RemoteCSeq, uint(43); got != want {
-		t.Errorf("uas.View().RemoteCSeq = %d, want %d", got, want)
+	if got, want := uas.Snapshot().RemoteCSeq, uint(43); got != want {
+		t.Errorf("uas.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 
 	// No outbound response ever carried an ACK CSeq: the two finals
@@ -294,8 +294,8 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		if err := dlg.Terminate(t.Context(), nil); err != nil {
 			t.Errorf("%s.Terminate() again error = %v, want nil (idempotent)", name, err)
 		}
-		if got := dlg.View().State; got != dialog.StateTerminated {
-			t.Errorf("%s.View().State = %v, want %v", name, got, dialog.StateTerminated)
+		if got := dlg.Snapshot().State; got != dialog.StateTerminated {
+			t.Errorf("%s.Snapshot().State = %v, want %v", name, got, dialog.StateTerminated)
 		}
 	}
 	if got := overflow.Load(); got != 0 {

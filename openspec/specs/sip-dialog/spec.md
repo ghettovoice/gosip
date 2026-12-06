@@ -185,7 +185,7 @@ A dialog SHALL expose detached state and non-controlling subscriptions. Explicit
 
 #### Scenario: Caller modifies data it owns
 
-- **WHEN** the caller changes establishment messages or a returned view after a dialog has recorded its state
+- **WHEN** the caller changes establishment messages or a returned snapshot after a dialog has recorded its state
 - **THEN** the dialog's identity, routing, and sequences do not change
 
 #### Scenario: Terminating one leg
@@ -399,8 +399,8 @@ without changing the route set or dialog identity.
 #### Scenario: Peer publishes a changed Contact
 
 - **WHEN** a successful request or response supplies a new peer Contact
-- **THEN** the dialog view and subsequent requests use the new remote target and the existing route set, including strict or loose routing as applicable
-- **AND** mutating the message or the returned view cannot change the stored target
+- **THEN** the dialog snapshot and subsequent requests use the new remote target and the existing route set, including strict or loose routing as applicable
+- **AND** mutating the message or the returned snapshot cannot change the stored target
 
 #### Scenario: Outbound success overlaps another managed send
 

@@ -122,8 +122,8 @@ func TestDialog_NewAck(t *testing.T) {
 		t.Error("ack envelope carries inherited transport metadata")
 	}
 	// Counters unchanged: the ACK allocates nothing.
-	if got := dlg.View().LocalCSeq; got != 43 {
-		t.Errorf("dlg.View().LocalCSeq = %d, want 43 (ACK consumes nothing)", got)
+	if got := dlg.Snapshot().LocalCSeq; got != 43 {
+		t.Errorf("dlg.Snapshot().LocalCSeq = %d, want 43 (ACK consumes nothing)", got)
 	}
 
 	// Mutating the INVITE's credentials and the caller options after
@@ -331,7 +331,7 @@ func TestDialog_MatchAck(t *testing.T) {
 	}
 
 	// Recognition never touches sequence state.
-	if got := uas.View().RemoteCSeq; got != 50 {
-		t.Errorf("uas.View().RemoteCSeq = %d, want 50 (MatchAck mutates nothing)", got)
+	if got := uas.Snapshot().RemoteCSeq; got != 50 {
+		t.Errorf("uas.Snapshot().RemoteCSeq = %d, want 50 (MatchAck mutates nothing)", got)
 	}
 }

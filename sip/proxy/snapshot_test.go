@@ -159,7 +159,7 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 				if !ok {
 					t.Fatal("upstream server transaction not registered")
 				}
-				srvSnap := mustSrvTxSnapshot(t, srvTx.(sip.ServerTransactionSnapshotter))
+				srvSnap := mustSrvTxSnap(t, srvTx.(sip.ServerTransactionSnapshotter))
 				raw, err := json.Marshal(snap)
 				if err != nil {
 					t.Fatalf("json.Marshal(snap) error = %v, want nil", err)
@@ -1093,9 +1093,9 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 
 	return &restoreInviteFixture{
 		snap:       snap,
-		srvSnap:    mustSrvTxSnapshot(t, srvSnapper),
-		foreignSrv: mustSrvTxSnapshot(t, foreignSnapper),
-		clnSnap:    mustClnTxSnapshot(t, clnSnapper),
+		srvSnap:    mustSrvTxSnap(t, srvSnapper),
+		foreignSrv: mustSrvTxSnap(t, foreignSnapper),
+		clnSnap:    mustClnTxSnap(t, clnSnapper),
 		keyB:       keyB,
 		srvKey:     srvKey,
 		delRef:     delRef,
@@ -1560,7 +1560,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			if !ok {
 				t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 			}
-			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+			srvSnap := mustSrvTxSnap(t, srvSnapper)
 
 			outReq := testutil.WaitResult(t, tp.SentRequests(), "outbound branch send").Request
 			clnKey, err := sip.MakeClientTransactionKey(outReq)
@@ -1575,7 +1575,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			if !ok {
 				t.Fatal("forwarding client transaction does not implement sip.ClientTransactionSnapshotter")
 			}
-			clnSnap := mustClnTxSnapshot(t, clnSnapper)
+			clnSnap := mustClnTxSnap(t, clnSnapper)
 
 			// The restore side enables RFC4320 for NEW transactions: the
 			// saved Legacy checkpoint still binds, the dormant binding's
@@ -1829,7 +1829,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		if !ok {
 			t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 		}
-		srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+		srvSnap := mustSrvTxSnap(t, srvSnapper)
 		if !srvSnap.PreserveResponseToTag {
 			t.Fatal("server checkpoint lost srvSnap.PreserveResponseToTag for the forwarded tagless 180")
 		}
@@ -1837,7 +1837,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		if !ok {
 			t.Fatal("forwarding client transaction does not implement sip.ClientTransactionSnapshotter")
 		}
-		clnSnap := mustClnTxSnapshot(t, clnSnapper)
+		clnSnap := mustClnTxSnap(t, clnSnapper)
 
 		// JSON round-trip every application-coordinated checkpoint.
 		var (
@@ -2011,7 +2011,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		if !ok {
 			t.Fatal("server transaction missing")
 		}
-		srvSnap := mustSrvTxSnapshot(t, srvTx1.(sip.ServerTransactionSnapshotter))
+		srvSnap := mustSrvTxSnap(t, srvTx1.(sip.ServerTransactionSnapshotter))
 		clnKey, err := sip.MakeClientTransactionKey(sends[0])
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -2020,7 +2020,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		if !ok {
 			t.Fatal("client transaction missing")
 		}
-		clnSnap := mustClnTxSnapshot(t, clnTx1.(sip.ClientTransactionSnapshotter))
+		clnSnap := mustClnTxSnap(t, clnTx1.(sip.ClientTransactionSnapshotter))
 		// Round-trip all three checkpoints, not just the orchestration value.
 		wire := struct {
 			Request *proxy.RequestSnapshot         `json:"request"`
@@ -2198,7 +2198,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		if !ok {
 			t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 		}
-		srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+		srvSnap := mustSrvTxSnap(t, srvSnapper)
 		clnKey, err := sip.MakeClientTransactionKey(sends[0])
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
@@ -2211,7 +2211,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		if !ok {
 			t.Fatal("forwarding client transaction does not implement sip.ClientTransactionSnapshotter")
 		}
-		clnSnap := mustClnTxSnapshot(t, clnSnapper)
+		clnSnap := mustClnTxSnap(t, clnSnapper)
 
 		// The durable checkpoint is a wire record: the working request
 		// must be part of it, and the restore must run from the decoded
@@ -2352,12 +2352,12 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 		if !ok {
 			t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 		}
-		srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+		srvSnap := mustSrvTxSnap(t, srvSnapper)
 		clnSnapper, ok := clnTx1.(sip.ClientTransactionSnapshotter)
 		if !ok {
 			t.Fatal("forwarding client transaction does not implement sip.ClientTransactionSnapshotter")
 		}
-		clnSnap := mustClnTxSnapshot(t, clnSnapper)
+		clnSnap := mustClnTxSnap(t, clnSnapper)
 
 		// A wire checkpoint missing the working request decodes with a
 		// nil field; the version-1 contract rejects it.
@@ -2586,12 +2586,12 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				if !ok {
 					t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 				}
-				srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+				srvSnap := mustSrvTxSnap(t, srvSnapper)
 				clnSnapper, ok := clnTx1.(sip.ClientTransactionSnapshotter)
 				if !ok {
 					t.Fatal("forwarding client transaction does not implement sip.ClientTransactionSnapshotter")
 				}
-				clnSnap := mustClnTxSnapshot(t, clnSnapper)
+				clnSnap := mustClnTxSnap(t, clnSnapper)
 
 				raw, err := json.Marshal(snap)
 				if err != nil {

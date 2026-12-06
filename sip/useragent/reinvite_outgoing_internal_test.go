@@ -92,7 +92,7 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{})
 		sess := reInviteSess(t, fx, timing)
 		dlg := sess.Dialog()
-		beforeSeq := dlg.View().LocalCSeq
+		beforeSeq := dlg.Snapshot().LocalCSeq
 
 		// Answer the re-INVITE inline inside its first wire send: the
 		// response observer is bound at registration, so the 200 is
@@ -179,14 +179,14 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		if got := firstAck.env.RemoteAddr(); got != newContactAddr {
 			t.Fatalf("ACK remote addr = %v, want refreshed contact %v", got, newContactAddr)
 		}
-		if target := dlg.View().RemoteTarget; target == nil ||
+		if target := dlg.Snapshot().RemoteTarget; target == nil ||
 			target.String() != inviteAttemptTarget(newContactAddr).String() {
-			t.Fatalf("dlg.View().RemoteTarget = %v, want refreshed contact %v", target, inviteAttemptTarget(newContactAddr))
+			t.Fatalf("dlg.Snapshot().RemoteTarget = %v, want refreshed contact %v", target, inviteAttemptTarget(newContactAddr))
 		}
 
 		// Exactly one local CSeq was consumed.
-		if got := dlg.View().LocalCSeq; got != beforeSeq+1 {
-			t.Fatalf("dlg.View().LocalCSeq = %d, want %d", got, beforeSeq+1)
+		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
+			t.Fatalf("dlg.Snapshot().LocalCSeq = %d, want %d", got, beforeSeq+1)
 		}
 
 		// Out-of-dialog garbage on the correct branch — wrong tags or
@@ -242,9 +242,9 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		if got, want := replay.env.Message().String(), firstAck.env.Message().String(); got != want {
 			t.Fatalf("replayed ACK render = %q, want exact first send %q", got, want)
 		}
-		if target := dlg.View().RemoteTarget; target == nil ||
+		if target := dlg.Snapshot().RemoteTarget; target == nil ||
 			target.String() != inviteAttemptTarget(newContactAddr).String() {
-			t.Fatalf("dlg.View().RemoteTarget after duplicate = %v, want still %v", target, inviteAttemptTarget(newContactAddr))
+			t.Fatalf("dlg.Snapshot().RemoteTarget after duplicate = %v, want still %v", target, inviteAttemptTarget(newContactAddr))
 		}
 	})
 }
@@ -288,7 +288,7 @@ func TestSession_ReInviteFailure(t *testing.T) {
 				fx := newInviteMemFixture(t, Options{})
 				sess := reInviteSess(t, fx, timing)
 
-				targetBefore := sess.Dialog().View().RemoteTarget
+				targetBefore := sess.Dialog().Snapshot().RemoteTarget
 				call := callReInvite(t.Context(), sess, memOffer)
 				inv := fx.next(t, sip.RequestMethodInvite, "tagB")
 				res := reInviteAnswer(t, inv, tc.sts, tc.answer).WithMessage(func(msg *sip.Response) {
@@ -320,8 +320,8 @@ func TestSession_ReInviteFailure(t *testing.T) {
 				if got.res == nil || !got.res.Status().Equal(tc.sts) {
 					t.Fatalf("sess.ReInvite() response = %v, want the %v", got.res, tc.sts)
 				}
-				if target := sess.Dialog().View().RemoteTarget; target.String() != targetBefore.String() {
-					t.Fatalf("dlg.View().RemoteTarget = %v, want unchanged %v", target, targetBefore)
+				if target := sess.Dialog().Snapshot().RemoteTarget; target.String() != targetBefore.String() {
+					t.Fatalf("dlg.Snapshot().RemoteTarget = %v, want unchanged %v", target, targetBefore)
 				}
 
 				switch {
@@ -596,7 +596,7 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{})
 		sess := reInviteSess(t, fx, timing)
 		dlg := sess.Dialog()
-		beforeSeq := dlg.View().LocalCSeq
+		beforeSeq := dlg.Snapshot().LocalCSeq
 
 		if _, err := sess.ReInvite(t.Context(), Body{}); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatalf("sess.ReInvite(empty) error = %v, want %v", err, ErrInvalidRequest)
@@ -609,8 +609,8 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		if _, err := sess.ReInvite(canceled, memOffer); err == nil {
 			t.Fatal("sess.ReInvite(canceled) error = nil, want cancellation")
 		}
-		if got := dlg.View().LocalCSeq; got != beforeSeq {
-			t.Fatalf("dlg.View().LocalCSeq after rejections = %d, want %d", got, beforeSeq)
+		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq {
+			t.Fatalf("dlg.Snapshot().LocalCSeq after rejections = %d, want %d", got, beforeSeq)
 		}
 
 		// Park the first exchange's INVITE send so it stays active,
@@ -631,8 +631,8 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		if _, err := sess.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrReInvitePending) {
 			t.Fatalf("overlapping sess.ReInvite() error = %v, want %v", err, ErrReInvitePending)
 		}
-		if got := dlg.View().LocalCSeq; got != beforeSeq+1 {
-			t.Fatalf("dlg.View().LocalCSeq during overlap = %d, want %d", got, beforeSeq+1)
+		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
+			t.Fatalf("dlg.Snapshot().LocalCSeq during overlap = %d, want %d", got, beforeSeq+1)
 		}
 
 		once.Do(func() { close(release) })
@@ -652,7 +652,7 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{})
 			sess := reInviteSess(t, fx, timing)
 			dlg := sess.Dialog()
-			beforeSeq := dlg.View().LocalCSeq
+			beforeSeq := dlg.Snapshot().LocalCSeq
 
 			// Park an ordinary managed send inside the transport: it
 			// holds the dialog's shared send gate, so the re-INVITE
@@ -698,8 +698,8 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 				t.Fatalf("sess.Request(INFO) error = %v, want nil", err)
 			}
 			synctest.Wait()
-			if got := dlg.View().LocalCSeq; got != beforeSeq+1 {
-				t.Fatalf("dlg.View().LocalCSeq = %d, want %d (INFO only, no re-INVITE)", got, beforeSeq+1)
+			if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
+				t.Fatalf("dlg.Snapshot().LocalCSeq = %d, want %d (INFO only, no re-INVITE)", got, beforeSeq+1)
 			}
 			fx.quiet(t, "after gate release")
 		})

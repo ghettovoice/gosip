@@ -19,7 +19,7 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
-func mustClnTxSnapshot(
+func mustClnTxSnap(
 	tb testing.TB,
 	tx interface {
 		Snapshot() (*sip.ClientTransactionSnapshot, error)
@@ -33,7 +33,7 @@ func mustClnTxSnapshot(
 	return snap
 }
 
-func mustSrvTxSnapshot(
+func mustSrvTxSnap(
 	tb testing.TB,
 	tx interface {
 		Snapshot() (*sip.ServerTransactionSnapshot, error)
@@ -498,7 +498,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				tp.waitSendReq(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustClnTxSnapshot(t, tx)
+				snap := mustClnTxSnap(t, tx)
 				if snap.TimerD == nil {
 					t.Fatal("snapshot TimerD = nil, want armed")
 				}
@@ -558,7 +558,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				}
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustClnTxSnapshot(t, tx)
+				snap := mustClnTxSnap(t, tx)
 				if snap.TimerK == nil {
 					t.Fatal("snapshot TimerK = nil, want armed")
 				}
@@ -618,7 +618,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustSrvTxSnapshot(t, tx)
+				snap := mustSrvTxSnap(t, tx)
 				if snap.TimerH == nil {
 					t.Fatal("snapshot TimerH = nil, want armed")
 				}
@@ -679,7 +679,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustSrvTxSnapshot(t, tx)
+				snap := mustSrvTxSnap(t, tx)
 				if snap.TimerJ == nil {
 					t.Fatal("snapshot TimerJ = nil, want armed")
 				}
@@ -733,7 +733,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				tp.waitSendReq(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustClnTxSnapshot(t, tx)
+				snap := mustClnTxSnap(t, tx)
 				if snap.TimerD == nil {
 					t.Fatal("snapshot TimerD = nil, want armed")
 				}
@@ -786,7 +786,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				}
 				waitForTxState(t, tx, sip.TransactionStateAccepted, 100*time.Millisecond)
 
-				snap := mustClnTxSnapshot(t, tx)
+				snap := mustClnTxSnap(t, tx)
 				if snap.TimerM == nil {
 					t.Fatal("snapshot TimerM = nil, want armed")
 				}
@@ -839,7 +839,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				}
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-				snap := mustClnTxSnapshot(t, tx)
+				snap := mustClnTxSnap(t, tx)
 				if snap.TimerK == nil {
 					t.Fatal("snapshot TimerK = nil, want armed")
 				}
@@ -897,7 +897,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				}
 				waitForTxState(t, tx, sip.TransactionStateConfirmed, 100*time.Millisecond)
 
-				snap := mustSrvTxSnapshot(t, tx)
+				snap := mustSrvTxSnap(t, tx)
 				if snap.TimerI == nil {
 					t.Fatal("snapshot TimerI = nil, want armed")
 				}
@@ -950,7 +950,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateAccepted, 100*time.Millisecond)
 
-				snap := mustSrvTxSnapshot(t, tx)
+				snap := mustSrvTxSnap(t, tx)
 				if snap.TimerL == nil {
 					t.Fatal("snapshot TimerL = nil, want armed")
 				}

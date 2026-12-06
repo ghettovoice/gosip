@@ -112,7 +112,7 @@ func TestInviteClientTransaction_Snapshot_DuringStart(t *testing.T) {
 		t.Fatalf("tx.Snapshot() during Start error = %v, want %v", snapshotErr, sip.ErrTransactionActionNotAllowed)
 	}
 	tp.waitSendReq(t)
-	mustClnTxSnapshot(t, tx)
+	mustClnTxSnap(t, tx)
 }
 
 func TestInviteClientTransaction_Start_ReentrantCallback(t *testing.T) {
@@ -244,7 +244,7 @@ func TestInviteClientTransaction_Snapshot_ReturnsLastStableState(t *testing.T) {
 	go func() { errCh <- tx.RecvResponse(t.Context(), res) }()
 	<-entered
 
-	during := mustClnTxSnapshot(t, tx)
+	during := mustClnTxSnap(t, tx)
 	if during.State != sip.TransactionStateCalling || during.LastResponse != nil ||
 		during.TimerA == nil || during.TimerB == nil {
 		t.Fatalf("snapshot during transition = %+v, want last stable Calling snapshot", during)
@@ -256,7 +256,7 @@ func TestInviteClientTransaction_Snapshot_ReturnsLastStableState(t *testing.T) {
 		t.Fatalf("tx.RecvResponse(180) error = %v, want nil", err)
 	}
 
-	after := mustClnTxSnapshot(t, tx)
+	after := mustClnTxSnap(t, tx)
 	if after.State != sip.TransactionStateProceeding || after.LastResponse == nil ||
 		after.TimerA != nil || after.TimerB != nil {
 		t.Fatalf("snapshot after transition = %+v, want stable Proceeding snapshot", after)
@@ -264,7 +264,7 @@ func TestInviteClientTransaction_Snapshot_ReturnsLastStableState(t *testing.T) {
 
 	during.State = sip.TransactionStateTerminated
 	during.TimerA.Duration = 0
-	unchanged := mustClnTxSnapshot(t, tx)
+	unchanged := mustClnTxSnap(t, tx)
 	if unchanged.State != sip.TransactionStateProceeding {
 		t.Fatalf("snapshot state after caller mutation = %v, want %v", unchanged.State, sip.TransactionStateProceeding)
 	}
@@ -287,7 +287,7 @@ func TestInviteClientTransaction_Snapshot_UpdatesAfterTimerReset(t *testing.T) {
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
-		before := mustClnTxSnapshot(t, tx)
+		before := mustClnTxSnap(t, tx)
 		if before.TimerA == nil {
 			t.Fatal("initial snapshot TimerA = nil, want running timer")
 		}
@@ -295,7 +295,7 @@ func TestInviteClientTransaction_Snapshot_UpdatesAfterTimerReset(t *testing.T) {
 		time.Sleep(before.TimerA.Duration + time.Millisecond)
 		tp.waitSendReq(t)
 
-		after := mustClnTxSnapshot(t, tx)
+		after := mustClnTxSnap(t, tx)
 		if after.TimerA == nil || after.TimerA.Duration != 2*before.TimerA.Duration {
 			t.Fatalf("snapshot TimerA after reset = %+v, want duration %v", after.TimerA, 2*before.TimerA.Duration)
 		}
@@ -513,9 +513,9 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 			t.Fatalf("sent %v, want ACK", ackCall.Request.Method())
 		}
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap == nil {
-			t.Fatal("mustClnTxSnapshot(t, tx) = nil, want snapshot")
+			t.Fatal("mustClnTxSnap(t, tx) = nil, want snapshot")
 		}
 
 		data, err := json.Marshal(snap)
@@ -764,7 +764,7 @@ func TestInviteClientTransaction_ReliableTimerD(t *testing.T) {
 		tp.waitSendReq(t)
 
 		if state := tx.State(); state == sip.TransactionStateCompleted {
-			snap := mustClnTxSnapshot(t, tx)
+			snap := mustClnTxSnap(t, tx)
 			if snap.TimerD != nil && snap.TimerD.Duration != 0 {
 				t.Fatalf("Timer D = %+v, want duration 0", snap.TimerD)
 			}
@@ -926,9 +926,9 @@ func TestRestoreInviteClientTransaction_ExpiredTimerB(t *testing.T) {
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap == nil || snap.TimerA == nil || snap.TimerB == nil {
-			t.Fatalf("mustClnTxSnapshot(t, tx) = %+v, want running timers A and B", snap)
+			t.Fatalf("mustClnTxSnap(t, tx) = %+v, want running timers A and B", snap)
 		}
 
 		time.Sleep(timing.TimeB() + 100*time.Millisecond)
@@ -975,9 +975,9 @@ func TestRestoreInviteClientTransaction_TerminatedSnapshot(t *testing.T) {
 			t.Fatalf("tx.Terminate() error = %v, want nil", err)
 		}
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap == nil || snap.State != sip.TransactionStateTerminated {
-			t.Fatalf("mustClnTxSnapshot(t, tx) = %+v, want terminated state", snap)
+			t.Fatalf("mustClnTxSnap(t, tx) = %+v, want terminated state", snap)
 		}
 
 		restored, err := sip.RestoreInviteClientTransaction(snap, newStubClnTransp(false))
@@ -990,7 +990,7 @@ func TestRestoreInviteClientTransaction_TerminatedSnapshot(t *testing.T) {
 		if restored.Started() {
 			t.Fatal("restored.Started() = true, want false")
 		}
-		if got := mustClnTxSnapshot(t, restored).State; got != sip.TransactionStateTerminated {
+		if got := mustClnTxSnap(t, restored).State; got != sip.TransactionStateTerminated {
 			t.Fatalf("restored.Snapshot().State = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 		if err := restored.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
@@ -1014,9 +1014,9 @@ func TestRestoreInviteClientTransaction_InvalidSnapshot(t *testing.T) {
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
-		base := mustClnTxSnapshot(t, tx)
+		base := mustClnTxSnap(t, tx)
 		if base == nil {
-			t.Fatal("mustClnTxSnapshot(t, tx) = nil, want snapshot")
+			t.Fatal("mustClnTxSnap(t, tx) = nil, want snapshot")
 		}
 
 		tests := []struct {
@@ -1176,7 +1176,7 @@ func TestInviteClientTransaction_Terminate_DuringInitialSend(t *testing.T) {
 
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap.TimerA != nil || snap.TimerB != nil || snap.TimerD != nil || snap.TimerM != nil {
 			t.Fatalf("terminated transaction timers = %+v, want all nil", snap)
 		}
@@ -1202,9 +1202,9 @@ func TestRestoreInviteClientTransaction_StartWithPendingResponse(t *testing.T) {
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap == nil || snap.TimerA == nil || snap.TimerB == nil {
-			t.Fatalf("mustClnTxSnapshot(t, tx) = %+v, want running timers A and B", snap)
+			t.Fatalf("mustClnTxSnap(t, tx) = %+v, want running timers A and B", snap)
 		}
 
 		restoredTP := newStubClnTransp(false)
@@ -1256,9 +1256,9 @@ func TestRestoreInviteClientTransaction_ReceivedViaResponse(t *testing.T) {
 
 		waitForTxState(t, tx, sip.TransactionStateProceeding, 100*time.Millisecond)
 
-		base := mustClnTxSnapshot(t, tx)
+		base := mustClnTxSnap(t, tx)
 		if base == nil || base.LastResponse == nil {
-			t.Fatalf("mustClnTxSnapshot(t, tx) = %+v, want proceeding snapshot with last response", base)
+			t.Fatalf("mustClnTxSnap(t, tx) = %+v, want proceeding snapshot with last response", base)
 		}
 
 		snap := *base
@@ -1494,7 +1494,7 @@ func TestInviteClientTransaction_SnapshotHandler_CloneIsolation(t *testing.T) {
 		}
 
 		// the stored stable snapshot must not be affected either
-		stable := mustClnTxSnapshot(t, tx)
+		stable := mustClnTxSnap(t, tx)
 		if stable.State != sip.TransactionStateProceeding ||
 			stable.LastResponse == nil || stable.LastResponse.Status() != sip.ResponseStatusRinging ||
 			stable.Request.Method() != sip.RequestMethodInvite {
@@ -1737,7 +1737,7 @@ func TestInviteClientTransaction_SnapshotNotification_CoalescesDuringOperation(t
 		if got := rec.len(); got != 1 {
 			t.Fatalf("snapshot notifications during paused response handler = %d, want 1", got)
 		}
-		if snap := mustClnTxSnapshot(t, tx); snap.State != sip.TransactionStateCalling ||
+		if snap := mustClnTxSnap(t, tx); snap.State != sip.TransactionStateCalling ||
 			snap.LastResponse != nil || snap.TimerA == nil || snap.TimerB == nil {
 			t.Fatalf("stable snapshot during paused response handler = %+v, want Calling with timers A/B", snap)
 		}
@@ -1832,9 +1832,9 @@ func TestInviteClientTransaction_SnapshotNotification_RestoredExpiredTimer(t *te
 			t.Fatalf("tx.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		if snap == nil || snap.TimerD == nil {
-			t.Fatalf("mustClnTxSnapshot(t, tx) = %+v, want completed snapshot with timer D", snap)
+			t.Fatalf("mustClnTxSnap(t, tx) = %+v, want completed snapshot with timer D", snap)
 		}
 
 		rtp := newStubClnTransp(false)
@@ -1896,7 +1896,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 			t.Fatalf("snapshot states = %v, want %v", got, want)
 		}
 
-		before, err := json.Marshal(mustClnTxSnapshot(t, tx))
+		before, err := json.Marshal(mustClnTxSnap(t, tx))
 		if err != nil {
 			t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 		}
@@ -1911,7 +1911,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 			t.Fatalf("snapshot notifications after repeated Terminate = %d, want 2", got)
 		}
 
-		after, err := json.Marshal(mustClnTxSnapshot(t, tx))
+		after, err := json.Marshal(mustClnTxSnap(t, tx))
 		if err != nil {
 			t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 		}

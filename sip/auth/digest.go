@@ -81,20 +81,24 @@ func digestRes(ha1, method, uriText, nonce, cnonce string, count uint32, algorit
 	if err != nil {
 		return "", errors.Wrap(err)
 	}
+
 	h, _ := newDigestHash(algo)
 	if len(ha1) != h.Size()*2 || !isLowerHex(ha1) {
 		return "", errors.ErrorWrap("malformed HA1")
 	}
+
 	if count == 0 {
 		return "", errors.ErrorWrap("nonce count required")
 	}
 	if cnonce == "" {
 		return "", errors.ErrorWrap("cnonce required")
 	}
+
 	ha2, err := digestHA2(method, uriText, algo)
 	if err != nil {
 		return "", errors.Wrap(err)
 	}
+
 	return digestHex(h, ha1, ":", nonce, ":", fmt.Sprintf("%08x", count), ":", cnonce, ":auth:", ha2), nil
 }
 
@@ -106,18 +110,22 @@ func matchDigestRes(got, want, algorithm string) bool {
 	if err != nil {
 		return false
 	}
+
 	h, _ := newDigestHash(algo)
 	wantBytes, err := hex.DecodeString(want)
 	if err != nil || len(wantBytes) != h.Size() {
 		return false
 	}
+
 	if len(got) != len(want) || !isLowerHex(got) {
 		return false
 	}
+
 	gotBytes, err := hex.DecodeString(got)
 	if err != nil {
 		return false
 	}
+
 	return subtle.ConstantTimeCompare(gotBytes, wantBytes) == 1
 }
 

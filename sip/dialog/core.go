@@ -16,9 +16,9 @@ type (
 	Role = dialogcore.Role
 	// State is the lifecycle state of a [Dialog].
 	State = dialogcore.State
-	// View is a detached snapshot of a [Dialog]. Mutating a view does not
+	// Snapshot is a detached copy of a [Dialog]'s state. Mutating it does not
 	// affect the dialog it was taken from.
-	View = dialogcore.View
+	Snapshot = dialogcore.Snapshot
 	// Dialog is a single SIP dialog leg created by an INVITE exchange.
 	Dialog = dialogcore.Dialog
 	// RequestOptions carries the optional payload of an ordinary

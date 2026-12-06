@@ -941,7 +941,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 			if !ok {
 				t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 			}
-			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+			srvSnap := mustSrvTxSnap(t, srvSnapper)
 
 			elm2, prx2, tp2 := newConfiguredTestProxy(t, route, opts)
 			rec := &evtRecorder{}
@@ -1052,7 +1052,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 				if !ok {
 					t.Fatalf("client transaction of target %s does not implement sip.ClientTransactionSnapshotter", id)
 				}
-				clnSnaps[key] = mustClnTxSnapshot(t, snapper)
+				clnSnaps[key] = mustClnTxSnap(t, snapper)
 			}
 			srvTx1, ok := elm1.LoadServerTransaction(srvKey)
 			if !ok {
@@ -1062,7 +1062,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 			if !ok {
 				t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 			}
-			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+			srvSnap := mustSrvTxSnap(t, srvSnapper)
 
 			elm2, prx2, tp2 := newConfiguredTestProxy(t, route, opts)
 			rec := &evtRecorder{}
@@ -1626,7 +1626,7 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 			if !ok {
 				t.Fatal("client transaction does not implement sip.ClientTransactionSnapshotter")
 			}
-			clnSnap := mustClnTxSnapshot(t, clnSnapper)
+			clnSnap := mustClnTxSnap(t, clnSnapper)
 
 			srvKey, err := sip.MakeServerTransactionKey(req)
 			if err != nil {
@@ -1648,7 +1648,7 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 			if !ok {
 				t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 			}
-			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+			srvSnap := mustSrvTxSnap(t, srvSnapper)
 
 			// The restored request binds explicitly to elm2; activation
 			// under a conflicting caller context must still dispatch and

@@ -39,10 +39,10 @@ const (
 	StateTerminated
 )
 
-// View is a detached snapshot of a [Dialog]. Mutating a view does not
-// affect the dialog it was taken from. A zero LocalCSeq or RemoteCSeq
-// means that counter has not been initialized.
-type View struct {
+// Snapshot is a detached copy of a [Dialog]'s state, not a checkpoint for
+// restoring it. Mutating a snapshot does not affect the dialog it was taken
+// from. A zero LocalCSeq or RemoteCSeq means that counter is uninitialized.
+type Snapshot struct {
 	ID                    ID
 	Role                  Role
 	State                 State
@@ -104,7 +104,7 @@ type Dialog struct {
 	closeStarted chan struct{}
 
 	// Lifecycle event topics; deliveries serialize through pending.
-	confirmedEv stickyTopic[View]
+	confirmedEv stickyTopic[Snapshot]
 	ackedEv     stickyTopic[*sip.RequestEnvelope]
 	termEv      stickyTopic[Termination]
 
@@ -149,20 +149,20 @@ type Dialog struct {
 // ID returns the dialog's immutable identity.
 func (d *Dialog) ID() ID { return d.id }
 
-// View returns a detached snapshot of the dialog's current state. The
+// Snapshot returns a detached snapshot of the dialog's current state. The
 // party addresses, remote target, and route hops are clones, so mutating
 // them does not affect the dialog.
-func (d *Dialog) View() View {
+func (d *Dialog) Snapshot() Snapshot {
 	d.mu.Lock()
-	v := d.viewLocked()
+	snap := d.snapLocked()
 	d.mu.Unlock()
-	return v
+	return snap
 }
 
 // clone returns a detached copy of the snapshot: the party addresses,
 // remote target, and route hops are cloned so mutating the copy affects
-// neither the dialog nor other views built from the same commit.
-func (v View) clone() View {
+// neither the dialog nor other snapshots built from the same commit.
+func (v Snapshot) clone() Snapshot {
 	v.Local = v.Local.Clone()
 	v.Remote = v.Remote.Clone()
 	v.RouteSet = cloneRouteSet(v.RouteSet)
@@ -174,9 +174,9 @@ func (v View) clone() View {
 	return v
 }
 
-// viewLocked builds the detached snapshot and must be called with d.mu held.
-func (d *Dialog) viewLocked() View {
-	return View{
+// snapLocked builds the detached snapshot and must be called with d.mu held.
+func (d *Dialog) snapLocked() Snapshot {
+	return Snapshot{
 		ID:           d.id,
 		Role:         d.role,
 		State:        d.state,
@@ -249,13 +249,13 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 }
 
 // confirmLocked commits the Early-to-Confirmed transition: it flips the
-// dialog state and records the detached confirmation view on the
+// dialog state and records the detached confirmation snapshot on the
 // confirmed topic. It must be called with d.mu held on a StateEarly
 // dialog. It does not start delivery; each caller drains the pending
 // notifications at its own point.
 func (d *Dialog) confirmLocked() {
 	d.state = StateConfirmed
-	commitTopicLocked(d, &d.confirmedEv, d.viewLocked(), View.clone, false)
+	commitTopicLocked(d, &d.confirmedEv, d.snapLocked(), Snapshot.clone, false)
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog

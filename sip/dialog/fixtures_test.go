@@ -83,23 +83,23 @@ func newInboundReq(tb testing.TB, remoteTag string, method sip.RequestMethod, se
 	return req
 }
 
-// assertSameView asserts that two detached views carry the same state,
+// assertSameSnap asserts that two detached snapshots carry the same state,
 // including remote target and route set.
-func assertSameView(tb testing.TB, want, got dialog.View) {
+func assertSameSnap(tb testing.TB, want, got dialog.Snapshot) {
 	tb.Helper()
 
 	if len(got.RouteSet) == 0 && len(want.RouteSet) == 0 {
 		want.RouteSet, got.RouteSet = nil, nil
 	}
-	if diff := cmp.Diff(want, got, viewCmpOpts); diff != "" {
-		tb.Fatalf("dialog.View() mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, got, snapCmpOpts); diff != "" {
+		tb.Fatalf("dialog.Snapshot() mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// viewCmpOpts compares dialog views through the public equality of party
+// snapCmpOpts compares dialog snapshots through the public equality of party
 // addresses and URIs, so a before/after diff stays meaningful once the
 // routing fields become populated.
-var viewCmpOpts = cmp.Options{
+var snapCmpOpts = cmp.Options{
 	cmp.Comparer(func(a, b header.NameAddr) bool { return a.Equal(b) }),
 	cmp.Comparer(func(a, b *sip.URI) bool {
 		if a == nil || b == nil {

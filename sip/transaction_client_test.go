@@ -146,9 +146,9 @@ func TestClientTransaction_Start_TerminateInCallbackSuppressesSend(t *testing.T)
 				var snap *sip.ClientTransactionSnapshot
 				switch tx := tx.(type) {
 				case *sip.InviteClientTransaction:
-					snap = mustClnTxSnapshot(t, tx)
+					snap = mustClnTxSnap(t, tx)
 				case *sip.NonInviteClientTransaction:
-					snap = mustClnTxSnapshot(t, tx)
+					snap = mustClnTxSnap(t, tx)
 				default:
 					t.Fatalf("unexpected tx type %T", tx)
 				}
@@ -194,7 +194,7 @@ func TestRestoreClientTransaction_Dispatch(t *testing.T) {
 					}
 					registerTxCleanup(t, tx)
 					startClnTx(t, tx)
-					snap = mustClnTxSnapshot(t, tx)
+					snap = mustClnTxSnap(t, tx)
 				case sip.TransactionTypeClientNonInvite:
 					req := newOutNonInviteReq(t, "UDP", sip.MagicCookie+".dispatch-ni", local, remote)
 					tx, err := sip.NewNonInviteClientTransaction(req, newStubClnTransp(false))
@@ -203,7 +203,7 @@ func TestRestoreClientTransaction_Dispatch(t *testing.T) {
 					}
 					registerTxCleanup(t, tx)
 					startClnTx(t, tx)
-					snap = mustClnTxSnapshot(t, tx)
+					snap = mustClnTxSnap(t, tx)
 				default:
 					if tt.typ != 0 {
 						snap = &sip.ClientTransactionSnapshot{Type: tt.typ}

@@ -80,7 +80,7 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 	}
 	sessB := result.sess
 	dlgA, dlgB := sessA.Dialog(), sessB.Dialog()
-	initialA, initialB := dlgA.View(), dlgB.View()
+	initialA, initialB := dlgA.Snapshot(), dlgB.Snapshot()
 	idA, idB := initialA.ID, initialB.ID
 	if idA.CallID == "" || idA.CallID != idB.CallID || idA.LocalTag != idB.RemoteTag || idA.RemoteTag != idB.LocalTag {
 		t.Fatalf("useragent: initial dialog IDs are not inverse: caller %+v, callee %+v", idA, idB)
@@ -180,7 +180,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	readWireReInviteAck(ctx, t, oldPeer, initialInvite.Message(), true)
 	sess := firstReInviteSession(ctx, t, op)
 	dlg := sess.Dialog()
-	initial := dlg.View()
+	initial := dlg.Snapshot()
 
 	updated := make(chan wireResponseResult, 1)
 	go func() {
@@ -208,7 +208,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 		t.Fatalf("useragent: ReInvite() error = %v, want nil", out.err)
 	}
 	assertWireReInviteAnswer(t, out.res, outAnswer)
-	if diff := cmp.Diff(initial.RouteSet, dlg.View().RouteSet); diff != "" {
+	if diff := cmp.Diff(initial.RouteSet, dlg.Snapshot().RouteSet); diff != "" {
 		t.Errorf("useragent: route set changed after re-INVITE (-want +got):\n%s", diff)
 	}
 	exchangeWireReInviteInfo(ctx, t, sess, newPeer, newURI)

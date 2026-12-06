@@ -549,9 +549,9 @@ func TestInviteServerTransaction_RoundTripSnapshot(t *testing.T) {
 			t.Fatalf("tx.Respond(ctx, 486, nil) error = %v, want nil", err)
 		}
 
-		snap := mustSrvTxSnapshot(t, tx)
+		snap := mustSrvTxSnap(t, tx)
 		if snap == nil {
-			t.Fatal("mustSrvTxSnapshot(t, tx) = nil, want snapshot")
+			t.Fatal("mustSrvTxSnap(t, tx) = nil, want snapshot")
 		}
 
 		call := origTP.waitSendRes(t)
@@ -880,9 +880,9 @@ func TestRestoreInviteServerTransaction_ExpiredTimerH(t *testing.T) {
 			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateCompleted)
 		}
 
-		snap := mustSrvTxSnapshot(t, tx)
+		snap := mustSrvTxSnap(t, tx)
 		if snap == nil || snap.TimerG == nil || snap.TimerH == nil {
-			t.Fatalf("mustSrvTxSnapshot(t, tx) = %+v, want running timers G and H", snap)
+			t.Fatalf("mustSrvTxSnap(t, tx) = %+v, want running timers G and H", snap)
 		}
 
 		time.Sleep(timing.TimeH() + 100*time.Millisecond)
@@ -920,9 +920,9 @@ func TestRestoreInviteServerTransaction_InvalidSnapshot(t *testing.T) {
 		}
 		startSrvTx(t, tx)
 
-		base := mustSrvTxSnapshot(t, tx)
+		base := mustSrvTxSnap(t, tx)
 		if base == nil {
-			t.Fatal("mustSrvTxSnapshot(t, tx) = nil, want snapshot")
+			t.Fatal("mustSrvTxSnap(t, tx) = nil, want snapshot")
 		}
 
 		tests := []struct {
@@ -1022,7 +1022,7 @@ func TestInviteServerTransaction_SendResponse_ProvisionalSuppressesTimer100(t *t
 		if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusRinging {
 			t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusRinging)
 		}
-		if snap := mustSrvTxSnapshot(t, tx); snap.Timer1xx != nil {
+		if snap := mustSrvTxSnap(t, tx); snap.Timer1xx != nil {
 			t.Fatalf("snapshot Timer1xx = %+v after provisional response, want nil", snap.Timer1xx)
 		}
 
@@ -1270,7 +1270,7 @@ func TestInviteServerTransaction_SnapshotHandler_CloneIsolation(t *testing.T) {
 		}
 
 		// the stored stable snapshot must not be affected either
-		stable := mustSrvTxSnapshot(t, tx)
+		stable := mustSrvTxSnap(t, tx)
 		if stable.State != sip.TransactionStateCompleted ||
 			stable.LastResponse == nil || stable.LastResponse.Status() != sip.ResponseStatusBusyHere ||
 			stable.Request.Method() != sip.RequestMethodInvite {
@@ -1372,7 +1372,7 @@ func TestInviteServerTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 			t.Fatalf("snapshot states = %v, want %v", got, want)
 		}
 
-		before, err := json.Marshal(mustSrvTxSnapshot(t, tx))
+		before, err := json.Marshal(mustSrvTxSnap(t, tx))
 		if err != nil {
 			t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 		}
@@ -1386,7 +1386,7 @@ func TestInviteServerTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 		if got := rec.len(); got != 2 {
 			t.Fatalf("snapshot notifications after repeated Terminate = %d, want 2", got)
 		}
-		after, err := json.Marshal(mustSrvTxSnapshot(t, tx))
+		after, err := json.Marshal(mustSrvTxSnap(t, tx))
 		if err != nil {
 			t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 		}

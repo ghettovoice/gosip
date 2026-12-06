@@ -27,7 +27,7 @@ and does not change legacy behavior in the core transaction package.
 
 The package imports `sip`, not `sip/useragent`. Its public surface consists
 of role-specific establishment from the initial INVITE plus response,
-matchable identity, a detached view, explicit confirmation and termination,
+matchable identity, a detached snapshot, explicit confirmation and termination,
 request matching/sequence validation, and builders for ordinary requests
 and 2xx ACK. It does not register interceptors or retain the transactions or
 Element. Consumers own any lookup map; a consumer operating on multiple
@@ -35,7 +35,7 @@ Elements scopes lookup by Element as well as by the dialog key.
 
 Use one serialization point per dialog for state transitions and counters.
 Copy the required message fields on input; return owned envelopes and
-views on output. Complete validation before mutating state. The package
+snapshots on output. Complete validation before mutating state. The package
 runs no timers, callbacks, I/O, or background workers under or outside
 that lock. The caller owns context, transport and transaction lifetime,
 serialization of wire dispatch, and removal from lookup. The package
@@ -102,7 +102,7 @@ forks, late 2xx after CANCEL, and UAS retransmission while waiting for ACK.
 
 An automatic ACK/termination policy in the core would need to decide when
 and how to answer a remote offer and which forks to retain. Deferring that
-policy avoids a second operation layer. Keep the public surface to views
+policy avoids a second operation layer. Keep the public surface to snapshots
 and actions; use early dialog identity and request construction to check a
 future 100rel integration, and role-relative lookup with explicit lifecycle
 to check a future Replaces integration. Neither requires a new hook now.

@@ -517,13 +517,13 @@ func (snap *ClientTransactionSnapshot) Clone() *ClientTransactionSnapshot {
 	clone := *snap
 	clone.Request = cloneReqEnvelope(snap.Request)
 	clone.LastResponse = cloneResEnvelope(snap.LastResponse)
-	clone.TimerA = cloneTmrSnapshot(snap.TimerA)
-	clone.TimerB = cloneTmrSnapshot(snap.TimerB)
-	clone.TimerD = cloneTmrSnapshot(snap.TimerD)
-	clone.TimerM = cloneTmrSnapshot(snap.TimerM)
-	clone.TimerE = cloneTmrSnapshot(snap.TimerE)
-	clone.TimerF = cloneTmrSnapshot(snap.TimerF)
-	clone.TimerK = cloneTmrSnapshot(snap.TimerK)
+	clone.TimerA = cloneTmrSnap(snap.TimerA)
+	clone.TimerB = cloneTmrSnap(snap.TimerB)
+	clone.TimerD = cloneTmrSnap(snap.TimerD)
+	clone.TimerM = cloneTmrSnap(snap.TimerM)
+	clone.TimerE = cloneTmrSnap(snap.TimerE)
+	clone.TimerF = cloneTmrSnap(snap.TimerF)
+	clone.TimerK = cloneTmrSnap(snap.TimerK)
 	return &clone
 }
 

@@ -95,8 +95,8 @@ func TestSession_CustomRequest(t *testing.T) {
 				t.Fatalf("sess.Request(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
 			}
 		}
-		if got := dlg.View().LocalCSeq; got != sessInviteSeq {
-			t.Fatalf("dlg.View().LocalCSeq after reserved sends = %d, want %d", got, sessInviteSeq)
+		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
+			t.Fatalf("dlg.Snapshot().LocalCSeq after reserved sends = %d, want %d", got, sessInviteSeq)
 		}
 
 		// Hold the first managed transport send inside the send hook:
@@ -183,8 +183,8 @@ func TestSession_CustomRequest(t *testing.T) {
 		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
 			t.Fatalf("sess.Request() during close error = %v, want %v", err, dialog.ErrInvalidState)
 		}
-		if got := dlg.View().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dlg.View().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
+			t.Fatalf("dlg.Snapshot().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// The already admitted custom request still settles on its own
@@ -208,8 +208,8 @@ func TestSession_CustomRequest(t *testing.T) {
 		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrTerminated) {
 			t.Fatalf("sess.Request() after termination error = %v, want %v", err, dialog.ErrTerminated)
 		}
-		if got := dlg.View().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dlg.View().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
+			t.Fatalf("dlg.Snapshot().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// No request may leave after the settled exchanges.
@@ -240,9 +240,9 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 
 	// Lifecycle observers installed: subscriptions observe events, they
 	// never become the inbound request responder.
-	confCh := make(chan dialog.View, 1)
+	confCh := make(chan dialog.Snapshot, 1)
 	termCh := make(chan dialog.Termination, 1)
-	dlg.BindConfirmedHandler(func(v dialog.View) { confCh <- v })
+	dlg.BindConfirmedHandler(func(v dialog.Snapshot) { confCh <- v })
 	dlg.BindAcknowledgedHandler(func(*sip.RequestEnvelope) {})
 	dlg.BindTerminatedHandler(func(term dialog.Termination) { termCh <- term })
 
@@ -275,14 +275,14 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 
 	// Neither fallback touched the dialog's send state: the route stays
 	// live and no local sequence number was consumed.
-	if v := dlg.View(); v.State != dialog.StateConfirmed {
+	if v := dlg.Snapshot(); v.State != dialog.StateConfirmed {
 		t.Fatalf("dialog state after fallbacks = %v, want %v", v.State, dialog.StateConfirmed)
 	}
-	if got := dlg.View().LocalCSeq; got != sessInviteSeq {
-		t.Fatalf("dlg.View().LocalCSeq after fallbacks = %d, want %d", got, sessInviteSeq)
+	if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
+		t.Fatalf("dlg.Snapshot().LocalCSeq after fallbacks = %d, want %d", got, sessInviteSeq)
 	}
 	if v := testutil.WaitResult(t, confCh, "confirmation replay"); v.State != dialog.StateConfirmed {
-		t.Fatalf("confirmation view state = %v, want %v", v.State, dialog.StateConfirmed)
+		t.Fatalf("confirmation snapshot state = %v, want %v", v.State, dialog.StateConfirmed)
 	}
 
 	// A remote BYE still ends the session through the shared path.

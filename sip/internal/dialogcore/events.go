@@ -126,7 +126,7 @@ func (d *Dialog) drain() {
 // before the transition are invoked in commit order, and a bind made
 // after the event committed receives one replay of the same snapshot.
 // The returned unbind stops later deliveries for this handler.
-func (d *Dialog) BindConfirmedHandler(fn func(View)) (unbind func()) {
+func (d *Dialog) BindConfirmedHandler(fn func(Snapshot)) (unbind func()) {
 	if fn == nil {
 		return func() {}
 	}
@@ -309,7 +309,7 @@ func (d *Dialog) discardPendingLocked(mark int) {
 func (d *Dialog) discardStagedLocked() {
 	d.discardPendingLocked(0)
 	d.confirmedEv.committed = false
-	d.confirmedEv.payload = View{}
+	d.confirmedEv.payload = Snapshot{}
 	d.ackedEv.committed = false
 	d.ackedEv.payload = nil
 	d.recvAck = nil

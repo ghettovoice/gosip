@@ -39,9 +39,9 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 	t.Parallel()
 
 	uas := newStagedUAS()
-	confirmed := make(chan View, 1)
+	confirmed := make(chan Snapshot, 1)
 	acked := make(chan *sip.RequestEnvelope, 1)
-	uas.BindConfirmedHandler(func(v View) { confirmed <- v })
+	uas.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
 	uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) { acked <- env })
 
 	var sawState State
@@ -76,8 +76,8 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 	if sawState != StateConfirmed {
 		t.Fatalf("dialog state inside exposeAndSend = %v, want %v", sawState, StateConfirmed)
 	}
-	if v := uas.View(); v.State != StateConfirmed {
-		t.Fatalf("uas.View().State = %v, want %v", v.State, StateConfirmed)
+	if v := uas.Snapshot(); v.State != StateConfirmed {
+		t.Fatalf("uas.Snapshot().State = %v, want %v", v.State, StateConfirmed)
 	}
 	if v := testutil.WaitResult(t, confirmed, "confirmed delivery"); v.State != StateConfirmed {
 		t.Fatalf("confirmed delivery state = %v, want %v", v.State, StateConfirmed)
@@ -92,9 +92,9 @@ func TestConfirmUAS_FailureDiscards(t *testing.T) {
 	t.Parallel()
 
 	uas := newStagedUAS()
-	confirmed := make(chan View, 1)
+	confirmed := make(chan Snapshot, 1)
 	acked := make(chan *sip.RequestEnvelope, 1)
-	uas.BindConfirmedHandler(func(v View) { confirmed <- v })
+	uas.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
 	uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) { acked <- env })
 
 	sendErr := errors.New("send failed")
@@ -172,7 +172,7 @@ func TestConfirmUAS_DetachesConfirmationDeliveries(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		dlg := newStagedUAS()
-		dlg.BindConfirmedHandler(func(v View) { v.RemoteTarget.Addr = sip.MakeHostAddr("changed.test") })
+		dlg.BindConfirmedHandler(func(v Snapshot) { v.RemoteTarget.Addr = sip.MakeHostAddr("changed.test") })
 
 		if err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(*Dialog) error {
 			return nil
@@ -181,12 +181,12 @@ func TestConfirmUAS_DetachesConfirmationDeliveries(t *testing.T) {
 		}
 		synctest.Wait()
 
-		got := make(chan View, 1)
-		dlg.BindConfirmedHandler(func(v View) { got <- v })
+		got := make(chan Snapshot, 1)
+		dlg.BindConfirmedHandler(func(v Snapshot) { got <- v })
 		synctest.Wait()
 		select {
-		case view := <-got:
-			if host := view.RemoteTarget.Addr; host.String() != "example.test" {
+		case snap := <-got:
+			if host := snap.RemoteTarget.Addr; host.String() != "example.test" {
 				t.Fatalf("replayed target = %v, want example.test", host)
 			}
 		default:
@@ -207,14 +207,14 @@ func TestConfirmUAS_FailureDiscardsQueuedReplay(t *testing.T) {
 		invite := &sip.Request{Method: sip.RequestMethodInvite}
 		res := &sip.Response{Status: sip.ResponseStatusOK}
 		sendErr := errors.New("send failed")
-		confirmed := make(chan View, 1)
+		confirmed := make(chan Snapshot, 1)
 
 		err := WithBranchSetup(dlg, func() error {
 			// Queue a confirmation replay before the inner hold starts.
 			dlg.mu.Lock()
 			dlg.confirmLocked()
 			dlg.mu.Unlock()
-			dlg.BindConfirmedHandler(func(v View) { confirmed <- v })
+			dlg.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
 
 			if err := ConfirmUAS(invite, res, dlg, func(*Dialog) error { return sendErr }); !errors.Is(err, sendErr) {
 				t.Errorf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)

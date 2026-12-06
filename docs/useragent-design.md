@@ -196,7 +196,7 @@ The passive phase 2 dialog core implements RFC 3261 section 12:
 - Building ordinary in-dialog requests; the caller dispatches them through
   the Element send paths.
 - ACK for 2xx responses to INVITE, built from the dialog state.
-- The host contract for dialog-level extensions: typed read-only views,
+- The host contract for dialog-level extensions: detached snapshots,
   events, and explicit actions, never exported mutable state. The exact hook
   set is left to the builder; 100rel (RSeq/RAck state, PRACK correlation)
   and Replaces (matching by the Replaces header, early versus confirmed
@@ -444,7 +444,7 @@ type OfferAnswerNegotiator interface {
 - In phase 3, `Session.Terminate(ctx, cause)` forwards the cause to
   `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.Request`
   delegates to `Dialog.Request`. Inspect party identities and dialog
-  state through `Session.Dialog().View()`. `Done()` stays closed after
+  state through `Session.Dialog().Snapshot()`. `Done()` stays closed after
   termination. After completion, `Terminate` returns the committed
   result. To observe it, use
   `Session.BindTerminatedHandler(func(error)) (unbind func())`; each
@@ -585,7 +585,7 @@ through the repo's plan-first workflow with its own task breakdown.
   (follow the `New(..., opts ...Options)` pattern of proxy and redirector);
   event payload types.
 - Dialog FSM granularity and any timers beyond the transaction timers.
-- The dialog-level host contract surface (views, events, actions) validated
+- The dialog-level host contract surface (snapshots, events, actions) validated
   against 100rel, Replaces, and tdialog needs.
 - Detailed per-fork provisional correlation and late-2xx bookkeeping.
 - Additional method support and extension-specific policies beyond phase 4A.

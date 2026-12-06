@@ -105,7 +105,7 @@ func newAckReq(tb testing.TB, invite *sip.Request, res *sip.Response) *sip.Reque
 	return ack
 }
 
-func mustClnTxSnapshot(
+func mustClnTxSnap(
 	tb testing.TB,
 	tx interface {
 		Snapshot() (*sip.ClientTransactionSnapshot, error)
@@ -119,7 +119,7 @@ func mustClnTxSnapshot(
 	return snap
 }
 
-func mustSrvTxSnapshot(
+func mustSrvTxSnap(
 	tb testing.TB,
 	tx interface {
 		Snapshot() (*sip.ServerTransactionSnapshot, error)

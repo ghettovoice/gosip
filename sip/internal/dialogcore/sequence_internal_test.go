@@ -34,7 +34,7 @@ func TestDialog_NewRequest_CSeqExhausted(t *testing.T) {
 	if _, err := d.NewRequest(sip.RequestMethodBye); !errors.Is(err, ErrCSeqExhausted) {
 		t.Fatalf("d.NewRequest() at boundary error = %v, want %v", err, ErrCSeqExhausted)
 	}
-	if got, want := d.View().LocalCSeq, uint(math.MaxUint32); got != want {
-		t.Fatalf("d.View().LocalCSeq = %d, want %d (no mutation on exhaustion)", got, want)
+	if got, want := d.Snapshot().LocalCSeq, uint(math.MaxUint32); got != want {
+		t.Fatalf("d.Snapshot().LocalCSeq = %d, want %d (no mutation on exhaustion)", got, want)
 	}
 }

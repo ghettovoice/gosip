@@ -261,7 +261,7 @@ func TestSessionManager_Association(t *testing.T) {
 
 	var setupCalls atomic.Int32
 	var confCalls atomic.Int32
-	confCh := make(chan dialog.View, 2)
+	confCh := make(chan dialog.Snapshot, 2)
 	entered := make(chan struct{})
 	var enteredOnce sync.Once
 	unblock := make(chan struct{})
@@ -272,7 +272,7 @@ func TestSessionManager_Association(t *testing.T) {
 	// released, so the handler returns at once.
 	unbindSetup := ua.BindDialogHandler(func(_ context.Context, hd *dialog.Dialog) {
 		setupCalls.Add(1)
-		hd.BindConfirmedHandler(func(v dialog.View) {
+		hd.BindConfirmedHandler(func(v dialog.Snapshot) {
 			confCalls.Add(1)
 			confCh <- v
 		})
@@ -312,7 +312,7 @@ func TestSessionManager_Association(t *testing.T) {
 	select {
 	case v := <-confCh:
 		if v.State != dialog.StateConfirmed {
-			t.Fatalf("confirmation view state = %v, want %v", v.State, dialog.StateConfirmed)
+			t.Fatalf("confirmation snapshot state = %v, want %v", v.State, dialog.StateConfirmed)
 		}
 	case <-time.After(sessReadTimeout):
 		t.Fatal("confirmation replay not delivered")
@@ -321,7 +321,7 @@ func TestSessionManager_Association(t *testing.T) {
 	// delivery, so receiving it proves the queue drained: exactly one
 	// confirmation ran.
 	drained := make(chan struct{})
-	d.BindConfirmedHandler(func(dialog.View) { close(drained) })
+	d.BindConfirmedHandler(func(dialog.Snapshot) { close(drained) })
 	waitOpChan(t, drained, "confirmation drain")
 	if got := confCalls.Load(); got != 1 {
 		t.Fatalf("confirmation deliveries = %d, want 1", got)
@@ -375,12 +375,12 @@ func TestSessionManager_Association(t *testing.T) {
 	select {
 	case v := <-confCh:
 		if v.State != dialog.StateConfirmed {
-			t.Fatalf("promotion confirmation view state = %v, want %v", v.State, dialog.StateConfirmed)
+			t.Fatalf("promotion confirmation snapshot state = %v, want %v", v.State, dialog.StateConfirmed)
 		}
 	case <-time.After(sessReadTimeout):
 		t.Fatal("promotion confirmation not delivered")
 	}
-	if got := earlyD.View().State; got != dialog.StateConfirmed {
+	if got := earlyD.Snapshot().State; got != dialog.StateConfirmed {
 		t.Fatalf("promoted dialog state = %v, want %v", got, dialog.StateConfirmed)
 	}
 

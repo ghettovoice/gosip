@@ -202,8 +202,8 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 						}
 						if live, ok := prx.LookupRequest(owner, key); !ok || live != rq {
 							t.Errorf("resolver lookup = (%p, %t), want (%p, true)", live, ok, rq)
-						} else if _, err := live.Snapshot(); !errors.Is(err, errSnapshotUnstable) {
-							t.Errorf("reentrant Snapshot() error = %v, want %v", err, errSnapshotUnstable)
+						} else if _, err := live.Snapshot(); !errors.Is(err, errSnapUnstable) {
+							t.Errorf("reentrant Snapshot() error = %v, want %v", err, errSnapUnstable)
 						}
 						if got := resStatusList(selection.Candidates); !slices.Equal(got, []int{480, 486}) {
 							t.Errorf("resolver candidate statuses = %v, want [480 486]", got)

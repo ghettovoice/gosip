@@ -48,7 +48,7 @@ func freeBufferedRdr(r *bufio.Reader) {
 	bufferedRdrPool.Put(r)
 }
 
-func cloneTmrSnapshot(snap *timeutil.TimerSnapshot) *timeutil.TimerSnapshot {
+func cloneTmrSnap(snap *timeutil.TimerSnapshot) *timeutil.TimerSnapshot {
 	if snap == nil {
 		return nil
 	}

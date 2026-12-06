@@ -425,7 +425,7 @@ generates nothing.
 
 Each `Session` binds one established session to a confirmed dialog
 branch: `Dialog()` exposes the bound dialog (party identities and state
-through `Dialog().View()`), `Done()` closes on the terminal commit,
+through `Dialog().Snapshot()`), `Done()` closes on the terminal commit,
 `Terminate(ctx, cause)` shares one bounded BYE exchange across
 concurrent callers — a failed BYE reports `ErrSessionByeFailed` — and
 `BindTerminatedHandler` delivers the committed outcome exactly once per

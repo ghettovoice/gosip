@@ -108,7 +108,7 @@ ACK. An old tracker cannot release a newer slot or consume its ACK.
 Request construction needs a coherent target/route snapshot; the
 existing `prepareReq` reads a target that was immutable. Move mutable
 target reads and writes under the dialog's state synchronization,
-including the view and every request builder. Validate and detach
+including the dialog snapshot and every request builder. Validate and detach
 Contact before committing it. On inbound success, publish the target
 after the 2xx send succeeds and order that commit with subsequent
 managed request admission. Stage the ACK matcher before making the 2xx

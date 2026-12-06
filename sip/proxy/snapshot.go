@@ -14,9 +14,9 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// reqSnapshotVer is the format version emitted by
+// reqSnapVer is the format version emitted by
 // [Request.Snapshot]. Version 1 is the initial orchestration layout.
-const reqSnapshotVer uint32 = 1
+const reqSnapVer uint32 = 1
 
 // RequestSnapshot is a detached, serializable view of one proxied
 // request's orchestration state.
@@ -276,7 +276,7 @@ func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) 
 // The capture runs only at an ownership boundary: while a branch decision
 // is still partial — before the plan is committed or while a
 // client-transaction admission is pending — it fails with
-// [errSnapshotUnstable] instead of capturing a partial decision. A
+// [errSnapUnstable] instead of capturing a partial decision. A
 // request whose upstream transaction does not implement
 // [sip.ServerTransactionSnapshotter] — or whose non-INVITE transaction cannot
 // report its frozen behavior through [sip.NonInviteServerTransactionBehaviorProvider] — fails
@@ -286,20 +286,20 @@ func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) 
 func (rq *Request) Snapshot() (*RequestSnapshot, error) {
 	rq.mu.Lock()
 	defer rq.mu.Unlock()
-	return errors.Wrap2(rq.buildSnapshotLocked())
+	return errors.Wrap2(rq.buildSnapLocked())
 }
 
-// buildSnapshotLocked builds the version-1 snapshot value under the
+// buildSnapLocked builds the version-1 snapshot value under the
 // coordinator guard. It stamps the current committed revision; callers
 // publishing a new revision overwrite Revision and Time under the same
 // guard hold.
-func (rq *Request) buildSnapshotLocked() (*RequestSnapshot, error) {
+func (rq *Request) buildSnapLocked() (*RequestSnapshot, error) {
 	// A snapshot may only be captured at a committed ownership boundary:
 	// before the plan is committed, or while a client-transaction admission
 	// is still pending, the branch decision is partial and nothing may be
 	// captured or published.
 	if !rq.begun || rq.finalResolving || len(rq.pendingAdms) > 0 || rq.srvTx == nil || rq.work == nil {
-		return nil, errors.Wrap(errSnapshotUnstable)
+		return nil, errors.Wrap(errSnapUnstable)
 	}
 	// The upstream transaction must support its own snapshot capture: the
 	// transaction snapshot is persisted separately, and a request snapshot
@@ -317,7 +317,7 @@ func (rq *Request) buildSnapshotLocked() (*RequestSnapshot, error) {
 	}
 
 	snap := &RequestSnapshot{
-		Version:                            reqSnapshotVer,
+		Version:                            reqSnapVer,
 		Revision:                           rq.snapRev,
 		Time:                               rq.snapTime,
 		UpstreamKey:                        rq.srvKey,
@@ -350,10 +350,10 @@ func (rq *Request) buildSnapshotLocked() (*RequestSnapshot, error) {
 		snap.FinalCandidateIndex = new(int)
 		*snap.FinalCandidateIndex = rq.finalResIndex
 	}
-	if err := snapshotMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
+	if err := snapMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
 		return nil, err
 	}
-	if err := snapshotMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
+	if err := snapMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
 		return nil, err
 	}
 	cands, err := rq.snapshotCandidatesLocked()
@@ -384,7 +384,7 @@ func (rq *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
 	var cands []*sip.ResponseEnvelope
 	for _, res := range rq.finals {
 		clone := cloneResEnvelope(res)
-		if err := snapshotMetaErr("candidate response", clone.Metadata()); err != nil {
+		if err := snapMetaErr("candidate response", clone.Metadata()); err != nil {
 			return nil, err
 		}
 		cands = append(cands, clone)
@@ -448,12 +448,12 @@ func (rq *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 			as.Response = cloneResEnvelope(att.tx.LastResponse())
 		}
 		if as.Request != nil {
-			if err := snapshotMetaErr("attempt request", as.Request.Metadata()); err != nil {
+			if err := snapMetaErr("attempt request", as.Request.Metadata()); err != nil {
 				return nil, err
 			}
 		}
 		if as.Response != nil {
-			if err := snapshotMetaErr("attempt response", as.Response.Metadata()); err != nil {
+			if err := snapMetaErr("attempt response", as.Response.Metadata()); err != nil {
 				return nil, err
 			}
 		}
@@ -468,14 +468,14 @@ func (rq *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 	return atts, nil
 }
 
-// publishSnapshot emits one snapshot revision for the last committed drain
+// publishSnap emits one snapshot revision for the last committed drain
 // transition. It runs outside the coordinator guard — snapshot delivery is
 // an outside effect like every other observer notification — and emits
 // nothing while the coordinator is mid-transition: a pending
 // client-transaction admission means the branch decision is still partial.
 // Recipients get independent [RequestSnapshot.Clone] copies.
-func (rq *Request) publishSnapshot(ctx context.Context) {
-	snap, ok := rq.publishedSnapshot()
+func (rq *Request) publishSnap(ctx context.Context) {
+	snap, ok := rq.commitSnapRev()
 	if !ok {
 		return
 	}
@@ -487,15 +487,15 @@ func (rq *Request) publishSnapshot(ctx context.Context) {
 	}
 }
 
-// publishedSnapshot commits a new snapshot revision under the coordinator
+// commitSnapRev commits a new snapshot revision under the coordinator
 // guard and returns its detached value, or false when the coordinator is
 // mid-transition. The deferred unlock also keeps the drain recoverable when
 // a transaction accessor panics under the guard.
-func (rq *Request) publishedSnapshot() (*RequestSnapshot, bool) {
+func (rq *Request) commitSnapRev() (*RequestSnapshot, bool) {
 	rq.mu.Lock()
 	defer rq.mu.Unlock()
 
-	snap, err := rq.buildSnapshotLocked()
+	snap, err := rq.buildSnapLocked()
 	if err != nil {
 		return nil, false
 	}
@@ -506,9 +506,9 @@ func (rq *Request) publishedSnapshot() (*RequestSnapshot, bool) {
 	return snap, true
 }
 
-// snapshotReqErr checks a saved request's presence and structure while
+// snapReqErr checks a saved request's presence and structure while
 // preserving the snapshot classification and the validation cause.
-func snapshotReqErr(kind string, req *sip.RequestEnvelope) error {
+func snapReqErr(kind string, req *sip.RequestEnvelope) error {
 	if req == nil {
 		return errors.Wrap(NewInvalidSnapshotError("missing %s", kind))
 	}
@@ -521,10 +521,10 @@ func snapshotReqErr(kind string, req *sip.RequestEnvelope) error {
 	return nil
 }
 
-// snapshotMetaErr reports the first opaque metadata value that is
+// snapMetaErr reports the first opaque metadata value that is
 // not JSON-serializable: a request snapshot is only capturable when every
 // stored metadata value can be serialized.
-func snapshotMetaErr(what string, meta *sip.MessageMetadata) error {
+func snapMetaErr(what string, meta *sip.MessageMetadata) error {
 	for k, v := range meta.All() {
 		if _, err := json.Marshal(v); err != nil {
 			return errors.Wrap(NewSnapshotUnsupportedError("%s metadata key %q", what, k))
@@ -754,7 +754,7 @@ func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBinding
 	if snap == nil {
 		return nil, errors.Wrap(NewInvalidSnapshotError())
 	}
-	if snap.Version != reqSnapshotVer {
+	if snap.Version != reqSnapVer {
 		return nil, errors.Wrap(NewInvalidSnapshotError("unsupported version %d", snap.Version))
 	}
 	// A coordinator only exists on the stateful path: a stateless-mode
@@ -779,14 +779,14 @@ func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBinding
 		route = &promoted
 	}
 
-	if err := snapshotReqErr("original request", snap.OriginalRequest); err != nil {
+	if err := snapReqErr("original request", snap.OriginalRequest); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	method := snap.OriginalRequest.Method()
 	if method.Equal(sip.RequestMethodAck) || method.Equal(sip.RequestMethodCancel) {
 		return nil, errors.Wrap(NewInvalidSnapshotError("unexpected request method %v", method))
 	}
-	if err := snapshotReqErr("working request", snap.WorkingRequest); err != nil {
+	if err := snapReqErr("working request", snap.WorkingRequest); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	if !snap.WorkingRequest.Method().Equal(method) {
@@ -806,10 +806,10 @@ func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBinding
 	if snap.Sequence > 0 && snap.RequestID == "" {
 		return nil, errors.Wrap(NewInvalidSnapshotError("event sequence without request correlation"))
 	}
-	if err := snapshotMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
+	if err := snapMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	if err := snapshotMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
+	if err := snapMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
 		return nil, errors.Wrap(err)
 	}
 

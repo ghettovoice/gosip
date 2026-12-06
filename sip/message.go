@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -114,11 +113,13 @@ func buildFromResponseNode(node *abnf.Node) *Response {
 }
 
 func buildFromSIPVersionNode(node *abnf.Node) ProtoInfo {
-	var version strings.Builder
+	ver := util.GetStringBuilder()
+	defer util.FreeStringBuilder(ver)
+
 	for _, n := range node.Children[2:] {
-		version.WriteString(n.String())
+		ver.WriteString(n.String())
 	}
-	return ProtoInfo{Name: node.Children[0].String(), Version: version.String()}
+	return ProtoInfo{Name: node.Children[0].String(), Version: ver.String()}
 }
 
 func buildFromMessageHeaderNodes(nodes abnf.Nodes) Headers {

@@ -482,7 +482,7 @@ func (rq *Request) drain(ctx context.Context) {
 			ef(ctx)
 		}
 
-		rq.publishSnapshot(ctx)
+		rq.publishSnap(ctx)
 	}
 }
 

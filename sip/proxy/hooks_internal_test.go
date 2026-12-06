@@ -655,7 +655,7 @@ func TestProxy_FinalResponseResolver_InputIsolation(t *testing.T) {
 				if got, ok := sip.ElementFromContext(ctx); !ok || got != elm {
 					return -1, errors.ErrorWrap("resolver context lost owning element")
 				}
-				if _, err := rq.Snapshot(); !errors.Is(err, errSnapshotUnstable) {
+				if _, err := rq.Snapshot(); !errors.Is(err, errSnapUnstable) {
 					return -1, errors.ErrorfWrap("pending snapshot error = %v, want unstable", err)
 				}
 				if got, _ := selection.Request.Metadata().Get("opaque"); got != opaque {

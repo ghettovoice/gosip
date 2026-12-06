@@ -179,7 +179,7 @@ func TestTransaction_ProvenanceCompatibility(t *testing.T) {
 					startClnTx(t, tx)
 					tp.waitSendReq(t)
 
-					snap := rewriteSnapLegacyField(t, mustClnTxSnapshot(t, tx), "forwarded_request", st.metadata, st.legacy)
+					snap := rewriteSnapLegacyField(t, mustClnTxSnap(t, tx), "forwarded_request", st.metadata, st.legacy)
 					terminateProvenanceTx(t, tx)
 
 					restored, err := fam.restore(snap, newStubClnTransp(false))
@@ -251,7 +251,7 @@ func TestTransaction_ProvenanceCompatibility(t *testing.T) {
 					}
 
 					snap := rewriteSnapLegacyField(
-						t, mustSrvTxSnapshot(t, tx), "preserve_response_to_tag", st.metadata, st.legacy,
+						t, mustSrvTxSnap(t, tx), "preserve_response_to_tag", st.metadata, st.legacy,
 					)
 					terminateProvenanceTx(t, tx)
 

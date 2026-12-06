@@ -282,7 +282,7 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 		},
 	})
 	sess := reInviteSess(t, fx, reInviteServerTiming)
-	before := sess.Dialog().View().RemoteTarget.String()
+	before := sess.Dialog().Snapshot().RemoteTarget.String()
 	trying := make(chan struct{})
 	releaseTrying := make(chan struct{})
 	var release sync.Once
@@ -346,7 +346,7 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 		t.Fatalf("Accept() already returned %v before 2xx send", err)
 	default:
 	}
-	if got := sess.Dialog().View().RemoteTarget.String(); got != before {
+	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != before {
 		t.Fatalf("queued target = %s, want %s", got, before)
 	}
 	answer.Data[0] = '!'
@@ -383,7 +383,7 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 			wantTarget = sessPeerURI(memPeerAddr, "refreshed").String()
 		}
 	}
-	if got := sess.Dialog().View().RemoteTarget.String(); got != wantTarget {
+	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != wantTarget {
 		t.Errorf("target after Accept() = %s, want %s", got, wantTarget)
 	}
 	if wantErr != nil {
@@ -406,7 +406,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 		},
 	})
 	sess := reInviteSess(t, fx, reInviteServerTiming)
-	before := sess.Dialog().View().RemoteTarget.String()
+	before := sess.Dialog().Snapshot().RemoteTarget.String()
 	trying, releaseTrying := make(chan struct{}), make(chan struct{})
 	started, releaseSend := make(chan struct{}), make(chan struct{})
 	unblockTrying := sync.OnceFunc(func() { close(releaseTrying) })
@@ -453,7 +453,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 	default:
 	}
 	fx.quiet(t, "while the accepting send holds the dialog gate")
-	if got := sess.Dialog().View().RemoteTarget.String(); got != before {
+	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != before {
 		t.Fatalf("target before transport result = %s, want %s", got, before)
 	}
 
@@ -462,7 +462,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 		t.Fatalf("Accept() error = %v, want nil after successful send", err)
 	}
 	wantTarget := sessPeerURI(memPeerAddr, "refreshed")
-	if got := sess.Dialog().View().RemoteTarget.String(); got != wantTarget.String() {
+	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != wantTarget.String() {
 		t.Errorf("target after Accept() = %s, want %s", got, wantTarget)
 	}
 	info := fx.next(t, sip.RequestMethodInfo, sess.Dialog().ID().RemoteTag)
@@ -606,7 +606,7 @@ func TestIncomingReInvite_AckTimeout(t *testing.T) {
 				})
 				req := inboundReInvite(t, sess, 1)
 				if tt.noRefresh {
-					req.Headers.Set(header.Contact{{URI: sess.Dialog().View().RemoteTarget}})
+					req.Headers.Set(header.Contact{{URI: sess.Dialog().Snapshot().RemoteTarget}})
 				}
 				fx.deliver(t, inboundReInviteEnvelope(req))
 				var in *IncomingReInvite

@@ -171,7 +171,7 @@ func (op *InviteOperation) maybePreview(branch *inviteBranch, res *sip.Response)
 	}
 
 	dlg := branch.diag()
-	if dlg.View().State != dialog.StateEarly {
+	if dlg.Snapshot().State != dialog.StateEarly {
 		// A 183 arriving after confirmation never starts a preview.
 		return
 	}
@@ -281,7 +281,7 @@ func (op *InviteOperation) newBranch(key inviteBranchKey, evt inviteAttemptEvent
 // reports true without further work.
 func (op *InviteOperation) confirm(branch *inviteBranch, res *sip.Response) bool {
 	dlg := branch.diag()
-	if dlg.View().State == dialog.StateEarly {
+	if dlg.Snapshot().State == dialog.StateEarly {
 		dialogcore.SetTiming(dlg, op.timing)
 		dialogcore.SetUACAckPending(dlg)
 		if _, err := dlg.Confirm(res); err != nil {
@@ -501,11 +501,11 @@ func (op *InviteOperation) startCleanup(branch *inviteBranch) {
 // dialogs are touched: confirmed branches belong to their session or
 // cleanup path, and failed ones already hold a terminal result.
 func (op *InviteOperation) retireEarly(att *inviteAttempt) {
-	for _, b := range op.branchesSnapshot() {
+	for _, b := range op.branchesSnap() {
 		if b.att != att || b.failed.Load() {
 			continue
 		}
-		if d := b.diag(); d.View().State == dialog.StateEarly {
+		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
 			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
 		}
 	}
@@ -527,7 +527,7 @@ func (op *InviteOperation) sweepBranches() {
 	for _, b := range branches {
 		d := b.diag()
 		switch {
-		case d.View().State == dialog.StateEarly:
+		case d.Snapshot().State == dialog.StateEarly:
 			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
 		case b.prepared != nil && !b.acked:
 			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
@@ -549,8 +549,8 @@ func (op *InviteOperation) setBranch(key inviteBranchKey, branch *inviteBranch) 
 	op.mu.Unlock()
 }
 
-// branchesSnapshot returns a detached slice of the recorded branches.
-func (op *InviteOperation) branchesSnapshot() []*inviteBranch {
+// branchesSnap returns a detached slice of the recorded branches.
+func (op *InviteOperation) branchesSnap() []*inviteBranch {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 

@@ -19,16 +19,12 @@ func TestBearerInputAndCancellation(t *testing.T) {
 
 	trustedRes := func(t *testing.T) *sip.ResponseEnvelope {
 		t.Helper()
-		return chalRes(
-			sip.ResponseStatusUnauthorized,
-			make(sip.Headers).
-				Set(&header.WWWAuthenticate{
-					AuthChallenge: &header.BearerChallenge{
-						Realm:       testRealm,
-						AuthzServer: testBearerASURI(t),
-					},
-				}),
-		)
+		return chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).Set(&header.WWWAuthenticate{
+			AuthChallenge: &header.BearerChallenge{
+				Realm:       testRealm,
+				AuthzServer: testAuthzSrvURI(t),
+			},
+		}))
 	}
 	provider := func(context.Context, *sip.Request, *header.BearerChallenge, bool) (string, error) {
 		return "token", nil
@@ -228,7 +224,7 @@ func TestBearerReentrantCallbacks(t *testing.T) {
 					make(sip.Headers).Set(&header.WWWAuthenticate{
 						AuthChallenge: &header.BearerChallenge{
 							Realm:       "other.com",
-							AuthzServer: testBearerASURI(t),
+							AuthzServer: testAuthzSrvURI(t),
 						},
 					}),
 				),
@@ -249,13 +245,13 @@ func TestBearerReentrantCallbacks(t *testing.T) {
 				Set(&header.WWWAuthenticate{
 					AuthChallenge: &header.BearerChallenge{
 						Realm:       testRealm,
-						AuthzServer: testBearerASURI(t),
+						AuthzServer: testAuthzSrvURI(t),
 					},
 				}).
 				Append(&header.ProxyAuthenticate{
 					AuthChallenge: &header.BearerChallenge{
 						Realm:       testRealm,
-						AuthzServer: testBearerASURI(t),
+						AuthzServer: testAuthzSrvURI(t),
 					},
 				}),
 		)

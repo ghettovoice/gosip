@@ -2,10 +2,10 @@ package auth
 
 import (
 	"context"
-	"strings"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
+	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/uri"
@@ -14,8 +14,10 @@ import (
 // renderURI renders u through its error-aware RenderTo, preserving a
 // renderer's failure instead of trusting partial text.
 func renderURI(u uri.URI) (string, error) {
-	var sb strings.Builder
-	_, err := u.RenderTo(&sb)
+	sb := util.GetStringBuilder()
+	defer util.FreeStringBuilder(sb)
+
+	_, err := u.RenderTo(sb)
 	return sb.String(), errors.Wrap(err)
 }
 
@@ -28,25 +30,27 @@ func clientMsgs(ctx context.Context, req *sip.RequestEnvelope, res *sip.Response
 	if err := ctx.Err(); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
+
 	if req == nil || req.MessageEnvelope == nil {
 		return nil, nil, errors.ErrorWrap("nil request envelope")
 	}
 	if res == nil || res.MessageEnvelope == nil {
 		return nil, nil, errors.ErrorWrap("nil response envelope")
 	}
+
 	reqMsg, err := authReqMsg(req)
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
 
-	resMsg := resSnapshot(res.MessageEnvelope)
+	resMsg := resSnap(res.MessageEnvelope)
 	if resMsg == nil {
 		return nil, nil, errors.ErrorWrap("nil response message")
 	}
-	if resMsg.Status != sip.ResponseStatusUnauthorized &&
-		resMsg.Status != sip.ResponseStatusProxyAuthenticationRequired {
+	if resMsg.Status != sip.ResponseStatusUnauthorized && resMsg.Status != sip.ResponseStatusProxyAuthenticationRequired {
 		return nil, nil, errors.ErrorfWrap("non-challenge response status %d", resMsg.Status)
 	}
+
 	return reqMsg, resMsg, nil
 }
 
@@ -62,11 +66,11 @@ func serverMsg(ctx context.Context, req *sip.RequestEnvelope) (*sip.Request, err
 	return errors.Wrap2(authReqMsg(req))
 }
 
-// reqSnapshot returns a detached clone of the envelope's contained
+// reqSnap returns a detached clone of the envelope's contained
 // request, or nil when it holds none. WithMessage is used instead of
 // Message because a manually constructed envelope holding a nil message
 // panics inside the sip clone path.
-func reqSnapshot(env *sip.MessageEnvelope[*sip.Request]) *sip.Request {
+func reqSnap(env *sip.MessageEnvelope[*sip.Request]) *sip.Request {
 	var msg *sip.Request
 	env.WithMessage(func(m *sip.Request) {
 		if m != nil {
@@ -76,8 +80,8 @@ func reqSnapshot(env *sip.MessageEnvelope[*sip.Request]) *sip.Request {
 	return msg
 }
 
-// resSnapshot is the response counterpart of requestSnapshot.
-func resSnapshot(env *sip.MessageEnvelope[*sip.Response]) *sip.Response {
+// resSnap is the response counterpart of requestSnapshot.
+func resSnap(env *sip.MessageEnvelope[*sip.Response]) *sip.Response {
 	var msg *sip.Response
 	env.WithMessage(func(m *sip.Response) {
 		if m != nil {
@@ -90,7 +94,7 @@ func resSnapshot(env *sip.MessageEnvelope[*sip.Response]) *sip.Response {
 // authReqMsg returns the envelope's contained message when it can
 // carry authentication. ACK and CANCEL are not authentication exchanges.
 func authReqMsg(req *sip.RequestEnvelope) (*sip.Request, error) {
-	msg := reqSnapshot(req.MessageEnvelope)
+	msg := reqSnap(req.MessageEnvelope)
 	if msg == nil {
 		return nil, errors.ErrorWrap("nil request message")
 	}
@@ -113,6 +117,7 @@ func digestChals(hdrs sip.Headers, proxy bool) []*header.DigestChallenge {
 	if proxy {
 		seq = hdrs.ProxyAuthenticateChallenges
 	}
+
 	var chals []*header.DigestChallenge
 	for chal := range seq() {
 		if digest, ok := chal.(*header.DigestChallenge); ok {
@@ -175,6 +180,7 @@ func applyDigestCreds(hdrs *sip.Headers, proxy bool, realm string, credentials *
 	if replaced {
 		return
 	}
+
 	if proxy {
 		*hdrs = hdrs.Append(&header.ProxyAuthorization{AuthCredentials: credentials})
 	} else {

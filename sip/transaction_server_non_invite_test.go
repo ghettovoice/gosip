@@ -469,7 +469,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 
 				var timerJDeadline time.Time
 				if tt.failRetransmission {
-					beforeErr := mustSrvTxSnapshot(t, tx)
+					beforeErr := mustSrvTxSnap(t, tx)
 					if beforeErr.TimerJ == nil {
 						t.Fatal("TimerJ before retransmission error = nil, want non-nil")
 					}
@@ -514,7 +514,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 					t.Fatalf("tx.LastResponse().Status() = %v, want %v", got, want)
 				}
 
-				snap := mustSrvTxSnapshot(t, tx)
+				snap := mustSrvTxSnap(t, tx)
 				if snap.TimerJ == nil {
 					t.Fatal("TimerJ after transport error = nil, want non-nil")
 				}
@@ -547,7 +547,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 					t.Fatalf("state handler calls after recovered retransmission = %d, want %d", got, wantStateEvents)
 				}
 
-				recovered := mustSrvTxSnapshot(t, tx)
+				recovered := mustSrvTxSnap(t, tx)
 				if recovered.TimerJ == nil {
 					t.Fatal("TimerJ after recovered retransmission = nil, want non-nil")
 				}
@@ -601,9 +601,9 @@ func TestNonInviteServerTransaction_RoundTripSnapshot(t *testing.T) {
 			t.Fatalf("tx.State() = %q, want %q", got, want)
 		}
 
-		snap := mustSrvTxSnapshot(t, tx)
+		snap := mustSrvTxSnap(t, tx)
 		if snap == nil || snap.TimerJ == nil {
-			t.Fatalf("mustSrvTxSnapshot(t, tx).TimerJ = %v, want non-nil", snap.TimerJ)
+			t.Fatalf("mustSrvTxSnap(t, tx).TimerJ = %v, want non-nil", snap.TimerJ)
 		}
 
 		restoredTP := newStubSrvTransp(origTP.reliable)
@@ -869,9 +869,9 @@ func TestRestoreNonInviteServerTransaction_InvalidSnapshot(t *testing.T) {
 		}
 		waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
-		base := mustSrvTxSnapshot(t, tx)
+		base := mustSrvTxSnap(t, tx)
 		if base == nil {
-			t.Fatal("mustSrvTxSnapshot(t, tx) = nil, want snapshot")
+			t.Fatal("mustSrvTxSnap(t, tx) = nil, want snapshot")
 		}
 
 		tests := []struct {
@@ -1120,7 +1120,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			if err := tx.SendResponse(t.Context(), newInRes(t, req, sip.ResponseStatusOK)); err != nil {
 				t.Fatalf("tx.SendResponse(ctx, 200) error = %v, want nil", err)
 			}
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 
 			restoredTP := newStubSrvTransp(false)
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP,
@@ -1484,7 +1484,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 
 				// In Trying a request retransmission is absorbed without a
 				// resend and without restarting the pending Trying deadline.
-				trying := mustSrvTxSnapshot(t, tx)
+				trying := mustSrvTxSnap(t, tx)
 				var tryingDeadline time.Time
 				switch tt.behavior {
 				case sip.NonInviteServerTransactionBehaviorRFC4320:
@@ -1503,7 +1503,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 				}
 				tp.ensureNoSendRes(t)
 
-				retrying := mustSrvTxSnapshot(t, tx)
+				retrying := mustSrvTxSnap(t, tx)
 				if got, want := retrying.State, sip.TransactionStateTrying; got != want {
 					t.Fatalf("snapshot state after retransmission = %q, want %q", got, want)
 				}
@@ -1532,7 +1532,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 					t.Fatalf("final response status = %v, want %v", got, want)
 				}
 
-				completed := mustSrvTxSnapshot(t, tx)
+				completed := mustSrvTxSnap(t, tx)
 				if completed.TimerJ == nil {
 					t.Fatal("snapshot TimerJ = nil, want armed")
 				}
@@ -1546,7 +1546,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 					t.Fatalf("retransmitted response status = %v, want cached final %v", got, want)
 				}
 
-				resend := mustSrvTxSnapshot(t, tx)
+				resend := mustSrvTxSnap(t, tx)
 				if resend.TimerJ == nil {
 					t.Fatal("snapshot TimerJ after retransmission = nil, want armed")
 				}
@@ -1688,7 +1688,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			startedAt := time.Now()
 			startSrvTx(t, tx)
 
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 			if got, want := snap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("snapshot NonInviteServerTransactionBehavior = %v, want %v", got, want)
 			}
@@ -1776,7 +1776,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			tx, _ := newRFC4320Tx(t, sip.MagicCookie+".snap-trying-deadline", origTP)
 			startSrvTx(t, tx)
 
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 			if snap.TimerTrying == nil {
 				t.Fatal("snapshot TimerTrying = nil, want pending trying deadline")
 			}
@@ -1870,7 +1870,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			tx, _ := newRFC4320Tx(t, sip.MagicCookie+".snap-trying-overdue", origTP)
 			startSrvTx(t, tx)
 
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 			if snap.TimerTrying == nil {
 				t.Fatal("snapshot TimerTrying = nil, want pending trying deadline")
 			}
@@ -1929,7 +1929,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("automatic response status = %v, want %v", got, want)
 			}
 
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 			if got, want := snap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("snapshot NonInviteServerTransactionBehavior = %v, want %v", got, want)
 			}
@@ -1978,7 +1978,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("final response status = %v, want %v", got, want)
 			}
 
-			finalSnap := mustSrvTxSnapshot(t, tx)
+			finalSnap := mustSrvTxSnap(t, tx)
 			if got, want := finalSnap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("completed snapshot NonInviteServerTransactionBehavior = %v, want %v", got, want)
 			}
@@ -2020,7 +2020,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 
 			data, err := json.Marshal(snap)
 			if err != nil {
@@ -2082,7 +2082,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			}
 			rfcTP.waitSendRes(t)
 
-			rfcData, err := json.Marshal(mustSrvTxSnapshot(t, rfcTx))
+			rfcData, err := json.Marshal(mustSrvTxSnap(t, rfcTx))
 			if err != nil {
 				t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 			}
@@ -2118,7 +2118,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			tx, _ := newRFC4320Tx(t, sip.MagicCookie+".snap-trying-invalid", origTP)
 			startSrvTx(t, tx)
 
-			base := mustSrvTxSnapshot(t, tx)
+			base := mustSrvTxSnap(t, tx)
 			if base.TimerTrying == nil {
 				t.Fatal("snapshot TimerTrying = nil, want pending trying deadline")
 			}
@@ -2198,7 +2198,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			// Terminated in Trying: no response, no pending timer, but the
 			// mode is still captured - completion never downgrades it.
-			snap := mustSrvTxSnapshot(t, tx)
+			snap := mustSrvTxSnap(t, tx)
 			if got, want := snap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("terminated snapshot NonInviteServerTransactionBehavior = %v, want %v", got, want)
 			}
@@ -2241,7 +2241,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			}
 
 			legacyRestored, err := sip.RestoreNonInviteServerTransaction(
-				mustSrvTxSnapshot(t, legacyTx),
+				mustSrvTxSnap(t, legacyTx),
 				newStubSrvTransp(false),
 			)
 			if err != nil {

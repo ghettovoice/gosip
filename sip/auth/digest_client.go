@@ -77,14 +77,17 @@ func NewDigestClient(opts DigestClientOptions) (*DigestClient, error) {
 	if opts.MaxNonces < 0 {
 		return nil, errors.ErrorWrap("negative nonce capacity")
 	}
+
 	algos, err := digestAlgoPolicy(opts.Algorithms)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	maxNonces := opts.MaxNonces
 	if maxNonces == 0 {
 		maxNonces = defDigestNonceCap
 	}
+
 	return &DigestClient{
 		realm:     opts.Realm,
 		algos:     algos,
@@ -104,19 +107,23 @@ func digestAlgoPolicy(configured []string) ([]string, error) {
 	if len(configured) == 0 {
 		return nil, errors.ErrorWrap("empty digest algorithm list")
 	}
+
 	algos := make([]string, 0, len(configured))
 	seen := make(map[string]struct{}, len(configured))
 	for _, name := range configured {
 		if name == "" {
 			return nil, errors.ErrorWrap("empty digest algorithm name")
 		}
+
 		algo, err := normalizeDigestAlgo(name)
 		if err != nil {
 			return nil, errors.Wrap(err)
 		}
+
 		if _, dup := seen[algo]; dup {
 			return nil, errors.ErrorfWrap("duplicate digest algorithm %q", name)
 		}
+
 		seen[algo] = struct{}{}
 		algos = append(algos, algo)
 	}
@@ -140,6 +147,7 @@ func selectDigestChal(chals []*header.DigestChallenge, realm string, algos []str
 		if chal == nil || !chal.IsValid() || chal.Realm != realm {
 			continue
 		}
+
 		algo, err := normalizeDigestAlgo(chal.Algorithm)
 		if err != nil {
 			continue
@@ -204,11 +212,13 @@ func (c *DigestClient) nextNonceCount(proxy bool, nonce string) (string, uint32,
 			}
 			c.lru.Remove(oldest)
 		}
+
 		cnonce, err := newDigestCNonce()
 		if err != nil {
 			c.mu.Unlock()
 			return "", 0, errors.Wrap(err)
 		}
+
 		sess = &digestNonceSess{cnonce: cnonce}
 		sess.elem = c.lru.PushFront(key)
 		c.sess[key] = sess
@@ -238,6 +248,7 @@ func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 	if c == nil {
 		return errors.ErrorWrap("nil digest client")
 	}
+
 	reqMsg, resMsg, err := clientMsgs(ctx, req, res)
 	if err != nil {
 		return errors.Wrap(err)
@@ -245,6 +256,7 @@ func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 	if c.creds == nil {
 		return errors.ErrorWrap("missing credentials provider")
 	}
+
 	uriText, err := renderURI(reqMsg.URI)
 	if err != nil {
 		return errors.Wrap(err)
@@ -259,15 +271,18 @@ func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 		if err := ctx.Err(); err != nil {
 			return errors.Wrap(err)
 		}
+
 		creds, err := c.prepareLeg(ctx, reqMsg, uriText, selected, proxy)
 		if err != nil {
 			return errors.Wrap(err)
 		}
+
 		prepared = append(prepared, preparedLeg{proxy: proxy, creds: creds})
 	}
 	if len(prepared) == 0 {
 		return errors.Wrap(sip.ErrUnsupportedChallenge)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return errors.Wrap(err)
 	}
@@ -298,17 +313,21 @@ func (c *DigestClient) prepareLeg(
 	if !ok {
 		return nil, errors.ErrorWrap("unexpected request snapshot type")
 	}
+
 	provChal, ok := selected.Clone().(*header.DigestChallenge)
 	if !ok {
 		return nil, errors.ErrorWrap("unexpected challenge snapshot type")
 	}
+
 	usr, pwd, err := c.creds(ctx, provReq, provChal, proxy)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	if usr == "" {
 		return nil, errors.ErrorWrap("empty credentials username")
 	}
@@ -317,17 +336,21 @@ func (c *DigestClient) prepareLeg(
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	ha1, err := DigestHA1(usr, selected.Realm, pwd, selected.Algorithm)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	resp, err := digestRes(
 		ha1, string(reqMsg.Method), uriText, selected.Nonce, cnonce, count, selected.Algorithm,
 	)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	algo, _ := normalizeDigestAlgo(selected.Algorithm)
+
 	return &header.DigestCredentials{
 		Username:   usr,
 		Realm:      selected.Realm,

@@ -614,7 +614,7 @@ func (p finalRestoreRejectionProbe) assertRejected(
 		}
 	}
 	reqs, ress := len(p.tp.sendReqCalls), len(p.tp.sendResCalls)
-	beforeCalls, beforeEvents, beforeSnapshots := p.calls.Load(), p.events.Load(), p.snapshots.Load()
+	beforeCalls, beforeEvents, beforeSnaps := p.calls.Load(), p.events.Load(), p.snapshots.Load()
 	lookup, visible := p.prx.LookupRequest(p.elm, p.key)
 	scope := p.prx.getElemState(p.elm, false)
 	if lookup != nil || visible || scope != nil {
@@ -646,10 +646,10 @@ func (p finalRestoreRejectionProbe) assertRejected(
 		tb.Fatal("rejection allocated an element scope, indexes, or coordinator timers")
 	}
 	if len(p.tp.sendReqCalls) != reqs || len(p.tp.sendResCalls) != ress ||
-		p.calls.Load() != beforeCalls || p.events.Load() != beforeEvents || p.snapshots.Load() != beforeSnapshots {
+		p.calls.Load() != beforeCalls || p.events.Load() != beforeEvents || p.snapshots.Load() != beforeSnaps {
 		tb.Fatalf("rejection effects = (requests=%d, responses=%d, policy=%d, events=%d, snapshots=%d), want (%d, %d, %d, %d, %d)",
 			len(p.tp.sendReqCalls), len(p.tp.sendResCalls), p.calls.Load(), p.events.Load(), p.snapshots.Load(),
-			reqs, ress, beforeCalls, beforeEvents, beforeSnapshots)
+			reqs, ress, beforeCalls, beforeEvents, beforeSnaps)
 	}
 }
 
@@ -1230,7 +1230,7 @@ func TestProxy_FinalResponseResolutionRestoreValidation(t *testing.T) {
 				invalid := f.snap.Clone()
 				tt.mutate(invalid)
 
-				beforeCalls, beforeEvents, beforeSnapshots := calls.Load(), events.Load(), snapshots.Load()
+				beforeCalls, beforeEvents, beforeSnaps := calls.Load(), events.Load(), snapshots.Load()
 				probe := finalRestoreRejectionProbe{
 					prx: prx, elm: elm, tp: tp, key: f.snap.UpstreamKey, probes: probes,
 					calls: &calls, events: &events, snapshots: &snapshots,
@@ -1243,7 +1243,7 @@ func TestProxy_FinalResponseResolutionRestoreValidation(t *testing.T) {
 				}
 				synctest.Wait()
 				assertFinalRestoreDormant(t, prx, elm, tp, restored, f.snap, bindings)
-				if calls.Load() != beforeCalls || events.Load() != beforeEvents || snapshots.Load() != beforeSnapshots {
+				if calls.Load() != beforeCalls || events.Load() != beforeEvents || snapshots.Load() != beforeSnaps {
 					t.Fatal("valid dormant reuse invoked policy or published observations")
 				}
 			})
@@ -1434,8 +1434,8 @@ func TestProxyRequestSnapshot_UnstableTransition(t *testing.T) {
 		// A coordinator before the committed plan has no stable ownership
 		// boundary to capture.
 		rq := newReq(ctx, elm, prx, &route, newInternalInviteReq(sip.MagicCookie+".snap-unstable"), "snap-unstable")
-		if _, err := rq.Snapshot(); !errors.Is(err, errSnapshotUnstable) {
-			t.Fatalf("rq.Snapshot() error = %v, want %v", err, errSnapshotUnstable)
+		if _, err := rq.Snapshot(); !errors.Is(err, errSnapUnstable) {
+			t.Fatalf("rq.Snapshot() error = %v, want %v", err, errSnapUnstable)
 		}
 
 		// Once admitted, capture works.
@@ -1452,8 +1452,8 @@ func TestProxyRequestSnapshot_UnstableTransition(t *testing.T) {
 		rq2.pendingAdms[42] = &admission{trgtID: "A", gen: 42}
 		rq2.mu.Unlock()
 
-		if _, err := rq2.Snapshot(); !errors.Is(err, errSnapshotUnstable) {
-			t.Fatalf("rq.Snapshot() error = %v, want %v", err, errSnapshotUnstable)
+		if _, err := rq2.Snapshot(); !errors.Is(err, errSnapUnstable) {
+			t.Fatalf("rq.Snapshot() error = %v, want %v", err, errSnapUnstable)
 		}
 
 		var delivered atomic.Int32
@@ -1533,8 +1533,8 @@ func TestProxyRequestSnapshot_UnstableTransition(t *testing.T) {
 			default:
 				t.Fatal("resolver did not enter")
 			}
-			if _, err := rq.Snapshot(); !errors.Is(err, errSnapshotUnstable) {
-				t.Fatalf("pending rq.Snapshot() error = %v, want errSnapshotUnstable", err)
+			if _, err := rq.Snapshot(); !errors.Is(err, errSnapUnstable) {
+				t.Fatalf("pending rq.Snapshot() error = %v, want errSnapUnstable", err)
 			}
 			rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
 			synctest.Wait()
@@ -1718,7 +1718,7 @@ func TestProxyRequestSnapshot_CloneIsIndependent(t *testing.T) {
 
 	index := 0
 	snap := &RequestSnapshot{
-		Version:   reqSnapshotVer,
+		Version:   reqSnapVer,
 		Revision:  7,
 		RouteName: "r",
 		TargetPlan: TargetPlan{Groups: [][]Target{

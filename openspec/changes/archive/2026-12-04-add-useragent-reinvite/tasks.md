@@ -5,7 +5,7 @@ Use `design.md` for the exchange boundaries and the `sip-dialog` and
 
 ## 1. Dialog routing and transaction seams
 
-- [x] 1.1 Make the dialog's remote target a synchronized, detached routing snapshot for request builders, ACK, and `View`; add tests for a refresh with strict and loose routes, a failed commit, and mutation of returned data.
+- [x] 1.1 Make the dialog's remote target a synchronized, detached routing snapshot for request builders, ACK, and `Dialog.Snapshot()`; add tests for a refresh with strict and loose routes, a failed commit, and mutation of returned data.
 - [x] 1.2 Add an internal managed INVITE first-send path using the dialog's shared send gate and Element transaction attempts, without going through the ordinary final-only waiter. Test CSeq and first-send order against ordinary requests and BYE, early response capture, and continued rejection of reserved methods by generic `Request`.
 - [x] 1.3 Add narrow inbound re-INVITE and accepted ACK dispatch for managed dialogs. Test the receiving Element's transaction ownership, stale INVITE CSeq, role-independent 2xx ACK matching, and unchanged initial ACK, non-2xx ACK, standalone 405, and unowned fallthrough behavior.
 

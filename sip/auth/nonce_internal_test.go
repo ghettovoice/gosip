@@ -36,15 +36,15 @@ func TestNonceStore(t *testing.T) {
 		}
 		nonce := nonces[0]
 
-		rec, ok := store.snapshot(nonce)
+		rec, ok := store.snap(nonce)
 		if !ok {
-			t.Fatal("store.snapshot() = false for issued nonce")
+			t.Fatal("store.snap() = false for issued nonce")
 		}
 		if rec.realm != realm || rec.algo != "SHA-256" || rec.user != "" || rec.count != 0 {
 			t.Fatalf("snapshot = %+v, want unbound fresh record", rec)
 		}
 		rec.count = 99 // mutating the snapshot must not affect the store
-		if again, _ := store.snapshot(nonce); again.count != 0 {
+		if again, _ := store.snap(nonce); again.count != 0 {
 			t.Fatal("snapshot shares mutable state with the store")
 		}
 
@@ -77,8 +77,8 @@ func TestNonceStore(t *testing.T) {
 		store := newStore(t, 4)
 		nonces, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		for range 4 {
-			if _, ok := store.snapshot(nonces[0]); !ok {
-				t.Fatal("store.snapshot() = false for issued nonce")
+			if _, ok := store.snap(nonces[0]); !ok {
+				t.Fatal("store.snap() = false for issued nonce")
 			}
 		}
 		if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceAccepted {
@@ -90,13 +90,13 @@ func TestNonceStore(t *testing.T) {
 		t.Parallel()
 
 		store := newStore(t, 4)
-		if _, ok := store.snapshot("invented"); ok {
-			t.Fatal("store.snapshot() = true for unissued nonce")
+		if _, ok := store.snap("invented"); ok {
+			t.Fatal("store.snap() = true for unissued nonce")
 		}
 		if outcome, _ := store.commit(t.Context(), "invented", realm, "SHA-256", user, 1); outcome != nonceInvalid {
 			t.Fatalf("store.commit(invented) = %v, want invalid", outcome)
 		}
-		if _, ok := store.snapshot("invented"); ok {
+		if _, ok := store.snap("invented"); ok {
 			t.Fatal("commit of invented nonce installed a record")
 		}
 	})
@@ -117,9 +117,9 @@ func TestNonceStore(t *testing.T) {
 		}
 		// The two-member set fits capacity 3 without evicting itself.
 		for i, algo := range []string{"SHA-256", "MD5"} {
-			rec, ok := store.snapshot(nonces[i])
+			rec, ok := store.snap(nonces[i])
 			if !ok || rec.algo != algo {
-				t.Fatalf("store.snapshot(%q) = %+v, %v, want %s record", nonces[i], rec, ok, algo)
+				t.Fatalf("store.snap(%q) = %+v, %v, want %s record", nonces[i], rec, ok, algo)
 			}
 		}
 	})
@@ -131,15 +131,15 @@ func TestNonceStore(t *testing.T) {
 		first, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		second, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		// Reading the oldest must not keep it alive.
-		_, _ = store.snapshot(first[0])
+		_, _ = store.snap(first[0])
 		third, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 
-		if _, ok := store.snapshot(first[0]); ok {
+		if _, ok := store.snap(first[0]); ok {
 			t.Fatal("oldest issued record was not evicted")
 		}
 		for _, nonce := range []string{second[0], third[0]} {
-			if _, ok := store.snapshot(nonce); !ok {
-				t.Fatalf("store.snapshot(%q) = false, want retained", nonce)
+			if _, ok := store.snap(nonce); !ok {
+				t.Fatalf("store.snap(%q) = false, want retained", nonce)
 			}
 		}
 		if len(store.recs) != 2 {
@@ -157,9 +157,9 @@ func TestNonceStore(t *testing.T) {
 			}
 			time.Sleep(2 * time.Minute)
 
-			rec, ok := store.snapshot(nonces[0])
+			rec, ok := store.snap(nonces[0])
 			if !ok {
-				t.Fatal("store.snapshot() = false for expired but retained nonce")
+				t.Fatal("store.snap() = false for expired but retained nonce")
 			}
 			if time.Now().Before(rec.expires) {
 				t.Fatal("record still within ttl")

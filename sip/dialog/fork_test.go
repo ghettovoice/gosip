@@ -235,14 +235,14 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	// transaction and produces its own dialog, ACK, and route.
 	legB := deliver(resB)
 	legC := deliver(resC)
-	viewC := legC.dlg.View()
+	snapC := legC.dlg.Snapshot()
 
 	// Terminate the b leg, then replay its 2xx: the consumer still
 	// answers the repeated response with the retained ACK.
 	if err := legB.dlg.Terminate(t.Context(), nil); err != nil {
 		t.Fatalf("legB.Terminate() error = %v, want nil", err)
 	}
-	viewBTerminated := legB.dlg.View()
+	snapBTerminated := legB.dlg.Snapshot()
 	deliver(resBReplay)
 
 	// The wire order is b, c, replayed b at each fork's listener port.
@@ -303,11 +303,11 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	if got := len(dlgsByID); got != 2 {
 		t.Errorf("dialog count = %d, want 2", got)
 	}
-	if got := viewBTerminated.State; got != dialog.StateTerminated {
+	if got := snapBTerminated.State; got != dialog.StateTerminated {
 		t.Errorf("fork-b dialog state = %v, want %v before replay", got, dialog.StateTerminated)
 	}
-	assertSameView(t, viewBTerminated, legB.dlg.View())
-	assertSameView(t, viewC, legC.dlg.View())
+	assertSameSnap(t, snapBTerminated, legB.dlg.Snapshot())
+	assertSameSnap(t, snapC, legC.dlg.Snapshot())
 
 	txMu.Lock()
 	gotTxMethods := slices.Clone(txMethods)

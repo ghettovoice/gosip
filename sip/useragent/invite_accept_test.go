@@ -366,7 +366,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				sess := got.sess
 				d := sess.Dialog()
-				if v := d.View(); v.State != dialog.StateConfirmed {
+				if v := d.Snapshot(); v.State != dialog.StateConfirmed {
 					t.Fatalf("useragent: dialog state = %v, want %v", v.State, dialog.StateConfirmed)
 				}
 				id := d.ID()
@@ -920,7 +920,7 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			dlgCh := make(chan *dialog.Dialog, 1)
 			var setups, confirmed atomic.Int32
 			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-				d.BindConfirmedHandler(func(dialog.View) { confirmed.Add(1) })
+				d.BindConfirmedHandler(func(dialog.Snapshot) { confirmed.Add(1) })
 				setups.Add(1)
 				dlgCh <- d
 			})

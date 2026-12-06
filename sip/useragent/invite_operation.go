@@ -360,11 +360,11 @@ func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 	// A leg retired by an auth or redirect retry — or by the chain's
 	// end — leaves no transaction event to retire its early branches;
 	// finish them at this attempt boundary.
-	for _, b := range op.branchesSnapshot() {
+	for _, b := range op.branchesSnap() {
 		if b.failed.Load() || op.obs.liveAttempt(b.att) {
 			continue
 		}
-		if d := b.diag(); d.View().State == dialog.StateEarly {
+		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
 			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
 		}
 	}

@@ -159,7 +159,7 @@ func TestRestoreServerTransaction_Dispatch(t *testing.T) {
 					}
 					registerTxCleanup(t, tx)
 					startSrvTx(t, tx)
-					snap = mustSrvTxSnapshot(t, tx)
+					snap = mustSrvTxSnap(t, tx)
 				case sip.TransactionTypeServerNonInvite:
 					req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".dispatch-ni", local, remote)
 					tx, err := sip.NewNonInviteServerTransaction(req, newStubSrvTransp(false))
@@ -168,7 +168,7 @@ func TestRestoreServerTransaction_Dispatch(t *testing.T) {
 					}
 					registerTxCleanup(t, tx)
 					startSrvTx(t, tx)
-					snap = mustSrvTxSnapshot(t, tx)
+					snap = mustSrvTxSnap(t, tx)
 				default:
 					if tt.typ != 0 {
 						snap = &sip.ServerTransactionSnapshot{Type: tt.typ}

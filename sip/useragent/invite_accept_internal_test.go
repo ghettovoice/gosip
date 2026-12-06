@@ -659,7 +659,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 			openObserver := sync.OnceFunc(func() { close(observerHold) })
 			defer openObserver()
 			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-				d.BindConfirmedHandler(func(dialog.View) {
+				d.BindConfirmedHandler(func(dialog.Snapshot) {
 					events <- "confirmed"
 					if blockObserver {
 						<-observerHold

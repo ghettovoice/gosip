@@ -174,7 +174,7 @@ that object. The consumer SHALL own lookup scope and retention.
 
 #### Scenario: Caller modifies data it owns
 
-- **WHEN** the caller changes establishment messages or a returned view after a dialog has recorded its state
+- **WHEN** the caller changes establishment messages or a returned snapshot after a dialog has recorded its state
 - **THEN** the dialog's identity, routing, and sequences do not change
 
 #### Scenario: Terminating one leg

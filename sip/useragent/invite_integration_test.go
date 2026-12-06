@@ -687,10 +687,10 @@ func (leg *earlyMediaLeg) holdEarly(tb testing.TB) (in *useragent.IncomingInvite
 	}
 	uasD = testutil.WaitResult(tb, leg.uasEarly, "callee early dialog")
 
-	if v := uacD.View(); v.State != dialog.StateEarly {
+	if v := uacD.Snapshot(); v.State != dialog.StateEarly {
 		tb.Fatalf("caller early dialog state = %v, want %v", v.State, dialog.StateEarly)
 	}
-	if v := uasD.View(); v.State != dialog.StateEarly {
+	if v := uasD.Snapshot(); v.State != dialog.StateEarly {
 		tb.Fatalf("callee early dialog state = %v, want %v", v.State, dialog.StateEarly)
 	}
 	if got := len(leg.op.Sessions()); got != 0 {
@@ -780,10 +780,10 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 		if sessB.Dialog() != uasD {
 			t.Fatal("callee session dialog is not the early dialog, want the same binding")
 		}
-		if v := uacD.View(); v.State != dialog.StateConfirmed {
+		if v := uacD.Snapshot(); v.State != dialog.StateConfirmed {
 			t.Fatalf("caller dialog state = %v, want %v", v.State, dialog.StateConfirmed)
 		}
-		if v := uasD.View(); v.State != dialog.StateConfirmed {
+		if v := uasD.Snapshot(); v.State != dialog.StateConfirmed {
 			t.Fatalf("callee dialog state = %v, want %v", v.State, dialog.StateConfirmed)
 		}
 		if got := leg.op.Sessions(); len(got) != 1 || got[0] != sessA {

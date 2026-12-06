@@ -196,7 +196,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		setups := make(chan *dialog.Dialog, 8)
 		t.Cleanup(ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
 			setups <- d
-			d.BindConfirmedHandler(func(dialog.View) { confirmedCount.Add(1) })
+			d.BindConfirmedHandler(func(dialog.Snapshot) { confirmedCount.Add(1) })
 		}))
 
 		progress := make(chan sip.ResponseStatus, 16)

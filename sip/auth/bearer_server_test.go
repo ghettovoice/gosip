@@ -19,7 +19,7 @@ func newBearerServer(t *testing.T, opts func(*auth.BearerServerOptions[testAccou
 
 	options := auth.BearerServerOptions[testAccount]{
 		ServerOptions: testAuthServerOpts(),
-		AuthzServer:   testBearerASURI(t),
+		AuthzServer:   testAuthzSrvURI(t),
 		Scope:         "write",
 		ValidateToken: func(_ context.Context, _ *sip.Request, token string) (testAccount, error) {
 			if token == "good-token" {
@@ -116,7 +116,7 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 
 		srv, err := auth.NewBearerServer(auth.BearerServerOptions[*testAccount]{
 			ServerOptions: testAuthServerOpts(),
-			AuthzServer:   testBearerASURI(t),
+			AuthzServer:   testAuthzSrvURI(t),
 			ValidateToken: func(_ context.Context, _ *sip.Request, token string) (*testAccount, error) {
 				return &testAccount{ID: "account-1"}, nil
 			},
@@ -455,7 +455,7 @@ func TestBearerServer_AuthenticateRequest_ZeroPointerPrincipalOnError(t *testing
 	const outage errors.Error = "validator down"
 	srv, err := auth.NewBearerServer(auth.BearerServerOptions[*testAccount]{
 		ServerOptions: testAuthServerOpts(),
-		AuthzServer:   testBearerASURI(t),
+		AuthzServer:   testAuthzSrvURI(t),
 		ValidateToken: func(_ context.Context, _ *sip.Request, token string) (*testAccount, error) {
 			if token == "down" {
 				return &testAccount{ID: "leaked"}, outage

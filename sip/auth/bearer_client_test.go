@@ -15,7 +15,7 @@ import (
 
 const testTrustedAS = "https://as.example/authorize"
 
-func testBearerASURI(t *testing.T) uri.URI {
+func testAuthzSrvURI(t *testing.T) uri.URI {
 	t.Helper()
 
 	u, err := uri.Parse(testTrustedAS)
@@ -30,7 +30,7 @@ func newBearerClient(t *testing.T, token func(context.Context, *sip.Request, *he
 
 	cln, err := auth.NewBearerClient(auth.BearerClientOptions{
 		Realm:       testRealm,
-		AuthzServer: testBearerASURI(t),
+		AuthzServer: testAuthzSrvURI(t),
 		Token:       token,
 	})
 	if err != nil {
@@ -64,7 +64,7 @@ func TestBearerClient_AuthenticateRequest_TrustedChallenges(t *testing.T) {
 	t.Parallel()
 
 	trusted := func() *header.BearerChallenge {
-		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testBearerASURI(t), Scope: "s1"}
+		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testAuthzSrvURI(t), Scope: "s1"}
 	}
 
 	for _, tt := range []struct {
@@ -181,7 +181,7 @@ func TestBearerClient_AuthenticateRequest_AtomicFailure(t *testing.T) {
 	t.Parallel()
 
 	trusted := func() *header.BearerChallenge {
-		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testBearerASURI(t)}
+		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testAuthzSrvURI(t)}
 	}
 	bothLegs := func(t *testing.T) *sip.ResponseEnvelope {
 		t.Helper()
@@ -287,7 +287,7 @@ func TestBearerClient_AuthenticateRequest_PreservesCredentials(t *testing.T) {
 	t.Parallel()
 
 	trusted := func() *header.BearerChallenge {
-		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testBearerASURI(t)}
+		return &header.BearerChallenge{Realm: testRealm, AuthzServer: testAuthzSrvURI(t)}
 	}
 	response := func(t *testing.T) *sip.ResponseEnvelope {
 		t.Helper()

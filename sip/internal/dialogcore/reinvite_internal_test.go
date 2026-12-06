@@ -45,7 +45,7 @@ func TestManagedReInvite_RejectedStart(t *testing.T) {
 				ctx = cctx
 			}
 
-			before := dlg.View().LocalCSeq
+			before := dlg.Snapshot().LocalCSeq
 			_, tx, err := StartReInvite(ctx, ctx, dlg, tt.opts, tt.contact)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
@@ -53,7 +53,7 @@ func TestManagedReInvite_RejectedStart(t *testing.T) {
 			if tx != nil {
 				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 			}
-			if got := dlg.View().LocalCSeq; got != before {
+			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 			}
 		})
@@ -108,7 +108,7 @@ func TestManagedReInvite_Admission(t *testing.T) {
 			}
 
 			// The managed start rejects before any CSeq is consumed.
-			before := dlg.View().LocalCSeq
+			before := dlg.Snapshot().LocalCSeq
 			_, tx, err := StartReInvite(t.Context(), t.Context(), dlg, RequestOptions{}, newReInviteTarget())
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
@@ -116,7 +116,7 @@ func TestManagedReInvite_Admission(t *testing.T) {
 			if tx != nil {
 				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 			}
-			if got := dlg.View().LocalCSeq; got != before {
+			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 			}
 		})
@@ -131,13 +131,13 @@ func TestManagedReInvite_Admission(t *testing.T) {
 		if err := CheckReInviteReady(dlg); !errors.Is(err, ErrTerminated) {
 			t.Fatalf("dialogcore.CheckReInviteReady() error = %v, want %v", err, ErrTerminated)
 		}
-		before := dlg.View().LocalCSeq
+		before := dlg.Snapshot().LocalCSeq
 		if _, tx, err := StartReInvite(t.Context(), t.Context(), dlg, RequestOptions{}, newReInviteTarget()); !errors.Is(err, ErrTerminated) {
 			t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, ErrTerminated)
 		} else if tx != nil {
 			t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 		}
-		if got := dlg.View().LocalCSeq; got != before {
+		if got := dlg.Snapshot().LocalCSeq; got != before {
 			t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 		}
 	})
@@ -147,14 +147,14 @@ func TestManagedReInvite_Admission(t *testing.T) {
 
 		dlg := newReInviteUAC(t)
 		for _, mtd := range []sip.RequestMethod{sip.RequestMethodInvite, sip.RequestMethodUpdate} {
-			before := dlg.View().LocalCSeq
+			before := dlg.Snapshot().LocalCSeq
 			if _, err := dlg.NewRequest(mtd); !errors.Is(err, ErrUnsupportedMethod) {
 				t.Errorf("dlg.NewRequest(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
 			if _, err := dlg.Request(t.Context(), mtd); !errors.Is(err, ErrUnsupportedMethod) {
 				t.Errorf("dlg.Request(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
-			if got := dlg.View().LocalCSeq; got != before {
+			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("LocalCSeq after reserved %v = %d, want unchanged %d", mtd, got, before)
 			}
 		}
@@ -256,14 +256,14 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 			t.Fatalf("sip.NewRequest(INVITE) error = %v, want nil", err)
 		}
 
-		before := dlg.View()
+		before := dlg.Snapshot()
 		if err := dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(inv)); err == nil {
 			t.Fatal("dlg.RecvRequest() without transaction error = nil, want the transaction inspection error")
 		}
 		if calls != 0 {
 			t.Errorf("re-INVITE hook calls = %d, want 0", calls)
 		}
-		if after := dlg.View(); after.RemoteCSeq != before.RemoteCSeq {
+		if after := dlg.Snapshot(); after.RemoteCSeq != before.RemoteCSeq {
 			t.Errorf("RemoteCSeq after tx-less ingress = %d, want unchanged %d", after.RemoteCSeq, before.RemoteCSeq)
 		}
 	})

@@ -730,14 +730,14 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 
 		// An ordinary in-dialog request is rejected while the initial ACK
 		// is pending — before it can consume a CSeq number.
-		seqBefore := dlgB.View().LocalCSeq
+		seqBefore := dlgB.Snapshot().LocalCSeq
 		if _, err := dlgB.Request(ctx, sip.RequestMethodInfo); err == nil {
 			t.Error("dlgB.Request(INFO) = nil error, want rejection while ACK pending")
 		} else if !errors.Is(err, dialog.ErrInvalidState) {
 			t.Errorf("dlgB.Request(INFO) error = %v, want dialog.ErrInvalidState", err)
 		}
-		if got := dlgB.View().LocalCSeq; got != seqBefore {
-			t.Fatalf("dlgB.View().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
+		if got := dlgB.Snapshot().LocalCSeq; got != seqBefore {
+			t.Fatalf("dlgB.Snapshot().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
 		}
 
 		// A termination started on the registered branch emits no BYE

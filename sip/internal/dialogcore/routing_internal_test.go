@@ -90,7 +90,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			t.Parallel()
 
 			dlg := newReInviteUAC(t)
-			before := dlg.View().RemoteTarget.String()
+			before := dlg.Snapshot().RemoteTarget.String()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
@@ -107,7 +107,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			var duringSend string
 			changed, err := SendReInviteSuccess(ctx, dlg, target, func(context.Context) error {
 				sent = true
-				duringSend = dlg.View().RemoteTarget.String()
+				duringSend = dlg.Snapshot().RemoteTarget.String()
 				return tt.send(dlg, cancel)
 			})
 			if !errors.Is(err, tt.wantErr) {
@@ -122,7 +122,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			if duringSend != before {
 				t.Errorf("remote target during send = %q, want pre-commit %q", duringSend, before)
 			}
-			if got := dlg.View().RemoteTarget.String(); got != wantTarget {
+			if got := dlg.Snapshot().RemoteTarget.String(); got != wantTarget {
 				t.Errorf("remote target after call = %q, want %q", got, wantTarget)
 			}
 		})
@@ -151,7 +151,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		t.Parallel()
 
 		dlg := newReInviteUAC(t)
-		base := dlg.View().RemoteTarget
+		base := dlg.Snapshot().RemoteTarget
 
 		// A URI differing only by a non-special extension param compares
 		// equal under URI rules but must still refresh the stored exact
@@ -169,7 +169,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		if !changed {
 			t.Error("dialogcore.SendReInviteSuccess() changed = false, want true for a new extension param")
 		}
-		if got, _ := dlg.View().RemoteTarget.Params.First("x-ext"); got != "1" {
+		if got, _ := dlg.Snapshot().RemoteTarget.Params.First("x-ext"); got != "1" {
 			t.Errorf("stored target param x-ext = %q, want %q", got, "1")
 		}
 

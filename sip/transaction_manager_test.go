@@ -2300,7 +2300,7 @@ func TestTransactionManager_WatchdogArmsOnActivation(t *testing.T) {
 		}
 		waitForTxState(t, tx, sip.TransactionStateProceeding, 100*time.Millisecond)
 
-		snap := mustClnTxSnapshot(t, tx)
+		snap := mustClnTxSnap(t, tx)
 		restoredTP := newStubClnTransp(false)
 		restored, err := sip.RestoreInviteClientTransaction(snap, restoredTP)
 		if err != nil {
@@ -3641,7 +3641,7 @@ func TestTransactionManager_RegisterClientTransaction_Notifies(t *testing.T) {
 		if err := srcTx.RecvResponse(ctx, newInRes(t, srcReq, sip.ResponseStatusBusyHere)); err != nil {
 			t.Fatalf("srcTx.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
-		rtx, err := sip.RestoreClientTransaction(mustClnTxSnapshot(t, srcTx), newStubClnTransp(false))
+		rtx, err := sip.RestoreClientTransaction(mustClnTxSnap(t, srcTx), newStubClnTransp(false))
 		if err != nil {
 			t.Fatalf("sip.RestoreClientTransaction() error = %v, want nil", err)
 		}
@@ -3802,7 +3802,7 @@ func TestTransactionManager_RegisterServerTransaction_Notifies(t *testing.T) {
 		if err := srcTx.Respond(ctx, sip.ResponseStatusBusyHere); err != nil {
 			t.Fatalf("srcTx.Respond(ctx, 486) error = %v, want nil", err)
 		}
-		rtx, err := sip.RestoreServerTransaction(mustSrvTxSnapshot(t, srcTx), newStubSrvTransp(false))
+		rtx, err := sip.RestoreServerTransaction(mustSrvTxSnap(t, srcTx), newStubSrvTransp(false))
 		if err != nil {
 			t.Fatalf("sip.RestoreServerTransaction() error = %v, want nil", err)
 		}
@@ -3975,7 +3975,7 @@ func TestTransactionManager_Recorder_RestoredTransactions(t *testing.T) {
 		if err := clnInvTx.RecvResponse(ctx, newInRes(t, clnInvReq, sip.ResponseStatusBusyHere)); err != nil {
 			t.Fatalf("clnInvTx.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
-		clnInvSnap := mustClnTxSnapshot(t, clnInvTx)
+		clnInvSnap := mustClnTxSnap(t, clnInvTx)
 
 		clnNonReq := newOutNonInviteReq(t, "UDP", sip.MagicCookie+".stats-cln-non", local, remote)
 		clnNonTx, err := sip.NewNonInviteClientTransaction(clnNonReq, ctp)
@@ -3986,7 +3986,7 @@ func TestTransactionManager_Recorder_RestoredTransactions(t *testing.T) {
 		if err := clnNonTx.RecvResponse(ctx, newInRes(t, clnNonReq, sip.ResponseStatusOK)); err != nil {
 			t.Fatalf("clnNonTx.RecvResponse(ctx, 200) error = %v, want nil", err)
 		}
-		clnNonSnap := mustClnTxSnapshot(t, clnNonTx)
+		clnNonSnap := mustClnTxSnap(t, clnNonTx)
 
 		stp := newStubSrvTransp(false)
 		srvInvReq := newInInviteReq(t,
@@ -4001,7 +4001,7 @@ func TestTransactionManager_Recorder_RestoredTransactions(t *testing.T) {
 		if err := srvInvTx.Respond(ctx, sip.ResponseStatusBusyHere); err != nil {
 			t.Fatalf("srvInvTx.Respond(ctx, 486) error = %v, want nil", err)
 		}
-		srvInvSnap := mustSrvTxSnapshot(t, srvInvTx)
+		srvInvSnap := mustSrvTxSnap(t, srvInvTx)
 
 		srvNonReq := newInNonInviteReq(t,
 			"UDP", sip.MagicCookie+".stats-srv-non",
@@ -4015,7 +4015,7 @@ func TestTransactionManager_Recorder_RestoredTransactions(t *testing.T) {
 		if err := srvNonTx.Respond(ctx, sip.ResponseStatusOK); err != nil {
 			t.Fatalf("srvNonTx.Respond(ctx, 200) error = %v, want nil", err)
 		}
-		srvNonSnap := mustSrvTxSnapshot(t, srvNonTx)
+		srvNonSnap := mustSrvTxSnap(t, srvNonTx)
 
 		// restored transactions registered through the public API must be
 		// counted just like transactions created via New*Transaction

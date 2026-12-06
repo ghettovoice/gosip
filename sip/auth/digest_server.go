@@ -95,10 +95,12 @@ func NewDigestServer[P any](opts DigestServerOptions[P]) (*DigestServer[P], erro
 	if opts.MaxNonces < 0 {
 		return nil, errors.ErrorWrap("negative nonce capacity")
 	}
+
 	algos, err := digestAlgoPolicy(opts.Algorithms)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	maxNonces := opts.MaxNonces
 	if maxNonces == 0 {
 		maxNonces = defDigestSrvNonceCap
@@ -106,10 +108,12 @@ func NewDigestServer[P any](opts DigestServerOptions[P]) (*DigestServer[P], erro
 	if maxNonces < len(algos) {
 		return nil, errors.ErrorWrap("nonce capacity cannot hold the algorithm challenge set")
 	}
+
 	nonceTTL := opts.NonceTTL
 	if nonceTTL == 0 {
 		nonceTTL = defDigestNonceTTL
 	}
+
 	return &DigestServer[P]{
 		realm:       opts.Realm,
 		proxy:       opts.Proxy,
@@ -142,6 +146,7 @@ func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 	if s == nil || s.store == nil {
 		return zero, errors.ErrorWrap("uninitialized digest server")
 	}
+
 	reqMsg, err := serverMsg(ctx, req)
 	if err != nil {
 		return zero, errors.Wrap(err)
@@ -157,10 +162,12 @@ func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 		if !ok || dc == nil || dc.Realm != s.realm {
 			continue
 		}
+
 		principal, outcome, err := s.verify(ctx, reqMsg, dc)
 		if err != nil {
 			return zero, errors.Wrap(err)
 		}
+
 		switch outcome {
 		case nonceAccepted:
 			if err := ctx.Err(); err != nil {
@@ -189,10 +196,10 @@ const outcomeInvalidCreds nonceOutcome = -1
 // through commit after a constant-time verified proof.
 func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *header.DigestCredentials) (P, nonceOutcome, error) {
 	var zero P
-
 	if !dc.IsValid() {
 		return zero, nonceInvalid, nil
 	}
+
 	algo, _ := normalizeDigestAlgo(dc.Algorithm)
 	if algo == "" || !slices.Contains(s.algos, algo) {
 		return zero, nonceInvalid, nil
@@ -203,10 +210,12 @@ func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *head
 	if dc.NonceCount == 0 || dc.NonceCount > math.MaxUint32 {
 		return zero, nonceInvalid, nil
 	}
-	rec, ok := s.store.snapshot(dc.Nonce)
+
+	rec, ok := s.store.snap(dc.Nonce)
 	if !ok || rec.realm != s.realm || rec.algo != algo {
 		return zero, nonceInvalid, nil
 	}
+
 	if err := ctx.Err(); err != nil {
 		return zero, nonceInvalid, errors.Wrap(err)
 	}
@@ -237,13 +246,12 @@ func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *head
 	default:
 		return zero, nonceInvalid, errors.Wrap(err)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return zero, nonceInvalid, errors.Wrap(err)
 	}
 
-	want, err := digestRes(
-		ha1, string(req.Method), dc.URIText(), dc.Nonce, dc.CNonce, uint32(dc.NonceCount), algo,
-	)
+	want, err := digestRes(ha1, string(req.Method), dc.URIText(), dc.Nonce, dc.CNonce, uint32(dc.NonceCount), algo)
 	if err != nil {
 		// A malformed backend HA1 is an operational failure, not a bad
 		// password challenge.
@@ -257,6 +265,7 @@ func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *head
 	if err != nil {
 		return zero, nonceInvalid, errors.Wrap(err)
 	}
+
 	return principal, outcome, nil
 }
 
@@ -296,5 +305,6 @@ func (s *DigestServer[P]) chal(ctx context.Context, stale, negative bool) error 
 	if negative {
 		cause = errors.Join(cause, sip.ErrInvalidCredentials)
 	}
+
 	return authRejection(s.proxy, cause, hdrs)
 }

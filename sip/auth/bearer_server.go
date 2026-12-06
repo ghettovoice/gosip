@@ -42,11 +42,11 @@ type BearerServerOptions[P any] struct {
 // needing end-to-end protection require encrypted tokens or an equivalent
 // authorized-path guarantee per RFC 8898.
 type BearerServer[P any] struct {
-	realm     string
-	proxy     bool
-	scope     string
-	asURI     uri.URI
-	validator func(context.Context, *sip.Request, string) (P, error)
+	realm       string
+	proxy       bool
+	scope       string
+	authzSrvURI uri.URI
+	validator   func(context.Context, *sip.Request, string) (P, error)
 }
 
 // NewBearerServer validates the configuration and returns a ready server.
@@ -58,16 +58,16 @@ func NewBearerServer[P any](opts BearerServerOptions[P]) (*BearerServer[P], erro
 	if opts.ValidateToken == nil {
 		return nil, errors.ErrorWrap("missing token validator")
 	}
-	_, cloned, err := validateAuthzServer(opts.AuthzServer)
+	_, cloned, err := validateAuthServer(opts.AuthzServer)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 	return &BearerServer[P]{
-		realm:     opts.Realm,
-		proxy:     opts.Proxy,
-		scope:     opts.Scope,
-		asURI:     cloned,
-		validator: opts.ValidateToken,
+		realm:       opts.Realm,
+		proxy:       opts.Proxy,
+		scope:       opts.Scope,
+		authzSrvURI: cloned,
+		validator:   opts.ValidateToken,
 	}, nil
 }
 
@@ -83,6 +83,7 @@ func (s *BearerServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 	if s == nil || s.validator == nil {
 		return zero, errors.ErrorWrap("uninitialized bearer server")
 	}
+
 	reqMsg, err := serverMsg(ctx, req)
 	if err != nil {
 		return zero, errors.Wrap(err)
@@ -102,14 +103,17 @@ func (s *BearerServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 			negative = true
 			continue
 		}
+
 		if err := ctx.Err(); err != nil {
 			return zero, errors.Wrap(err)
 		}
+
 		detached, _ := reqMsg.Clone().(*sip.Request)
 		principal, err := s.validator(ctx, detached, bc.Token)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return zero, errors.Wrap(ctxErr)
 		}
+
 		switch {
 		case err == nil:
 			return principal, nil
@@ -119,6 +123,7 @@ func (s *BearerServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 			return zero, errors.Wrap(err)
 		}
 	}
+
 	if err := ctx.Err(); err != nil {
 		return zero, errors.Wrap(err)
 	}
@@ -133,20 +138,23 @@ func (s *BearerServer[P]) chal(negative bool) error {
 	cln := &header.BearerChallenge{
 		Realm:       s.realm,
 		Scope:       s.scope,
-		AuthzServer: shared.Clone[uri.URI](s.asURI),
+		AuthzServer: shared.Clone[uri.URI](s.authzSrvURI),
 	}
 	if negative {
 		cln.Error = "invalid_token"
 	}
+
 	var hdrs sip.Headers
 	if s.proxy {
 		hdrs = make(sip.Headers).Set(&header.ProxyAuthenticate{AuthChallenge: cln})
 	} else {
 		hdrs = make(sip.Headers).Set(&header.WWWAuthenticate{AuthChallenge: cln})
 	}
+
 	cause := error(sip.ErrAuthenticationRequired)
 	if negative {
 		cause = errors.Join(sip.ErrAuthenticationRequired, sip.ErrInvalidCredentials)
 	}
+
 	return authRejection(s.proxy, cause, hdrs)
 }

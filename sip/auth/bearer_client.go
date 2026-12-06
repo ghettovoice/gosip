@@ -31,12 +31,7 @@ type BearerClientOptions struct {
 	// must never be treated as permission for arbitrary network access.
 	// The library itself performs no AS network access, ever. The callback
 	// must not log the token.
-	Token func(
-		ctx context.Context,
-		req *sip.Request,
-		chal *header.BearerChallenge,
-		proxy bool,
-	) (string, error)
+	Token func(ctx context.Context, req *sip.Request, chal *header.BearerChallenge, proxy bool) (string, error)
 }
 
 // BearerClient implements sip.ClientAuthenticator for RFC 8898 Bearer over
@@ -64,7 +59,7 @@ func NewBearerClient(opts BearerClientOptions) (*BearerClient, error) {
 	if opts.Token == nil {
 		return nil, errors.ErrorWrap("missing token callback")
 	}
-	rendered, _, err := validateAuthzServer(opts.AuthzServer)
+	rendered, _, err := validateAuthServer(opts.AuthzServer)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -83,6 +78,7 @@ func (c *BearerClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 	if c == nil || c.token == nil {
 		return errors.ErrorWrap("uninitialized bearer client")
 	}
+
 	reqMsg, resMsg, err := clientMsgs(ctx, req, res)
 	if err != nil {
 		return errors.Wrap(err)
@@ -98,21 +94,26 @@ func (c *BearerClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 		if cln == nil {
 			continue
 		}
+
 		if err := ctx.Err(); err != nil {
 			return errors.Wrap(err)
 		}
+
 		reqClone, _ := reqMsg.Clone().(*sip.Request)
 		clnClone, _ := cln.Clone().(*header.BearerChallenge)
 		token, err := c.token(ctx, reqClone, clnClone, proxy)
 		if err != nil {
 			return errors.Wrap(err)
 		}
+
 		if err := ctx.Err(); err != nil {
 			return errors.Wrap(err)
 		}
+
 		if !isBearerToken(token) {
 			return errors.ErrorWrap("provider returned an invalid bearer token")
 		}
+
 		legs = append(legs, leg{proxy: proxy, token: token})
 	}
 	if len(legs) == 0 {
@@ -142,10 +143,12 @@ func (c *BearerClient) selectChal(hdrs sip.Headers, proxy bool) *header.BearerCh
 		if cln.Realm != c.realm {
 			continue
 		}
+
 		rendered, err := renderURI(cln.AuthzServer)
 		if err != nil || rendered != c.authzSrv {
 			continue
 		}
+
 		return cln
 	}
 	return nil
@@ -177,9 +180,11 @@ func applyBearerCreds(hdrs *sip.Headers, proxy bool, token string) {
 			return
 		}
 	}
+
 	if *hdrs == nil {
 		*hdrs = make(sip.Headers)
 	}
+
 	creds := &header.BearerCredentials{Token: token}
 	if proxy {
 		*hdrs = hdrs.Append(&header.ProxyAuthorization{AuthCredentials: creds})

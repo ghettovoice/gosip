@@ -905,7 +905,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			if !ok {
 				t.Fatal("upstream transaction does not implement sip.ServerTransactionSnapshotter")
 			}
-			srvSnap := mustSrvTxSnapshot(t, srvSnapper)
+			srvSnap := mustSrvTxSnap(t, srvSnapper)
 
 			// The capture is rewritten to the boundary the application
 			// checkpointed: the first attempt produced a retryable 503 and

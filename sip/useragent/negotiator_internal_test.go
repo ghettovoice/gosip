@@ -50,11 +50,11 @@ func TestInviteBody_Ownership(t *testing.T) {
 	if !bytes.Equal(opts.Body, snapshot) {
 		t.Fatalf("input mutation changed the normalized body: got %x, want %x", opts.Body, snapshot)
 	}
-	payloadSnapshot := bytes.Clone(payload)
+	payloadSnap := bytes.Clone(payload)
 	for i := range opts.Body {
 		opts.Body[i] = 0
 	}
-	if !bytes.Equal(payload, payloadSnapshot) {
+	if !bytes.Equal(payload, payloadSnap) {
 		t.Fatal("snapshot mutation wrote back into the caller's payload")
 	}
 
