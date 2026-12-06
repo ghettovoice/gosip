@@ -184,16 +184,24 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 		subRelease := make(chan struct{})
 		releaseSub := sync.OnceFunc(func() { close(subRelease) })
 		defer releaseSub()
-		s1.BindTerminatedHandler(func(err error) {
-			subCh <- err
+		s1.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			term, ok := ev.(SessionTerminatedEvent)
+			if !ok {
+				return
+			}
+			subCh <- term.Err
 			close(subEntered)
 			<-subRelease
-		})
+		}))
 
 		// The dialog's own termination event keeps the application
 		// cause.
 		dTermCh := make(chan dialog.Termination, 1)
-		d1.BindTerminatedHandler(func(term dialog.Termination) { dTermCh <- term })
+		d1.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+			if ev, ok := ev.(dialog.TerminatedEvent); ok {
+				dTermCh <- ev.Termination
+			}
+		}))
 
 		cause := errors.New("application hangup")
 		const callers = 3
@@ -315,10 +323,14 @@ func TestSession_RemoteBye(t *testing.T) {
 
 		var termCnt atomic.Int32
 		termCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) {
+		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			term, ok := ev.(SessionTerminatedEvent)
+			if !ok {
+				return
+			}
 			termCnt.Add(1)
-			termCh <- err
-		})
+			termCh <- term.Err
+		}))
 
 		// Every stateful inbound answer lands in the capture: the
 		// remote BYE's 200 and its retransmitted twin.
@@ -372,7 +384,13 @@ func TestSession_RemoteBye(t *testing.T) {
 			t.Fatal("late sess.Done() still open, want closed")
 		}
 		lateCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) { lateCh <- err })
+		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			term, ok := ev.(SessionTerminatedEvent)
+			if !ok {
+				return
+			}
+			lateCh <- term.Err
+		}))
 		if err := testutil.WaitResult(t, lateCh, "late termination replay"); err != nil {
 			t.Fatalf("late subscriber outcome = %v, want nil", err)
 		}
@@ -402,7 +420,13 @@ func TestSession_CrossedBye(t *testing.T) {
 			// transaction can expire, so local close parks without a BYE.
 			sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-held@example.test", sessTiming)
 			termCh := make(chan error, 1)
-			sess.BindTerminatedHandler(func(err error) { termCh <- err })
+			sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+				term, ok := ev.(SessionTerminatedEvent)
+				if !ok {
+					return
+				}
+				termCh <- term.Err
+			}))
 
 			responses := make(chan *sip.ResponseEnvelope, 4)
 			fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
@@ -446,10 +470,14 @@ func TestSession_CrossedBye(t *testing.T) {
 			sess, dlg := newBoundUASSess(t, ua, elmA, peer, "call-open@example.test", sessTiming)
 			var termCnt atomic.Int32
 			termCh := make(chan error, 1)
-			sess.BindTerminatedHandler(func(err error) {
+			sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+				term, ok := ev.(SessionTerminatedEvent)
+				if !ok {
+					return
+				}
 				termCnt.Add(1)
-				termCh <- err
-			})
+				termCh <- term.Err
+			}))
 
 			responses := make(chan *sip.ResponseEnvelope, 4)
 			fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
@@ -494,7 +522,17 @@ func TestSession_CrossedBye(t *testing.T) {
 	})
 }
 
-func TestSession_TerminatedHandler(t *testing.T) {
+type sessTermRecorder struct {
+	count    *atomic.Int32
+	outcomes chan<- SessionEvent
+}
+
+func (r *sessTermRecorder) HandleSessionEvent(ev SessionEvent) {
+	r.count.Add(1)
+	r.outcomes <- ev
+}
+
+func TestSession_BindEventHandler(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{})
@@ -507,13 +545,11 @@ func TestSession_TerminatedHandler(t *testing.T) {
 		// One active observer and one bound then unbound twice before
 		// termination admission: the removed one is never delivered.
 		var cnt1 atomic.Int32
-		got1 := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) {
-			cnt1.Add(1)
-			got1 <- err
-		})
+		got1 := make(chan SessionEvent, 1)
+		sess.BindEventHandler(&sessTermRecorder{count: &cnt1, outcomes: got1})
+		sess.BindEventHandler(SessionEventHandlerFunc(nil))
 		var cnt2 atomic.Int32
-		unbind2 := sess.BindTerminatedHandler(func(error) { cnt2.Add(1) })
+		unbind2 := sess.BindEventHandler(SessionEventHandlerFunc(func(SessionEvent) { cnt2.Add(1) }))
 		unbind2()
 		unbind2()
 
@@ -523,25 +559,25 @@ func TestSession_TerminatedHandler(t *testing.T) {
 		heldRelease := make(chan struct{})
 		releaseHeld := sync.OnceFunc(func() { close(heldRelease) })
 		defer releaseHeld()
-		heldCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) {
+		heldCh := make(chan SessionEvent, 1)
+		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
 			close(heldEntered)
 			<-heldRelease
-			heldCh <- err
-		})
+			heldCh <- ev
+		}))
 
 		// One more bind races the terminal commit: whether it lands
 		// before or after, it receives the committed outcome exactly
 		// once.
 		barrier := make(chan struct{})
 		var cnt3 atomic.Int32
-		got3 := make(chan error, 1)
+		got3 := make(chan SessionEvent, 1)
 		go func() {
 			<-barrier
-			sess.BindTerminatedHandler(func(err error) {
+			sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
 				cnt3.Add(1)
-				got3 <- err
-			})
+				got3 <- ev
+			}))
 		}()
 		close(barrier)
 
@@ -561,12 +597,15 @@ func TestSession_TerminatedHandler(t *testing.T) {
 		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
 
 		// A bind after Done replays the same committed outcome once.
-		got4 := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) { got4 <- err })
+		got4 := make(chan SessionEvent, 1)
+		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			got4 <- ev
+		}))
 
-		for name, ch := range map[string]chan error{"active": got1, "racing": got3, "late": got4} {
-			if err := testutil.WaitResult(t, ch, name+" subscriber outcome"); err != nil {
-				t.Fatalf("%s subscriber outcome = %v, want nil", name, err)
+		for name, ch := range map[string]chan SessionEvent{"active": got1, "racing": got3, "late": got4} {
+			ev := testutil.WaitResult(t, ch, name+" subscriber outcome")
+			if term, ok := ev.(SessionTerminatedEvent); !ok || term.Err != nil {
+				t.Fatalf("%s subscriber event = %#v, want clean SessionTerminatedEvent", name, ev)
 			}
 		}
 		for _, cnt := range []*atomic.Int32{&cnt1, &cnt3} {
@@ -588,8 +627,9 @@ func TestSession_TerminatedHandler(t *testing.T) {
 			t.Fatal("sibling association dropped, want preserved")
 		}
 		releaseHeld()
-		if err := testutil.WaitResult(t, heldCh, "held subscriber outcome"); err != nil {
-			t.Fatalf("held subscriber outcome = %v, want nil", err)
+		ev := testutil.WaitResult(t, heldCh, "held subscriber outcome")
+		if term, ok := ev.(SessionTerminatedEvent); !ok || term.Err != nil {
+			t.Fatalf("held subscriber event = %#v, want clean termination", ev)
 		}
 
 		// An unsuccessful BYE classifies the committed failure once: a
@@ -624,10 +664,13 @@ func TestSession_TerminatedHandler(t *testing.T) {
 		if err := sf.Terminate(t.Context(), nil); !errors.Is(err, ErrSessionByeFailed) {
 			t.Fatalf("repeated sf.Terminate() error = %v, want %v", err, ErrSessionByeFailed)
 		}
-		lateFail := make(chan error, 1)
-		sf.BindTerminatedHandler(func(err error) { lateFail <- err })
-		if err := testutil.WaitResult(t, lateFail, "late failure replay"); !errors.Is(err, ErrSessionByeFailed) {
-			t.Fatalf("late subscriber outcome = %v, want %v", err, ErrSessionByeFailed)
+		lateFail := make(chan SessionEvent, 1)
+		sf.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			lateFail <- ev
+		}))
+		ev = testutil.WaitResult(t, lateFail, "late failure replay")
+		if term, ok := ev.(SessionTerminatedEvent); !ok || !errors.Is(term.Err, ErrSessionByeFailed) {
+			t.Fatalf("late subscriber event = %#v, want outcome %v", ev, ErrSessionByeFailed)
 		}
 		drainSameTx(t, fx, got)
 	})
@@ -644,10 +687,14 @@ func TestSession_ManagerShutdownSharesBye(t *testing.T) {
 		sess, dlg := newBoundSess(t, ua, elmA, peer, "call-mgrshare@example.test", sessTiming)
 		var termCnt atomic.Int32
 		termCh := make(chan error, 1)
-		sess.BindTerminatedHandler(func(err error) {
+		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+			term, ok := ev.(SessionTerminatedEvent)
+			if !ok {
+				return
+			}
 			termCnt.Add(1)
-			termCh <- err
-		})
+			termCh <- term.Err
+		}))
 
 		// Session termination and manager shutdown race on one barrier:
 		// whoever reaches the dialog first admits the single shared

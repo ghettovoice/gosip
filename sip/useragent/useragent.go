@@ -80,7 +80,7 @@ type UserAgent struct {
 	// [UserAgent.registerBranch] while the dialog's notification
 	// delivery is held. Handlers bind and unbind through
 	// [UserAgent.BindDialogHandler].
-	dlgSubs shared.CallbackManager[func(context.Context, *dialog.Dialog)]
+	dlgSubs shared.CallbackManager[DialogHandler]
 
 	// sessReg is the agent's internal registry of live session
 	// associations. Each attached session registers itself through

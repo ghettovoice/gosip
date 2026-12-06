@@ -72,7 +72,7 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 				fx := newInviteMemFixture(t, Options{})
 
 				var binds atomic.Int64
-				unbind := fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) { binds.Add(1) })
+				unbind := fx.ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) { binds.Add(1) }))
 				defer unbind()
 
 				op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),

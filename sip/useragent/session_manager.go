@@ -105,7 +105,17 @@ func (b *sessBranch) seal() {
 	b.sealed = true
 }
 
-// BindDialogHandler registers fn as a synchronous branch-setup handler:
+// DialogHandler is a synchronous setup handler for a public dialog branch.
+type DialogHandler interface {
+	HandleDialog(ctx context.Context, dlg *dialog.Dialog)
+}
+
+// DialogHandlerFunc adapts a function to [DialogHandler].
+type DialogHandlerFunc func(context.Context, *dialog.Dialog)
+
+func (f DialogHandlerFunc) HandleDialog(ctx context.Context, dlg *dialog.Dialog) { f(ctx, dlg) }
+
+// BindDialogHandler registers handler as a synchronous branch-setup handler:
 // [UserAgent.registerBranch] invokes every bound handler — in bind order —
 // on each public branch while the dialog's notification delivery is held,
 // before its manager route becomes visible. A handler may bind dialog
@@ -116,12 +126,16 @@ func (b *sessBranch) seal() {
 //
 // Handlers run synchronously outside the user-agent, manager, dialog, and
 // transaction locks; a blocked handler holds the branch setup open. The
-// returned unbind detaches fn and is idempotent.
-func (ua *UserAgent) BindDialogHandler(fn func(context.Context, *dialog.Dialog)) (unbind func()) {
-	if fn == nil {
+// returned unbind detaches handler and is idempotent. A nil handler or nil
+// [DialogHandlerFunc] returns a no-op.
+func (ua *UserAgent) BindDialogHandler(handler DialogHandler) (unbind func()) {
+	if handler == nil {
 		return func() {}
 	}
-	return ua.dlgSubs.Add(fn)
+	if f, ok := handler.(DialogHandlerFunc); ok && f == nil {
+		return func() {}
+	}
+	return ua.dlgSubs.Add(handler)
 }
 
 // registerBranch runs the user-agent branch setup and publishes the branch's
@@ -167,14 +181,14 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 	// delivery — including confirmation replay for a dialog committed
 	// before setup — can neither interleave with handler execution nor
 	// drain before the route is visible.
-	var setup []func(context.Context, *dialog.Dialog)
+	var setup []DialogHandler
 	if notify {
 		setup = slices.Collect(ua.dlgSubs.All())
 	}
 
 	err := dialogcore.WithBranchSetup(dlg, func() error {
-		for _, fn := range setup {
-			fn(ctx, dlg)
+		for _, handler := range setup {
+			handler.HandleDialog(ctx, dlg)
 		}
 		return ua.dlgMng.RegisterDialog(dlg)
 	})

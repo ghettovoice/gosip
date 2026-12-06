@@ -27,7 +27,7 @@ const (
 // BYE exchange, the acknowledgment gate, and the committed
 // termination result — while the session adds the lifecycle
 // surface: the bound dialog accessor, the sticky Done signal, the
-// terminating call, and once-only termination subscriptions.
+// terminating call, and once-only event subscriptions.
 type Session struct {
 	// branch is the session's owning dialog branch. Every candidate
 	// branch holds only its own mutex during attachment, so the
@@ -36,17 +36,17 @@ type Session struct {
 	branch atomic.Pointer[sessBranch]
 
 	// mu serializes the lifecycle state, the committed outcome, and the
-	// termination subscriptions under one lock, so a bind and a terminal
+	// event subscriptions under one lock, so a bind and a terminal
 	// commit can never interleave into both an enqueue and a replay.
 	// done closes inside the same critical section as the outcome commit
 	// and the internal association's retirement — a closed Done already
 	// guarantees the registry drop — while subscriber callbacks always
 	// dispatch detached and outside the lock.
-	mu       sync.Mutex
-	state    sessState
-	outcome  error
-	done     chan struct{}
-	termSubs shared.CallbackManager[func(error)]
+	mu        sync.Mutex
+	state     sessState
+	outcome   error
+	done      chan struct{}
+	eventSubs shared.CallbackManager[SessionEventHandler]
 
 	// reInvite is sealed as soon as dialog close starts.
 	// Its lock is leaf: no gate code ever calls back
@@ -130,24 +130,52 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 	return errors.Wrap(err)
 }
 
-// BindTerminatedHandler binds fn to the session's terminal commit.
-// Subscribers receive the committed outcome exactly once, delivered on
-// their own goroutine after Done closed; a bind made after the commit
-// replays the identical outcome instead of joining the subscriber set.
+// SessionEvent is an observation of a committed session event.
+// Its only current concrete type is [SessionTerminatedEvent].
+type SessionEvent interface {
+	sessionEvent()
+}
+
+// SessionTerminatedEvent reports the session's committed termination outcome.
+type SessionTerminatedEvent struct {
+	// Err is the committed outcome, nil for a clean end.
+	Err error
+}
+
+func (SessionTerminatedEvent) sessionEvent() {}
+
+// SessionEventHandler observes committed events on a session.
+type SessionEventHandler interface {
+	HandleSessionEvent(ev SessionEvent)
+}
+
+// SessionEventHandlerFunc adapts a function to [SessionEventHandler].
+type SessionEventHandlerFunc func(SessionEvent)
+
+func (f SessionEventHandlerFunc) HandleSessionEvent(ev SessionEvent) { f(ev) }
+
+// BindEventHandler binds handler to session events. The [SessionTerminatedEvent]
+// is delivered exactly once on its own goroutine after [Session.Done] closes;
+// a bind made after the commit replays the identical outcome instead of joining
+// the subscriber set.
 // The returned unbind is idempotent and removes a pending subscription;
-// an already dispatched callback still runs to completion.
-func (s *Session) BindTerminatedHandler(fn func(error)) (unbind func()) {
-	if fn == nil {
+// an already dispatched callback still runs to completion. A nil handler or
+// nil [SessionEventHandlerFunc] returns a no-op.
+func (s *Session) BindEventHandler(handler SessionEventHandler) (unbind func()) {
+	if handler == nil {
+		return func() {}
+	}
+	if f, ok := handler.(SessionEventHandlerFunc); ok && f == nil {
 		return func() {}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state == sessClosed {
-		go fn(s.outcome)
+		go handler.HandleSessionEvent(SessionTerminatedEvent{Err: s.outcome})
 		return func() {}
 	}
-	return s.termSubs.Add(fn)
+	return s.eventSubs.Add(handler)
 }
 
 // finish commits the session's terminal outcome once: it moves the
@@ -173,12 +201,13 @@ func (s *Session) finish(outcome error) bool {
 		}
 	}
 	close(s.done)
-	subs := slices.Collect(s.termSubs.All())
-	s.termSubs = shared.CallbackManager[func(error)]{}
+	subs := slices.Collect(s.eventSubs.All())
+	s.eventSubs = shared.CallbackManager[SessionEventHandler]{}
 	s.mu.Unlock()
 
-	for _, fn := range subs {
-		go fn(outcome)
+	ev := SessionTerminatedEvent{Err: outcome}
+	for _, handler := range subs {
+		go handler.HandleSessionEvent(ev)
 	}
 	return true
 }
@@ -207,7 +236,7 @@ func (s *Session) watch() {
 }
 
 // sessOutcome reduces the dialog's committed termination to the session
-// outcome exposed by Terminate and the termination subscriptions: a
+// outcome exposed by Terminate and the event subscriptions: a
 // clean end reports nil — the application cause stays on the dialog
 // termination event — and a failed dialog BYE exchange is classified as
 // [ErrSessionByeFailed]. Every other committed error passes through

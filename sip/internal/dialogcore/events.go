@@ -2,10 +2,44 @@ package dialogcore
 
 import (
 	"context"
+	"slices"
+	"sync/atomic"
 
-	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 )
+
+// Event is a committed dialog lifecycle notification. Its concrete type
+// is ConfirmedEvent, AcknowledgedEvent, or TerminatedEvent.
+type Event interface{ clone() Event }
+
+// EventHandler observes a dialog's committed lifecycle events.
+type EventHandler interface {
+	HandleEvent(ev Event)
+}
+
+// EventHandlerFunc adapts a function to [EventHandler].
+type EventHandlerFunc func(Event)
+
+func (f EventHandlerFunc) HandleEvent(ev Event) { f(ev) }
+
+// ConfirmedEvent reports the dialog's committed confirmation snapshot.
+type ConfirmedEvent struct{ Snapshot Snapshot }
+
+func (ev ConfirmedEvent) clone() Event {
+	return ConfirmedEvent{Snapshot: ev.Snapshot.clone()}
+}
+
+// AcknowledgedEvent reports the first matching initial ACK on a UAS dialog.
+type AcknowledgedEvent struct{ Ack *sip.RequestEnvelope }
+
+func (ev AcknowledgedEvent) clone() Event {
+	return AcknowledgedEvent{Ack: ev.Ack.Clone().(*sip.RequestEnvelope)} //nolint:forcetypeassert // the concrete type is fixed by construction
+}
+
+// TerminatedEvent reports the dialog's committed terminal result.
+type TerminatedEvent struct{ Termination Termination }
+
+func (ev TerminatedEvent) clone() Event { return ev }
 
 // TerminationReason identifies how a [Dialog] ended.
 type TerminationReason uint8
@@ -38,13 +72,21 @@ type Termination struct {
 	Err    error
 }
 
-// stickyTopic records one committed lifecycle event and its subscribers.
-// Deliveries are queued on the owning dialog and replayed once to binds
-// made after the commit, all under the dialog mutex.
-type stickyTopic[T any] struct {
-	committed bool
-	payload   T
-	subs      shared.CallbackManager[func(T)]
+type eventSub struct {
+	handler  EventHandler
+	canceled atomic.Bool
+}
+
+func (sub *eventSub) deliver(ev Event) {
+	if !sub.canceled.Load() {
+		sub.handler.HandleEvent(ev.clone())
+	}
+}
+
+// isTerminalEvent identifies notifications that must survive staging rollback.
+func isTerminalEvent(ev Event) bool {
+	_, ok := ev.(TerminatedEvent)
+	return ok
 }
 
 // queuedDelivery is one serialized observer delivery on the dialog
@@ -57,28 +99,21 @@ type queuedDelivery struct {
 	terminal bool
 }
 
-// commitTopicLocked commits topic to payload once and queues one delivery
-// to every current subscriber after the dialog's previously queued
-// deliveries. clone detaches the payload per subscriber; it may be nil
-// for values that are already immutable. terminal marks the queued
-// delivery as terminal-event work a failed setup discard keeps. It must
-// be called with dlg.mu held.
-func commitTopicLocked[T any](dlg *Dialog, topic *stickyTopic[T], payload T, clone func(T) T, terminal bool) {
-	if topic.committed {
+// commitEventLocked appends a committed event and queues delivery to the
+// subscribers present at commit. Binds after commit get a targeted replay
+// instead, even if the original delivery has not drained yet. It must be
+// called with d.mu held.
+func (d *Dialog) commitEventLocked(ev Event) {
+	d.events = append(d.events, ev)
+	subs := slices.Collect(d.eventSubs.All())
+	if len(subs) == 0 {
 		return
 	}
-
-	topic.committed = true
-	topic.payload = payload
-	dlg.queueLocked(func() {
-		for cb := range topic.subs.All() {
-			if clone != nil {
-				cb(clone(payload))
-			} else {
-				cb(payload)
-			}
+	d.queueLocked(func() {
+		for _, sub := range subs {
+			sub.deliver(ev)
 		}
-	}, terminal)
+	}, isTerminalEvent(ev))
 }
 
 // queueLocked appends one delivery to the dialog queue and must be called
@@ -121,68 +156,39 @@ func (d *Dialog) drain() {
 	}
 }
 
-// BindConfirmedHandler binds fn to the dialog's confirmation event. The
-// handler receives the committed dialog snapshot once: subscribers bound
-// before the transition are invoked in commit order, and a bind made
-// after the event committed receives one replay of the same snapshot.
-// The returned unbind stops later deliveries for this handler.
-func (d *Dialog) BindConfirmedHandler(fn func(Snapshot)) (unbind func()) {
-	if fn == nil {
+// BindEventHandler queues one replay of each already committed event in
+// commit order, followed by future events. The handler runs outside the
+// dialog lock on the serialized delivery queue without blocking protocol
+// processing. Each handler receives detached confirmation and ACK data.
+// The returned unbind is idempotent, stops pending deliveries, and does
+// not wait for an in-flight callback. A nil handler or nil [EventHandlerFunc]
+// returns a no-op.
+func (d *Dialog) BindEventHandler(handler EventHandler) (unbind func()) {
+	if handler == nil {
+		return func() {}
+	}
+	if f, ok := handler.(EventHandlerFunc); ok && f == nil {
 		return func() {}
 	}
 
+	sub := &eventSub{handler: handler}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if d.confirmedEv.committed {
-		snap := d.confirmedEv.payload.clone()
-		d.queueLocked(func() { fn(snap) }, false)
-		d.maybeDrainLocked()
-		return func() {}
+	var remove func()
+	if !d.termSet {
+		remove = d.eventSubs.Add(sub)
 	}
-	return d.confirmedEv.subs.Add(fn)
-}
-
-// BindAcknowledgedHandler binds fn to the dialog's first-ACK event on a
-// UAS dialog. Subscribers receive a detached clone of the first matching
-// ACK envelope; a bind made after the event committed receives one replay
-// of it. The returned unbind stops later deliveries for this handler.
-func (d *Dialog) BindAcknowledgedHandler(fn func(*sip.RequestEnvelope)) (unbind func()) {
-	if fn == nil {
-		return func() {}
+	for _, ev := range d.events {
+		d.queueLocked(func() { sub.deliver(ev) }, isTerminalEvent(ev))
 	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.ackedEv.committed {
-		env := d.ackedEv.payload.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
-		d.queueLocked(func() { fn(env) }, false)
-		d.maybeDrainLocked()
-		return func() {}
+	d.maybeDrainLocked()
+	return func() {
+		sub.canceled.Store(true)
+		if remove != nil {
+			remove()
+		}
 	}
-	return d.ackedEv.subs.Add(fn)
-}
-
-// BindTerminatedHandler binds fn to the dialog's termination event.
-// Subscribers receive the committed [Termination] exactly once; a bind
-// made after termination replayed the identical committed result. The
-// returned unbind stops later deliveries for this handler.
-func (d *Dialog) BindTerminatedHandler(fn func(Termination)) (unbind func()) {
-	if fn == nil {
-		return func() {}
-	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.termEv.committed {
-		term := d.termEv.payload
-		d.queueLocked(func() { fn(term) }, true)
-		d.maybeDrainLocked()
-		return func() {}
-	}
-	return d.termEv.subs.Add(fn)
 }
 
 // Acknowledged returns a channel closed when the UAS dialog records its
@@ -308,10 +314,7 @@ func (d *Dialog) discardPendingLocked(mark int) {
 // must be called with d.mu held.
 func (d *Dialog) discardStagedLocked() {
 	d.discardPendingLocked(0)
-	d.confirmedEv.committed = false
-	d.confirmedEv.payload = Snapshot{}
-	d.ackedEv.committed = false
-	d.ackedEv.payload = nil
+	d.events = slices.DeleteFunc(d.events, func(ev Event) bool { return !isTerminalEvent(ev) })
 	d.recvAck = nil
 }
 
@@ -330,9 +333,7 @@ func (d *Dialog) recordAckLocked(req *sip.RequestEnvelope) {
 	}
 
 	d.openGateLocked()
-	commitTopicLocked(d, &d.ackedEv, req, func(env *sip.RequestEnvelope) *sip.RequestEnvelope {
-		return env.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
-	}, false)
+	d.commitEventLocked(AcknowledgedEvent{Ack: d.recvAck})
 }
 
 // openGateLocked opens the BYE gate once: either a matching ACK arrived
@@ -426,7 +427,7 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 	// dropped, never closed — teardown observers have the done signal.
 	d.reInvite = nil
 	d.reInviteAcks = nil
-	commitTopicLocked(d, &d.termEv, d.term, nil, true)
+	d.commitEventLocked(TerminatedEvent{Termination: d.term})
 	return termCleanup(cancel, watches, retire)
 }
 

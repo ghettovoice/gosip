@@ -325,9 +325,9 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 						invCh <- in
 					},
 				})
-				fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
+				fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
 					setups.Add(1)
-				})
+				}))
 
 				invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)), withOffer(t, inviteOffer))
 				seq := inviteSeq(t, invite)
@@ -464,9 +464,9 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 					OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 				}, base, sip.TCPMetadata().Proto)
 				ua := w.ua
-				ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
+				ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
 					setups.Add(1)
-				})
+				}))
 				peer := newTCPPeer(t, w.addr)
 
 				invite := newInviteReq(t, uriFor(w.addr), uriFor(peer.addr),
@@ -602,7 +602,7 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	ackSeen := observeWireRequest(t, endpoint.elm, sip.RequestMethodAck, string(cid))
 	fx := &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: peer}
 	var setups atomic.Int32
-	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) { setups.Add(1) })
+	fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) { setups.Add(1) }))
 	gate := newHoldGate(sip.ResponseStatusOK)
 	gate.intercept(t, fx.elm)
 	openSend := guardClose(gate.hold)
@@ -664,9 +664,9 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 		},
 	})
 	tap := newWireTap(t, fx.elm)
-	fx.ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
+	fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
 		setups.Add(1)
-	})
+	}))
 
 	invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)), withOffer(t, inviteOffer))
 	sendReq(t, fx.peer, fx.addr, invite)
@@ -919,11 +919,15 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			// can race a Terminate against the held send.
 			dlgCh := make(chan *dialog.Dialog, 1)
 			var setups, confirmed atomic.Int32
-			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-				d.BindConfirmedHandler(func(dialog.Snapshot) { confirmed.Add(1) })
+			fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
+				d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+					if _, ok := ev.(dialog.ConfirmedEvent); ok {
+						confirmed.Add(1)
+					}
+				}))
 				setups.Add(1)
 				dlgCh <- d
-			})
+			}))
 
 			// Fail the first accepting 200 from inside the send call after a
 			// hold that lets a staged Terminate start.
@@ -971,7 +975,11 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			waitChan(t, gate.held, "held accepting send")
 
 			terminated := make(chan struct{})
-			d.BindTerminatedHandler(func(dialog.Termination) { close(terminated) })
+			d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+				if _, ok := ev.(dialog.TerminatedEvent); ok {
+					close(terminated)
+				}
+			}))
 
 			// A Terminate admitted while the send is still staged must wait for
 			// the commit: no BYE may leave before or after the failure.

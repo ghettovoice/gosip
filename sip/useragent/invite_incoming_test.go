@@ -216,10 +216,10 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 		t.Cleanup(release)
 
 		setupDlg := make(chan *dialog.Dialog, 1)
-		fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+		fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
 			setupDlg <- d
 			<-setupGate
-		})
+		}))
 
 		sendReq(t, fx.peer, fx.addr, invite)
 		in := waitIncoming(t, gotIn)
@@ -619,7 +619,7 @@ func TestIncomingInvite_Progress_Integration(t *testing.T) {
 		fx := newWireFixture(t, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { gotIn <- in },
 		})
-		fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { setupDlg <- d })
+		fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { setupDlg <- d }))
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)), withOffer(t, inviteOffer))
 		sendReq(t, fx.peer, fx.addr, invite)

@@ -234,11 +234,12 @@ redirect handling, offer/answer, registration. Those are UA concerns.
   INVITE response. The optional cause is recorded separately from the
   outcome error. Cancellation after admission stops only the caller's
   wait; forced shutdown uses a private local transition.
-- Bind observers on `Dialog` for confirmation, first matching ACK, and
-  termination. Observers see committed outcomes and do not answer requests
-  or block protocol work. A late `BindTerminatedHandler` observer receives
-  the committed terminal result once. Provisional progress belongs to the
-  INVITE exchange.
+- Bind one observer on `Dialog` for typed confirmation, first-matching-ACK,
+  and termination lifecycle events. Observers see committed outcomes in commit
+  order and do not answer requests or block protocol work. Events committed
+  before binding replay once in commit order before future events, so a late
+  observer receives the committed terminal result after any earlier lifecycle
+  events. Provisional progress belongs to the INVITE exchange.
 - The manager automatically retires terminated dialogs without waiting for
   application observers. On shutdown it requests graceful BYE for confirmed
   dialogs and ends any remaining dialogs locally; initial INVITE policy
@@ -289,7 +290,8 @@ if err == nil {
   endpoint-local traffic accidentally.
 - The UA delegates inbound dialog work to its private manager before
   standalone-method dispatch. Standalone dialog consumers can still mount a
-  separate manager directly. `BindDialogHandler` runs once per public branch
+  separate manager directly. `BindDialogHandler` accepts a `DialogHandler`
+  (`DialogHandlerFunc` adapts a function) and runs once per public branch
   before its route or events become visible, not again on early-to-confirmed
   promotion.
 - Inbound dispatch gives dialogs and owned CANCEL correlation priority, then
@@ -447,7 +449,7 @@ type OfferAnswerNegotiator interface {
   state through `Session.Dialog().Snapshot()`. `Done()` stays closed after
   termination. After completion, `Terminate` returns the committed
   result. To observe it, use
-  `Session.BindTerminatedHandler(func(error)) (unbind func())`; each
+  `Session.BindEventHandler(SessionEventHandler) (unbind func())`; each
   subscription receives the result once, even if the session already
   ended before `Accept` returned. Ordinary closure reports nil. `Done` is
   closed before callback delivery. A canceled waiter returns its context

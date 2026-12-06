@@ -497,10 +497,14 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			}
 			var termCnt atomic.Int32
 			termCh := make(chan error, 1)
-			other.BindTerminatedHandler(func(err error) {
+			other.BindEventHandler(useragent.SessionEventHandlerFunc(func(ev useragent.SessionEvent) {
+				term, ok := ev.(useragent.SessionTerminatedEvent)
+				if !ok {
+					return
+				}
 				termCnt.Add(1)
-				termCh <- err
-			})
+				termCh <- term.Err
+			}))
 			if err := closer.Terminate(ctx, nil); err != nil {
 				t.Fatalf("Terminate() error = %v, want nil", err)
 			}
@@ -648,7 +652,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 		Components: []sip.ElementComponent{out487, leg.txrB},
 	})
 	addrB := endpointB.addr
-	endpointB.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d })
+	endpointB.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d }))
 
 	endpointA := newWireUAWithLocalContact(tb, useragent.Options{})
 	leg.tapA = newWireTap(tb, endpointA.elm)
@@ -791,10 +795,14 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 
 		var termCnt atomic.Int32
 		termCh := make(chan error, 1)
-		sessB.BindTerminatedHandler(func(err error) {
+		sessB.BindEventHandler(useragent.SessionEventHandlerFunc(func(ev useragent.SessionEvent) {
+			term, ok := ev.(useragent.SessionTerminatedEvent)
+			if !ok {
+				return
+			}
 			termCnt.Add(1)
-			termCh <- err
-		})
+			termCh <- term.Err
+		}))
 		if err := sessA.Terminate(ctx, nil); err != nil {
 			t.Fatalf("Terminate() error = %v, want nil", err)
 		}

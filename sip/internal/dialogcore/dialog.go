@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
 )
@@ -103,10 +104,9 @@ type Dialog struct {
 
 	closeStarted chan struct{}
 
-	// Lifecycle event topics; deliveries serialize through pending.
-	confirmedEv stickyTopic[Snapshot]
-	ackedEv     stickyTopic[*sip.RequestEnvelope]
-	termEv      stickyTopic[Termination]
+	// Lifecycle event history and subscribers; deliveries serialize through pending.
+	events    []Event
+	eventSubs shared.CallbackManager[*eventSub]
 
 	// Delivery queue: holds pauses draining during branch setup, pending
 	// keeps commit order, draining marks the running worker. holdCh is a
@@ -249,13 +249,13 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 }
 
 // confirmLocked commits the Early-to-Confirmed transition: it flips the
-// dialog state and records the detached confirmation snapshot on the
-// confirmed topic. It must be called with d.mu held on a StateEarly
-// dialog. It does not start delivery; each caller drains the pending
-// notifications at its own point.
+// dialog state and records the detached confirmation snapshot in event
+// history. It must be called with d.mu held on a StateEarly dialog. It
+// does not start delivery; each caller drains the pending notifications
+// at its own point.
 func (d *Dialog) confirmLocked() {
 	d.state = StateConfirmed
-	commitTopicLocked(d, &d.confirmedEv, d.snapLocked(), Snapshot.clone, false)
+	d.commitEventLocked(ConfirmedEvent{Snapshot: d.snapLocked()})
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog

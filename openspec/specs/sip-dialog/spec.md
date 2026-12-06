@@ -314,7 +314,7 @@ The dialog SHALL respond to a valid matching BYE with a stateful 200 and termina
 
 ### Requirement: Dialog lifecycle events observe committed state
 
-The dialog SHALL expose distinct confirmation, initial 2xx acknowledgment, and termination events. Confirmation SHALL NOT depend on acknowledgment. Duplicate input SHALL NOT replay a transition. Observers SHALL NOT supply responses, replace transitions, or block protocol processing. `Done` SHALL remain closed after committed termination; a late termination subscriber SHALL receive the saved result once.
+The dialog SHALL expose distinct typed confirmation, initial 2xx acknowledgment, and termination lifecycle events through one subscription. Events committed before subscription SHALL replay in commit order exactly once before future events. Confirmation SHALL NOT depend on acknowledgment. Duplicate input SHALL NOT replay a transition. Observers SHALL NOT supply responses, replace transitions, or block protocol processing. `Done` SHALL remain closed after committed termination.
 
 #### Scenario: Confirmation and acknowledgment are distinct
 
@@ -323,8 +323,8 @@ The dialog SHALL expose distinct confirmation, initial 2xx acknowledgment, and t
 
 #### Scenario: A late observer sees the committed terminal result
 
-- **WHEN** a termination subscription is bound after the dialog's Done signal closes
-- **THEN** its notification receives the first committed reason, cause, and outcome once with no new transition
+- **WHEN** a lifecycle subscription is bound after the dialog's Done signal closes
+- **THEN** prior events replay in commit order exactly once, and its terminal notification receives the first committed reason, cause, and outcome once with no new transition
 
 ### Requirement: Registered dialogs can send ordinary in-dialog requests
 

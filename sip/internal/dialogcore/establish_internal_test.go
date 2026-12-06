@@ -41,8 +41,14 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 	uas := newStagedUAS()
 	confirmed := make(chan Snapshot, 1)
 	acked := make(chan *sip.RequestEnvelope, 1)
-	uas.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
-	uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) { acked <- env })
+	uas.BindEventHandler(EventHandlerFunc(func(ev Event) {
+		switch ev := ev.(type) {
+		case ConfirmedEvent:
+			confirmed <- ev.Snapshot
+		case AcknowledgedEvent:
+			acked <- ev.Ack
+		}
+	}))
 
 	var sawState State
 	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, uas, func(got *Dialog) error {
@@ -91,45 +97,57 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 func TestConfirmUAS_FailureDiscards(t *testing.T) {
 	t.Parallel()
 
-	uas := newStagedUAS()
-	confirmed := make(chan Snapshot, 1)
-	acked := make(chan *sip.RequestEnvelope, 1)
-	uas.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
-	uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) { acked <- env })
+	synctest.Test(t, func(t *testing.T) {
+		uas := newStagedUAS()
+		var events []Event
+		uas.BindEventHandler(EventHandlerFunc(func(ev Event) { events = append(events, ev) }))
 
-	sendErr := errors.New("send failed")
-	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, uas, func(*Dialog) error {
-		uas.mu.Lock()
-		uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
-			Method:  sip.RequestMethodAck,
-			Headers: make(sip.Headers),
-		}))
-		uas.mu.Unlock()
-		return sendErr
+		sendErr := errors.New("send failed")
+		err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, uas, func(*Dialog) error {
+			uas.mu.Lock()
+			uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
+				Method:  sip.RequestMethodAck,
+				Headers: make(sip.Headers),
+			}))
+			uas.mu.Unlock()
+			return sendErr
+		})
+		if !errors.Is(err, sendErr) {
+			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+		}
+		testutil.WaitClosed(t, uas.Done(), "uas.Done()")
+		term, ok := TerminalResult(uas)
+		if !ok {
+			t.Fatal("dialogcore.TerminalResult() = not committed, want committed")
+		}
+		if term.Reason != TerminationExplicit {
+			t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationExplicit)
+		}
+		if !errors.Is(term.Err, sendErr) {
+			t.Fatalf("termination outcome = %v, want %v", term.Err, sendErr)
+		}
+
+		synctest.Wait()
+		checkOnlyTerminalEvent(t, events, sendErr)
+
+		events = nil
+		uas.BindEventHandler(EventHandlerFunc(func(ev Event) { events = append(events, ev) }))
+		synctest.Wait()
+		checkOnlyTerminalEvent(t, events, sendErr)
 	})
-	if !errors.Is(err, sendErr) {
-		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+}
+
+func checkOnlyTerminalEvent(t *testing.T, events []Event, wantErr error) {
+	t.Helper()
+	if len(events) != 1 {
+		t.Fatalf("events = %v, want exactly one terminal event", events)
 	}
-	testutil.WaitClosed(t, uas.Done(), "uas.Done()")
-	term, ok := TerminalResult(uas)
+	ev, ok := events[0].(TerminatedEvent)
 	if !ok {
-		t.Fatal("dialogcore.TerminalResult() = not committed, want committed")
+		t.Fatalf("event = %#v, want TerminatedEvent", events[0])
 	}
-	if term.Reason != TerminationExplicit {
-		t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationExplicit)
-	}
-	if !errors.Is(term.Err, sendErr) {
-		t.Fatalf("termination outcome = %v, want %v", term.Err, sendErr)
-	}
-	select {
-	case v := <-confirmed:
-		t.Fatalf("confirmed delivery %v after failed send, want discarded", v)
-	case <-uas.done:
-	}
-	select {
-	case env := <-acked:
-		t.Fatalf("acknowledged delivery %v after failed send, want discarded", env)
-	case <-uas.done:
+	if !errors.Is(ev.Termination.Err, wantErr) {
+		t.Fatalf("termination outcome = %v, want %v", ev.Termination.Err, wantErr)
 	}
 }
 
@@ -142,7 +160,11 @@ func TestConfirmUAS_FailurePreservesTermination(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dlg := newStagedUAS()
 		termCh := make(chan Termination, 1)
-		dlg.BindTerminatedHandler(func(term Termination) { termCh <- term })
+		dlg.BindEventHandler(EventHandlerFunc(func(ev Event) {
+			if ev, ok := ev.(TerminatedEvent); ok {
+				termCh <- ev.Termination
+			}
+		}))
 
 		sendErr := errors.New("send failed")
 		err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(*Dialog) error {
@@ -172,7 +194,11 @@ func TestConfirmUAS_DetachesConfirmationDeliveries(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		dlg := newStagedUAS()
-		dlg.BindConfirmedHandler(func(v Snapshot) { v.RemoteTarget.Addr = sip.MakeHostAddr("changed.test") })
+		dlg.BindEventHandler(EventHandlerFunc(func(ev Event) {
+			if ev, ok := ev.(ConfirmedEvent); ok {
+				ev.Snapshot.RemoteTarget.Addr = sip.MakeHostAddr("changed.test")
+			}
+		}))
 
 		if err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(*Dialog) error {
 			return nil
@@ -182,7 +208,11 @@ func TestConfirmUAS_DetachesConfirmationDeliveries(t *testing.T) {
 		synctest.Wait()
 
 		got := make(chan Snapshot, 1)
-		dlg.BindConfirmedHandler(func(v Snapshot) { got <- v })
+		dlg.BindEventHandler(EventHandlerFunc(func(ev Event) {
+			if ev, ok := ev.(ConfirmedEvent); ok {
+				got <- ev.Snapshot
+			}
+		}))
 		synctest.Wait()
 		select {
 		case snap := <-got:
@@ -214,7 +244,11 @@ func TestConfirmUAS_FailureDiscardsQueuedReplay(t *testing.T) {
 			dlg.mu.Lock()
 			dlg.confirmLocked()
 			dlg.mu.Unlock()
-			dlg.BindConfirmedHandler(func(v Snapshot) { confirmed <- v })
+			dlg.BindEventHandler(EventHandlerFunc(func(ev Event) {
+				if ev, ok := ev.(ConfirmedEvent); ok {
+					confirmed <- ev.Snapshot
+				}
+			}))
 
 			if err := ConfirmUAS(invite, res, dlg, func(*Dialog) error { return sendErr }); !errors.Is(err, sendErr) {
 				t.Errorf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)

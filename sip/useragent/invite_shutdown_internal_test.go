@@ -149,7 +149,11 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		in := testutil.WaitResult(t, gotIn, "retained inbound INVITE")
 
 		termCh := make(chan dialog.Termination, 1)
-		t.Cleanup(sessA.Dialog().BindTerminatedHandler(func(term dialog.Termination) { termCh <- term }))
+		t.Cleanup(sessA.Dialog().BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+			if ev, ok := ev.(dialog.TerminatedEvent); ok {
+				termCh <- ev.Termination
+			}
+		})))
 
 		shutDone := make(chan error, 1)
 		go func() { shutDone <- fx.ua.Shutdown(ctx) }()

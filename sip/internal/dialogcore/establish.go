@@ -60,7 +60,7 @@ func NewUAC(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, 
 	}
 	if state == StateConfirmed {
 		d.mu.Lock()
-		commitTopicLocked(d, &d.confirmedEv, d.snapLocked(), Snapshot.clone, false)
+		d.commitEventLocked(ConfirmedEvent{Snapshot: d.snapLocked()})
 		d.mu.Unlock()
 	}
 	return d, nil
@@ -118,7 +118,7 @@ func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, 
 	}
 	if state == StateConfirmed {
 		d.mu.Lock()
-		commitTopicLocked(d, &d.confirmedEv, d.snapLocked(), Snapshot.clone, false)
+		d.commitEventLocked(ConfirmedEvent{Snapshot: d.snapLocked()})
 		d.mu.Unlock()
 	}
 	return d, nil

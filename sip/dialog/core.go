@@ -21,6 +21,18 @@ type (
 	Snapshot = dialogcore.Snapshot
 	// Dialog is a single SIP dialog leg created by an INVITE exchange.
 	Dialog = dialogcore.Dialog
+	// Event is a committed dialog lifecycle notification.
+	Event = dialogcore.Event
+	// EventHandler observes a dialog's committed lifecycle events.
+	EventHandler = dialogcore.EventHandler
+	// EventHandlerFunc adapts a function to [EventHandler].
+	EventHandlerFunc = dialogcore.EventHandlerFunc
+	// ConfirmedEvent reports the dialog's committed confirmation snapshot.
+	ConfirmedEvent = dialogcore.ConfirmedEvent
+	// AcknowledgedEvent reports the first matching initial ACK on a UAS dialog.
+	AcknowledgedEvent = dialogcore.AcknowledgedEvent
+	// TerminatedEvent reports the dialog's committed terminal result.
+	TerminatedEvent = dialogcore.TerminatedEvent
 	// RequestOptions carries the optional payload of an ordinary in-dialog request
 	// built by [dialogcore.Dialog.NewRequest].
 	RequestOptions = dialogcore.RequestOptions

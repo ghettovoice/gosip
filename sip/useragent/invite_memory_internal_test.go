@@ -714,7 +714,7 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 			return capture(ctx, req)
 		}
 		dlgs := make(chan *dialog.Dialog, 4)
-		t.Cleanup(fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { dlgs <- d }))
+		t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { dlgs <- d })))
 
 		if _, err := fx.ua.Invite(
 			sip.ContextWithElement(ctx, fx.elm),

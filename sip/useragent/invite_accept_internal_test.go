@@ -85,7 +85,13 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 				}
 
 				outcomes := make(chan error, 1)
-				sess.BindTerminatedHandler(func(err error) { outcomes <- err })
+				sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+					term, ok := ev.(SessionTerminatedEvent)
+					if !ok {
+						return
+					}
+					outcomes <- term.Err
+				}))
 				termErr := make(chan error, 1)
 				if tt.terminate {
 					go func() { termErr <- sess.Terminate(t.Context(), nil) }()
@@ -432,12 +438,12 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 		openSetup := sync.OnceFunc(func() { close(hold) })
 		t.Cleanup(openSetup)
 		var setups atomic.Int32
-		ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+		ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
 			if setups.Add(1) == 1 {
 				setup <- d
 				<-hold
 			}
-		})
+		}))
 
 		// Every non-Trying send attempt lands in the capture: the
 		// accepting 200 proves the final went out.
@@ -658,21 +664,22 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 			observerHold := make(chan struct{})
 			openObserver := sync.OnceFunc(func() { close(observerHold) })
 			defer openObserver()
-			fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
-				d.BindConfirmedHandler(func(dialog.Snapshot) {
-					events <- "confirmed"
-					if blockObserver {
-						<-observerHold
+			fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
+				d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+					switch ev.(type) {
+					case dialog.ConfirmedEvent:
+						events <- "confirmed"
+						if blockObserver {
+							<-observerHold
+						}
+					case dialog.AcknowledgedEvent:
+						events <- "acknowledged"
+					case dialog.TerminatedEvent:
+						events <- "terminated"
 					}
-				})
-				d.BindAcknowledgedHandler(func(*sip.RequestEnvelope) {
-					events <- "acknowledged"
-				})
-				d.BindTerminatedHandler(func(dialog.Termination) {
-					events <- "terminated"
-				})
+				}))
 				dlgCh <- d
-			})
+			}))
 
 			// Hold the first accepting 200 inside the send hook: the
 			// captured response is already out while the accept path is
@@ -771,7 +778,13 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 				t.Fatal("session Done() open after Accept returned, want closed")
 			}
 			termCh := make(chan error, 1)
-			got.sess.BindTerminatedHandler(func(err error) { termCh <- err })
+			got.sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
+				term, ok := ev.(SessionTerminatedEvent)
+				if !ok {
+					return
+				}
+				termCh <- term.Err
+			}))
 			if err := testutil.WaitResult(t, termCh, "termination replay"); err != nil {
 				t.Fatalf("termination outcome = %v, want nil", err)
 			}
@@ -827,7 +840,7 @@ func TestIncomingInvite_FailedFirstPreview(t *testing.T) {
 			OnInvite: func(_ context.Context, in *IncomingInvite) { gotIn <- in },
 		})
 		dlgCh := make(chan *dialog.Dialog, 2)
-		fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { dlgCh <- d })
+		fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { dlgCh <- d }))
 
 		// Capture every non-Trying response; inject one transport
 		// failure on the first 183 send.

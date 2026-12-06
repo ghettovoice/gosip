@@ -449,7 +449,7 @@ For an INVITE carrying an offer, the UA SHALL let the UAS send a 183 with an opa
 
 ### Requirement: Sessions support bidirectional BYE and observable closure
 
-Each session SHALL support local and remote BYE using its own dialog. A matching incoming BYE SHALL receive a stateful success response and end the session. `Session.Terminate(ctx, cause)` SHALL forward the cause to the dialog's shared bounded BYE path and obey its ACK gates. `Done` SHALL close before public callbacks. `BindTerminatedHandler` SHALL deliver the committed session outcome once per subscription, including to late subscribers, without blocking protocol or retirement.
+Each session SHALL support local and remote BYE using its own dialog. A matching incoming BYE SHALL receive a stateful success response and end the session. `Session.Terminate(ctx, cause)` SHALL forward the cause to the dialog's shared bounded BYE path and obey its ACK gates. `Done` SHALL close before public callbacks. `Session.BindEventHandler` SHALL deliver one `SessionTerminatedEvent` carrying the committed outcome, including to late subscribers, without blocking protocol or retirement.
 
 #### Scenario: Application closes one of two sessions
 

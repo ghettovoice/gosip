@@ -249,6 +249,22 @@ func sortedMethods(caps sip.ElementCapabilities) []sip.RequestMethod {
 	return slices.Sorted(slices.Values(caps.Methods))
 }
 
+type dialogSetupRecorder struct {
+	calls     *atomic.Int32
+	confirmed *atomic.Int32
+	notify    chan<- dialog.Snapshot
+}
+
+func (r *dialogSetupRecorder) HandleDialog(_ context.Context, dlg *dialog.Dialog) {
+	r.calls.Add(1)
+	dlg.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if ev, ok := ev.(dialog.ConfirmedEvent); ok {
+			r.confirmed.Add(1)
+			r.notify <- ev.Snapshot
+		}
+	}))
+}
+
 func TestSessionManager_Association(t *testing.T) {
 	t.Parallel()
 
@@ -270,18 +286,13 @@ func TestSessionManager_Association(t *testing.T) {
 	// the second holds setup open on a barrier. On later registrations —
 	// the abandoned and early branches below — the barrier is already
 	// released, so the handler returns at once.
-	unbindSetup := ua.BindDialogHandler(func(_ context.Context, hd *dialog.Dialog) {
-		setupCalls.Add(1)
-		hd.BindConfirmedHandler(func(v dialog.Snapshot) {
-			confCalls.Add(1)
-			confCh <- v
-		})
-	})
-	unbindBlock := ua.BindDialogHandler(func(_ context.Context, _ *dialog.Dialog) {
+	unbindSetup := ua.BindDialogHandler(&dialogSetupRecorder{calls: &setupCalls, confirmed: &confCalls, notify: confCh})
+	ua.BindDialogHandler(DialogHandlerFunc(nil))
+	unbindBlock := ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, _ *dialog.Dialog) {
 		setupCalls.Add(1)
 		enteredOnce.Do(func() { close(entered) })
 		<-unblock
-	})
+	}))
 
 	regDone := make(chan error, 1)
 	go func() { regDone <- ua.registerBranch(t.Context(), b, true) }()
@@ -321,7 +332,11 @@ func TestSessionManager_Association(t *testing.T) {
 	// delivery, so receiving it proves the queue drained: exactly one
 	// confirmation ran.
 	drained := make(chan struct{})
-	d.BindConfirmedHandler(func(dialog.Snapshot) { close(drained) })
+	d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if _, ok := ev.(dialog.ConfirmedEvent); ok {
+			close(drained)
+		}
+	}))
 	waitOpChan(t, drained, "confirmation drain")
 	if got := confCalls.Load(); got != 1 {
 		t.Fatalf("confirmation deliveries = %d, want 1", got)
@@ -592,7 +607,11 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	id := d.ID()
 
 	termCh := make(chan dialog.Termination, 1)
-	d.BindTerminatedHandler(func(term dialog.Termination) { termCh <- term })
+	d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if ev, ok := ev.(dialog.TerminatedEvent); ok {
+			termCh <- ev.Termination
+		}
+	}))
 
 	// The remote BYE arrives at the same element: the private manager
 	// resolves the route by dialog ID and the element's transaction answers it.

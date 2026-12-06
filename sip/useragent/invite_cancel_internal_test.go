@@ -147,7 +147,7 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{})
 
 			setups := make(chan *dialog.Dialog, 8)
-			t.Cleanup(fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { setups <- d }))
+			t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { setups <- d })))
 			medias := make(chan struct{}, 4)
 			sessions := make(chan *Session, 4)
 
@@ -214,7 +214,7 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 		fx := newInviteMemFixture(t, Options{})
 
 		setups := make(chan *dialog.Dialog, 8)
-		t.Cleanup(fx.ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) { setups <- d }))
+		t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { setups <- d })))
 		sessions := make(chan *Session, 4)
 
 		opCtx, stop := context.WithCancel(ctx)

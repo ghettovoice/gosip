@@ -428,12 +428,15 @@ branch: `Dialog()` exposes the bound dialog (party identities and state
 through `Dialog().Snapshot()`), `Done()` closes on the terminal commit,
 `Terminate(ctx, cause)` shares one bounded BYE exchange across
 concurrent callers — a failed BYE reports `ErrSessionByeFailed` — and
-`BindTerminatedHandler` delivers the committed outcome exactly once per
-subscription, even after the session already ended. A session does not
-implement inbound BYE: the peer's BYE is answered by the dialog, whose
+`BindEventHandler` accepts a `SessionEventHandler` and delivers one
+`SessionTerminatedEvent` exactly once per subscription, even after the session
+already ended; its `Err` is the committed outcome, nil for a clean end. Use
+`SessionEventHandlerFunc` to adapt a function. A session does
+not implement inbound BYE: the peer's BYE is answered by the dialog, whose
 termination the session observes for its own commit.
-`ua.BindDialogHandler` runs a synchronous setup handler on each public
-branch before its route or events become visible.
+`ua.BindDialogHandler` accepts a `DialogHandler` (`DialogHandlerFunc` adapts a
+function) and runs a synchronous setup handler on each public branch before
+its route or events become visible.
 
 ## Updating an established session
 

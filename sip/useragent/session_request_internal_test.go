@@ -242,9 +242,14 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 	// never become the inbound request responder.
 	confCh := make(chan dialog.Snapshot, 1)
 	termCh := make(chan dialog.Termination, 1)
-	dlg.BindConfirmedHandler(func(v dialog.Snapshot) { confCh <- v })
-	dlg.BindAcknowledgedHandler(func(*sip.RequestEnvelope) {})
-	dlg.BindTerminatedHandler(func(term dialog.Termination) { termCh <- term })
+	dlg.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		switch ev := ev.(type) {
+		case dialog.ConfirmedEvent:
+			confCh <- ev.Snapshot
+		case dialog.TerminatedEvent:
+			termCh <- ev.Termination
+		}
+	}))
 
 	// A known but unsupported in-dialog method is answered 405 with the
 	// dialog's Allow advertisement.

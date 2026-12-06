@@ -25,13 +25,15 @@ type termRec struct {
 
 func newTermRec(dlg *dialog.Dialog) *termRec {
 	r := &termRec{ch: make(chan dialog.Termination, 1)}
-	dlg.BindTerminatedHandler(func(term dialog.Termination) {
-		r.count.Add(1)
-		select {
-		case r.ch <- term:
-		default:
+	dlg.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if ev, ok := ev.(dialog.TerminatedEvent); ok {
+			r.count.Add(1)
+			select {
+			case r.ch <- ev.Termination:
+			default:
+			}
 		}
-	})
+	}))
 	return r
 }
 
@@ -478,7 +480,11 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	// A lifecycle subscriber parked inside its callback cannot hold
 	// back forced teardown or route retirement.
 	block := make(chan struct{})
-	dlgs[0].BindTerminatedHandler(func(dialog.Termination) { <-block })
+	dlgs[0].BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if _, ok := ev.(dialog.TerminatedEvent); ok {
+			<-block
+		}
+	}))
 
 	if err := env.mng.Close(); err != nil {
 		t.Fatalf("mng.Close() error = %v, want nil", err)

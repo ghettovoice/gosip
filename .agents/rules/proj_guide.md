@@ -30,6 +30,12 @@ including the standard-library examples in [go_error_guide.md](go_error_guide.md
   the created transport from a listener or connection
 - Prefer short private names when clear locally, and descriptive names for fields and helpers with broader scope
 
+## Handler APIs
+
+- Public `Bind*Handler` subscription methods accept a handler interface with one method
+  and provide a matching `...HandlerFunc` adapter for function values.
+- Local callbacks and `On...` fields in operation options may remain plain functions.
+
 ## SIP Protocol Code
 
 - Follow SIP RFC specifications strictly

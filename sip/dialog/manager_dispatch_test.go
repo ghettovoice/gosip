@@ -466,13 +466,15 @@ func TestManager_SharedIngress_Integration(t *testing.T) {
 
 	var termCnt atomic.Int32
 	termCh := make(chan dialog.Termination, 1)
-	uas.BindTerminatedHandler(func(term dialog.Termination) {
-		termCnt.Add(1)
-		select {
-		case termCh <- term:
-		default:
+	uas.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+		if ev, ok := ev.(dialog.TerminatedEvent); ok {
+			termCnt.Add(1)
+			select {
+			case termCh <- ev.Termination:
+			default:
+			}
 		}
-	})
+	}))
 
 	// The remote BYE arrives at B: the shared manager resolves the route
 	// by dialog ID, and B's own transaction layer answers it.
@@ -735,21 +737,24 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 		defer release()
 		entered := make(chan struct{}, 1)
 		var confirmed []dialog.Snapshot
-		uas.BindConfirmedHandler(func(v dialog.Snapshot) {
-			evMu.Lock()
-			confirmed = append(confirmed, v)
-			events = append(events, "confirmed")
-			evMu.Unlock()
-			entered <- struct{}{}
-			<-gate
-		})
-		uas.BindAcknowledgedHandler(func(env *sip.RequestEnvelope) {
-			evMu.Lock()
-			ackEvents = append(ackEvents, env)
-			events = append(events, "acknowledged")
-			evMu.Unlock()
-		})
-		uas.BindTerminatedHandler(func(_ dialog.Termination) { appendEv("terminated") })
+		uas.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+			switch ev := ev.(type) {
+			case dialog.ConfirmedEvent:
+				evMu.Lock()
+				confirmed = append(confirmed, ev.Snapshot)
+				events = append(events, "confirmed")
+				evMu.Unlock()
+				entered <- struct{}{}
+				<-gate
+			case dialog.AcknowledgedEvent:
+				evMu.Lock()
+				ackEvents = append(ackEvents, ev.Ack)
+				events = append(events, "acknowledged")
+				evMu.Unlock()
+			case dialog.TerminatedEvent:
+				appendEv("terminated")
+			}
+		}))
 
 		select {
 		case <-entered:
@@ -813,16 +818,16 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 			lateTerm []dialog.Termination
 			lateConf []dialog.Snapshot
 		)
-		uas.BindTerminatedHandler(func(term dialog.Termination) {
+		uas.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
 			lateMu.Lock()
-			lateTerm = append(lateTerm, term)
+			switch ev := ev.(type) {
+			case dialog.ConfirmedEvent:
+				lateConf = append(lateConf, ev.Snapshot)
+			case dialog.TerminatedEvent:
+				lateTerm = append(lateTerm, ev.Termination)
+			}
 			lateMu.Unlock()
-		})
-		uas.BindConfirmedHandler(func(v dialog.Snapshot) {
-			lateMu.Lock()
-			lateConf = append(lateConf, v)
-			lateMu.Unlock()
-		})
+		}))
 		synctest.Wait()
 		lateMu.Lock()
 		gotLateTerm := slices.Clone(lateTerm)

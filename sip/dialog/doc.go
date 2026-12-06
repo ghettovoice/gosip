@@ -27,14 +27,15 @@
 // locally — while [Manager.Close] is the forced variant that finishes them all
 // without SIP. Neither closes any element.
 //
-// Dialog lifecycle is observable: [dialogcore.Dialog.BindConfirmedHandler],
-// [dialogcore.Dialog.BindAcknowledgedHandler], and
-// [dialogcore.Dialog.BindTerminatedHandler] subscribe to committed events that
-// replay once to handlers bound after the event, while the sticky
-// [dialogcore.Dialog.Acknowledged], [dialogcore.Dialog.Done], and
-// [dialogcore.Dialog.ReceivedAck] signals expose the same points without a
-// callback. Observer delivery never holds dialog or manager locks, so a blocked
-// observer cannot stall protocol progress.
+// Dialog lifecycle is observable through
+// [dialogcore.Dialog.BindEventHandler]: one subscription receives typed
+// [ConfirmedEvent], [AcknowledgedEvent], or [TerminatedEvent] notifications in
+// commit order. Events committed before binding replay once in commit order
+// before future events, while the sticky [dialogcore.Dialog.Acknowledged],
+// [dialogcore.Dialog.Done], and [dialogcore.Dialog.ReceivedAck] signals remain
+// independent of callbacks. Use [EventHandlerFunc] to adapt a function value.
+// Observer delivery never holds dialog or manager locks, so a blocked observer
+// cannot stall protocol progress.
 //
 // [dialogcore.Dialog.Terminate] ends a dialog through a bounded close exchange:
 // an early or unregistered dialog finishes locally without SIP, while a

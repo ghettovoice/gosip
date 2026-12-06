@@ -194,10 +194,14 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		// it counts each dialog's confirmation exactly once.
 		var confirmedCount atomic.Int32
 		setups := make(chan *dialog.Dialog, 8)
-		t.Cleanup(ua.BindDialogHandler(func(_ context.Context, d *dialog.Dialog) {
+		t.Cleanup(ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
 			setups <- d
-			d.BindConfirmedHandler(func(dialog.Snapshot) { confirmedCount.Add(1) })
-		}))
+			d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+				if _, ok := ev.(dialog.ConfirmedEvent); ok {
+					confirmedCount.Add(1)
+				}
+			}))
+		})))
 
 		progress := make(chan sip.ResponseStatus, 16)
 		sessions := make(chan *Session, 4)
@@ -521,9 +525,9 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				fx := newInviteMemFixture(t, Options{Negotiator: neg})
 				ua := fx.ua
 				var setupCount atomic.Int32
-				t.Cleanup(ua.BindDialogHandler(func(context.Context, *dialog.Dialog) {
+				t.Cleanup(ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
 					setupCount.Add(1)
-				}))
+				})))
 
 				op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offer: memOffer})
