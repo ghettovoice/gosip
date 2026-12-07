@@ -35,6 +35,14 @@ type clientTx struct {
 	mu        sync.RWMutex
 	closeOnce sync.Once
 
+	// Set under mu right before the corresponding channel is closed in
+	// delete(). Sends hold mu.RLock and check the flag first, making send
+	// and close mutually exclusive — a real synchronization, not the old
+	// recover() band-aid that only hid the panic while the data race
+	// (and every -race run) remained.
+	responsesClosed bool
+	errsClosed      bool
+
 	onAckFn, onCancFn func(sip.Request)
 }
 
@@ -549,57 +557,62 @@ func (tx *clientTx) resend() {
 }
 
 func (tx *clientTx) passUp() {
-	// delete() closes tx.responses concurrently (layer shutdown / Timer K
-	// expiry racing a late response delivery) - sending on the closed channel
-	// would panic the whole process. Dropping the response is the correct
-	// outcome; same guard style as transportErr/timeoutErr above.
-	defer func() { recover() }()
-
 	tx.mu.RLock()
-	lastResp := tx.lastResp
-	tx.mu.RUnlock()
+	defer tx.mu.RUnlock()
 
-	if lastResp != nil {
-		select {
-		case <-tx.done:
-		case tx.responses <- lastResp:
-		}
+	if tx.responsesClosed || tx.lastResp == nil {
+		return
+	}
+	// Non-blocking send under RLock: mutually exclusive with the close in
+	// delete(). A full buffer means the consumer is long gone — dropping
+	// the late response is the correct outcome (the channel buffers ~64
+	// retransmits, so in practice it never fills).
+	select {
+	case tx.responses <- tx.lastResp:
+	default:
 	}
 }
 
 func (tx *clientTx) transportErr() {
-	// todo bloody patch
-	defer func() { recover() }()
-
 	tx.mu.RLock()
-	err := tx.lastErr
+	lastErr := tx.lastErr
 	tx.mu.RUnlock()
 
-	err = &TxTransportError{
-		fmt.Errorf("transaction failed to send %s: %w", tx.origin.Short(), err),
+	if tx.errsClosed || lastErr == nil {
+		return
+	}
+	err := &TxTransportError{
+		fmt.Errorf("transaction failed to send %s: %w", tx.origin.Short(), lastErr),
 		tx.Key(),
 		fmt.Sprintf("%p", tx),
 	}
 
+	tx.mu.RLock()
+	defer tx.mu.RUnlock()
+	if tx.errsClosed {
+		return
+	}
 	select {
-	case <-tx.done:
 	case tx.errs <- err:
+	default:
 	}
 }
 
 func (tx *clientTx) timeoutErr() {
-	// todo bloody patch
-	defer func() { recover() }()
-
 	err := &TxTimeoutError{
 		fmt.Errorf("transaction timed out"),
 		tx.Key(),
 		fmt.Sprintf("%p", tx),
 	}
 
+	tx.mu.RLock()
+	defer tx.mu.RUnlock()
+	if tx.errsClosed {
+		return
+	}
 	select {
-	case <-tx.done:
 	case tx.errs <- err:
+	default:
 	}
 }
 
@@ -615,6 +628,8 @@ func (tx *clientTx) delete() {
 	tx.closeOnce.Do(func() {
 		tx.mu.Lock()
 
+		tx.responsesClosed = true
+		tx.errsClosed = true
 		close(tx.done)
 		close(tx.responses)
 		close(tx.errs)
