@@ -220,9 +220,9 @@ func ExampleUserAgent_Invite_integration() {
 		return
 	}
 	fmt.Println("established:", session != nil)
-	fmt.Println("terminated:", session.Terminate(opCtx, nil) == nil)
+	fmt.Println("terminated:", session.Terminate(opCtx, nil))
 
 	// Output:
 	// established: true
-	// terminated: true
+	// terminated: <nil>
 }
