@@ -121,8 +121,8 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		if got := reqCallID(t, invite); got != idA.CallID {
 			t.Errorf("useragent: %s Call-ID = %q, want original %q", update.name, got, idA.CallID)
 		}
-		// ReInvite returns after sending the ACK, not after the receiver
-		// processes it. The receiving UA cannot originate an update until then.
+		// ReInvite returns after sending the ACK, not after receiver dispatch.
+		// That dispatch is the boundary after which the receiving UA can originate an update.
 		waitWireReInviteAck(ctx, t, update.ack, idA.CallID, wantSeq)
 	}
 

@@ -17,6 +17,13 @@ type reInviteSlot struct {
 	remoteSeq uint
 }
 
+// reInviteHold is one remote exchange's ACK admission boundary.
+type reInviteHold struct {
+	// acked is set only for a successful final's dialog ACK tracker; nil
+	// while not yet tracked or when rejecting the offer.
+	acked <-chan struct{}
+}
+
 // reInviteState is the session's re-INVITE admission gate: a single
 // negotiation slot with pointer identity, plus an independent set of
 // remote boundary holds keyed by the inbound offer's CSeq. A remote
@@ -29,7 +36,7 @@ type reInviteSlot struct {
 type reInviteState struct {
 	mu            sync.Mutex
 	pending       *reInviteSlot
-	remoteHolds   map[uint]*reInviteSlot
+	remoteHolds   map[uint]*reInviteHold
 	highestRemote uint
 	sealed        bool
 	closing       <-chan struct{} // immutable once the session is published
@@ -56,8 +63,16 @@ func (s *reInviteState) beginLocal() (*reInviteSlot, error) {
 	if s.closedLocked() {
 		return nil, errors.Wrap(NewClosedError())
 	}
-	if s.pending != nil || len(s.remoteHolds) > 0 {
+	if s.pending != nil {
 		return nil, errors.Wrap(newReInvitePendingErr())
+	}
+	for _, hold := range s.remoteHolds {
+		select {
+		case <-hold.acked:
+			// ACK dispatch is the admission boundary, not the replay worker's cleanup.
+		default:
+			return nil, errors.Wrap(newReInvitePendingErr())
+		}
 	}
 	slot := &reInviteSlot{}
 	s.pending = slot
@@ -109,36 +124,46 @@ func (s *reInviteState) finish(slot *reInviteSlot) {
 	s.mu.Unlock()
 }
 
-// holdRemoteBoundary installs a local-initiation barrier for one
+// holdRemoteBoundary installs a local-initiation barrier for one exact
 // admitted inbound offer, keyed by its CSeq. The caller installs the
 // hold before finishing the inbound slot, so the ACK boundary of the
-// final response is covered without a gap. The release deletes only its own
-// registration: a duplicate hold for a live number is a noop that can
-// never drop the current owner. After sealing every hold is a noop.
-func (s *reInviteState) holdRemoteBoundary(seq uint) (release func()) {
+// final response is covered without a gap. Dispatching the matching ACK
+// releases local admission before replay cleanup, while rejected finals
+// wait for release. The release deletes only its own registration: a
+// duplicate hold for a live number is a noop that can never drop the
+// current owner. After sealing every hold is a noop.
+func (s *reInviteState) holdRemoteBoundary(seq uint) (trackAck func(<-chan struct{}), release func()) {
 	s.mu.Lock()
 	if s.closedLocked() {
 		s.mu.Unlock()
-		return func() {}
+		return func(<-chan struct{}) {}, func() {}
 	}
 	if s.remoteHolds == nil {
-		s.remoteHolds = make(map[uint]*reInviteSlot)
+		s.remoteHolds = make(map[uint]*reInviteHold)
 	}
 	if _, dup := s.remoteHolds[seq]; dup {
 		s.mu.Unlock()
-		return func() {}
+		return func(<-chan struct{}) {}, func() {}
 	}
-	hold := &reInviteSlot{remoteSeq: seq}
+	hold := &reInviteHold{}
 	s.remoteHolds[seq] = hold
 	s.mu.Unlock()
 
-	return func() {
+	trackAck = func(acked <-chan struct{}) {
 		s.mu.Lock()
-		if cur, ok := s.remoteHolds[seq]; ok && cur == hold {
+		if s.remoteHolds[seq] == hold {
+			hold.acked = acked
+		}
+		s.mu.Unlock()
+	}
+	release = func() {
+		s.mu.Lock()
+		if s.remoteHolds[seq] == hold {
 			delete(s.remoteHolds, seq)
 		}
 		s.mu.Unlock()
 	}
+	return trackAck, release
 }
 
 // seal closes the gate with the session: every later admission or hold

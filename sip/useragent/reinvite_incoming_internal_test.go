@@ -16,6 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
 var reInviteServerTiming = sip.TimingConfig{T1: 50 * time.Millisecond}
@@ -499,6 +500,36 @@ func acceptReInvite(t *testing.T, calls <-chan *IncomingReInvite) *IncomingReInv
 		t.Fatalf("Accept() error = %v, want nil", err)
 	}
 	return in
+}
+
+func TestIncomingReInvite_LocalAdmissionAfterAckDispatch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx, sess, _ := reInviteAckFixture(t)
+		dlg := sess.Dialog()
+		const seq = 1
+		slot, status := sess.reInvite.beginRemote(seq)
+		if status != 0 {
+			t.Fatalf("beginRemote() status = %v, want 0", status)
+		}
+		trackAck, release := sess.reInvite.holdRemoteBoundary(seq)
+		defer release()
+		acked, untrack := dialogcore.TrackReInviteAck(dlg, seq)
+		defer untrack()
+		trackAck(acked)
+		sess.reInvite.finish(slot)
+		// No replay worker is running to release the hold after dispatch.
+		if _, err := sess.reInvite.beginLocal(); !errors.Is(err, ErrReInvitePending) {
+			t.Fatalf("local admission before ACK = %v, want %v", err, ErrReInvitePending)
+		}
+		fx.deliver(t, inboundReInviteEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodAck, seq)))
+		select {
+		case <-acked:
+		default:
+			t.Fatal("matching ACK was not dispatched")
+		}
+		checkLocalReInviteReady(t, sess)
+	})
 }
 
 func TestIncomingReInvite_AckWindow(t *testing.T) {

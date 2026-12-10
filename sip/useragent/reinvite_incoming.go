@@ -263,7 +263,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 	} else {
 		defer in.cancel()
 	}
-	releaseHold := in.sess.reInvite.holdRemoteBoundary(in.seq)
+	trackAck, releaseHold := in.sess.reInvite.holdRemoteBoundary(in.seq)
 
 	budget := ua.opts.InviteServerTiming.TimeL()
 	callerCtx, stop := linkReInviteWire(ctx, in.wireCtx)
@@ -280,6 +280,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 	var atSend uint
 	refreshed, err := dialogcore.SendReInviteSuccess(sendCtx, dlg, in.target, func(ctx context.Context) error {
 		acked, untrack = dialogcore.TrackReInviteAck(dlg, in.seq)
+		trackAck(acked)
 		unbindAck = in.bindLegacyAck(dlg)
 		return errors.Wrap(sendReInviteResponse(ctx, in.wireCtx, in.tx, res, budget, func() {
 			atSend = in.sess.reInvite.remoteWatermark()
