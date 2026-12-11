@@ -19,7 +19,9 @@ Status of the pieces discussed below:
   contracts. `sip/dialog` provides the standalone dialog host, and
   `UserAgent` adds endpoint MESSAGE/OPTIONS operations, managed initial
   INVITE sessions, BYE, and offered re-INVITE on established sessions —
-  see [the user agent guide](useragent.md).
+  see [the user agent guide](useragent.md). `sip/registration` implements
+  basic outbound client registration shared by standalone users and the UA;
+  `sip.RedirectTargets` is the shared redirect-candidate filtering helper.
 - **Future work**: `Registrar` and an explicit forwarding entry on the
   proxy (`ForwardRequest`). Neither is implemented.
 - `Registrar` is recorded only as an unexplored future feature; it has not
@@ -121,7 +123,9 @@ Open decisions:
 ## 3. UserAgent (UAS + UAC)
 
 `UserAgent` is a self-contained endpoint with UAC operations, UAS handlers,
-and managed dialogs and sessions. REGISTER remains future work.
+managed dialogs and sessions, and basic outbound client registration. The
+server-side Registrar remains planned future work; SIP Outbound flow
+registration is an extension beyond the basic REGISTER client.
 
 ### Transactions vs operations vs dialogs vs sessions
 
@@ -162,18 +166,20 @@ CANCEL, dialog state) is not optional and must work without them.
   attempts, loop detection, allowed targets, a shared deadline across
   retries, and trust evaluation before credentials are recomputed for a new
   target. Credentials are never carried blindly to another target.
+  `sip.RedirectTargets` only filters and orders protocol candidates; the
+  host's `AllowTarget` policy remains the trust decision.
 - DNS/transport failover already exists inside `Element`'s send path; it is
   a different concern from logical authentication or redirect retries, and
   the layers must not be conflated.
 - A UAC following 3xx contacts and a proxy recursing on 3xx are different
   policies, not the same feature.
 
-The whole UA is not a prerequisite for useful work: vertical slices (for
-example REGISTER-only or MESSAGE-only) are viable, and their order remains
-open. Per the agreed sequencing, main components come before SIP
-extensions; that means extensions are not immediate implementation
-pilots, not that every UA feature must exist before extension work may
-start.
+The whole UA is not a prerequisite for every useful protocol slice, but
+basic MESSAGE, OPTIONS, INVITE, and outbound client registration are now
+implemented in the endpoint. Per the agreed sequencing, main components
+come before SIP extensions; that means extensions are not immediate
+implementation pilots, not that every UA feature must exist before
+extension work may start.
 
 ## 4. Redirector
 
@@ -212,7 +218,9 @@ Intended role: handle incoming REGISTER requests and manage the binding
 between an address-of-record and its registered contacts.
 
 Explicitly out of scope for it: *outgoing* REGISTER is the user agent's
-registration-client responsibility, not this server's.
+registration-client responsibility, not this server's. Basic outbound
+client registration is already implemented by `sip/registration` and the
+managed UA integration; this planned server role is still unimplemented.
 
 Everything else is an open question rather than a designed solution:
 authentication and authorization of registrations, expiration semantics,
@@ -282,11 +290,13 @@ implementations. Exact package and interface boundaries are undecided.
 ### Manager ownership and future factories
 
 `Element` creates and owns its transport and transaction managers; a
-`UserAgent` follows the same model for its dialog manager and internal
-session coordination. The owner orders graceful shutdown and forced close
-of its managers. A standalone component borrowing an `Element` never closes
-that Element; the endpoint `UserAgent` does close the private Element it
-owns. A standalone `dialog.Manager` remains usable without a UA: it owns the
+`UserAgent` follows the same model for its dialog manager, registration
+manager, and internal session coordination. The owner orders graceful
+shutdown and forced close of its managers. A standalone component borrowing
+an `Element` never closes that Element; the endpoint `UserAgent` does close
+the private Element it owns. A standalone `registration.Manager` coordinates
+registrations but likewise does not own their borrowed Elements. A
+standalone `dialog.Manager` remains usable without a UA: it owns the
 dialogs registered with it, not the Elements carrying their traffic.
 Dialog identity is local to that manager's registry, not to an Element.
 A Dialog receives its required outbound Element at construction.

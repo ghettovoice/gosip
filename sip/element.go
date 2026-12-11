@@ -1193,6 +1193,8 @@ type RequestAttemptError struct {
 	Transaction ClientTransaction
 	// CancelTransaction is the transaction created while cancelling the request.
 	CancelTransaction ClientTransaction
+	// Sent reports that a stateful attempt's initial send completed successfully.
+	Sent bool
 	// Terminal prevents the request runner from trying another candidate.
 	Terminal bool
 }
@@ -1703,6 +1705,12 @@ func (elm *Element) confirmClnTx(
 			}
 		})))
 
+	// The final response may have arrived while the initial send was still
+	// returning, before confirmation could subscribe to the state transition.
+	if res := tx.LastResponse(); res != nil && res.Status() >= ResponseStatusOK {
+		firstOf.Resolve(nil)
+	}
+
 	select {
 	case err := <-firstOf.Chan():
 		if err != nil {
@@ -1711,6 +1719,7 @@ func (elm *Element) confirmClnTx(
 				Addr:        attempt.Addr,
 				Request:     tx.Request(),
 				Transaction: tx,
+				Sent:        true,
 				Terminal: !errors.Is(err, ErrTransactionTimedOut) && !IsTransportError(err) ||
 					errors.Is(err, ErrTransactionTimedOut) && tx.State() >= TransactionStateProceeding,
 			})
@@ -1728,6 +1737,7 @@ func (elm *Element) confirmClnTx(
 				Request:           tx.Request(),
 				Transaction:       tx,
 				CancelTransaction: cncTx,
+				Sent:              true,
 				Terminal:          true,
 			})
 		}
@@ -1740,6 +1750,7 @@ func (elm *Element) confirmClnTx(
 			Addr:        attempt.Addr,
 			Request:     tx.Request(),
 			Transaction: tx,
+			Sent:        true,
 		})
 	default:
 		return nil

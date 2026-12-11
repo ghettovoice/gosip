@@ -145,7 +145,7 @@ func (tx *NonInviteClientTransaction) initFSM(start TransactionState) error {
 	}
 
 	tx.fsm.Configure(TransactionStateTrying).
-		InternalTransition(txEvtTmrE, tx.actSendReq).
+		InternalTransition(txEvtTmrE, tx.actRetransmit).
 		Permit(txEvtRecv1xx, TransactionStateProceeding).
 		Permit(txEvtRecv2xx, TransactionStateCompleted).
 		Permit(txEvtRecv300699, TransactionStateCompleted).
@@ -156,7 +156,7 @@ func (tx *NonInviteClientTransaction) initFSM(start TransactionState) error {
 	tx.fsm.Configure(TransactionStateProceeding).
 		OnEntry(tx.actProceeding).
 		OnEntryFrom(txEvtRecv1xx, tx.actPassRes).
-		InternalTransition(txEvtTmrE, tx.actSendReq).
+		InternalTransition(txEvtTmrE, tx.actRetransmit).
 		InternalTransition(txEvtRecv1xx, tx.actPassRes).
 		Permit(txEvtRecv2xx, TransactionStateCompleted).
 		Permit(txEvtRecv300699, TransactionStateCompleted).
@@ -190,16 +190,6 @@ func (tx *NonInviteClientTransaction) actTrying(ctx context.Context, _ ...any) e
 
 	states := []TransactionState{TransactionStateTrying, TransactionStateProceeding}
 
-	if !tx.tp.Metadata().Reliable() {
-		tmr := timeutil.NewTimer(tx.timing.TimeE())
-		if tx.armTmr(&tx.tmrE, tmr, states, func(tmr *timeutil.Timer) { tx.onTmrE(ctx, tmr) }) {
-			tx.log.DebugContext(ctx, "timer E started",
-				slog.Any("transaction", tx),
-				slog.Time("expires_at", time.Now().Add(tmr.Left())),
-			)
-		}
-	}
-
 	tmr := timeutil.NewTimer(tx.timing.TimeF())
 	if tx.armTmr(&tx.tmrF, tmr, states, func(tmr *timeutil.Timer) { tx.onTmrF(ctx, tmr) }) {
 		tx.log.DebugContext(ctx, "timer F started",
@@ -208,7 +198,27 @@ func (tx *NonInviteClientTransaction) actTrying(ctx context.Context, _ ...any) e
 		)
 	}
 
+	if !tx.tp.Metadata().Reliable() {
+		tmr = timeutil.NewTimer(tx.timing.TimeE())
+		if tx.armTmr(&tx.tmrE, tmr, states, func(tmr *timeutil.Timer) { tx.onTmrE(ctx, tmr) }) {
+			tx.log.DebugContext(ctx, "timer E started",
+				slog.Any("transaction", tx),
+				slog.Time("expires_at", time.Now().Add(tmr.Left())),
+			)
+		}
+	}
+
 	return nil
+}
+
+func (tx *NonInviteClientTransaction) actRetransmit(ctx context.Context, args ...any) error {
+	timerF := tx.tmrF.Load()
+	if timerF == nil || timerF.Left() == 0 {
+		return nil
+	}
+	sendCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), timerF.StartTime().Add(timerF.Duration()))
+	defer cancel()
+	return tx.actSendReq(sendCtx, args...)
 }
 
 func (tx *NonInviteClientTransaction) onTmrE(ctx context.Context, tmr *timeutil.Timer) {

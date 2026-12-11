@@ -1,10 +1,8 @@
 package useragent
 
 import (
-	"cmp"
 	"context"
 	"slices"
-	"strconv"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
@@ -168,43 +166,11 @@ func (rs *redirectState) collect(res *sip.ResponseEnvelope) {
 		secured = u.Secured
 	}
 
-	type scoredTarget struct {
-		target *sip.URI
-		q      float64
-	}
-	var surv []scoredTarget
-	for addr := range res.Headers().Contacts() {
-		if addr == nil {
-			continue
-		}
-		u, ok := addr.URI.(*sip.URI)
-		if !ok || u == nil || !u.IsValid() {
-			continue
-		}
-		if exp, ok := addr.Expires(); ok && exp <= 0 {
-			continue
-		}
-		if secured && !u.Secured {
-			continue
-		}
-		q := 1.0
-		if raw, ok := addr.Params.Last("q"); ok {
-			v, err := strconv.ParseFloat(raw, 64)
-			if err != nil || v < 0 || v > 1 {
-				continue
-			}
-			q = v
-		}
-		surv = append(surv, scoredTarget{target: sip.CleanRequestURI(u), q: q})
-	}
-	slices.SortStableFunc(surv, func(a, b scoredTarget) int {
-		return cmp.Compare(b.q, a.q)
-	})
-
+	targets := sip.RedirectTargets(res.Headers(), secured)
 	depth := rs.curDepth + 1
-	cands := make([]redirectCandidate, 0, len(surv)+len(rs.pending))
-	for _, s := range surv {
-		cands = append(cands, redirectCandidate{target: s.target, depth: depth})
+	cands := make([]redirectCandidate, 0, len(targets)+len(rs.pending))
+	for _, target := range targets {
+		cands = append(cands, redirectCandidate{target: target, depth: depth})
 	}
 	rs.pending = append(cands, rs.pending...)
 }

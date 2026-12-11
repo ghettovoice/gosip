@@ -10,6 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
+	"github.com/ghettovoice/gosip/sip/registration"
 )
 
 // Default bounds applied by [New] when the corresponding option is left at
@@ -37,6 +38,17 @@ type ListenerOptions struct {
 	Address string
 }
 
+// RegisterOptions configures one registration binding.
+type RegisterOptions = registration.BindingOptions
+
+// RegistrationConfig configures one registrar binding started by the user agent.
+type RegistrationConfig struct {
+	// Registrar is the configured registrar Request-URI. It is required.
+	Registrar *sip.URI
+	// Options configures the binding lifetime and refresh behavior.
+	Options RegisterOptions
+}
+
 // Options configures a [UserAgent].
 type Options struct {
 	// AOR is the local identity URI carried into outgoing
@@ -47,6 +59,8 @@ type Options struct {
 	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. For
 	// INVITE, the address of record is the fallback when Contact is nil;
 	// this address must be reachable by the peer. Nil omits Contact on OPTIONS.
+	// Configured registrations require a nonnil valid Contact because the same
+	// address is the owned registration Contact.
 	Contact *sip.URI
 	// Authenticator supplies credentials answering 401/407 challenges.
 	// Nil disables authentication retry: a challenge response is the
@@ -108,6 +122,10 @@ type Options struct {
 	// Returning true or sending a final response consumes it; returning false
 	// without an error passes it downstream.
 	OnUnhandledRequest func(context.Context, *UnhandledRequest) (handled bool, err error)
+	// Registrations configures registrar bindings started after a successful
+	// endpoint startup. Startup of the endpoint admits their initial REGISTER
+	// exchanges without waiting for registrar outcomes.
+	Registrations []RegistrationConfig
 }
 
 // RedirectPolicy bounds automatic 3xx following by an operation. Every
@@ -142,18 +160,29 @@ type RedirectPolicy struct {
 // several values are supplied the last whole value wins — option fields
 // are not merged.
 func New(opts ...Options) (*UserAgent, error) {
-	o := util.LastSliceElem(opts, Options{})
-
-	if err := o.validate(); err != nil {
+	uaOpts := util.LastSliceElem(opts, Options{})
+	if err := uaOpts.validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	o.normalize()
+	uaOpts.normalize()
 
-	return &UserAgent{
-		opts:   o,
-		elm:    &sip.Element{BaseLogger: o.Logger},
+	ua := &UserAgent{
+		opts:   uaOpts,
+		elm:    &sip.Element{BaseLogger: uaOpts.Logger},
 		dlgMng: &dialog.Manager{},
-	}, nil
+		regMng: &registration.Manager{},
+	}
+	for i, cfg := range uaOpts.Registrations {
+		reg, err := ua.newReg(cfg.Registrar, cfg.Options)
+		if err == nil {
+			err = ua.regMng.TrackRegistration(reg)
+		}
+		if err != nil {
+			return nil, errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
+		}
+		ua.configuredRegs = append(ua.configuredRegs, reg)
+	}
+	return ua, nil
 }
 
 // validate reports whether the options describe a usable user agent.
@@ -241,6 +270,12 @@ func (o *Options) normalize() {
 	o.Listeners = slices.Clone(o.Listeners)
 	o.Transports = slices.Clone(o.Transports)
 	o.Components = slices.Clone(o.Components)
+	o.Registrations = slices.Clone(o.Registrations)
+	for i := range o.Registrations {
+		if o.Registrations[i].Registrar != nil {
+			o.Registrations[i].Registrar = o.Registrations[i].Registrar.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
+		}
+	}
 }
 
 // validate reports whether the policy bounds are usable.

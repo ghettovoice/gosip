@@ -1,0 +1,207 @@
+package registration
+
+import (
+	"context"
+	"sync"
+
+	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/util"
+	"github.com/ghettovoice/gosip/sip"
+)
+
+type startupState uint8
+
+const (
+	startupIdle startupState = iota
+	startupRunning
+	startupSettled
+)
+
+// Registration is a standalone client registration owned by its caller.
+//
+// Construction copies its configuration and sends nothing. Start runs the
+// initial REGISTER exchange at most once. The registration borrows, but does
+// not close, the Element passed to New.
+type Registration struct {
+	elm  *sip.Element
+	opts Options
+
+	mu      sync.Mutex
+	owner   *Manager
+	state   startupState
+	callID  string
+	locTag  string
+	stopped bool
+	binds   []*Binding
+	cseq    uint
+
+	exchangeDone   chan struct{}
+	intervalFloors []regIntervalFloor
+	subscripts     []*evtSubscript
+
+	lcCtx    context.Context //nolint:containedctx // registration-owned cancellation signal for maintenance and exchanges
+	cancelLc context.CancelFunc
+}
+
+// New constructs a registration without sending network traffic.
+//
+// Options are optional, and the last whole value wins. The configuration is
+// validated and copied; later caller mutation does not affect the
+// registration. A zero-value registration is not valid for use.
+func New(elm *sip.Element, opts ...Options) (*Registration, error) {
+	if elm == nil {
+		return nil, errors.Wrap(newInvalidRegErr("nil Element"))
+	}
+
+	regOpts := util.LastSliceElem(opts, Options{})
+	if err := validateOpts(regOpts); err != nil {
+		return nil, errors.Wrap(err)
+	}
+	regOpts = cloneOpts(regOpts)
+	normalizeOpts(&regOpts)
+
+	//nolint:gosec // cancellation is registration-owned and invoked by Stop or manager Close
+	lcCtx, cancelLc := context.WithCancel(context.Background())
+	reg := &Registration{
+		elm:      elm,
+		opts:     regOpts,
+		callID:   sip.GenerateCallID(0, "registration"),
+		locTag:   sip.GenerateTag(0),
+		lcCtx:    lcCtx,
+		cancelLc: cancelLc,
+	}
+	initial := &Binding{
+		reg:  reg,
+		opts: regOpts.Binding,
+		snap: BindingSnapshot{
+			Contact: cloneRegURI(regOpts.Contact),
+		},
+	}
+	reg.binds = []*Binding{initial}
+	return reg, nil
+}
+
+func cloneRes(res *sip.ResponseEnvelope) *sip.ResponseEnvelope {
+	if res == nil {
+		return nil
+	}
+	return res.Clone().(*sip.ResponseEnvelope) //nolint:forcetypeassert // Clone preserves the concrete envelope type
+}
+
+func ctxErr(ctx context.Context) error {
+	err := ctx.Err()
+	if err == nil {
+		return nil
+	}
+	cause := context.Cause(ctx)
+	if cause != nil && !errors.Is(cause, err) {
+		return errors.JoinWrap(err, cause)
+	}
+	return errors.Wrap(err)
+}
+
+// sealLocked stops local admission and maintenance without waiting for I/O.
+// The caller holds r.mu and invokes the returned cancellation outside all
+// registration and manager locks.
+func (r *Registration) sealLocked() context.CancelFunc {
+	if r.stopped {
+		return nil
+	}
+	r.stopped = true
+	for _, binding := range r.binds {
+		binding.stopScheduleLocked()
+	}
+	r.clearSubscriptLocked()
+	return r.cancelLc
+}
+
+// Stop locally seals the registration without sending deregistration.
+//
+// Stop is idempotent and never waits for exchange I/O or application
+// callbacks. The last committed binding state remains visible through
+// snapshots until its expiration. A tracked idle registration is retired from
+// its manager immediately; a registration with an exchange in flight is
+// retired when that exchange lease settles.
+func (r *Registration) Stop() {
+	if r == nil || r.elm == nil {
+		return
+	}
+
+	r.mu.Lock()
+	cancel := r.sealLocked()
+	var owner *Manager
+	if r.exchangeDone == nil {
+		owner = r.owner
+	}
+	r.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if owner != nil {
+		owner.removeReg(r)
+	}
+}
+
+// Start runs the initial REGISTER exchange once.
+//
+// An ordinary final SIP response, including a rejection, is returned with a
+// nil error. Cancellation before the exchange outcome commits stops the
+// registration locally and returns [ErrStartupCanceled] while preserving the
+// caller's context cause. A second Start is a conflict whether the first
+// exchange is still running or already settled.
+func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error) {
+	if r == nil || r.elm == nil {
+		return nil, errors.Wrap(newInvalidRegErr("uninitialized registration"))
+	}
+
+	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		return nil, errors.Wrap(newRegClosedErr())
+	}
+	if r.state != startupIdle {
+		r.mu.Unlock()
+		return nil, errors.Wrap(newRegConflictErr("initial exchange already started"))
+	}
+	r.state = startupRunning
+	exchangeDone := make(chan struct{})
+	r.exchangeDone = exchangeDone
+	initialBnd := r.binds[0]
+	initialCnt := cloneRegURI(initialBnd.snap.Contact)
+	initialTTL := initialBnd.opts.TTL
+	r.mu.Unlock()
+
+	initial := []contactChange{{
+		contact: initialCnt,
+		ttl:     initialTTL,
+	}}
+	sent, res, err := r.exchange(ctx, initialBnd, initial)
+	observedAt := responseObservedAt(res)
+
+	r.mu.Lock()
+	if ctx.Err() != nil {
+		cerr := ctxErr(ctx)
+		r.state = startupSettled
+		cancel := r.sealLocked()
+		r.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		r.finishExchange(exchangeDone, err)
+		return res, errors.Wrap(&startupCanceledError{error: errors.Prefix(ErrStartupCanceled, cerr), reg: r})
+	}
+	if r.stopped {
+		r.mu.Unlock()
+		r.finishExchange(exchangeDone, err)
+		return res, errors.Wrap(newRegClosedErr())
+	}
+	r.state = startupSettled
+	commitErr := r.commitBindingLocked(initialBnd, sent, res, err, observedAt, nil, false, false)
+	r.mu.Unlock()
+	r.finishExchange(exchangeDone, err)
+	if err != nil {
+		return res, errors.Wrap(err)
+	}
+	return res, errors.Wrap(commitErr)
+}

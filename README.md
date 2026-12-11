@@ -24,8 +24,11 @@ releases.
 - Attachable components and transport, transaction, and proxy statistics.
 - Standalone and managed SIP dialogs, plus an endpoint user agent for MESSAGE,
   OPTIONS, INVITE sessions, BYE, and offered re-INVITE on established sessions.
+- Outbound SIP registration (REGISTER), standalone or managed by the
+  [UserAgent](./docs/useragent.md), with automatic refresh and explicit
+  removal of individual bindings.
 
-SIP registration (REGISTER) and registrar services are not implemented yet.
+Server-side SIP registrar services are not implemented yet.
 
 ## Installation
 

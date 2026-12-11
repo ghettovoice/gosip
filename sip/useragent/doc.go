@@ -48,9 +48,10 @@
 // [UserAgent.Close] is the forced seal: it does not start a graceful UA BYE,
 // though Element transaction cleanup may make its documented best-effort
 // protocol cancellation. Endpoint resource cleanup can continue beyond the
-// caller's context budget. SIP registration, recovery, and live migration
-// remain deferred application-level concerns; neither lifecycle operation
-// registers, deregisters, or restores endpoint state.
+// caller's context budget. Both lifecycle operations stop registration
+// maintenance locally. Neither removes registrar bindings; call
+// [registration.Binding.Unregister] before shutdown when remote removal is
+// required. Live migration and state restore remain deferred concerns.
 //
 // Outgoing operations optionally follow redirect responses under a
 // [RedirectPolicy]. The chain is bounded by maximum depth, a shared logical
@@ -65,5 +66,15 @@
 // way. A [Session] exposes the bound dialog, a sticky Done signal,
 // concurrency-safe shared-BYE termination, termination subscriptions, and
 // re-INVITE. Offer and answer content stays application-owned and opaque.
-// Registration is an explicit non-goal.
+//
+// Managed outbound registration uses the shared registration client state:
+// configured [Options.Registrations] start after endpoint startup without
+// making startup wait for registrar readiness, [UserAgent.LookupRegistration]
+// finds their handles, and dynamic [UserAgent.Register] returns a
+// [RegisterOperation] only for its initial exchange. Binding snapshots and
+// [registration.Event] replay report readiness and later maintenance. The UA
+// owns its registration manager; standalone applications may instead use
+// [registration.New] and [registration.Manager] directly on an Element they
+// own. SIP Outbound flow registration, Service-Route processing, and the
+// server-side Registrar are not implemented.
 package useragent

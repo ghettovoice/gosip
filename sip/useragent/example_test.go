@@ -226,3 +226,43 @@ func ExampleUserAgent_Invite_integration() {
 	// established: true
 	// terminated: <nil>
 }
+
+// ExampleRegistrationConfig constructs a user agent with one managed
+// registration. No listener is opened, so lookup remains closed until Start
+// commits endpoint startup.
+func ExampleRegistrationConfig() {
+	aor, err := sip.ParseURI("sip:alice@example.test")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	contact, err := sip.ParseURI("sip:alice@192.0.2.10:5060")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	registrar, err := sip.ParseURI("sip:example.test")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+
+	ua, err := useragent.New(useragent.Options{
+		AOR:     aor,
+		Contact: contact,
+		Registrations: []useragent.RegistrationConfig{{
+			Registrar: registrar,
+		}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = ua.Close() }()
+
+	_, ok := ua.LookupRegistration(registrar)
+	fmt.Println(ok)
+
+	// Output:
+	// false
+}

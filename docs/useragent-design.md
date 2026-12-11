@@ -306,8 +306,9 @@ if err == nil {
   shuts down the private Element and owned resources. `Close()` is the forced
   endpoint seal and does not start another graceful UA BYE, although Element
   transaction cleanup may make its documented best-effort cancellation.
-  Neither lifecycle performs SIP registration, deregistration, or recovery;
-  those remain deferred.
+  Both lifecycle operations stop registration maintenance locally. Neither
+  removes bindings at the registrar; explicit `Binding.Unregister` is
+  required when remote removal is part of the application shutdown flow.
 - The UA owns its dialog manager. If replacement becomes useful, prefer a
   factory creating one fresh implementation per owner, behind a small
   host-defined SPI; do not borrow a shared live manager implicitly. See
@@ -459,19 +460,38 @@ type OfferAnswerNegotiator interface {
   and handles glare without automatic retry. It does not add a session-update
   event or extend the initial-INVITE negotiator.
 
-### 7.7 Registration manager (planned)
+### 7.7 Managed registration
 
-Registration is future work; neither piece exists yet, and no public API
-here is finalized. The planned sequence is the one-shot operation first,
-the manager as a separate follow-up:
+Client registration is split between the shared `sip/registration` package
+and the user-agent endpoint:
 
-- `ua.Register(ctx, opts)` is a one-shot REGISTER operation (op handle,
-  auth and redirect policies included).
-- `useragent.RegistrationManager` optionally drives it: refreshes at a
-  configurable fraction of the expiry (default half), retries with
-  backoff, optional deregistration on shutdown.
-- No Service-Route consumption, instance-id, or reg-id in these phases;
-  those arrive with the Path and outbound extensions.
+- A standalone registration is constructed as
+  `registration.New(elm, registration.Options{...})` and started explicitly
+  with `Registration.Start(ctx)`. It borrows the supplied Element; `Stop`
+  and manager lifecycle operations never close that Element.
+- `registration.Manager` is optional. Applications that need lookup or
+  coordinated shutdown track a registration before `Start`; lookup keys are
+  the configured AOR and registrar URI, not a resolved or redirected target.
+- The user agent owns its private registration manager because it owns the
+  private Element and endpoint lifecycle. This manager is not an Element
+  component: a standalone registration may borrow the same style of Element
+  without becoming endpoint-owned state.
+- Configured `Options.Registrations` are admitted after successful UA
+  startup without making UA startup wait for registrar outcomes. Dynamic
+  `ua.Register` is the only registration path with a UA operation handle;
+  that handle describes only the initial exchange. No operation object is
+  created for configured startup maintenance.
+- Event subscriptions replay current binding state before future committed
+  events, so observers do not need the initial response to reconstruct
+  state.
+- Refresh defaults to half the granted lifetime: a 120 second grant schedules
+  refresh near 60 seconds. Refresh failure does not extend the existing
+  expiry; bounded recovery applies only to retryable failures.
+- Stop, Close, and Shutdown seal maintenance locally. They do not implicitly
+  deregister at the registrar; remote removal is an explicit
+  `Binding.Unregister` exchange.
+- SIP Outbound instance-id/reg-id, Service-Route consumption, GRUU, and the
+  server-side Registrar remain deferred extension work.
 
 ### 7.8 Extension readiness (seams, not implementations)
 
@@ -491,8 +511,8 @@ Where each planned extension plugs in:
 - timer (RFC 4028): session refresh rides the phase 4 update machinery,
   with refresher-role policy as a replaceable piece.
 - outbound (RFC 5626): flow runtime stays transport-level per
-  future-architecture section 8; the UA side needs registration-manager
-  hooks (instance-id, reg-id) later.
+  future-architecture section 8; the UA side needs registration extensions
+  for instance-id and reg-id later.
 - GRUU (RFC 5627): contact parameters on REGISTER plus dialog usage; the
   registrar side is separate.
 - RFC 3840: feature-tag advertisement via UA options; follows the
@@ -575,8 +595,12 @@ and restoring prepared ACKs for forked 2xx responses. See the
    extensions are deferred: UPDATE, offerless re-INVITE,
    application-selected Contact changes, automatic retry, and session
    timers.
-5. **Registration.** Planned to start with the one-shot REGISTER op, the
-   RegistrationManager (refresh, backoff, deregistration) as a follow-up.
+5. **Registration.** Basic outbound client registration is implemented by
+   shared `sip/registration` state plus UA-managed configured and dynamic
+   registrations: confirmation, refresh scheduling, bounded recovery,
+   explicit removal, events, and lifecycle sealing. SIP Outbound,
+   Service-Route, GRUU, and server-side Registrar support remain follow-up
+   work.
 
 Phases 1-3 and 4A carry the core value; the rest follows. Each phase lands
 through the repo's plan-first workflow with its own task breakdown.
@@ -614,5 +638,7 @@ through the repo's plan-first workflow with its own task breakdown.
    element-level escape hatch.
 7. The UA-level UAS shape (OnInvite/OnMessage handlers, responder objects)
    was proposed during the discussion and not objected to; treat as mine.
-8. The RegistrationManager is a separate helper type in `sip/useragent`,
-   not a mode of the component itself.
+8. Registration ownership is split rather than embedded in the endpoint
+   adapter: `sip/registration` owns binding state and maintenance, while the
+   UA owns a private registration manager for its configured and dynamic
+   registrations.

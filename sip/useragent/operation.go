@@ -59,10 +59,8 @@ type operation struct {
 	result Result
 }
 
-// newOper creates an operation, derives its owned context from ctx,
-// and spawns the worker that runs run to the terminal outcome. A
-// pre-canceled ctx publishes a canceled outcome without ever invoking run.
-func newOper(ctx context.Context, opts OperationOptions, run func(context.Context) (*sip.ResponseEnvelope, error)) *operation {
+// makeOper creates an operation and derives its owned context from ctx.
+func makeOper(ctx context.Context, opts OperationOptions) (*operation, context.Context) {
 	opCtx, cancel := context.WithCancel(ctx)
 	op := &operation{
 		cancel: cancel,
@@ -70,6 +68,14 @@ func newOper(ctx context.Context, opts OperationOptions, run func(context.Contex
 		exited: make(chan struct{}),
 		opts:   opts,
 	}
+	return op, opCtx
+}
+
+// launchOper creates an operation, derives its owned context from ctx,
+// and spawns the worker that runs run to the terminal outcome. A
+// pre-canceled ctx publishes a canceled outcome without ever invoking run.
+func launchOper(ctx context.Context, opts OperationOptions, run func(context.Context) (*sip.ResponseEnvelope, error)) *operation {
+	op, opCtx := makeOper(ctx, opts)
 	go op.work(opCtx, run)
 	return op
 }

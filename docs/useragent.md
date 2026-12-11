@@ -8,12 +8,12 @@ The `github.com/ghettovoice/gosip/sip/useragent` package provides
 
 This covers the endpoint core: MESSAGE, OPTIONS, and INVITE operations,
 inbound handling for the same methods, authentication retry, bounded
-redirect following, managed dialogs and sessions behind an opaque
-offer/answer SPI, offered re-INVITE updates on established sessions, and
-a graceful drain that closes live sessions through BYE. REGISTER, UPDATE,
-offerless re-INVITE, session timers, and 100rel/PRACK remain out of scope
-for the current API. See [the design roadmap](useragent-design.md#8-phases)
-for planned work.
+redirect following, managed registration client bindings, managed dialogs
+and sessions behind an opaque offer/answer SPI, offered re-INVITE updates
+on established sessions, and a graceful drain that closes live sessions
+through BYE. UPDATE, offerless re-INVITE, session timers, and 100rel/PRACK
+remain out of scope for the current API. See
+[the design roadmap](useragent-design.md#8-phases) for planned work.
 
 ## Role boundary
 
@@ -102,6 +102,7 @@ is never called.
 | `OnRuntimeError` | Observer for asynchronous endpoint runtime failures after startup. It must not synchronously call `Close` or `Shutdown`. |
 | `MatchLocalRequest` | Optional extension of the built-in local Request-URI identity match, evaluated on a detached clone. It is a routing alias hook, not authorization. |
 | `OnUnhandledRequest` | Synchronous fallback for a request the endpoint did not route. It may answer once or pass the request downstream. |
+| `Registrations` | Managed registrar bindings started after successful endpoint startup. Every entry requires a registrar Request-URI and uses the endpoint AOR, explicit Contact, authenticator, authentication bound, and redirect policy. |
 
 `useragent.RedirectPolicy` bounds redirect following by an operation.
 Every limit is explicit: a chain never exceeds the configured depth,
@@ -215,12 +216,113 @@ without starting a new graceful UA BYE, closes the owned dialog manager, and
 closes the private Element and all owned resources. Element transaction
 cleanup may still make its documented best-effort protocol cancellation.
 Close does not wait for the graceful drain. Both operations are idempotent.
-Neither performs SIP registration, deregistration, or state recovery; those
-remain deferred work outside this API.
+Both methods stop registration maintenance locally. Neither removes bindings
+at the registrar; call `Binding.Unregister` before shutdown when remote
+removal is required.
 
 Operations use ordinary contexts. There is no public element registration or
 unbind for a user agent and no caller-supplied `sip.ContextWithElement` hop:
 the endpoint that sends and receives is the one the user agent owns.
+
+## Managed registration
+
+A configured registration uses the endpoint's explicit, reachable Contact.
+The user agent does not infer or bind a Contact from a listener address;
+configure the address the registrar may use to reach this endpoint.
+Configured registrations share the user agent's authenticator,
+authentication-attempt bound, and redirect policy:
+
+```go
+ua, err := useragent.New(useragent.Options{
+    AOR:       aor,
+    Contact:   contact,
+    Listeners: listeners,
+    Registrations: []useragent.RegistrationConfig{{
+        Registrar: registrar,
+    }},
+})
+if err != nil {
+    return err
+}
+defer ua.Close()
+if err := ua.Start(ctx); err != nil {
+    return err
+}
+
+reg, ok := ua.LookupRegistration(registrar)
+if !ok {
+    return errMissingRegistration
+}
+unbind := reg.BindEventHandler(registration.EventHandlerFunc(
+    func(event registration.Event) {
+        // Inspect event.Snapshot; it is detached and safe to retain.
+    },
+))
+defer unbind()
+```
+
+Endpoint `Start` admits configured registrations but does not wait for a
+registrar answer, so startup success is not registration readiness. Lookup
+can return a pending or failed `registration.Registration`. Readiness comes
+from the binding snapshot and events: a new subscription first replays every
+current binding, then reports confirmed, failed, expired, and removed
+outcomes. The application does not need to retain the initial REGISTER
+response to reconstruct state later.
+
+Do not call `Registration.Start` on a handle already scheduled by the user
+agent. Standalone users construct `registration.Registration` directly with
+`registration.New(elm, ...)` and call its `Start`; the registration borrows
+that Element and never closes it. `registration.Manager` is optional for
+standalone lookup and coordinated shutdown. Inside a user agent the manager
+is owned by the endpoint and is not an Element component.
+
+A dynamic registration can be added to a started user agent when that
+registrar is not already configured:
+
+```go
+op, err := ua.Register(ctx, registrar, useragent.RegisterOptions{
+    ManualRefresh: true,
+})
+if err != nil {
+    return err
+}
+res, err := op.Wait(waitCtx)
+if err != nil {
+    return err
+}
+if res == nil || !res.Status().IsSuccessful() {
+    return errRegistrationRejected
+}
+reg := op.Registration()
+```
+
+`RegisterOperation` belongs only to this dynamic initial exchange. A nil
+error means the exchange reached a final outcome; an ordinary non-2xx final
+response is still a rejection outcome with response evidence, not success. A
+malformed or otherwise unconfirmed 2xx reports `registration.ErrUnconfirmed`
+with that response evidence. A `Wait` context deadline fails only that
+waiter; `Cancel` cancels the initial exchange. Neither one is a registrar
+removal, and cancellation after a confirmed commit never disables binding
+maintenance.
+
+The returned `registration.Registration` exposes stable binding handles.
+Use `Registration.AddBinding` for another Contact, `Binding.Refresh` for an explicit
+refresh, `Replace` for a different Contact, and `Unregister` for confirmed
+zero-expiry removal. Once a registrar may hold the Contact, subsequent changes
+stay at that registrar. Replacement and removal never follow redirects:
+another registrar cannot confirm that the old Contact was removed. Automatic mode
+refreshes at half the granted lifetime by default: a 120 second grant
+schedules refresh near 60 seconds. A refresh
+failure does not extend the existing expiry. Retryable failures use bounded
+recovery while the old expiry continues to run; a permanent rejection does
+not spin forever. `ManualRefresh` disables automatic refresh and recovery,
+so the application must call `Refresh` itself.
+
+`Registration.Stop`, user-agent `Shutdown`, and user-agent `Close` stop
+maintenance locally. None sends a zero-expiry deregistration. Call
+`Binding.Unregister` before shutdown when remote removal is required.
+SIP Outbound instance-id/reg-id flow registration and Service-Route
+processing remain deferred extension work.
 
 ## Operations
 
@@ -346,11 +448,13 @@ With a configured `RedirectPolicy`, a 300, 301, or 302 final response
 starts a depth-first chain over its surviving Contact header addresses;
 any other 3xx resolves the response directly.
 
-- Candidate extraction drops wildcard, non-SIP/SIPS, invalid, and
-  expired contacts, orders the survivors by `q` value (stable within
-  equal values; a malformed or out-of-range `q` discards the contact),
-  and cleans each contact to a request URI. A secured operation — one
-  whose target is `sips` — never follows a downgrade to plain `sip`.
+- Candidate extraction uses `sip.RedirectTargets`, the framework's filtered
+  and ordered Contact list: it drops wildcard, non-SIP/SIPS, invalid, and
+  expired contacts, orders survivors by `q` value (stable within equal
+  values; a malformed or out-of-range `q` discards the contact), and cleans
+  each contact to a request URI. This list is not a trust decision.
+  `AllowTarget` remains the trust policy. A secured operation — one whose
+  target is `sips` — never follows a downgrade to plain `sip`.
 - `AllowTarget` gates every candidate: it runs before any send to the
   candidate and before any credential computation for it, and it
   receives detached clones so a callback cannot alter the candidate or

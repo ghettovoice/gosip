@@ -8,6 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
+	"github.com/ghettovoice/gosip/sip/registration"
 )
 
 //nolint:unused // the ownership marker is consumed through interface assertion outside this package
@@ -68,6 +69,10 @@ type UserAgent struct {
 	// outboundReInviteWires retains managed client transactions for wire
 	// revocation at close; entries retire on transaction termination.
 	outboundReInviteWires map[*outboundReInviteWire]struct{}
+
+	// regMng tracks configured and dynamic registrations.
+	regMng         *registration.Manager
+	configuredRegs []*registration.Registration
 
 	// dlgMng is the user-agent-owned dialog registry consulted before the
 	// agent's own standalone-method dispatch: inbound requests on the
@@ -146,23 +151,26 @@ func (ua *UserAgent) startOp(
 		ua.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
+	op := launchOper(ctx, opts, run)
+	ua.trackOperationLocked(op)
+	ua.mu.Unlock()
+
+	return op, nil
+}
+
+// trackOperationLocked registers an operation and starts its exit reaper.
+// The caller holds ua.mu after admitting the operation.
+func (ua *UserAgent) trackOperationLocked(op *operation) {
 	if ua.ops == nil {
 		ua.ops = make(map[*operation]context.CancelFunc)
 	}
-	op := newOper(ctx, opts, run)
 	ua.ops[op] = op.cancel
-	ua.workers.Add(1)
-	ua.mu.Unlock()
-
-	go func() {
+	ua.workers.Go(func() {
 		<-op.exited
 		ua.mu.Lock()
 		delete(ua.ops, op)
 		ua.mu.Unlock()
-		ua.workers.Done()
-	}()
-
-	return op, nil
+	})
 }
 
 // inboundResponder is the retained inbound handle interface the
@@ -243,6 +251,9 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 	defer ua.mu.Unlock()
 
 	ua.closed = true
+	if ua.regMng != nil {
+		_ = ua.regMng.Close()
+	}
 	if ua.drained == nil {
 		ua.drained = make(chan struct{})
 		go func() {
@@ -308,11 +319,15 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	ua.shutdownOnce.Do(func() {
 		drainErr := ua.drainUA(ctx)
 		ua.stopStartup()
+		var registrationErr error
+		if ua.regMng != nil {
+			registrationErr = ua.regMng.Shutdown(ctx)
+		}
 		if ua.elm == nil {
-			ua.shutdownErr = drainErr
+			ua.shutdownErr = errors.Join(drainErr, registrationErr)
 			return
 		}
-		ua.shutdownErr = errors.Join(drainErr, ua.elm.Shutdown(ctx), ua.closePending())
+		ua.shutdownErr = errors.Join(drainErr, registrationErr, ua.elm.Shutdown(ctx), ua.closePending())
 	})
 	return errors.Wrap(ua.shutdownErr)
 }

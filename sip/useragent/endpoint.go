@@ -53,25 +53,46 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 
 	ua.mu.Lock()
 	if startErr == nil {
-		if !ua.closed && ua.elm != nil {
+		switch {
+		case ua.closed || ua.elm == nil:
+			startErr = NewClosedError()
+		case startupCtx.Err() != nil:
+			startErr = errors.Wrap(startupCtx.Err())
+		default:
 			ua.started = true
 			ua.cancelStartup = nil
+			//nolint:contextcheck // configured maintenance belongs to the registration lifecycle, not the startup caller
+			ua.startConfiguredRegsLocked()
 			ua.mu.Unlock()
 			cancelStartup()
 			close(startupDone)
 			return nil
 		}
-		startErr = NewClosedError()
 	}
 	ua.closed = true
 	ua.cancelStartup = nil
 	ua.mu.Unlock()
 
 	cancelStartup()
+	var regErr error
+	if ua.regMng != nil {
+		regErr = ua.regMng.Close()
+	}
 	closeErr := elm.Close() //nolint:contextcheck // rollback Close is lifecycle cleanup and cannot wait on the startup ctx
 	cleanupErr := ua.closeUnattached(tracked, attached)
 	close(startupDone)
-	return errors.JoinWrap(startErr, closeErr, cleanupErr)
+	return errors.JoinWrap(startErr, regErr, closeErr, cleanupErr)
+}
+
+// startConfiguredRegsLocked schedules configured initial REGISTER
+// exchanges on the owned endpoint lifecycle. The caller holds ua.mu after a
+// successful startup commit.
+func (ua *UserAgent) startConfiguredRegsLocked() {
+	for _, reg := range ua.configuredRegs {
+		ua.workers.Go(func() {
+			_, _ = reg.Start(context.Background())
+		})
+	}
 }
 
 // startEndpoint transfers configured resources to the private element in
