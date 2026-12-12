@@ -22,20 +22,20 @@ const errTmrCStale errors.Error = "stale proxy timer C expiry"
 // committed — an admission pending past its deadline must never lose it.
 // The expiry itself is reported through the coordinator event queue — the
 // callback never decides inline.
-func (rq *Request) armTmrCLocked(ctx context.Context, st *targetState) {
-	dur := rq.prx.opts.TimerC
+func (r *Request) armTmrCLocked(ctx context.Context, st *targetState) {
+	dur := r.prx.opts.TimerC
 	st.timeC = time.Now().Add(dur)
 	if st.tmrC != nil {
 		st.tmrC.Stop()
 	}
 	// The expiry effect runs under the request's own element, never an
 	// element a transient arming context happened to carry.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 	st.tmrC = time.AfterFunc(dur, func() {
-		if err := rq.onTmrC(ctx, st); err != nil {
-			rq.prx.logger(ctx).DebugContext(
+		if err := r.onTmrC(ctx, st); err != nil {
+			r.prx.logger(ctx).DebugContext(
 				ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", rq.stageMeta(StageForward, st.target.ID, "")),
+				slog.Any("proxy", r.stageMeta(StageForward, st.target.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -47,18 +47,18 @@ func (rq *Request) armTmrCLocked(ctx context.Context, st *targetState) {
 // computes a fresh interval: an already expired deadline fires immediately
 // so the expiry policy applies at activation, and a future deadline keeps
 // bounding the attempt generation exactly as it did before the checkpoint.
-func (rq *Request) armRestoredTmrCLocked(ctx context.Context, st *targetState) {
+func (r *Request) armRestoredTmrCLocked(ctx context.Context, st *targetState) {
 	deadline := st.timeC
 	if st.tmrC != nil {
 		st.tmrC.Stop()
 	}
 	// Same dispatch-context rule as armTmrCLocked: the expiry effect sees
 	// the request's own element.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 	st.tmrC = time.AfterFunc(time.Until(deadline), func() {
-		if err := rq.onTmrC(ctx, st); err != nil {
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", rq.stageMeta(StageForward, st.target.ID, "")),
+		if err := r.onTmrC(ctx, st); err != nil {
+			r.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
+				slog.Any("proxy", r.stageMeta(StageForward, st.target.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -69,11 +69,11 @@ func (rq *Request) armRestoredTmrCLocked(ctx context.Context, st *targetState) {
 // now + duration. It runs only for 101-199 provisional responses: a 100
 // Trying never refreshes the deadline, and a disarmed timer is never
 // resurrected.
-func (rq *Request) rearmTmrCLocked(st *targetState) {
+func (r *Request) rearmTmrCLocked(st *targetState) {
 	if st.tmrC == nil {
 		return
 	}
-	dur := rq.prx.opts.TimerC
+	dur := r.prx.opts.TimerC
 	st.timeC = time.Now().Add(dur)
 	st.tmrC.Reset(dur)
 }
@@ -83,8 +83,8 @@ func (rq *Request) rearmTmrCLocked(st *targetState) {
 // let a deadline fire. Transaction-owned timers — including a pending
 // Trying — stop separately through the transaction terminations the
 // shutdown runs.
-func (rq *Request) disarmAllTmrsLocked() {
-	for _, st := range rq.targets {
+func (r *Request) disarmAllTmrsLocked() {
+	for _, st := range r.targets {
 		st.done = true
 		disarmTmrCLocked(st)
 	}
@@ -111,8 +111,8 @@ func disarmTmrCLocked(st *targetState) {
 // deadline moved past it. An expiry without a committed attempt
 // transaction still queues: the deadline bounds the attempt generation,
 // not any single transaction key.
-func (rq *Request) onTmrC(ctx context.Context, st *targetState) error {
-	rq.mu.Lock()
+func (r *Request) onTmrC(ctx context.Context, st *targetState) error {
+	r.mu.Lock()
 	var ev workEvent
 	switch {
 	case st.done,
@@ -120,12 +120,12 @@ func (rq *Request) onTmrC(ctx context.Context, st *targetState) error {
 	default:
 		ev = workEvent{kind: evtTmrC, trgtID: st.target.ID, gen: st.gen, key: st.txKey}
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	if ev.kind != evtTmrC {
 		return errors.PrefixWrap(errTmrCStale, "target %q", st.target.ID)
 	}
-	rq.enqueue(ctx, ev)
+	r.enqueue(ctx, ev)
 	return nil
 }
 
@@ -145,24 +145,24 @@ func (rq *Request) onTmrC(ctx context.Context, st *targetState) error {
 // already-cancelled attempt never re-issues the downstream CANCEL: like an
 // attempt without any provisional it settles as a timeout outcome, as if
 // the branch transaction had received a 408.
-func (rq *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
-	st := rq.targets[ev.trgtID]
-	if rq.done || st == nil || st.done || st.gen != ev.gen ||
+func (r *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
+	st := r.targets[ev.trgtID]
+	if r.done || st == nil || st.done || st.gen != ev.gen ||
 		st.timeC.IsZero() || st.timeC.After(time.Now()) {
 		return nil
 	}
 
-	att := rq.attempts[st.txKey]
+	att := r.attempts[st.txKey]
 	if att != nil && !att.settled && att.sawRes && !att.cancelled {
 		// Cancellation never settles the branch by itself: a racing final
 		// response must still reach the response context, and the re-armed
 		// deadline bounds the cancelled branch's answer.
 		st.cancelling = true
 		att.cancelled = true
-		rq.rearmTmrCLocked(st)
+		r.rearmTmrCLocked(st)
 		tx, targetID, attID := att.tx, att.targetID, att.attID
 		return []effect{func(ctx context.Context) {
-			rq.cancelAttemptTx(ctx, tx, targetID, attID)
+			r.cancelAttemptTx(ctx, tx, targetID, attID)
 		}}
 	}
 
@@ -180,10 +180,10 @@ func (rq *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 		oc.AttemptKey = st.txKey
 		oc.Cancelled = att.cancelled
 		if tx := att.tx; tx != nil {
-			md := rq.stageMetaLocked(StageForward, att.targetID, att.attID)
+			md := r.stageMetaLocked(StageForward, att.targetID, att.attID)
 			effects = append(effects, func(ctx context.Context) {
 				if err := tx.Terminate(ctx, nil); err != nil {
-					rq.prx.logger(ctx).DebugContext(ctx, "proxy timer C branch transaction retirement failed",
+					r.prx.logger(ctx).DebugContext(ctx, "proxy timer C branch transaction retirement failed",
 						slog.Any("proxy", md),
 						slog.Any("error", err),
 					)
@@ -191,9 +191,9 @@ func (rq *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 			})
 		}
 	}
-	rq.outcomes = append(rq.outcomes, oc)
-	rq.lastErr = err
-	rq.queueLocked(workEvent{kind: evtSchedule})
+	r.outcomes = append(r.outcomes, oc)
+	r.lastErr = err
+	r.queueLocked(workEvent{kind: evtSchedule})
 	effects = append(effects, detachAttemptRunnerLocked(st)...)
-	return append(effects, rq.finishLocked()...)
+	return append(effects, r.finishLocked()...)
 }

@@ -101,55 +101,55 @@ func (rn *attemptRunner) stop() {
 // addresses are enforced through the element transaction factory; a failed
 // or invalid binding settles the target without any implicit DNS or dial
 // fallback.
-func (rq *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
-	rq.mu.Lock()
-	st := rq.targets[trgtID]
-	if st == nil || !st.started || st.done || st.gen != gen || rq.done || rq.cancelIntent {
-		rq.mu.Unlock()
+func (r *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
+	r.mu.Lock()
+	st := r.targets[trgtID]
+	if st == nil || !st.started || st.done || st.gen != gen || r.done || r.cancelIntent {
+		r.mu.Unlock()
 		return
 	}
 	var (
-		prx    = rq.prx
-		route  = rq.route
-		input  = requestInput{original: rq.req, working: rq.work}
+		prx    = r.prx
+		route  = r.route
+		input  = requestInput{original: r.req, working: r.work}
 		target = st.target
 	)
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	outReq, err := prx.prepareTargetReq(ctx, route, input, target)
 	if err != nil {
 		err = errors.Wrap(err)
-		rq.obsAttemptSettled(ctx, trgtID, rq.nextAttemptID(trgtID), err)
-		rq.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), err)
+		r.failAttempt(ctx, trgtID, gen, err)
 		return
 	}
 
 	if target.Delivery != (DeliveryRef{}) {
-		rq.startBoundAttempt(ctx, trgtID, gen, route, input, target, outReq)
+		r.startBoundAttempt(ctx, trgtID, gen, route, input, target, outReq)
 		return
 	}
 
-	attempts, err := rq.elm.ProduceRequestAttempts(ctx, outReq)
+	attempts, err := r.elm.ProduceRequestAttempts(ctx, outReq)
 	if err != nil {
 		err = errors.Wrap(err)
-		rq.obsAttemptSettled(ctx, trgtID, rq.nextAttemptID(trgtID), err)
-		rq.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), err)
+		r.failAttempt(ctx, trgtID, gen, err)
 		return
 	}
 
 	next, stop := iter.Pull(attempts)
 	rn := &attemptRunner{trgtID: trgtID, gen: gen, nextFn: next, stopFn: stop}
 
-	rq.mu.Lock()
-	if st = rq.targets[trgtID]; st == nil || st.done || st.gen != gen || rq.done || rq.cancelIntent {
-		rq.mu.Unlock()
+	r.mu.Lock()
+	if st = r.targets[trgtID]; st == nil || st.done || st.gen != gen || r.done || r.cancelIntent {
+		r.mu.Unlock()
 		rn.stop()
 		return
 	}
 	st.runner = rn
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
-	rq.advanceAttempt(ctx, trgtID, gen)
+	r.advanceAttempt(ctx, trgtID, gen)
 }
 
 // advanceAttempt pulls the next lazy next-hop candidate of the target's
@@ -162,30 +162,30 @@ func (rq *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) 
 // branch-regeneration inside [sip.RequestAttempt] never strips the proxy
 // namespace. An exhausted iterator or a terminal failure settles the target
 // through the attempt-error event.
-func (rq *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64) {
-	rq.mu.Lock()
-	st := rq.targets[trgtID]
-	if st == nil || !st.started || st.done || st.gen != gen || rq.done || rq.cancelIntent {
-		rq.mu.Unlock()
+func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64) {
+	r.mu.Lock()
+	st := r.targets[trgtID]
+	if st == nil || !st.started || st.done || st.gen != gen || r.done || r.cancelIntent {
+		r.mu.Unlock()
 		return
 	}
 	rn := st.runner
 	if rn == nil {
-		rq.mu.Unlock()
+		r.mu.Unlock()
 		return
 	}
 	var (
-		prx   = rq.prx
-		route = rq.route
-		input = requestInput{original: rq.req, working: rq.work}
+		prx   = r.prx
+		route = r.route
+		input = requestInput{original: r.req, working: r.work}
 	)
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	for {
 		cand, ok := rn.next()
 		if !ok {
 			rn.stop()
-			rq.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
+			r.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
 			return
 		}
 		if cand == nil {
@@ -199,17 +199,17 @@ func (rq *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64
 		// own observed attempt. The attempt correlation and the forward
 		// stamp are allocated before any admission or send, so a response
 		// delivered inside the initial send is still attributed.
-		attID := rq.nextAttemptID(trgtID)
-		stampForward(cand.Request, rq.stageMeta(StageForward, trgtID, attID))
-		if err := prx.finalizeTargetReq(ctx, rq.elm, route, input, cand.Request, sip.GenerateBranch(0)); err != nil {
+		attID := r.nextAttemptID(trgtID)
+		stampForward(cand.Request, r.stageMeta(StageForward, trgtID, attID))
+		if err := prx.finalizeTargetReq(ctx, r.elm, route, input, cand.Request, sip.GenerateBranch(0)); err != nil {
 			attErr := errors.Wrap(&sip.RequestAttemptError{
 				Cause:   err,
 				Addr:    cand.Addr,
 				Request: cloneReqEnvelope(cand.Request),
 			})
-			rq.recordAttemptAddr(trgtID, gen, cand.Addr)
+			r.recordAttemptAddr(trgtID, gen, cand.Addr)
 			rn.errs = append(rn.errs, attErr)
-			rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
+			r.obsAttemptSettled(ctx, trgtID, attID, attErr)
 			// Policy-scoped failures — a looped request, a SIPS downgrade,
 			// an unusable record-route identity — abort the runner: every
 			// remaining candidate would hit the same invariant.
@@ -217,17 +217,17 @@ func (rq *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64
 			// advance like ordinary per-attempt failures.
 			if attemptFinalizeFatal(err) {
 				rn.stop()
-				rq.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
+				r.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
 				return
 			}
 			continue
 		}
 
-		owner := &txOwner{rq: rq, trgtID: trgtID, gen: gen}
+		owner := &txOwner{rq: r, trgtID: trgtID, gen: gen}
 		tx, err := cand.DoStateful(ctxWithTxOwner(ctx, owner), route.ClientTransactionOptions)
-		rq.recordAttemptAddr(trgtID, gen, cand.Addr)
+		r.recordAttemptAddr(trgtID, gen, cand.Addr)
 		if err != nil {
-			rq.discardTxAdmissions(owner)
+			r.discardTxAdmissions(owner)
 			attErr := errors.Wrap(&sip.RequestAttemptError{
 				Cause:       err,
 				Addr:        cand.Addr,
@@ -235,20 +235,20 @@ func (rq *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64
 				Transaction: tx,
 			})
 			rn.errs = append(rn.errs, attErr)
-			rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
+			r.obsAttemptSettled(ctx, trgtID, attID, attErr)
 			if attemptSendRetryable(ctx, err) {
 				continue
 			}
 			rn.stop()
-			rq.failAttempt(ctx, trgtID, gen, attErr)
+			r.failAttempt(ctx, trgtID, gen, attErr)
 			return
 		}
 
-		rq.commitTxAdmissions(ctx, owner, tx, cand.Addr, attID)
+		r.commitTxAdmissions(ctx, owner, tx, cand.Addr, attID)
 		if tx != nil {
-			rq.noteAttemptID(tx.Key(), attID)
+			r.noteAttemptID(tx.Key(), attID)
 		}
-		rq.obsAttemptSettled(ctx, trgtID, attID, nil)
+		r.obsAttemptSettled(ctx, trgtID, attID, nil)
 		return
 	}
 }
@@ -258,7 +258,7 @@ func (rq *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64
 // addresses are enforced through the element transaction factory; there is
 // no implicit DNS or dial fallback and no retry, so outcome settlement
 // follows the ordinary transaction events.
-func (rq *Request) startBoundAttempt(
+func (r *Request) startBoundAttempt(
 	ctx context.Context,
 	trgtID string,
 	gen uint64,
@@ -267,31 +267,31 @@ func (rq *Request) startBoundAttempt(
 	target Target,
 	outReq *sip.RequestEnvelope,
 ) {
-	prx := rq.prx
-	attID := rq.nextAttemptID(trgtID)
-	stampForward(outReq, rq.stageMeta(StageForward, trgtID, attID))
+	prx := r.prx
+	attID := r.nextAttemptID(trgtID)
+	stampForward(outReq, r.stageMeta(StageForward, trgtID, attID))
 
-	bound, err := rq.bindAttemptDelivery(ctx, target.Delivery)
+	bound, err := r.bindAttemptDelivery(ctx, target.Delivery)
 	if err != nil {
 		attErr := errors.Wrap(&sip.RequestAttemptError{Cause: err})
-		rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		rq.failAttempt(ctx, trgtID, gen, attErr)
+		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+		r.failAttempt(ctx, trgtID, gen, attErr)
 		return
 	}
 	if bound.Transport == nil {
 		attErr := errors.Wrap(&sip.RequestAttemptError{
 			Cause: errors.ErrorfWrap("no bound transport for proxy target %q delivery", trgtID),
 		})
-		rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		rq.failAttempt(ctx, trgtID, gen, attErr)
+		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+		r.failAttempt(ctx, trgtID, gen, attErr)
 		return
 	}
 	if !bound.RemoteAddr.IsValid() {
 		attErr := errors.Wrap(&sip.RequestAttemptError{
 			Cause: errors.ErrorfWrap("no bound remote address for proxy target %q delivery", trgtID),
 		})
-		rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		rq.failAttempt(ctx, trgtID, gen, attErr)
+		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+		r.failAttempt(ctx, trgtID, gen, attErr)
 		return
 	}
 
@@ -299,52 +299,52 @@ func (rq *Request) startBoundAttempt(
 		SetLocalAddr(bound.LocalAddr).
 		SetRemoteAddr(bound.RemoteAddr)
 
-	if err := prx.finalizeTargetReq(ctx, rq.elm, route, input, outReq, sip.GenerateBranch(0)); err != nil {
+	if err := prx.finalizeTargetReq(ctx, r.elm, route, input, outReq, sip.GenerateBranch(0)); err != nil {
 		err = errors.Wrap(err)
-		rq.obsAttemptSettled(ctx, trgtID, attID, err)
-		rq.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, attID, err)
+		r.failAttempt(ctx, trgtID, gen, err)
 		return
 	}
 
-	owner := &txOwner{rq: rq, trgtID: trgtID, gen: gen}
+	owner := &txOwner{rq: r, trgtID: trgtID, gen: gen}
 	ownerCtx := ctxWithTxOwner(ctx, owner)
 	attAddr := sip.ResolvedAddr{
 		Transport: bound.Transport.Metadata().Proto,
 		Addr:      bound.RemoteAddr,
 	}
 
-	tx, err := rq.elm.NewClientTransaction(ownerCtx, outReq, bound.Transport, route.ClientTransactionOptions)
+	tx, err := r.elm.NewClientTransaction(ownerCtx, outReq, bound.Transport, route.ClientTransactionOptions)
 	if err != nil {
-		rq.discardTxAdmissions(owner)
+		r.discardTxAdmissions(owner)
 		attErr := errors.Wrap(&sip.RequestAttemptError{Cause: err})
-		rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		rq.failAttempt(ctx, trgtID, gen, attErr)
+		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+		r.failAttempt(ctx, trgtID, gen, attErr)
 		return
 	}
 	if err := tx.Start(sip.ContextWithTransaction(ownerCtx, tx)); err != nil {
-		rq.discardTxAdmissions(owner)
-		rq.recordAttemptAddr(trgtID, gen, attAddr)
+		r.discardTxAdmissions(owner)
+		r.recordAttemptAddr(trgtID, gen, attAddr)
 		attErr := errors.Wrap(&sip.RequestAttemptError{
 			Cause:       err,
 			Addr:        attAddr,
 			Request:     cloneReqEnvelope(outReq),
 			Transaction: tx,
 		})
-		rq.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		rq.failAttempt(ctx, trgtID, gen, attErr)
+		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+		r.failAttempt(ctx, trgtID, gen, attErr)
 		return
 	}
 
-	rq.recordAttemptAddr(trgtID, gen, attAddr)
-	rq.commitTxAdmissions(ctx, owner, tx, attAddr, attID)
-	rq.noteAttemptID(tx.Key(), attID)
-	rq.obsAttemptSettled(ctx, trgtID, attID, nil)
+	r.recordAttemptAddr(trgtID, gen, attAddr)
+	r.commitTxAdmissions(ctx, owner, tx, attAddr, attID)
+	r.noteAttemptID(tx.Key(), attID)
+	r.obsAttemptSettled(ctx, trgtID, attID, nil)
 }
 
 // failAttempt reports a runner-level failure of one attempt generation to
 // the coordinator.
-func (rq *Request) failAttempt(ctx context.Context, trgtID string, gen uint64, err error) {
-	rq.enqueue(ctx, workEvent{
+func (r *Request) failAttempt(ctx context.Context, trgtID string, gen uint64, err error) {
+	r.enqueue(ctx, workEvent{
 		kind:   evtAttemptErr,
 		trgtID: trgtID,
 		gen:    gen,
@@ -354,11 +354,11 @@ func (rq *Request) failAttempt(ctx context.Context, trgtID string, gen uint64, e
 
 // recordAttemptAddr appends one executed candidate address to the target's
 // attempt history used by request snapshots.
-func (rq *Request) recordAttemptAddr(trgtID string, gen uint64, addr sip.ResolvedAddr) {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
+func (r *Request) recordAttemptAddr(trgtID string, gen uint64, addr sip.ResolvedAddr) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	if st := rq.targets[trgtID]; st != nil && st.gen == gen {
+	if st := r.targets[trgtID]; st != nil && st.gen == gen {
 		st.attemptAddrs = append(st.attemptAddrs, addr)
 	}
 }
@@ -371,17 +371,17 @@ func (rq *Request) recordAttemptAddr(trgtID string, gen uint64, addr sip.Resolve
 // terminate its successor. attID is the attempt correlation allocated by
 // the runner before admission — known at build time even though the
 // attempt record installs it only after the commit.
-func (rq *Request) commitTxAdmissions(
+func (r *Request) commitTxAdmissions(
 	ctx context.Context,
 	owner *txOwner,
 	tx sip.ClientTransaction,
 	addr sip.ResolvedAddr,
 	attID string,
 ) {
-	rq.mu.Lock()
+	r.mu.Lock()
 	var win *admission
 	for _, adm := range owner.adms {
-		delete(rq.pendingAdms, adm.gen)
+		delete(r.pendingAdms, adm.gen)
 		if tx != nil && adm.key.Equal(tx.Key()) {
 			win = adm
 		}
@@ -403,8 +403,8 @@ func (rq *Request) commitTxAdmissions(
 			sendSettled: true,
 			sendOK:      true,
 		}
-		rq.attempts[win.key] = att
-		if st := rq.targets[win.trgtID]; st != nil && st.gen == win.runGen {
+		r.attempts[win.key] = att
+		if st := r.targets[win.trgtID]; st != nil && st.gen == win.runGen {
 			st.txKey = win.key
 			// A cancel intent that landed while this admission was still
 			// pending must not be lost: emit the downstream CANCEL when
@@ -424,37 +424,37 @@ func (rq *Request) commitTxAdmissions(
 		replay = win.evts
 		win.evts = nil
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	if cancelTx != nil {
-		rq.cancelAttemptTx(ctx, cancelTx, win.trgtID, attID)
+		r.cancelAttemptTx(ctx, cancelTx, win.trgtID, attID)
 	}
 	for _, ev := range replay {
-		rq.enqueue(ctx, ev)
+		r.enqueue(ctx, ev)
 	}
 }
 
 // noteAttemptID records the observation correlation ID of the attempt
 // committed under key, so later response sends attributed to the attempt
 // carry it into their events.
-func (rq *Request) noteAttemptID(key sip.ClientTransactionKey, attID string) {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
+func (r *Request) noteAttemptID(key sip.ClientTransactionKey, attID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	if att := rq.attempts[key]; att != nil {
+	if att := r.attempts[key]; att != nil {
 		att.attID = attID
 	}
 }
 
 // discardTxAdmissions drops the pending admissions created under one
 // ownership token together with their buffered events.
-func (rq *Request) discardTxAdmissions(owner *txOwner) {
-	rq.mu.Lock()
+func (r *Request) discardTxAdmissions(owner *txOwner) {
+	r.mu.Lock()
 	for _, adm := range owner.adms {
-		delete(rq.pendingAdms, adm.gen)
+		delete(r.pendingAdms, adm.gen)
 	}
 	owner.adms = nil
-	rq.mu.Unlock()
+	r.mu.Unlock()
 }
 
 // attemptRunnerErrs joins the runner's accumulated attempt errors the same

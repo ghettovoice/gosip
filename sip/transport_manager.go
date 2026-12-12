@@ -204,14 +204,14 @@ func (tpm *TransportManager) AllTransports() iter.Seq[Transport] {
 	}
 }
 
-func (tpm *TransportManager) TransportMetadataByProto(proto TransportProto) (TransportMetadata, bool) {
+func (tpm *TransportManager) LookupTransportMetadata(proto TransportProto) (TransportMetadata, bool) {
 	if tp, ok := tpm.tps.Load(proto.Canonic()); ok {
 		return tp.Metadata(), true
 	}
 	return TransportMetadata{}, false
 }
 
-func (tpm *TransportManager) TransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
+func (tpm *TransportManager) LookupTransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
 	for _, tp := range tpm.tps.All() {
 		if util.EqualFold(tp.Metadata().NAPTRService, service) {
 			return tp.Metadata(), true

@@ -81,7 +81,7 @@ func (s *send) settle(ctx context.Context, err error) {
 // retained after the first success: later provisionals and additional 2xx
 // responses from still-live sibling branches keep forwarding until the
 // upstream transaction is gone.
-func (rq *Request) processRes(
+func (r *Request) processRes(
 	ctx context.Context,
 	key sip.ClientTransactionKey,
 	res *sip.ResponseEnvelope,
@@ -91,7 +91,7 @@ func (rq *Request) processRes(
 	}
 
 	sts := res.Status()
-	invite := rq.req.Method().Equal(sip.RequestMethodInvite)
+	invite := r.req.Method().Equal(sip.RequestMethodInvite)
 	switch {
 	case sts.IsProvisional() && (sts.Equal(sip.ResponseStatusTrying) || !invite):
 		// A 100 Trying is never forwarded, and a non-INVITE provisional is
@@ -116,12 +116,12 @@ func (rq *Request) processRes(
 		return nil
 	}
 
-	if !rq.markResForwarding(res) {
+	if !r.markResForwarding(res) {
 		return nil
 	}
 
-	targetID, attID := rq.attemptCorrelation(key)
-	return errors.Wrap(rq.sendUpstream(ctx, out, targetID, attID))
+	targetID, attID := r.attemptCorrelation(key)
+	return errors.Wrap(r.sendUpstream(ctx, out, targetID, attID))
 }
 
 // markResForwarding commits the forwarding decision for one downstream
@@ -136,32 +136,32 @@ func (rq *Request) processRes(
 // A response still racing an internal abandonment is a stale discard: the
 // request already committed its terminal decision, so nothing may cross
 // upstream anymore.
-func (rq *Request) markResForwarding(res *sip.ResponseEnvelope) bool {
+func (r *Request) markResForwarding(res *sip.ResponseEnvelope) bool {
 	sts := res.Status()
 
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	if rq.outcome == OutcomeAbandoned {
+	if r.outcome == OutcomeAbandoned {
 		return false
 	}
 
-	invite := rq.req.Method().Equal(sip.RequestMethodInvite)
+	invite := r.req.Method().Equal(sip.RequestMethodInvite)
 	eligible := invite && (sts.IsProvisional() || sts.IsSuccessful())
-	if !eligible && rq.outcome == OutcomeResponse && rq.final == res {
+	if !eligible && r.outcome == OutcomeResponse && r.final == res {
 		eligible = true
 	}
 	if !eligible {
 		return false
 	}
 
-	if rq.sentRes == nil {
-		rq.sentRes = make(map[*sip.ResponseEnvelope]struct{})
+	if r.sentRes == nil {
+		r.sentRes = make(map[*sip.ResponseEnvelope]struct{})
 	}
-	if _, sent := rq.sentRes[res]; sent {
+	if _, sent := r.sentRes[res]; sent {
 		return false
 	}
-	rq.sentRes[res] = struct{}{}
+	r.sentRes[res] = struct{}{}
 	return true
 }
 
@@ -189,8 +189,8 @@ func DefaultFinalResponseResolver(_ context.Context, selection FinalResponseSele
 
 const errInvalidFinalResIndex errors.Error = "invalid final response index"
 
-func (rq *Request) failFinalSelectionLocked(err error) []effect {
-	return rq.failLocked(errors.Wrap(sip.NewRequestRejectedError(
+func (r *Request) failFinalSelectionLocked(err error) []effect {
+	return r.failLocked(errors.Wrap(sip.NewRequestRejectedError(
 		errclass.Classify(err, ErrClass),
 		slog.LevelError,
 		sip.ResponseStatusServerInternalError,
@@ -199,42 +199,42 @@ func (rq *Request) failFinalSelectionLocked(err error) []effect {
 
 // applyFinalSelectionLocked validates the original frozen response context,
 // never the detached candidate containers the callback was allowed to inspect.
-func (rq *Request) applyFinalSelectionLocked(_ context.Context, ev workEvent) []effect {
-	if rq.closed || rq.done || !rq.finalResolving || ev.resolution != rq.finalResGen {
+func (r *Request) applyFinalSelectionLocked(_ context.Context, ev workEvent) []effect {
+	if r.closed || r.done || !r.finalResolving || ev.resolution != r.finalResGen {
 		return nil
 	}
 	if ev.err != nil {
-		return rq.failFinalSelectionLocked(ev.err)
+		return r.failFinalSelectionLocked(ev.err)
 	}
-	if err := validateFinalResIndex(rq.finals, ev.finalIndex, rq.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
-		return rq.failFinalSelectionLocked(err)
+	if err := validateFinalResIndex(r.finals, ev.finalIndex, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
+		return r.failFinalSelectionLocked(err)
 	}
-	if rq.finals[ev.finalIndex].Status().IsSuccessful() {
-		return rq.failFinalSelectionLocked(
+	if r.finals[ev.finalIndex].Status().IsSuccessful() {
+		return r.failFinalSelectionLocked(
 			errors.Prefix(errInvalidFinalResIndex, "%d selects a core-owned success", ev.finalIndex),
 		)
 	}
-	return rq.commitFinalSelectionLocked(ev.finalIndex)
+	return r.commitFinalSelectionLocked(ev.finalIndex)
 }
 
 // commitFinalSelectionLocked preserves the original envelope identity unless
 // finalization needs a rewrite, so earlier success forwarding stays deduplicated.
-func (rq *Request) commitFinalSelectionLocked(index int) []effect {
-	if rq.done || rq.closed {
+func (r *Request) commitFinalSelectionLocked(index int) []effect {
+	if r.done || r.closed {
 		return nil
 	}
-	final, err := finalizeRes(rq.finals, index)
+	final, err := finalizeRes(r.finals, index)
 	if err != nil {
-		return rq.failFinalSelectionLocked(err)
+		return r.failFinalSelectionLocked(err)
 	}
-	rq.final = final
-	rq.finalResIndex = index
-	rq.done = true
-	rq.outcome = OutcomeResponse
-	rq.finalResolving = false
-	rq.finalResGen++
-	rq.queueLocked(workEvent{kind: evtFinalRes})
-	return []effect{rq.obsCompletionEffectLocked()}
+	r.final = final
+	r.finalResIndex = index
+	r.done = true
+	r.outcome = OutcomeResponse
+	r.finalResolving = false
+	r.finalResGen++
+	r.queueLocked(workEvent{kind: evtFinalRes})
+	return []effect{r.obsCompletionEffectLocked()}
 }
 
 // finalizeRes applies proxy-owned response processing after a candidate is chosen.
@@ -408,7 +408,7 @@ func mergeAuthChallenges(
 // is reported through the same single path as a wire error. A missing or
 // unusable upstream transaction discards the response — no replacement
 // transaction is ever fabricated.
-func (rq *Request) sendUpstream(
+func (r *Request) sendUpstream(
 	ctx context.Context,
 	res *sip.ResponseEnvelope,
 	targetID, attID string,
@@ -416,18 +416,18 @@ func (rq *Request) sendUpstream(
 	if res == nil {
 		return nil
 	}
-	if !rq.req.Method().Equal(sip.RequestMethodInvite) &&
+	if !r.req.Method().Equal(sip.RequestMethodInvite) &&
 		res.Status().Equal(sip.ResponseStatusRequestTimeout) {
 		// A non-INVITE 408 never crosses upstream, independently of the
 		// server transaction behavior option.
 		return nil
 	}
 
-	rq.mu.Lock()
-	tx := rq.srvTx
-	gone := rq.srvGone
-	md := rq.stageMetaLocked(StageUpstream, targetID, attID)
-	rq.mu.Unlock()
+	r.mu.Lock()
+	tx := r.srvTx
+	gone := r.srvGone
+	md := r.stageMetaLocked(StageUpstream, targetID, attID)
+	r.mu.Unlock()
 
 	if tx == nil || gone || tx.State() == sip.TransactionStateTerminated {
 		return nil
@@ -436,15 +436,15 @@ func (rq *Request) sendUpstream(
 	// The send boundary and the token-settled wire result it later enqueues
 	// run under the request's own element, never an element a transient
 	// effect context happened to carry.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 
 	// The forwarded copy is answered through the original upstream transaction, so
 	// it must carry the upstream addressing of the held request — never the
 	// downstream source the inbound response envelope brought along. A locally
 	// generated response already carries the same addressing through
 	// [sip.RequestEnvelope.NewResponse], so re-applying it stays idempotent.
-	res.SetLocalAddr(rq.req.LocalAddr()).
-		SetRemoteAddr(rq.req.RemoteAddr())
+	res.SetLocalAddr(r.req.LocalAddr()).
+		SetRemoteAddr(r.req.RemoteAddr())
 
 	// The owned upstream copy carries its stage record before the send:
 	// the request identity plus the actual known source. A local or
@@ -453,7 +453,7 @@ func (rq *Request) sendUpstream(
 	// rather than letting it read as a single-attempt source.
 	stampRes(res, md)
 
-	sendToken := &send{rq: rq, res: res, targetID: targetID, attID: attID}
+	sendToken := &send{rq: r, res: res, targetID: targetID, attID: attID}
 	if err := tx.SendResponse(ctxWithSend(ctx, sendToken), res); err != nil {
 		sendToken.settle(ctx, err)
 		return errors.Wrap(err)
@@ -470,7 +470,7 @@ func (rq *Request) sendUpstream(
 // effect runs discards the response — no replacement transaction is ever
 // fabricated — while terminating the transaction keeps releasing the request
 // index entry through the usual lifecycle event.
-func (rq *Request) rejectUpstream(
+func (r *Request) rejectUpstream(
 	ctx context.Context,
 	req *sip.RequestEnvelope,
 	err error,
@@ -491,24 +491,24 @@ func (rq *Request) rejectUpstream(
 			}
 			res, resErr := req.NewResponse(sts, rej.RespondOptions().ResponseOptions)
 			if resErr != nil {
-				rq.prx.logger(ctx).DebugContext(
+				r.prx.logger(ctx).DebugContext(
 					ctx, "proxy abandonment response generation failed",
-					slog.Any("proxy", rq.stageMeta(StageUpstream, "", "")),
+					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", resErr),
 				)
-			} else if err := rq.sendUpstream(ctx, res, "", ""); err != nil {
-				rq.prx.logger(ctx).DebugContext(
+			} else if err := r.sendUpstream(ctx, res, "", ""); err != nil {
+				r.prx.logger(ctx).DebugContext(
 					ctx, "proxy abandonment response forwarding failed",
-					slog.Any("proxy", rq.stageMeta(StageUpstream, "", "")),
+					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", err),
 				)
 			}
 		}
 	}
 	if err := tx.Terminate(ctx, nil); err != nil {
-		rq.prx.logger(ctx).DebugContext(
+		r.prx.logger(ctx).DebugContext(
 			ctx, "proxy upstream transaction retirement failed",
-			slog.Any("proxy", rq.stageMeta(StageUpstream, "", "")),
+			slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 			slog.Any("error", err),
 		)
 	}

@@ -13,10 +13,10 @@ import (
 // is neither closing nor staging its confirmation and whose initial INVITE
 // exchange is fully acknowledged. It returns [ErrInvalidState] on a
 // non-sendable dialog and [ErrTerminated] after the terminal commit.
-func CheckReInviteReady(d *Dialog) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.reInviteReadyLocked()
+func CheckReInviteReady(dlg *Dialog) error {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	return dlg.reInviteReadyLocked()
 }
 
 // reInviteReadyLocked layers the initial-ACK boundary over the shared
@@ -52,7 +52,12 @@ func (d *Dialog) reInviteReadyLocked() error {
 // unacknowledged dialog, and [ErrTerminated] after the terminal commit.
 //
 //nolint:contextcheck // a nil caller context normalizes to a background wait
-func StartReInvite(ctx, wireCtx context.Context, d *Dialog, opts RequestOptions, contact *sip.URI) (route ReInviteRoute, tx sip.ClientTransaction, err error) {
+func StartReInvite(
+	ctx, wireCtx context.Context,
+	dlg *Dialog,
+	opts RequestOptions,
+	contact *sip.URI,
+) (route ReInviteRoute, tx sip.ClientTransaction, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -67,16 +72,16 @@ func StartReInvite(ctx, wireCtx context.Context, d *Dialog, opts RequestOptions,
 	}
 
 	select {
-	case d.sendGate <- struct{}{}:
-	case <-d.done:
+	case dlg.sendGate <- struct{}{}:
+	case <-dlg.done:
 		return route, nil, errors.Wrap(newTerminatedErr())
 	case <-ctx.Done():
 		return route, nil, errors.Wrap(ctx.Err())
 	}
-	defer func() { <-d.sendGate }()
+	defer func() { <-dlg.sendGate }()
 
-	d.mu.Lock()
-	serr := d.reInviteReadyLocked()
+	dlg.mu.Lock()
+	serr := dlg.reInviteReadyLocked()
 	if serr == nil {
 		serr = ctx.Err()
 	}
@@ -87,14 +92,14 @@ func StartReInvite(ctx, wireCtx context.Context, d *Dialog, opts RequestOptions,
 	var seq uint
 	var timing sip.TimingConfig
 	if serr == nil {
-		route = d.routeLocked()
+		route = dlg.routeLocked()
 		req, serr = route.prepareReq(sip.RequestMethodInvite, opts)
 	}
 	if serr == nil {
-		timing = d.timing
-		seq, serr = d.nextLocCSeqLocked()
+		timing = dlg.timing
+		seq, serr = dlg.nextLocCSeqLocked()
 	}
-	d.mu.Unlock()
+	dlg.mu.Unlock()
 	if serr != nil {
 		return route, nil, errors.Wrap(serr)
 	}
@@ -102,7 +107,7 @@ func StartReInvite(ctx, wireCtx context.Context, d *Dialog, opts RequestOptions,
 	req.Headers.Set(header.Contact{{URI: contact}})
 	env := finishReq(req, seq, route.routes)
 
-	tx, err = startReInviteTx(ctx, wireCtx, d, env, timing)
+	tx, err = startReInviteTx(ctx, wireCtx, dlg, env, timing)
 	if err != nil {
 		return route, tx, errors.Wrap(err)
 	}
@@ -115,8 +120,13 @@ func StartReInvite(ctx, wireCtx context.Context, d *Dialog, opts RequestOptions,
 // second transaction for one logical send, which a re-INVITE must never
 // do. Retries apply only to candidates that created no transaction; the
 // first transaction is returned even when its first send failed.
-func startReInviteTx(ctx, wireCtx context.Context, d *Dialog, req *sip.RequestEnvelope, timing sip.TimingConfig) (sip.ClientTransaction, error) {
-	attempts, err := d.elm.ProduceRequestAttempts(ctx, req)
+func startReInviteTx(
+	ctx, wireCtx context.Context,
+	dlg *Dialog,
+	req *sip.RequestEnvelope,
+	timing sip.TimingConfig,
+) (sip.ClientTransaction, error) {
+	attempts, err := dlg.elm.ProduceRequestAttempts(ctx, req)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -126,7 +136,7 @@ func startReInviteTx(ctx, wireCtx context.Context, d *Dialog, req *sip.RequestEn
 		if att.IsRFC2543Fallback() {
 			continue
 		}
-		tp, ok := d.elm.LookupTransport(att.Addr.Transport)
+		tp, ok := dlg.elm.LookupTransport(att.Addr.Transport)
 		if !ok {
 			last = sip.NewNoTransportError()
 			continue
@@ -134,7 +144,7 @@ func startReInviteTx(ctx, wireCtx context.Context, d *Dialog, req *sip.RequestEn
 		// ProduceRequestAttempts owns a separate envelope per candidate,
 		// and no later candidate is touched once a transaction exists.
 		att.Request.PrepareVia(tp.Metadata().Proto, sip.Addr{})
-		tx, err := d.elm.NewClientTransaction(ctx, att.Request, tp, sip.ClientTransactionOptions{Timing: timing})
+		tx, err := dlg.elm.NewClientTransaction(ctx, att.Request, tp, sip.ClientTransactionOptions{Timing: timing})
 		if tx == nil {
 			last = err
 			continue
@@ -170,34 +180,38 @@ type reInviteBinding struct {
 // session route publication makes the dialog reachable; on an already
 // terminated dialog nothing is installed. The returned unbind removes
 // only this exact binding — a later replacement survives it.
-func BindReInvite(d *Dialog, timing sip.TimingConfig, recv func(context.Context, *sip.RequestEnvelope, sip.ServerTransaction, uint) error) (unbind func()) {
+func BindReInvite(
+	dlg *Dialog,
+	timing sip.TimingConfig,
+	recv func(context.Context, *sip.RequestEnvelope, sip.ServerTransaction, uint) error,
+) (unbind func()) {
 	binding := &reInviteBinding{timing: timing, recv: recv}
 
-	d.mu.Lock()
-	if !d.termSet {
-		d.reInvite = binding
+	dlg.mu.Lock()
+	if !dlg.termSet {
+		dlg.reInvite = binding
 	}
-	d.mu.Unlock()
+	dlg.mu.Unlock()
 
 	return func() {
-		d.mu.Lock()
-		if d.reInvite == binding {
-			d.reInvite = nil
+		dlg.mu.Lock()
+		if dlg.reInvite == binding {
+			dlg.reInvite = nil
 		}
-		d.mu.Unlock()
+		dlg.mu.Unlock()
 	}
 }
 
 // ReInviteServerTiming snapshots the binding's server transaction timing
 // override, or the zero config when no inbound re-INVITE endpoint is
 // bound.
-func ReInviteServerTiming(d *Dialog) sip.TimingConfig {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.reInvite == nil {
+func ReInviteServerTiming(dlg *Dialog) sip.TimingConfig {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	if dlg.reInvite == nil {
 		return sip.TimingConfig{}
 	}
-	return d.reInvite.timing
+	return dlg.reInvite.timing
 }
 
 // TrackReInviteAck registers a close-only waiter for the ACK of one
@@ -209,39 +223,39 @@ func ReInviteServerTiming(d *Dialog) sip.TimingConfig {
 // noop release. On a terminated dialog nothing is installed: the
 // reported channel stays open — no ACK is coming — and the release is a
 // noop.
-func TrackReInviteAck(d *Dialog, seq uint) (acked <-chan struct{}, release func()) {
-	d.mu.Lock()
-	if d.termSet {
-		d.mu.Unlock()
+func TrackReInviteAck(dlg *Dialog, seq uint) (acked <-chan struct{}, release func()) {
+	dlg.mu.Lock()
+	if dlg.termSet {
+		dlg.mu.Unlock()
 		return make(chan struct{}), func() {}
 	}
-	if d.reInviteAcks == nil {
-		d.reInviteAcks = make(map[uint]chan struct{})
+	if dlg.reInviteAcks == nil {
+		dlg.reInviteAcks = make(map[uint]chan struct{})
 	}
-	if cur, ok := d.reInviteAcks[seq]; ok {
-		d.mu.Unlock()
+	if cur, ok := dlg.reInviteAcks[seq]; ok {
+		dlg.mu.Unlock()
 		return cur, func() {}
 	}
 	ch := make(chan struct{})
-	d.reInviteAcks[seq] = ch
-	d.mu.Unlock()
+	dlg.reInviteAcks[seq] = ch
+	dlg.mu.Unlock()
 
 	// The channel equality check alone makes the release idempotent and
 	// registration-specific: a re-registered number carries a fresh
 	// channel, so a stale release can never delete its replacement.
 	return ch, func() {
-		d.mu.Lock()
-		if cur, ok := d.reInviteAcks[seq]; ok && cur == ch {
-			delete(d.reInviteAcks, seq)
+		dlg.mu.Lock()
+		if cur, ok := dlg.reInviteAcks[seq]; ok && cur == ch {
+			delete(dlg.reInviteAcks, seq)
 		}
-		d.mu.Unlock()
+		dlg.mu.Unlock()
 	}
 }
 
 // DispatchDialogAck consumes a matching ACK on a confirmed dialog.
 // The initial UAS ACK records the handshake; a re-INVITE ACK closes only
 // its own tracker. Neither path changes CSeq or creates a transaction.
-func DispatchDialogAck(d *Dialog, req *sip.RequestEnvelope) bool {
+func DispatchDialogAck(dlg *Dialog, req *sip.RequestEnvelope) bool {
 	if req == nil || req.Message() == nil {
 		return false
 	}
@@ -255,23 +269,23 @@ func DispatchDialogAck(d *Dialog, req *sip.RequestEnvelope) bool {
 		return false
 	}
 	id, err := IDFromRequest(msg)
-	if err != nil || id != d.id {
+	if err != nil || id != dlg.id {
 		return false
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.state != StateConfirmed {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	if dlg.state != StateConfirmed {
 		return false
 	}
 	// Preserve the initial UAS handshake even if a tracker was staged
 	// for its CSeq. On a UAC, the peer's CSeq is independent of ours.
-	if d.role == RoleUAS && cseq.SeqNum == d.cseqNum {
-		d.recordAckLocked(req)
-		d.maybeDrainLocked()
+	if dlg.role == RoleUAS && cseq.SeqNum == dlg.cseqNum {
+		dlg.recordAckLocked(req)
+		dlg.maybeDrainLocked()
 		return true
 	}
-	if acked, ok := d.reInviteAcks[cseq.SeqNum]; ok {
+	if acked, ok := dlg.reInviteAcks[cseq.SeqNum]; ok {
 		select {
 		case <-acked:
 		default:
@@ -284,13 +298,13 @@ func DispatchDialogAck(d *Dialog, req *sip.RequestEnvelope) bool {
 
 // ReInviteElement returns the dialog's immutable outbound element: the
 // element managed re-INVITE sends and their stateless ACKs leave through.
-func ReInviteElement(d *Dialog) *sip.Element { return d.elm }
+func ReInviteElement(dlg *Dialog) *sip.Element { return dlg.elm }
 
 // ReInviteTiming snapshots the dialog's effective timing configuration.
-func ReInviteTiming(d *Dialog) sip.TimingConfig {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.timing
+func ReInviteTiming(dlg *Dialog) sip.TimingConfig {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	return dlg.timing
 }
 
 // MatchReInviteResponse reports whether res is a correlated response of
@@ -392,7 +406,10 @@ type (
 
 // WithInboundReInviteDispatch gives the owning UA control over the wire
 // scope of a new in-dialog INVITE, even before negotiation is enabled.
-func WithInboundReInviteDispatch(ctx context.Context, dispatch func(context.Context, sip.ServerTransaction, func(context.Context) error) error) context.Context {
+func WithInboundReInviteDispatch(
+	ctx context.Context,
+	dispatch func(context.Context, sip.ServerTransaction, func(context.Context) error) error,
+) context.Context {
 	return context.WithValue(ctx, inboundReInviteDispatchKey{}, inboundReInviteDispatch(dispatch))
 }
 

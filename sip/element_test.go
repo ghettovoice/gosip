@@ -1345,8 +1345,8 @@ func TestElement_ZeroValueLazy_Init(t *testing.T) {
 	if got := slices.Collect(elm.AllTransportMetadata()); len(got) != 0 {
 		t.Errorf("elm.AllTransportMetadata() = %v, want no transport metadata", got)
 	}
-	if _, ok := elm.TransportMetadataByProto(sip.UDPMetadata().Proto); ok {
-		t.Error("elm.TransportMetadataByProto(UDP) = true, want no transport metadata")
+	if _, ok := elm.LookupTransportMetadata(sip.UDPMetadata().Proto); ok {
+		t.Error("elm.LookupTransportMetadata(UDP) = true, want no transport metadata")
 	}
 	if got := slices.Collect(elm.AllClientTransactions()); len(got) != 0 {
 		t.Errorf("elm.AllClientTransactions() = %v, want no transactions", got)
@@ -1699,7 +1699,7 @@ func TestElement_InterceptorsBoundBeforeUse(t *testing.T) {
 	}
 
 	// Repeated element queries must not duplicate the interceptor bindings.
-	_, _ = elm.TransportMetadataByProto(sip.UDPMetadata().Proto)
+	_, _ = elm.LookupTransportMetadata(sip.UDPMetadata().Proto)
 	_ = slices.Collect(elm.AllClientTransactions())
 	_ = slices.Collect(elm.AllServerTransactions())
 	if got := tp.OutboundRequestInterceptors.Len(); got != 2 {

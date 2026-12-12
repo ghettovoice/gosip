@@ -102,6 +102,7 @@ func cloneReInviteTarget(target *sip.URI) (*sip.URI, error) {
 func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if err := d.reInviteAdmitLocked(); err != nil {
 		return false, err
 	}
@@ -111,6 +112,7 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 	if target == nil {
 		return false, nil
 	}
+
 	changed := d.target == nil || d.target.String() != target.String()
 	d.target = target
 	return changed, nil
@@ -123,7 +125,7 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 // commits. It reports whether the stored target changed.
 //
 //nolint:contextcheck // a nil caller context normalizes to a background wait
-func RefreshReInviteTarget(ctx context.Context, d *Dialog, target *sip.URI) (bool, error) {
+func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, target *sip.URI) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -131,7 +133,7 @@ func RefreshReInviteTarget(ctx context.Context, d *Dialog, target *sip.URI) (boo
 	if err != nil {
 		return false, err
 	}
-	return errors.Wrap2(d.commitReInviteTarget(ctx, target))
+	return errors.Wrap2(dlg.commitReInviteTarget(ctx, target))
 }
 
 // SendReInviteSuccess orders an accepting send and its target commit with
@@ -146,7 +148,12 @@ func RefreshReInviteTarget(ctx context.Context, d *Dialog, target *sip.URI) (boo
 // non-sendable dialog, and [ErrTerminated] after the terminal commit.
 //
 //nolint:contextcheck // a nil caller context normalizes to a background wait
-func SendReInviteSuccess(ctx context.Context, d *Dialog, target *sip.URI, send func(context.Context) error) (bool, error) {
+func SendReInviteSuccess(
+	ctx context.Context,
+	dlg *Dialog,
+	target *sip.URI,
+	send func(context.Context) error,
+) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -156,17 +163,17 @@ func SendReInviteSuccess(ctx context.Context, d *Dialog, target *sip.URI, send f
 	}
 
 	select {
-	case d.sendGate <- struct{}{}:
-	case <-d.done:
+	case dlg.sendGate <- struct{}{}:
+	case <-dlg.done:
 		return false, errors.Wrap(newTerminatedErr())
 	case <-ctx.Done():
 		return false, errors.Wrap(ctx.Err())
 	}
-	defer func() { <-d.sendGate }()
+	defer func() { <-dlg.sendGate }()
 
-	d.mu.Lock()
-	serr := d.reInviteAdmitLocked()
-	d.mu.Unlock()
+	dlg.mu.Lock()
+	serr := dlg.reInviteAdmitLocked()
+	dlg.mu.Unlock()
 	if serr != nil {
 		return false, serr
 	}
@@ -182,7 +189,7 @@ func SendReInviteSuccess(ctx context.Context, d *Dialog, target *sip.URI, send f
 
 	// The send succeeded: only the dialog's own state may still gate the
 	// commit — a ctx canceled in the meantime does not undo wire success.
-	return errors.Wrap2(d.commitReInviteTarget(context.WithoutCancel(ctx), target))
+	return errors.Wrap2(dlg.commitReInviteTarget(context.WithoutCancel(ctx), target))
 }
 
 // reInviteAdmitLocked requires a live, confirmed, actively registered

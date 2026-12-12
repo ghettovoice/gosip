@@ -25,7 +25,7 @@ func TestMetadataProvider_Lookups(t *testing.T) {
 		{
 			"protocol match is case insensitive",
 			func() (sip.TransportMetadata, bool) {
-				return prvdr.TransportMetadataByProto(sip.TransportProto("uDp"))
+				return prvdr.LookupTransportMetadata(sip.TransportProto("uDp"))
 			},
 			udpMeta,
 			true,
@@ -33,7 +33,7 @@ func TestMetadataProvider_Lookups(t *testing.T) {
 		{
 			"NAPTR service match is case insensitive",
 			func() (sip.TransportMetadata, bool) {
-				return prvdr.TransportMetadataByNAPTRService("sip+d2t")
+				return prvdr.LookupTransportMetadataByNAPTRService("sip+d2t")
 			},
 			tcpMeta,
 			true,
@@ -41,13 +41,13 @@ func TestMetadataProvider_Lookups(t *testing.T) {
 		{
 			name: "missing protocol",
 			got: func() (sip.TransportMetadata, bool) {
-				return prvdr.TransportMetadataByProto("missing")
+				return prvdr.LookupTransportMetadata("missing")
 			},
 		},
 		{
 			name: "missing NAPTR service",
 			got: func() (sip.TransportMetadata, bool) {
-				return prvdr.TransportMetadataByNAPTRService("missing")
+				return prvdr.LookupTransportMetadataByNAPTRService("missing")
 			},
 		},
 	}

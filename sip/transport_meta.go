@@ -213,8 +213,8 @@ func WSSMetadata() TransportMetadata { return wssMeta }
 
 // TransportMetadataProvider provides transport metadata for different protocols and NAPTR services.
 type TransportMetadataProvider interface {
-	TransportMetadataByProto(proto TransportProto) (TransportMetadata, bool)
-	TransportMetadataByNAPTRService(service string) (TransportMetadata, bool)
+	LookupTransportMetadata(proto TransportProto) (TransportMetadata, bool)
+	LookupTransportMetadataByNAPTRService(service string) (TransportMetadata, bool)
 	// AllTransportMetadata returns a sequence of all registered transport metadata ordered by priority.
 	AllTransportMetadata() iter.Seq[TransportMetadata]
 }
@@ -223,12 +223,12 @@ type stdTranspMetaProvider struct {
 	metas map[TransportProto]TransportMetadata
 }
 
-func (p *stdTranspMetaProvider) TransportMetadataByProto(proto TransportProto) (TransportMetadata, bool) {
+func (p *stdTranspMetaProvider) LookupTransportMetadata(proto TransportProto) (TransportMetadata, bool) {
 	meta, ok := p.metas[proto.Canonic()]
 	return meta, ok
 }
 
-func (p *stdTranspMetaProvider) TransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
+func (p *stdTranspMetaProvider) LookupTransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
 	for _, meta := range p.metas {
 		if util.EqualFold(meta.NAPTRService, service) {
 			return meta, true

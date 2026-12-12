@@ -52,9 +52,9 @@ type Proxy struct {
 	// [Proxy.BindSnapshotHandler].
 	onSnap shared.CallbackManager[RequestSnapshotHandler]
 
-	// onEvent manages the observation event subscriptions of
+	// onEvt manages the observation event subscriptions of
 	// [Proxy.BindEventHandler].
-	onEvent shared.CallbackManager[EventHandler]
+	onEvt shared.CallbackManager[EventHandler]
 }
 
 var (
@@ -334,7 +334,7 @@ func (prx *Proxy) processReqURIMAddr(elm *sip.Element, env *sip.RequestEnvelope,
 	}
 
 	if v, ok := ru.Transport(); ok && v.IsValid() {
-		if m, ok := elm.TransportMetadataByProto(v); ok && m.IsValid() {
+		if m, ok := elm.LookupTransportMetadata(v); ok && m.IsValid() {
 			ruTp = m
 		}
 	}
@@ -377,8 +377,8 @@ func (prx *Proxy) processReqFirstRoute(env *sip.RequestEnvelope, req *sip.Reques
 // A positive defaultPort fills a missing port on both sides of the
 // comparison; explicit ports remain authoritative. A zero defaultPort
 // ignores ports entirely.
-func (prx *Proxy) IsSelfAddr(addr sip.Addr, defaultPort uint16) bool {
-	return matchAddr(prx.selfAddrs, addr, defaultPort)
+func (prx *Proxy) IsSelfAddr(addr sip.Addr, defPort uint16) bool {
+	return matchAddr(prx.selfAddrs, addr, defPort)
 }
 
 // IsResponsibleAddr reports whether the address is one the proxy is
@@ -486,7 +486,7 @@ func (prx *Proxy) forwardStatelessReq(
 		}
 	}
 
-	op := newOperation(elm, route, req.Method(), claimID(req))
+	op := newOper(elm, route, req.Method(), claimID(req))
 	prx.observeStatelessPrepared(ctx, op, failedAtts)
 
 	if !single || err != nil {

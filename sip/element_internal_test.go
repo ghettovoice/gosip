@@ -119,8 +119,8 @@ func TestElement_ManagersInitializedOnce(t *testing.T) {
 	_ = slices.Collect(elm.AllTransportMetadata())
 	_ = slices.Collect(elm.AllClientTransactions())
 	_ = slices.Collect(elm.AllServerTransactions())
-	if _, ok := elm.TransportMetadataByProto(UDPMetadata().Proto); ok {
-		t.Error("elm.TransportMetadataByProto(UDP) = true, want no transports")
+	if _, ok := elm.LookupTransportMetadata(UDPMetadata().Proto); ok {
+		t.Error("elm.LookupTransportMetadata(UDP) = true, want no transports")
 	}
 
 	if err := elm.Close(); err != nil {

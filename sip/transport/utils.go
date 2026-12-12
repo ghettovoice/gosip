@@ -13,14 +13,14 @@ type singleTpMetaProvider struct {
 	meta sip.TransportMetadata
 }
 
-func (p *singleTpMetaProvider) TransportMetadataByProto(proto sip.TransportProto) (sip.TransportMetadata, bool) {
+func (p *singleTpMetaProvider) LookupTransportMetadata(proto sip.TransportProto) (sip.TransportMetadata, bool) {
 	if !p.meta.Proto.Equal(proto) {
 		return sip.TransportMetadata{}, false
 	}
 	return p.meta, true
 }
 
-func (p *singleTpMetaProvider) TransportMetadataByNAPTRService(service string) (sip.TransportMetadata, bool) {
+func (p *singleTpMetaProvider) LookupTransportMetadataByNAPTRService(service string) (sip.TransportMetadata, bool) {
 	if !util.EqualFold(p.meta.NAPTRService, service) {
 		return sip.TransportMetadata{}, false
 	}

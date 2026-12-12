@@ -14,32 +14,32 @@ type Event interface{ clone() Event }
 
 // EventHandler observes a dialog's committed lifecycle events.
 type EventHandler interface {
-	HandleEvent(ev Event)
+	HandleEvent(evt Event)
 }
 
 // EventHandlerFunc adapts a function to [EventHandler].
 type EventHandlerFunc func(Event)
 
-func (f EventHandlerFunc) HandleEvent(ev Event) { f(ev) }
+func (f EventHandlerFunc) HandleEvent(evt Event) { f(evt) }
 
 // ConfirmedEvent reports the dialog's committed confirmation snapshot.
 type ConfirmedEvent struct{ Snapshot Snapshot }
 
-func (ev ConfirmedEvent) clone() Event {
-	return ConfirmedEvent{Snapshot: ev.Snapshot.clone()}
+func (e ConfirmedEvent) clone() Event {
+	return ConfirmedEvent{Snapshot: e.Snapshot.clone()}
 }
 
 // AcknowledgedEvent reports the first matching initial ACK on a UAS dialog.
 type AcknowledgedEvent struct{ Ack *sip.RequestEnvelope }
 
-func (ev AcknowledgedEvent) clone() Event {
-	return AcknowledgedEvent{Ack: ev.Ack.Clone().(*sip.RequestEnvelope)} //nolint:forcetypeassert // the concrete type is fixed by construction
+func (e AcknowledgedEvent) clone() Event {
+	return AcknowledgedEvent{Ack: e.Ack.Clone().(*sip.RequestEnvelope)} //nolint:forcetypeassert // the concrete type is fixed by construction
 }
 
 // TerminatedEvent reports the dialog's committed terminal result.
 type TerminatedEvent struct{ Termination Termination }
 
-func (ev TerminatedEvent) clone() Event { return ev }
+func (e TerminatedEvent) clone() Event { return e }
 
 // TerminationReason identifies how a [Dialog] ended.
 type TerminationReason uint8
@@ -72,20 +72,20 @@ type Termination struct {
 	Err    error
 }
 
-type eventSub struct {
+type eventSubscript struct {
 	handler  EventHandler
 	canceled atomic.Bool
 }
 
-func (sub *eventSub) deliver(ev Event) {
-	if !sub.canceled.Load() {
-		sub.handler.HandleEvent(ev.clone())
+func (s *eventSubscript) deliver(evt Event) {
+	if !s.canceled.Load() {
+		s.handler.HandleEvent(evt.clone())
 	}
 }
 
-// isTerminalEvent identifies notifications that must survive staging rollback.
-func isTerminalEvent(ev Event) bool {
-	_, ok := ev.(TerminatedEvent)
+// isTerminalEvt identifies notifications that must survive staging rollback.
+func isTerminalEvt(evt Event) bool {
+	_, ok := evt.(TerminatedEvent)
 	return ok
 }
 
@@ -103,17 +103,17 @@ type queuedDelivery struct {
 // subscribers present at commit. Binds after commit get a targeted replay
 // instead, even if the original delivery has not drained yet. It must be
 // called with d.mu held.
-func (d *Dialog) commitEventLocked(ev Event) {
-	d.events = append(d.events, ev)
-	subs := slices.Collect(d.eventSubs.All())
+func (d *Dialog) commitEventLocked(evt Event) {
+	d.evts = append(d.evts, evt)
+	subs := slices.Collect(d.evtSubs.All())
 	if len(subs) == 0 {
 		return
 	}
 	d.queueLocked(func() {
 		for _, sub := range subs {
-			sub.deliver(ev)
+			sub.deliver(evt)
 		}
-	}, isTerminalEvent(ev))
+	}, isTerminalEvt(evt))
 }
 
 // queueLocked appends one delivery to the dialog queue and must be called
@@ -171,16 +171,16 @@ func (d *Dialog) BindEventHandler(handler EventHandler) (unbind func()) {
 		return func() {}
 	}
 
-	sub := &eventSub{handler: handler}
+	sub := &eventSubscript{handler: handler}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	var remove func()
 	if !d.termSet {
-		remove = d.eventSubs.Add(sub)
+		remove = d.evtSubs.Add(sub)
 	}
-	for _, ev := range d.events {
-		d.queueLocked(func() { sub.deliver(ev) }, isTerminalEvent(ev))
+	for _, ev := range d.evts {
+		d.queueLocked(func() { sub.deliver(ev) }, isTerminalEvt(ev))
 	}
 	d.maybeDrainLocked()
 	return func() {
@@ -215,16 +215,17 @@ func (d *Dialog) Done() <-chan struct{} { return d.done }
 
 // CloseStarted is a sticky signal for local close admission or a
 // terminal commit, independent of public event delivery.
-func CloseStarted(d *Dialog) <-chan struct{} {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.closeStarted == nil {
-		d.closeStarted = make(chan struct{})
-		if d.termSet || d.reg != nil && d.reg.claimed {
-			d.signalCloseStartedLocked()
+func CloseStarted(dlg *Dialog) <-chan struct{} {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+
+	if dlg.closeStarted == nil {
+		dlg.closeStarted = make(chan struct{})
+		if dlg.termSet || dlg.reg != nil && dlg.reg.claimed {
+			dlg.signalCloseStartedLocked()
 		}
 	}
-	return d.closeStarted
+	return dlg.closeStarted
 }
 
 func (d *Dialog) signalCloseStartedLocked() {
@@ -314,7 +315,7 @@ func (d *Dialog) discardPendingLocked(mark int) {
 // must be called with d.mu held.
 func (d *Dialog) discardStagedLocked() {
 	d.discardPendingLocked(0)
-	d.events = slices.DeleteFunc(d.events, func(ev Event) bool { return !isTerminalEvent(ev) })
+	d.evts = slices.DeleteFunc(d.evts, func(ev Event) bool { return !isTerminalEvt(ev) })
 	d.recvAck = nil
 }
 

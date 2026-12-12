@@ -139,6 +139,14 @@ func TestIncomingReInvite_Dispatch(t *testing.T) {
 					if got := call.in.Session(); got != sess {
 						t.Fatalf("Session() = %p, want established session %p", got, sess)
 					}
+					view := call.in.Request()
+					if view == nil || view.Method() != sip.RequestMethodInvite {
+						t.Fatalf("Request() = %v, want inbound re-INVITE", view)
+					}
+					view.WithMessage(func(req *sip.Request) { req.Headers.Delete("To") })
+					if got := call.in.Request().Headers().Get("To"); len(got) != 1 || got[0].RenderValue() != req.Headers.Get("To")[0].RenderValue() {
+						t.Fatalf("Request() To after mutating the first copy = %v, want original To", got)
+					}
 					offer := call.in.Offer()
 					offer.Data[0] = '!'
 					env.WithMessage(func(req *sip.Request) { req.Body[0] = '?' })

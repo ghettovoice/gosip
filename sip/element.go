@@ -747,14 +747,14 @@ func (elm *Element) AllTransports() iter.Seq[Transport] {
 	return elm.tpm.AllTransports()
 }
 
-func (elm *Element) TransportMetadataByProto(proto TransportProto) (TransportMetadata, bool) {
+func (elm *Element) LookupTransportMetadata(proto TransportProto) (TransportMetadata, bool) {
 	elm.ensureInit()
-	return elm.tpm.TransportMetadataByProto(proto)
+	return elm.tpm.LookupTransportMetadata(proto)
 }
 
-func (elm *Element) TransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
+func (elm *Element) LookupTransportMetadataByNAPTRService(service string) (TransportMetadata, bool) {
 	elm.ensureInit()
-	return elm.tpm.TransportMetadataByNAPTRService(service)
+	return elm.tpm.LookupTransportMetadataByNAPTRService(service)
 }
 
 func (elm *Element) AllTransportMetadata() iter.Seq[TransportMetadata] {
@@ -1349,7 +1349,7 @@ func (elm *Element) ProduceRequestAttempts(ctx context.Context, req *RequestEnve
 		for addr := range elm.srvLctr.LookupRequestAddrs(ctx, trgt, lookupOpts) {
 			req := req.Clone().(*RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete envelope type
 			req.SetRemoteAddr(addr.Addr)
-			if tp, ok := elm.TransportMetadataByProto(addr.Transport); ok {
+			if tp, ok := elm.LookupTransportMetadata(addr.Transport); ok {
 				req.SetTransport(tp)
 			}
 
@@ -1366,7 +1366,7 @@ func (elm *Element) ProduceRequestAttempts(ctx context.Context, req *RequestEnve
 		for _, addr := range state.unrelFallback {
 			req := req.Clone().(*RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete envelope type
 			req.SetRemoteAddr(addr.Addr)
-			if tp, ok := elm.TransportMetadataByProto(addr.Transport); ok {
+			if tp, ok := elm.LookupTransportMetadata(addr.Transport); ok {
 				req.SetTransport(tp)
 			}
 

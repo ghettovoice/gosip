@@ -247,26 +247,26 @@ func stampRes(res *sip.ResponseEnvelope, md Metadata) {
 // always known, while target and attempt correlation are recorded only
 // when the stamped boundary actually owns one — a local or aggregated
 // upstream response keeps both empty rather than inventing a winner.
-func (rq *Request) stageMetaLocked(stage Stage, targetID, attID string) Metadata {
+func (r *Request) stageMetaLocked(stage Stage, targetID, attID string) Metadata {
 	md := Metadata{
-		RequestID: rq.id,
+		RequestID: r.id,
 		TargetID:  targetID,
 		AttemptID: attID,
 		Stage:     stage,
 	}
-	if rq.route != nil {
-		md.RouteName = rq.route.Name
-		md.Mode = rq.route.ForwardMode
+	if r.route != nil {
+		md.RouteName = r.route.Name
+		md.Mode = r.route.ForwardMode
 	}
 	return md
 }
 
 // stageMeta is the locking variant of [Request.stageMetaLocked]
 // for callers outside the coordinator guard.
-func (rq *Request) stageMeta(stage Stage, targetID, attID string) Metadata {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	return rq.stageMetaLocked(stage, targetID, attID)
+func (r *Request) stageMeta(stage Stage, targetID, attID string) Metadata {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stageMetaLocked(stage, targetID, attID)
 }
 
 // claimID returns the operation identity recorded by the claim stamp

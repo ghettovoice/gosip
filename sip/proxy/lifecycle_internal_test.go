@@ -579,7 +579,7 @@ func TestProxy_Close(t *testing.T) {
 			if got := h1Calls.Load() + h2Calls.Load(); got != 2 {
 				t.Fatalf("post-close dispatch delivered=%d, want 2 total (subscriptions detached)", got)
 			}
-			if got := prx.onEvent.Len() + prx.onSnap.Len(); got != 0 {
+			if got := prx.onEvt.Len() + prx.onSnap.Len(); got != 0 {
 				t.Fatalf("subscriptions after close=%d, want 0", got)
 			}
 

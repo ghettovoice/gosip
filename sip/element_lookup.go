@@ -119,7 +119,7 @@ func lookupNAPTR(
 		if len(match) == 0 || secured && match[1] != "SIPS" {
 			continue
 		}
-		if m, ok := metaPrvdr.TransportMetadataByNAPTRService(rec.Service); !ok || !m.IsValid() {
+		if m, ok := metaPrvdr.LookupTransportMetadataByNAPTRService(rec.Service); !ok || !m.IsValid() {
 			continue
 		}
 		relevant = append(relevant, rec)
@@ -165,7 +165,7 @@ func applyNAPTRRegexp(expr, replacement, input string) string {
 // In particular, a SIPS target must not be silently downgraded to an unsecured transport.
 func selectTpMeta(metaPrvd TransportMetadataProvider, tp TransportProto, secured bool) TransportMetadata {
 	if tp.IsValid() {
-		if m, ok := metaPrvd.TransportMetadataByProto(tp); ok && m.IsValid() && m.Secured() == secured {
+		if m, ok := metaPrvd.LookupTransportMetadata(tp); ok && m.IsValid() && m.Secured() == secured {
 			return m
 		}
 	}
@@ -285,7 +285,7 @@ func yieldFromNAPTRs(
 	}
 
 	for _, naptr := range naptrs {
-		tp, ok := metaPrvdr.TransportMetadataByNAPTRService(naptr.Service)
+		tp, ok := metaPrvdr.LookupTransportMetadataByNAPTRService(naptr.Service)
 		if !ok || !tp.IsValid() {
 			continue
 		}
@@ -545,7 +545,7 @@ func (lctr *RemoteElementLocator) LookupRequestAddrs(
 
 		// Case 3: Transport protocol is specified
 		if tpProto.IsValid() {
-			tpMeta, ok := metaPrvdr.TransportMetadataByProto(tpProto)
+			tpMeta, ok := metaPrvdr.LookupTransportMetadata(tpProto)
 			if !ok || !tpMeta.IsValid() {
 				return
 			}
@@ -600,7 +600,7 @@ func (lctr *RemoteElementLocator) LookupResponseAddrs(
 		dnsRslvr := lctr.dnsRslvr()
 		metaPrvdr := lctr.metaPrvdr()
 
-		tpMeta, ok := metaPrvdr.TransportMetadataByProto(via.Transport)
+		tpMeta, ok := metaPrvdr.LookupTransportMetadata(via.Transport)
 		if !ok || !tpMeta.IsValid() {
 			return
 		}

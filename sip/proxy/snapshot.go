@@ -232,15 +232,15 @@ type AttemptSnapshot struct {
 // read through [sip.ElementFromContext]: the element is context-only
 // observation data and is never part of the serialized snapshot.
 type RequestSnapshotHandler interface {
-	HandleRequestSnapshot(ctx context.Context, snapshot *RequestSnapshot)
+	HandleRequestSnapshot(ctx context.Context, snap *RequestSnapshot)
 }
 
 // RequestSnapshotHandlerFunc is a function adapter that implements
 // [RequestSnapshotHandler].
-type RequestSnapshotHandlerFunc func(ctx context.Context, snapshot *RequestSnapshot)
+type RequestSnapshotHandlerFunc func(ctx context.Context, snap *RequestSnapshot)
 
-func (f RequestSnapshotHandlerFunc) HandleRequestSnapshot(ctx context.Context, snapshot *RequestSnapshot) {
-	f(ctx, snapshot)
+func (f RequestSnapshotHandlerFunc) HandleRequestSnapshot(ctx context.Context, snap *RequestSnapshot) {
+	f(ctx, snap)
 }
 
 // BindSnapshotHandler binds the callback invoked on each new published
@@ -273,72 +273,72 @@ func (prx *Proxy) BindSnapshotHandler(h RequestSnapshotHandler) (unbind func()) 
 // [ErrSnapshotUnsupported]: such a request forwards normally but its snapshot
 // could never be restored. Opaque metadata values that are not
 // JSON-serializable fail the capture the same way.
-func (rq *Request) Snapshot() (*RequestSnapshot, error) {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	return errors.Wrap2(rq.buildSnapLocked())
+func (r *Request) Snapshot() (*RequestSnapshot, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return errors.Wrap2(r.buildSnapLocked())
 }
 
 // buildSnapLocked builds the version-1 snapshot value under the
 // coordinator guard. It stamps the current committed revision; callers
 // publishing a new revision overwrite Revision and Time under the same
 // guard hold.
-func (rq *Request) buildSnapLocked() (*RequestSnapshot, error) {
+func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 	// A snapshot may only be captured at a committed ownership boundary:
 	// before the plan is committed, or while a client-transaction admission
 	// is still pending, the branch decision is partial and nothing may be
 	// captured or published.
-	if !rq.begun || rq.finalResolving || len(rq.pendingAdms) > 0 || rq.srvTx == nil || rq.work == nil {
+	if !r.begun || r.finalResolving || len(r.pendingAdms) > 0 || r.srvTx == nil || r.work == nil {
 		return nil, errors.Wrap(errSnapUnstable)
 	}
 	// The upstream transaction must support its own snapshot capture: the
 	// transaction snapshot is persisted separately, and a request snapshot
 	// whose upstream transaction can never be captured is unrestorable.
-	if _, ok := rq.srvTx.(sip.ServerTransactionSnapshotter); !ok {
-		return nil, errors.Wrap(NewSnapshotUnsupportedError("upstream transaction %v", rq.srvTx.Key()))
+	if _, ok := r.srvTx.(sip.ServerTransactionSnapshotter); !ok {
+		return nil, errors.Wrap(NewSnapshotUnsupportedError("upstream transaction %v", r.srvTx.Key()))
 	}
 	var niBehavior sip.NonInviteServerTransactionBehavior
-	if !rq.req.Method().Equal(sip.RequestMethodInvite) {
-		prvd, ok := rq.srvTx.(sip.NonInviteServerTransactionBehaviorProvider)
+	if !r.req.Method().Equal(sip.RequestMethodInvite) {
+		prvd, ok := r.srvTx.(sip.NonInviteServerTransactionBehaviorProvider)
 		if !ok {
-			return nil, errors.Wrap(NewSnapshotUnsupportedError("non-INVITE behavior of upstream transaction %v", rq.srvTx.Key()))
+			return nil, errors.Wrap(NewSnapshotUnsupportedError("non-INVITE behavior of upstream transaction %v", r.srvTx.Key()))
 		}
 		niBehavior = prvd.NonInviteServerTransactionBehavior()
 	}
 
 	snap := &RequestSnapshot{
 		Version:                            reqSnapVer,
-		Revision:                           rq.snapRev,
-		Time:                               rq.snapTime,
-		UpstreamKey:                        rq.srvKey,
-		OriginalRequest:                    cloneReqEnvelope(rq.req),
-		WorkingRequest:                     cloneReqEnvelope(rq.work),
-		FinalForwarded:                     rq.finalForwarded,
-		Completed:                          rq.done,
-		Outcome:                            rq.outcome,
-		Cancelled:                          rq.cancelIntent,
+		Revision:                           r.snapRev,
+		Time:                               r.snapTime,
+		UpstreamKey:                        r.srvKey,
+		OriginalRequest:                    cloneReqEnvelope(r.req),
+		WorkingRequest:                     cloneReqEnvelope(r.work),
+		FinalForwarded:                     r.finalForwarded,
+		Completed:                          r.done,
+		Outcome:                            r.outcome,
+		Cancelled:                          r.cancelIntent,
 		NonInviteServerTransactionBehavior: niBehavior,
-		RequestID:                          rq.id,
-		Sequence:                           rq.evSeq,
-		FirstForwardCommitted:              rq.firstFwd,
-		CompletionCommitted:                rq.evDone,
+		RequestID:                          r.id,
+		Sequence:                           r.evSeq,
+		FirstForwardCommitted:              r.firstFwd,
+		CompletionCommitted:                r.evDone,
 	}
-	if rq.route != nil {
-		snap.RouteName = rq.route.Name
-		snap.Mode = rq.route.ForwardMode
+	if r.route != nil {
+		snap.RouteName = r.route.Name
+		snap.Mode = r.route.ForwardMode
 	}
-	if rq.final != nil {
-		snap.FinalStatus = rq.final.Status()
+	if r.final != nil {
+		snap.FinalStatus = r.final.Status()
 	}
-	if rq.done && rq.outcome == OutcomeResponse {
-		if rq.final == nil {
+	if r.done && r.outcome == OutcomeResponse {
+		if r.final == nil {
 			return nil, errors.Wrap(NewInvalidSnapshotError("completed response outcome without a final response"))
 		}
-		if err := validateFinalResIndex(rq.finals, rq.finalResIndex, rq.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
+		if err := validateFinalResIndex(r.finals, r.finalResIndex, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
 			return nil, errors.JoinWrap(NewInvalidSnapshotError("invalid committed final candidate index"), err)
 		}
 		snap.FinalCandidateIndex = new(int)
-		*snap.FinalCandidateIndex = rq.finalResIndex
+		*snap.FinalCandidateIndex = r.finalResIndex
 	}
 	if err := snapMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
 		return nil, err
@@ -346,20 +346,20 @@ func (rq *Request) buildSnapLocked() (*RequestSnapshot, error) {
 	if err := snapMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
 		return nil, err
 	}
-	cands, err := rq.snapshotCandidatesLocked()
+	cands, err := r.snapshotCandidatesLocked()
 	if err != nil {
 		return nil, err
 	}
 	snap.Candidates = cands
 
-	plan, err := cloneTargetPlan(rq.plan)
+	plan, err := cloneTargetPlan(r.plan)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 	snap.TargetPlan = plan
-	snap.TargetStates = rq.snapshotTargetStatesLocked()
+	snap.TargetStates = r.snapshotTargetStatesLocked()
 
-	atts, err := rq.snapshotAttemptsLocked()
+	atts, err := r.snapshotAttemptsLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -370,9 +370,9 @@ func (rq *Request) buildSnapLocked() (*RequestSnapshot, error) {
 
 // snapshotCandidatesLocked clones the stored final-response candidates and
 // rejects unsupported application metadata on each copy.
-func (rq *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
+func (r *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
 	var cands []*sip.ResponseEnvelope
-	for _, res := range rq.finals {
+	for _, res := range r.finals {
 		clone := cloneResEnvelope(res)
 		if err := snapMetaErr("candidate response", clone.Metadata()); err != nil {
 			return nil, err
@@ -384,9 +384,9 @@ func (rq *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
 
 // snapshotTargetStatesLocked builds the per-target progress records sorted
 // by target ID.
-func (rq *Request) snapshotTargetStatesLocked() []TargetSnapshot {
-	states := make([]TargetSnapshot, 0, len(rq.targets))
-	for id, st := range rq.targets {
+func (r *Request) snapshotTargetStatesLocked() []TargetSnapshot {
+	states := make([]TargetSnapshot, 0, len(r.targets))
+	for id, st := range r.targets {
 		ts := TargetSnapshot{
 			TargetID:           id,
 			Started:            st.started,
@@ -398,7 +398,7 @@ func (rq *Request) snapshotTargetStatesLocked() []TargetSnapshot {
 		if st.started && !st.done {
 			ts.TimerCDeadline = st.timeC
 			if st.runner != nil {
-				if att := rq.attempts[st.txKey]; att == nil || att.settled {
+				if att := r.attempts[st.txKey]; att == nil || att.settled {
 					ts.PendingAddressRetry = true
 				}
 			}
@@ -414,9 +414,9 @@ func (rq *Request) snapshotTargetStatesLocked() []TargetSnapshot {
 // snapshotAttemptsLocked builds the per-attempt records sorted by
 // transaction key and rejects unsupported application metadata on each
 // stored message copy.
-func (rq *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
-	atts := make([]AttemptSnapshot, 0, len(rq.attempts))
-	for key, att := range rq.attempts {
+func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
+	atts := make([]AttemptSnapshot, 0, len(r.attempts))
+	for key, att := range r.attempts {
 		as := AttemptSnapshot{
 			Key:                   key,
 			TargetID:              att.targetID,
@@ -428,7 +428,7 @@ func (rq *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 			InitialSendSucceeded:  att.sendOK,
 			InitialSendErrorClass: att.sendErrCls,
 		}
-		if st := rq.targets[att.targetID]; st != nil && st.txKey.Equal(key) {
+		if st := r.targets[att.targetID]; st != nil && st.txKey.Equal(key) {
 			as.DeferredCancel = st.cancelling && !att.cancelled
 			as.TimerCDeadline = st.timeC
 		}
@@ -464,15 +464,15 @@ func (rq *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 // nothing while the coordinator is mid-transition: a pending
 // client-transaction admission means the branch decision is still partial.
 // Recipients get independent [RequestSnapshot.Clone] copies.
-func (rq *Request) publishSnap(ctx context.Context) {
-	snap, ok := rq.commitSnapRev()
+func (r *Request) publishSnap(ctx context.Context) {
+	snap, ok := r.commitSnapRev()
 	if !ok {
 		return
 	}
 	// Every snapshot handler observes the request's own element, never an
 	// element a transient effect context happened to carry.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
-	for h := range rq.prx.onSnap.All() {
+	ctx = sip.ContextWithElement(ctx, r.elm)
+	for h := range r.prx.onSnap.All() {
 		h.HandleRequestSnapshot(ctx, snap.Clone())
 	}
 }
@@ -481,18 +481,18 @@ func (rq *Request) publishSnap(ctx context.Context) {
 // guard and returns its detached value, or false when the coordinator is
 // mid-transition. The deferred unlock also keeps the drain recoverable when
 // a transaction accessor panics under the guard.
-func (rq *Request) commitSnapRev() (*RequestSnapshot, bool) {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
+func (r *Request) commitSnapRev() (*RequestSnapshot, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	snap, err := rq.buildSnapLocked()
+	snap, err := r.buildSnapLocked()
 	if err != nil {
 		return nil, false
 	}
-	rq.snapRev++
-	rq.snapTime = time.Now()
-	snap.Revision = rq.snapRev
-	snap.Time = rq.snapTime
+	r.snapRev++
+	r.snapTime = time.Now()
+	snap.Revision = r.snapRev
+	snap.Time = r.snapTime
 	return snap, true
 }
 
@@ -614,22 +614,22 @@ type restoreStage struct {
 func (prx *Proxy) RestoreRequest(
 	ctx context.Context,
 	snap *RequestSnapshot,
-	bindings RestoreBindings,
+	binds RestoreBindings,
 ) (*Request, error) {
 	if prx.closed.Load() {
 		return nil, errors.Wrap(NewClosedError())
 	}
-	stage, err := prx.validateRestore(snap, bindings)
+	stage, err := prx.validateRestore(snap, binds)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	rq := stage.install(ctx, snap)
-	if err := prx.commitRestoredReq(rq); err != nil {
-		rq.rollbackStagedBinds()
+	req := stage.install(ctx, snap)
+	if err := prx.commitRestoredReq(req); err != nil {
+		req.rollbackStagedBinds()
 		return nil, errors.Wrap(err)
 	}
-	return rq, nil
+	return req, nil
 }
 
 // routeByName returns the configured route carrying name.
@@ -658,25 +658,25 @@ func (prx *Proxy) routeByName(name string) *Route {
 // the recorded cancellation's still-deferred work, and continues target
 // scheduling from the restored progress — all through the ordinary
 // coordinator queue, where completed groups and targets can never rerun.
-func (rq *Request) Start(ctx context.Context) error {
-	rq.mu.Lock()
-	if rq.closed {
-		rq.mu.Unlock()
+func (r *Request) Start(ctx context.Context) error {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
 		return errors.Wrap(NewClosedError())
 	}
-	if !rq.dormant {
-		rq.mu.Unlock()
+	if !r.dormant {
+		r.mu.Unlock()
 		return errors.Wrap(NewRequestStartedError())
 	}
-	rq.dormant = false
+	r.dormant = false
 
-	srvTx := rq.srvTx
+	srvTx := r.srvTx
 	type startClnTx struct {
 		tx    sip.ClientTransaction
 		owner *txOwner
 	}
-	txs := make([]startClnTx, 0, len(rq.attempts))
-	for _, att := range rq.attempts {
+	txs := make([]startClnTx, 0, len(r.attempts))
+	for _, att := range r.attempts {
 		if att.tx != nil {
 			// The ownership token follows the committed attempt record:
 			// its target and admission generation let the outbound
@@ -684,11 +684,11 @@ func (rq *Request) Start(ctx context.Context) error {
 			// timer retransmissions — back to the authoritative attempt.
 			txs = append(txs, startClnTx{
 				tx:    att.tx,
-				owner: &txOwner{rq: rq, trgtID: att.targetID, gen: att.gen},
+				owner: &txOwner{rq: r, trgtID: att.targetID, gen: att.gen},
 			})
 		}
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	slices.SortFunc(txs, func(a, b startClnTx) int {
 		if c := strings.Compare(a.tx.Key().Branch, b.tx.Key().Branch); c != 0 {
@@ -700,7 +700,7 @@ func (rq *Request) Start(ctx context.Context) error {
 	// The bound element is authoritative over the caller's context for every
 	// activation effect — the dormant transaction starts below and the queued
 	// resume alike — while the context's unrelated values are preserved.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 
 	// Every coordinator subscription was bound at restore time, before any
 	// transaction may emit an event: a dormant binding that can still move
@@ -725,7 +725,7 @@ func (rq *Request) Start(ctx context.Context) error {
 	// The activation resume is queued after the dormant history it must
 	// follow: events accumulated while dormant apply first, then the
 	// activation event rebuilds the deferred runtime work.
-	rq.enqueue(ctx, workEvent{kind: evtStart})
+	r.enqueue(ctx, workEvent{kind: evtStart})
 	return errors.JoinPrefixWrap("start restored transactions:", errs...)
 }
 
@@ -1416,14 +1416,14 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 // request is dormant. attID is the attempt correlation resolved from the
 // checkpoint — a saved ID or a minted one above every saved suffix — so
 // post-activation responses and sends keep their historical attribution.
-func (rq *Request) installRestoredClnTx(
+func (r *Request) installRestoredClnTx(
 	ctx context.Context,
 	att *AttemptSnapshot,
 	tx sip.ClientTransaction,
 	attID string,
 ) {
-	rq.mu.Lock()
-	st := rq.targets[att.TargetID]
+	r.mu.Lock()
+	st := r.targets[att.TargetID]
 	var runGen uint64
 	if st != nil {
 		if att.Completed {
@@ -1431,24 +1431,24 @@ func (rq *Request) installRestoredClnTx(
 			// live generation: its admission correlates under a fresh
 			// generation that cannot match st.gen, so committing it leaves
 			// the live attempt's txKey attribution untouched.
-			runGen = rq.nextGenLocked()
+			runGen = r.nextGenLocked()
 		} else {
 			runGen = st.gen
 		}
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
-	owner := &txOwner{rq: rq, trgtID: att.TargetID, gen: runGen}
-	rq.attachClnTx(tx, owner)
-	rq.commitTxAdmissions(ctx, owner, tx, att.Addr, attID)
+	owner := &txOwner{rq: r, trgtID: att.TargetID, gen: runGen}
+	r.attachClnTx(tx, owner)
+	r.commitTxAdmissions(ctx, owner, tx, att.Addr, attID)
 
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	if rec := rq.attempts[att.Key]; rec != nil {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec := r.attempts[att.Key]; rec != nil {
 		// The adopted request copy keeps the rebuilt forward stamp of the
 		// checkpoint's own attempt record.
 		rec.reqCopy = cloneReqEnvelope(att.Request)
-		stampForward(rec.reqCopy, rq.stageMetaLocked(StageForward, att.TargetID, attID))
+		stampForward(rec.reqCopy, r.stageMetaLocked(StageForward, att.TargetID, attID))
 		rec.attID = attID
 		rec.settled = att.Completed
 		rec.cancelled = att.Cancelled
@@ -1460,7 +1460,7 @@ func (rq *Request) installRestoredClnTx(
 	}
 	if st != nil && !att.Completed && st.txKey.Equal(att.Key) && !st.done {
 		st.lastRes = cloneResEnvelope(att.Response)
-		stampRes(st.lastRes, rq.stageMetaLocked(StageResponse, att.TargetID, attID))
+		stampRes(st.lastRes, r.stageMetaLocked(StageResponse, att.TargetID, attID))
 		if att.DeferredCancel || att.Cancelled {
 			st.cancelling = true
 		}
@@ -1500,8 +1500,8 @@ func (prx *Proxy) commitRestoredReq(rq *Request) error {
 // rollbackStagedBinds releases only the registrations staged by a failed
 // restore install. The supplied transactions and any pre-existing index
 // entries are borrowed resources and are left untouched.
-func (rq *Request) rollbackStagedBinds() {
-	for _, unbind := range rq.unbinds {
+func (r *Request) rollbackStagedBinds() {
+	for _, unbind := range r.unbinds {
 		unbind()
 	}
 }
@@ -1533,9 +1533,9 @@ func restoreOutcomeErr(class string) error {
 // restored bindings: a missing flow is an explicit failure, never a
 // resolver call or an implicit dial. Ordinary requests delegate to the
 // configured delivery resolver.
-func (rq *Request) bindAttemptDelivery(ctx context.Context, ref DeliveryRef) (BoundDelivery, error) {
-	if rq.deliveries != nil {
-		bound, ok := rq.deliveries[ref]
+func (r *Request) bindAttemptDelivery(ctx context.Context, ref DeliveryRef) (BoundDelivery, error) {
+	if r.deliveries != nil {
+		bound, ok := r.deliveries[ref]
 		if !ok {
 			return BoundDelivery{}, errors.PrefixWrap(
 				errNoDeliveryResolver,
@@ -1546,7 +1546,7 @@ func (rq *Request) bindAttemptDelivery(ctx context.Context, ref DeliveryRef) (Bo
 		}
 		return bound, nil
 	}
-	return errors.Wrap2(rq.prx.bindDelivery(ctx, ref))
+	return errors.Wrap2(r.prx.bindDelivery(ctx, ref))
 }
 
 // attemptErrClass records an attempt's local failure as a stable

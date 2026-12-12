@@ -376,23 +376,23 @@ func newReq(
 
 // begin commits the resolved plan to the coordinator and schedules the first
 // selection cycle on the event queue.
-func (rq *Request) begin(ctx context.Context, req *sip.RequestEnvelope, plan TargetPlan) {
-	rq.mu.Lock()
-	if rq.begun {
-		rq.mu.Unlock()
+func (r *Request) begin(ctx context.Context, req *sip.RequestEnvelope, plan TargetPlan) {
+	r.mu.Lock()
+	if r.begun {
+		r.mu.Unlock()
 		return
 	}
-	rq.begun = true
-	rq.work = req
-	rq.plan = plan
+	r.begun = true
+	r.work = req
+	r.plan = plan
 	for _, group := range plan.Groups {
 		for _, trgt := range group {
-			rq.targets[trgt.ID] = &targetState{target: trgt}
+			r.targets[trgt.ID] = &targetState{target: trgt}
 		}
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
-	rq.enqueue(ctx, workEvent{kind: evtSchedule})
+	r.enqueue(ctx, workEvent{kind: evtSchedule})
 }
 
 // enqueue appends one detached event to the request queue. It never blocks:
@@ -401,31 +401,31 @@ func (rq *Request) begin(ctx context.Context, req *sip.RequestEnvelope, plan Tar
 // drain. The drain runs under the coordinator's stable admission context, not
 // the enqueuing callback's transient ctx. A dormant restored request only
 // accumulates events: its queue cannot drain until activation.
-func (rq *Request) enqueue(ctx context.Context, event workEvent) {
-	rq.mu.Lock()
-	if rq.closed {
-		rq.mu.Unlock()
+func (r *Request) enqueue(ctx context.Context, event workEvent) {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
 		return
 	}
-	rq.queue = append(rq.queue, event)
-	if rq.draining || rq.dormant {
-		rq.mu.Unlock()
+	r.queue = append(r.queue, event)
+	if r.draining || r.dormant {
+		r.mu.Unlock()
 		return
 	}
-	rq.draining = true
-	drainCtx := rq.ctx //nolint:contextcheck // drain intentionally uses the request lifecycle ctx, not the caller ctx
-	rq.mu.Unlock()
+	r.draining = true
+	drainCtx := r.ctx //nolint:contextcheck // drain intentionally uses the request lifecycle ctx, not the caller ctx
+	r.mu.Unlock()
 
 	if drainCtx == nil {
 		drainCtx = context.WithoutCancel(ctx)
 	}
-	go rq.drain(drainCtx)
+	go r.drain(drainCtx)
 }
 
 // queueLocked appends a follow-up event while the drain is processing under
 // the coordinator guard. The current drain iteration picks it up.
-func (rq *Request) queueLocked(event workEvent) {
-	rq.queue = append(rq.queue, event)
+func (r *Request) queueLocked(event workEvent) {
+	r.queue = append(r.queue, event)
 }
 
 // drain is the single-owner asynchronous decision path of the coordinator.
@@ -433,11 +433,11 @@ func (rq *Request) queueLocked(event workEvent) {
 // coordinator guard, and executes the resulting transport/transaction and
 // application effects outside the guard. It retires as soon as the queue is
 // idle, leaving no permanent goroutine behind.
-func (rq *Request) drain(ctx context.Context) {
+func (r *Request) drain(ctx context.Context) {
 	// Every effect and observer notification the drain runs observes the
 	// request's own element, never an element a transient enqueue or
 	// callback context happened to carry.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 
 	defer func() {
 		// A panicking effect must neither take down the process nor pin the
@@ -445,19 +445,19 @@ func (rq *Request) drain(ctx context.Context) {
 		// recover-and-log convention used for inbound message processing in
 		// the transport layer, so a later enqueue can schedule a fresh drain.
 		if p := recover(); p != nil {
-			rq.mu.Lock()
-			rq.draining = false
+			r.mu.Lock()
+			r.draining = false
 			// A drain panic is request-scoped, not a stage boundary: the
 			// request's recorded claim stamp identifies the coordinator on
 			// the line, with the canonical claim record as fallback when
 			// the envelope somehow lost it.
-			md, ok := MetadataFrom(rq.req.Metadata())
+			md, ok := MetadataFrom(r.req.Metadata())
 			if !ok {
-				md = rq.stageMetaLocked(StageClaim, "", "")
+				md = r.stageMetaLocked(StageClaim, "", "")
 			}
-			rq.mu.Unlock()
+			r.mu.Unlock()
 
-			rq.prx.logger(ctx).ErrorContext(ctx, "panic occurred in proxy request drain",
+			r.prx.logger(ctx).ErrorContext(ctx, "panic occurred in proxy request drain",
 				slog.Any("proxy", md),
 				slog.Any("error", p),
 				slog.Any("stack", log.StringValue(debug.Stack())),
@@ -466,23 +466,23 @@ func (rq *Request) drain(ctx context.Context) {
 	}()
 
 	for {
-		rq.mu.Lock()
-		if len(rq.queue) == 0 {
-			rq.draining = false
-			rq.mu.Unlock()
+		r.mu.Lock()
+		if len(r.queue) == 0 {
+			r.draining = false
+			r.mu.Unlock()
 			return
 		}
-		ev := rq.queue[0]
-		rq.queue[0] = workEvent{}
-		rq.queue = rq.queue[1:]
-		effects := rq.applyEvtLocked(ctx, ev)
-		rq.mu.Unlock()
+		ev := r.queue[0]
+		r.queue[0] = workEvent{}
+		r.queue = r.queue[1:]
+		effects := r.applyEvtLocked(ctx, ev)
+		r.mu.Unlock()
 
 		for _, ef := range effects {
 			ef(ctx)
 		}
 
-		rq.publishSnap(ctx)
+		r.publishSnap(ctx)
 	}
 }
 
@@ -493,45 +493,45 @@ func (rq *Request) drain(ctx context.Context) {
 // admission itself: nothing may observe a success or failure before the
 // outer send operation's return is known and the admission is committed or
 // discarded.
-func (rq *Request) applyEvtLocked(ctx context.Context, ev workEvent) []effect {
-	if rq.closed {
+func (r *Request) applyEvtLocked(ctx context.Context, ev workEvent) []effect {
+	if r.closed {
 		return nil
 	}
-	if adm, ok := rq.pendingAdms[ev.gen]; ok && ev.kind != evtFinalSelection {
+	if adm, ok := r.pendingAdms[ev.gen]; ok && ev.kind != evtFinalSelection {
 		adm.evts = append(adm.evts, ev)
 		return nil
 	}
 
 	switch ev.kind {
 	case evtSchedule:
-		return rq.applyScheduleLocked(ctx)
+		return r.applyScheduleLocked(ctx)
 	case evtSelection:
-		return rq.applySelectionLocked(ctx, ev)
+		return r.applySelectionLocked(ctx, ev)
 	case evtAttemptErr:
-		return rq.applyAttemptErrLocked(ctx, ev)
+		return r.applyAttemptErrLocked(ctx, ev)
 	case evtClnRes:
-		return rq.applyClnResLocked(ctx, ev)
+		return r.applyClnResLocked(ctx, ev)
 	case evtClnState:
-		return rq.applyClnStateLocked(ctx, ev)
+		return r.applyClnStateLocked(ctx, ev)
 	case evtClnErr:
-		return rq.applyClnErrLocked(ctx, ev)
+		return r.applyClnErrLocked(ctx, ev)
 	case evtSrvState:
-		return rq.applySrvStateLocked(ctx, ev)
+		return r.applySrvStateLocked(ctx, ev)
 	case evtSrvErr:
-		rq.srvErr = ev.err
+		r.srvErr = ev.err
 		return nil
 	case evtFinalRes:
-		return rq.applyFinalResLocked(ctx)
+		return r.applyFinalResLocked(ctx)
 	case evtFinalSelection:
-		return rq.applyFinalSelectionLocked(ctx, ev)
+		return r.applyFinalSelectionLocked(ctx, ev)
 	case evtSrvSend:
-		return rq.applySrvSendLocked(ctx, ev)
+		return r.applySrvSendLocked(ctx, ev)
 	case evtCancel:
-		return rq.applyCancelLocked(ev)
+		return r.applyCancelLocked(ev)
 	case evtTmrC:
-		return rq.applyTmrCLocked(ctx, ev)
+		return r.applyTmrCLocked(ctx, ev)
 	case evtStart:
-		return rq.applyStartLocked(ctx)
+		return r.applyStartLocked(ctx)
 	default:
 		return nil
 	}
@@ -547,35 +547,35 @@ func (rq *Request) applyEvtLocked(ctx context.Context, ev workEvent) []effect {
 // cancellation resumes only the work still legally deferred, and target
 // scheduling continues from the restored progress. Completed groups and
 // settled targets are never touched again.
-func (rq *Request) applyStartLocked(ctx context.Context) []effect {
-	if rq.done || !rq.begun {
+func (r *Request) applyStartLocked(ctx context.Context) []effect {
+	if r.done || !r.begun {
 		// A terminal restored request is inspect-only: its decisions are
 		// already committed and no deferred work may resume.
 		return nil
 	}
 
 	var effects []effect
-	for _, id := range slices.Sorted(maps.Keys(rq.targets)) {
-		st := rq.targets[id]
+	for _, id := range slices.Sorted(maps.Keys(r.targets)) {
+		st := r.targets[id]
 		if !st.started || st.done {
 			continue
 		}
 		if !st.timeC.IsZero() && st.tmrC == nil {
-			rq.armRestoredTmrCLocked(ctx, st)
+			r.armRestoredTmrCLocked(ctx, st)
 		}
-		if rq.cancelIntent || st.cancelling || st.runner != nil || st.target.Delivery != (DeliveryRef{}) {
+		if r.cancelIntent || st.cancelling || st.runner != nil || st.target.Delivery != (DeliveryRef{}) {
 			continue
 		}
 		// A pending address retry owns a deferred failover: the rebuilt
 		// runner advances to the next candidate. A live attempt only
 		// rebuilds the runner a future retryable outcome may still need.
 		targetID, gen, resume := id, st.gen, false
-		if att := rq.attempts[st.txKey]; att == nil || att.settled {
+		if att := r.attempts[st.txKey]; att == nil || att.settled {
 			resume = true
 		}
 		effects = append(effects, func(ctx context.Context) {
-			if rq.rebuildAttemptRunner(ctx, targetID, gen) && resume {
-				rq.advanceAttempt(ctx, targetID, gen)
+			if r.rebuildAttemptRunner(ctx, targetID, gen) && resume {
+				r.advanceAttempt(ctx, targetID, gen)
 			}
 		})
 	}
@@ -585,12 +585,12 @@ func (rq *Request) applyStartLocked(ctx context.Context) []effect {
 	// global-failure direction — owes only the deferred downstream
 	// CANCELs the checkpoint could not emit. The supplied transactions
 	// are started by now, so a CANCEL on a Proceeding branch is legal.
-	if rq.cancelIntent {
-		effects = append(effects, rq.cancelPendingAttemptsLocked()...)
+	if r.cancelIntent {
+		effects = append(effects, r.cancelPendingAttemptsLocked()...)
 	} else {
-		effects = append(effects, rq.cancelMarkedAttemptsLocked()...)
+		effects = append(effects, r.cancelMarkedAttemptsLocked()...)
 	}
-	rq.queueLocked(workEvent{kind: evtSchedule})
+	r.queueLocked(workEvent{kind: evtSchedule})
 	return effects
 }
 
@@ -603,43 +603,43 @@ func (rq *Request) applyStartLocked(ctx context.Context) []effect {
 // settles the target through the ordinary attempt-error event. It reports
 // whether the rebuilt runner was installed — a deferred failover may only
 // resume on an installed runner.
-func (rq *Request) rebuildAttemptRunner(ctx context.Context, targetID string, gen uint64) bool {
-	rq.mu.Lock()
-	st := rq.targets[targetID]
+func (r *Request) rebuildAttemptRunner(ctx context.Context, targetID string, gen uint64) bool {
+	r.mu.Lock()
+	st := r.targets[targetID]
 	if st == nil || !st.started || st.done ||
 		st.gen != gen || st.runner != nil ||
 		st.target.Delivery != (DeliveryRef{}) ||
-		rq.done || rq.cancelIntent {
-		rq.mu.Unlock()
+		r.done || r.cancelIntent {
+		r.mu.Unlock()
 		return false
 	}
 	var (
-		prx    = rq.prx
-		route  = rq.route
-		input  = requestInput{original: rq.req, working: rq.work}
+		prx    = r.prx
+		route  = r.route
+		input  = requestInput{original: r.req, working: r.work}
 		target = st.target
 		tried  = slices.Clone(st.attemptAddrs)
 		errs   []error
 	)
-	for i := range rq.outcomes {
-		if oc := &rq.outcomes[i]; oc.TargetID == targetID && oc.Error != nil {
+	for i := range r.outcomes {
+		if oc := &r.outcomes[i]; oc.TargetID == targetID && oc.Error != nil {
 			errs = append(errs, oc.Error)
 		}
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 
 	outReq, err := prx.prepareTargetReq(ctx, route, input, target)
 	if err != nil {
 		err = errors.Wrap(err)
-		rq.obsAttemptSettled(ctx, targetID, rq.nextAttemptID(targetID), err)
-		rq.failAttempt(ctx, targetID, gen, err)
+		r.obsAttemptSettled(ctx, targetID, r.nextAttemptID(targetID), err)
+		r.failAttempt(ctx, targetID, gen, err)
 		return false
 	}
-	attempts, err := rq.elm.ProduceRequestAttempts(ctx, outReq)
+	attempts, err := r.elm.ProduceRequestAttempts(ctx, outReq)
 	if err != nil {
 		err = errors.Wrap(err)
-		rq.obsAttemptSettled(ctx, targetID, rq.nextAttemptID(targetID), err)
-		rq.failAttempt(ctx, targetID, gen, err)
+		r.obsAttemptSettled(ctx, targetID, r.nextAttemptID(targetID), err)
+		r.failAttempt(ctx, targetID, gen, err)
 		return false
 	}
 
@@ -660,14 +660,14 @@ func (rq *Request) rebuildAttemptRunner(ctx context.Context, targetID string, ge
 		}
 	}
 
-	rq.mu.Lock()
-	if st = rq.targets[targetID]; st == nil || st.done || st.gen != gen || st.runner != nil || rq.done {
-		rq.mu.Unlock()
+	r.mu.Lock()
+	if st = r.targets[targetID]; st == nil || st.done || st.gen != gen || st.runner != nil || r.done {
+		r.mu.Unlock()
 		rn.stop()
 		return false
 	}
 	st.runner = rn
-	rq.mu.Unlock()
+	r.mu.Unlock()
 	return true
 }
 
@@ -677,13 +677,13 @@ func (rq *Request) rebuildAttemptRunner(ctx context.Context, targetID string, ge
 // Groups are strictly sequential: only the earliest group that still holds
 // an unsettled target may supply the next selection, so a later group stays
 // hidden until every earlier target resolves.
-func (rq *Request) selectionLocked() Selection {
-	sel := Selection{Request: rq.work}
-	for _, group := range rq.plan.Groups {
+func (r *Request) selectionLocked() Selection {
+	sel := Selection{Request: r.work}
+	for _, group := range r.plan.Groups {
 		var rem []Target
 		open := false
 		for _, trgt := range group {
-			st := rq.targets[trgt.ID]
+			st := r.targets[trgt.ID]
 			if st == nil || !st.done {
 				open = true
 			}
@@ -698,13 +698,13 @@ func (rq *Request) selectionLocked() Selection {
 			break
 		}
 	}
-	for id, st := range rq.targets {
+	for id, st := range r.targets {
 		if st.started && !st.done {
 			sel.ActiveTargetIDs = append(sel.ActiveTargetIDs, id)
 		}
 	}
 	slices.Sort(sel.ActiveTargetIDs)
-	sel.CompletedOutcomes = slices.Clone(rq.outcomes)
+	sel.CompletedOutcomes = slices.Clone(r.outcomes)
 	return sel
 }
 
@@ -714,67 +714,67 @@ func (rq *Request) selectionLocked() Selection {
 // A cancellation or a committed direction that landed before the plan was
 // committed leaves targets created after the close unsettled: scheduling
 // closes again so they decline and the request can still complete.
-func (rq *Request) applyScheduleLocked(context.Context) []effect {
-	if rq.done || !rq.begun {
+func (r *Request) applyScheduleLocked(context.Context) []effect {
+	if r.done || !r.begun {
 		return nil
 	}
-	if rq.cancelIntent || rq.schedClosed {
-		rq.closeSchedulingLocked()
-		return rq.finishLocked()
+	if r.cancelIntent || r.schedClosed {
+		r.closeSchedulingLocked()
+		return r.finishLocked()
 	}
-	sel := rq.selectionLocked()
+	sel := r.selectionLocked()
 	if len(sel.RemainingGroups) == 0 && len(sel.ActiveTargetIDs) == 0 {
-		return rq.finishLocked()
+		return r.finishLocked()
 	}
 
-	route := rq.route
+	route := r.route
 	return []effect{func(ctx context.Context) {
-		ids, err := rq.prx.selectTargets(ctx, route, sel)
-		rq.enqueue(ctx, workEvent{kind: evtSelection, ids: ids, err: err})
+		ids, err := r.prx.selectTargets(ctx, route, sel)
+		r.enqueue(ctx, workEvent{kind: evtSelection, ids: ids, err: err})
 	}}
 }
 
 // applySelectionLocked validates the selection result and emits one start
 // effect per selected unstarted target. An empty selection waits while
 // attempts are active and declines the remaining targets otherwise.
-func (rq *Request) applySelectionLocked(ctx context.Context, ev workEvent) []effect {
-	if rq.done || rq.cancelIntent || rq.schedClosed {
+func (r *Request) applySelectionLocked(ctx context.Context, ev workEvent) []effect {
+	if r.done || r.cancelIntent || r.schedClosed {
 		return nil
 	}
 	if ev.err != nil {
-		rq.prx.logger(ctx).WarnContext(ctx, "proxy target selection failed",
-			slog.Any("proxy", rq.stageMetaLocked(StageForward, "", "")),
+		r.prx.logger(ctx).WarnContext(ctx, "proxy target selection failed",
+			slog.Any("proxy", r.stageMetaLocked(StageForward, "", "")),
 			slog.Any("error", ev.err),
 		)
-		return rq.failLocked(ev.err)
+		return r.failLocked(ev.err)
 	}
 	if len(ev.ids) == 0 {
-		if len(rq.activeTargetIDsLocked()) == 0 {
-			for _, st := range rq.targets {
+		if len(r.activeTargetIDsLocked()) == 0 {
+			for _, st := range r.targets {
 				if !st.started {
 					st.done = true
 				}
 			}
-			return rq.finishLocked()
+			return r.finishLocked()
 		}
 		return nil
 	}
 
-	invite := rq.req.Method().Equal(sip.RequestMethodInvite)
+	invite := r.req.Method().Equal(sip.RequestMethodInvite)
 	var effects []effect
 	for _, id := range ev.ids {
-		st := rq.targets[id]
+		st := r.targets[id]
 		if st == nil || st.started || st.done {
 			continue
 		}
 		st.started = true
-		st.gen = rq.nextGenLocked()
+		st.gen = r.nextGenLocked()
 		if invite {
-			rq.armTmrCLocked(ctx, st)
+			r.armTmrCLocked(ctx, st)
 		}
 		gen := st.gen
 		effects = append(effects, func(ctx context.Context) {
-			rq.startAttempt(ctx, id, gen)
+			r.startAttempt(ctx, id, gen)
 		})
 	}
 	return effects
@@ -782,21 +782,21 @@ func (rq *Request) applySelectionLocked(ctx context.Context, ev workEvent) []eff
 
 // applyAttemptErrLocked settles an attempt whose initial send failed and
 // schedules continuation.
-func (rq *Request) applyAttemptErrLocked(_ context.Context, ev workEvent) []effect {
-	st := rq.targets[ev.trgtID]
+func (r *Request) applyAttemptErrLocked(_ context.Context, ev workEvent) []effect {
+	st := r.targets[ev.trgtID]
 	if st == nil || st.done || st.gen != ev.gen {
 		return nil
 	}
 	st.done = true
 	disarmTmrCLocked(st)
-	rq.outcomes = append(rq.outcomes, BranchOutcome{
+	r.outcomes = append(r.outcomes, BranchOutcome{
 		TargetID:  ev.trgtID,
 		Error:     ev.err,
 		Completed: true,
 	})
-	rq.lastErr = ev.err
-	rq.queueLocked(workEvent{kind: evtSchedule})
-	return append(detachAttemptRunnerLocked(st), rq.finishLocked()...)
+	r.lastErr = ev.err
+	r.queueLocked(workEvent{kind: evtSchedule})
+	return append(detachAttemptRunnerLocked(st), r.finishLocked()...)
 }
 
 // req returns the committed transaction's request copy, when known. A
@@ -823,8 +823,8 @@ func (att *attempt) req() *sip.RequestEnvelope {
 // is forwarded or recorded. An eligible INVITE success is the exception:
 // it stays forwardable while the owned transactions remain usable, even on
 // a settled attempt, a finished target, or a completed request.
-func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
-	att := rq.attempts[ev.key]
+func (r *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
+	att := r.attempts[ev.key]
 	if att == nil || att.gen != ev.gen {
 		return nil
 	}
@@ -833,11 +833,11 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	// the owning request and the attempt that delivered it: the record
 	// stays on every stored candidate and forwarded clone until an
 	// upstream send stamps its own stage.
-	stampRes(ev.res, rq.stageMetaLocked(StageResponse, att.targetID, att.attID))
+	stampRes(ev.res, r.stageMetaLocked(StageResponse, att.targetID, att.attID))
 
 	// Every attributed response feeds the response-processing path as an
 	// outside-guard effect; the minimal engine decides eligibility itself.
-	fwd := rq.processResEffect(ev.key, ev.res)
+	fwd := r.processResEffect(ev.key, ev.res)
 
 	// An eligible INVITE 2xx stays forwardable after logical settlement:
 	// RFC 3261 Section 16.7 forwards every 2xx while the owned transactions
@@ -845,20 +845,20 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	// completion. Only the forwarding effect runs; processRes keeps the
 	// abandonment, eligibility, and dedup guards, and no scheduling, branch
 	// outcome, Timer C, completion, or first-forward decision reopens.
-	st := rq.targets[att.targetID]
-	if rq.inviteSuccessAfterSettleLocked(att, st, ev.res) {
+	st := r.targets[att.targetID]
+	if r.inviteSuccessAfterSettleLocked(att, st, ev.res) {
 		if !att.settled {
 			settleAttemptLocked(att, st)
 		}
-		if rq.finalResolving {
+		if r.finalResolving {
 			// Unlike a historical completion, a pending custom decision must
 			// yield to this success before its callback result can commit.
-			rq.finals = append(rq.finals, ev.res)
-			return append([]effect{fwd}, rq.commitFinalSelectionLocked(len(rq.finals)-1)...)
+			r.finals = append(r.finals, ev.res)
+			return append([]effect{fwd}, r.commitFinalSelectionLocked(len(r.finals)-1)...)
 		}
 		return []effect{fwd}
 	}
-	if rq.finalResolving {
+	if r.finalResolving {
 		return nil
 	}
 	// A response on an already settled attempt is a hard discard: only the
@@ -866,7 +866,7 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	if att.settled || st == nil {
 		return nil
 	}
-	if rq.done {
+	if r.done {
 		settleAttemptLocked(att, st)
 		return nil
 	}
@@ -875,7 +875,7 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	}
 
 	if !ev.res.Status().IsFinal() {
-		return rq.applyClnProvResLocked(att, st, ev.res, fwd)
+		return r.applyClnProvResLocked(att, st, ev.res, fwd)
 	}
 
 	// Every attributed final joins the request's response context in
@@ -885,8 +885,8 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	// non-INVITE 408 is the exception: it records its branch outcome but
 	// can never cross upstream, so it must not shadow a forwardable
 	// sibling final in the selection.
-	if rq.req.Method().Equal(sip.RequestMethodInvite) || !ev.res.Status().Equal(sip.ResponseStatusRequestTimeout) {
-		rq.finals = append(rq.finals, ev.res)
+	if r.req.Method().Equal(sip.RequestMethodInvite) || !ev.res.Status().Equal(sip.ResponseStatusRequestTimeout) {
+		r.finals = append(r.finals, ev.res)
 	}
 
 	if ev.res.Status() == sip.ResponseStatusServiceUnavailable && st.runner != nil && !st.cancelling {
@@ -894,7 +894,7 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 		att.sawRes = true
 		st.lastRes = ev.res
 		return append(
-			rq.advanceAttemptEffectLocked(st, att, errors.Wrap(&sip.RequestAttemptError{
+			r.advanceAttemptEffectLocked(st, att, errors.Wrap(&sip.RequestAttemptError{
 				Cause:       errServiceUnavail,
 				Addr:        att.addr,
 				Request:     att.req(),
@@ -907,7 +907,7 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	att.settled = true
 	st.done = true
 	disarmTmrCLocked(st)
-	rq.outcomes = append(rq.outcomes, BranchOutcome{
+	r.outcomes = append(r.outcomes, BranchOutcome{
 		TargetID:   att.targetID,
 		AttemptKey: ev.key,
 		Response:   ev.res,
@@ -922,25 +922,25 @@ func (rq *Request) applyClnResLocked(_ context.Context, ev workEvent) []effect {
 	// INVITE 2xx must still be able to win.
 	switch sts := ev.res.Status(); {
 	case sts.IsGlobalFailure():
-		rq.closeSchedulingLocked()
-		effects = rq.cancelPendingAttemptsLocked()
+		r.closeSchedulingLocked()
+		effects = r.cancelPendingAttemptsLocked()
 	case sts.IsSuccessful():
-		rq.closeSchedulingLocked()
+		r.closeSchedulingLocked()
 	}
-	rq.queueLocked(workEvent{kind: evtSchedule})
+	r.queueLocked(workEvent{kind: evtSchedule})
 	effects = append(effects, detachAttemptRunnerLocked(st)...)
 	effects = append(effects, fwd)
-	return append(effects, rq.finishLocked()...)
+	return append(effects, r.finishLocked()...)
 }
 
-func (rq *Request) applyClnProvResLocked(att *attempt, st *targetState, res *sip.ResponseEnvelope, fwd effect) []effect {
+func (r *Request) applyClnProvResLocked(att *attempt, st *targetState, res *sip.ResponseEnvelope, fwd effect) []effect {
 	att.sawRes = true
 	st.lastRes = res
 	// A 101-199 provisional proves the downstream branch is working on
 	// the request and re-arms its Timer C; a 100 Trying never refreshes
 	// the deadline.
 	if !res.Status().Equal(sip.ResponseStatusTrying) {
-		rq.rearmTmrCLocked(st)
+		r.rearmTmrCLocked(st)
 	}
 	effects := []effect{fwd}
 	// A provisional moves the branch transaction to Proceeding: the
@@ -954,7 +954,7 @@ func (rq *Request) applyClnProvResLocked(att *attempt, st *targetState, res *sip
 		if tx := att.tx; tx != nil && tx.Type() == sip.TransactionTypeClientInvite {
 			targetID, attID := att.targetID, att.attID
 			effects = append(effects, func(ctx context.Context) {
-				rq.cancelAttemptTx(ctx, tx, targetID, attID)
+				r.cancelAttemptTx(ctx, tx, targetID, attID)
 			})
 		}
 	}
@@ -964,15 +964,15 @@ func (rq *Request) applyClnProvResLocked(att *attempt, st *targetState, res *sip
 // processResEffect returns the outside-guard effect that feeds one
 // detached downstream response into the response-processing path; the
 // minimal engine decides eligibility itself.
-func (rq *Request) processResEffect(key sip.ClientTransactionKey, res *sip.ResponseEnvelope) effect {
+func (r *Request) processResEffect(key sip.ClientTransactionKey, res *sip.ResponseEnvelope) effect {
 	return effect(func(ctx context.Context) {
-		if err := rq.processRes(ctx, key, res); err != nil {
+		if err := r.processRes(ctx, key, res); err != nil {
 			// The failed upstream send owns this boundary's stamp: the
 			// response copy crossed upstream under the same stage and
 			// attempt correlation.
-			targetID, attID := rq.attemptCorrelation(key)
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy response forwarding failed",
-				slog.Any("proxy", rq.stageMeta(StageUpstream, targetID, attID)),
+			targetID, attID := r.attemptCorrelation(key)
+			r.prx.logger(ctx).DebugContext(ctx, "proxy response forwarding failed",
+				slog.Any("proxy", r.stageMeta(StageUpstream, targetID, attID)),
 				slog.Any("error", err),
 			)
 		}
@@ -983,10 +983,10 @@ func (rq *Request) processResEffect(key sip.ClientTransactionKey, res *sip.Respo
 // an INVITE success that arrived after its attempt, its target, or the
 // whole request already settled — the case that stays forwardable while
 // the owned transactions remain usable.
-func (rq *Request) inviteSuccessAfterSettleLocked(att *attempt, st *targetState, res *sip.ResponseEnvelope) bool {
-	return rq.req.Method().Equal(sip.RequestMethodInvite) &&
+func (r *Request) inviteSuccessAfterSettleLocked(att *attempt, st *targetState, res *sip.ResponseEnvelope) bool {
+	return r.req.Method().Equal(sip.RequestMethodInvite) &&
 		res != nil && res.Status().IsSuccessful() &&
-		(att.settled || rq.done || (st != nil && st.done))
+		(att.settled || r.done || (st != nil && st.done))
 }
 
 // settleAttemptLocked closes an attempt record and its logical target
@@ -1013,13 +1013,13 @@ func settleAttemptLocked(att *attempt, st *targetState) {
 // spawns a new branch; it never settles the branch itself — its armed
 // Timer C stays so a cancelled branch that never answers still settles on
 // the deadline — so a racing INVITE 2xx can still win.
-func (rq *Request) cancelPendingAttemptsLocked() []effect {
-	for _, st := range rq.targets {
+func (r *Request) cancelPendingAttemptsLocked() []effect {
+	for _, st := range r.targets {
 		if st.started && !st.done {
 			st.cancelling = true
 		}
 	}
-	return rq.cancelMarkedAttemptsLocked()
+	return r.cancelMarkedAttemptsLocked()
 }
 
 // cancelMarkedAttemptsLocked emits the deferred downstream CANCEL of
@@ -1031,23 +1031,23 @@ func (rq *Request) cancelPendingAttemptsLocked() []effect {
 // cancellation primitive at all and settles on its own events. The
 // attempt's cancellation mark is committed before the send so a repeated
 // pass never emits a second CANCEL.
-func (rq *Request) cancelMarkedAttemptsLocked() []effect {
+func (r *Request) cancelMarkedAttemptsLocked() []effect {
 	var effects []effect
-	for _, att := range rq.attempts {
+	for _, att := range r.attempts {
 		if att.settled || att.cancelled || att.tx == nil ||
 			att.tx.Type() != sip.TransactionTypeClientInvite ||
 			!att.tx.Started() ||
 			att.tx.State() != sip.TransactionStateProceeding {
 			continue
 		}
-		st := rq.targets[att.targetID]
+		st := r.targets[att.targetID]
 		if st == nil || !st.cancelling {
 			continue
 		}
 		att.cancelled = true
 		tx, targetID, attID := att.tx, att.targetID, att.attID
 		effects = append(effects, func(ctx context.Context) {
-			rq.cancelAttemptTx(ctx, tx, targetID, attID)
+			r.cancelAttemptTx(ctx, tx, targetID, attID)
 		})
 	}
 	return effects
@@ -1060,14 +1060,14 @@ func (rq *Request) cancelMarkedAttemptsLocked() []effect {
 // response, an attempt that already produced its decision is never
 // touched. Cancellation never settles a branch: a racing INVITE 2xx must
 // still reach the response context.
-func (rq *Request) applyCancelLocked(ev workEvent) []effect {
-	if rq.done || rq.cancelIntent {
+func (r *Request) applyCancelLocked(ev workEvent) []effect {
+	if r.done || r.cancelIntent {
 		return nil
 	}
-	rq.cancelIntent = true
-	rq.cncID = ev.relID
-	rq.closeSchedulingLocked()
-	return append(rq.cancelPendingAttemptsLocked(), rq.finishLocked()...)
+	r.cancelIntent = true
+	r.cncID = ev.relID
+	r.closeSchedulingLocked()
+	return append(r.cancelPendingAttemptsLocked(), r.finishLocked()...)
 }
 
 // cancelAttemptTx emits the downstream CANCEL of one cancelled attempt as
@@ -1076,7 +1076,7 @@ func (rq *Request) applyCancelLocked(ev workEvent) []effect {
 // Proceeding — for example a racing success — must not receive a late
 // CANCEL. A failed cancellation is logged and left to the branch's own
 // settlement; it never disturbs the request.
-func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction, targetID, attID string) {
+func (r *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction, targetID, attID string) {
 	if tx.Type() != sip.TransactionTypeClientInvite ||
 		tx.State() != sip.TransactionStateProceeding {
 		return
@@ -1088,10 +1088,10 @@ func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction
 	// envelope before it ever reaches a transaction: a transaction's
 	// stored request is immutable once admitted. The same stamp
 	// correlates the cancellation's own log lines.
-	md := rq.cancelReqStamp(targetID, attID)
+	md := r.cancelReqStamp(targetID, attID)
 	cncReq, err := sip.NewCancelRequestEnvelope(tx.Request())
 	if err != nil {
-		rq.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
+		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
 			slog.Any("proxy", md),
 			slog.Any("transaction", tx),
 			slog.Any("error", err),
@@ -1100,7 +1100,7 @@ func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction
 	}
 	stampForward(cncReq, md)
 
-	cncTx, err := rq.elm.NewClientTransaction(ctx, cncReq, tx.Transport())
+	cncTx, err := r.elm.NewClientTransaction(ctx, cncReq, tx.Transport())
 	switch {
 	case err == nil:
 	case errors.Is(err, sip.ErrTransactionActionNotAllowed),
@@ -1110,7 +1110,7 @@ func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction
 		// CANCEL for this branch exists already — nothing left to do.
 		return
 	default:
-		rq.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
+		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
 			slog.Any("proxy", md),
 			slog.Any("transaction", tx),
 			slog.Any("error", err),
@@ -1118,7 +1118,7 @@ func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction
 		return
 	}
 	if err := cncTx.Start(sip.ContextWithTransaction(ctx, cncTx)); err != nil {
-		rq.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation transaction start failed",
+		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation transaction start failed",
 			slog.Any("proxy", md),
 			slog.Any("transaction", cncTx),
 			slog.Any("error", err),
@@ -1133,12 +1133,12 @@ func (rq *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction
 // cancelled attempt known at build time. The caller stamps it on the
 // CANCEL envelope and attaches it to the cancellation's log lines; the
 // core provenance copy keeps its forwarding marks untouched.
-func (rq *Request) cancelReqStamp(targetID, attID string) Metadata {
-	rq.mu.Lock()
-	md := rq.stageMetaLocked(StageForward, targetID, attID)
+func (r *Request) cancelReqStamp(targetID, attID string) Metadata {
+	r.mu.Lock()
+	md := r.stageMetaLocked(StageForward, targetID, attID)
 	md.RelatedRequestID = md.RequestID
-	md.RequestID = rq.cncID
-	rq.mu.Unlock()
+	md.RequestID = r.cncID
+	r.mu.Unlock()
 
 	if md.RequestID == "" {
 		md.RequestID = util.RandString(24)
@@ -1150,20 +1150,20 @@ func (rq *Request) cancelReqStamp(targetID, attID string) Metadata {
 // that ends without a final response settles its attempt with the recorded
 // transaction error, or advances the target's address runner when the
 // outcome is retryable.
-func (rq *Request) applyClnStateLocked(_ context.Context, ev workEvent) []effect {
-	att := rq.attempts[ev.key]
+func (r *Request) applyClnStateLocked(_ context.Context, ev workEvent) []effect {
+	att := r.attempts[ev.key]
 	if att == nil || att.gen != ev.gen {
 		return nil
 	}
 	if ev.to != sip.TransactionStateTerminated {
 		return nil
 	}
-	delete(rq.attempts, ev.key)
+	delete(r.attempts, ev.key)
 
 	if att.settled {
 		return nil
 	}
-	st := rq.targets[att.targetID]
+	st := r.targets[att.targetID]
 	if st == nil || st.done {
 		return nil
 	}
@@ -1176,7 +1176,7 @@ func (rq *Request) applyClnStateLocked(_ context.Context, ev workEvent) []effect
 	// A target under cancellation may not spawn a new branch: the outcome
 	// settles it instead of advancing the address runner.
 	if st.runner != nil && !st.cancelling && attemptOutcomeRetryable(att, err) {
-		return rq.advanceAttemptEffectLocked(st, att, errors.Wrap(&sip.RequestAttemptError{
+		return r.advanceAttemptEffectLocked(st, att, errors.Wrap(&sip.RequestAttemptError{
 			Cause:       err,
 			Addr:        att.addr,
 			Request:     att.req(),
@@ -1186,26 +1186,26 @@ func (rq *Request) applyClnStateLocked(_ context.Context, ev workEvent) []effect
 
 	st.done = true
 	disarmTmrCLocked(st)
-	rq.outcomes = append(rq.outcomes, BranchOutcome{
+	r.outcomes = append(r.outcomes, BranchOutcome{
 		TargetID:   att.targetID,
 		AttemptKey: ev.key,
 		Error:      err,
 		Completed:  true,
 	})
-	rq.lastErr = err
-	rq.queueLocked(workEvent{kind: evtSchedule})
-	return append(detachAttemptRunnerLocked(st), rq.finishLocked()...)
+	r.lastErr = err
+	r.queueLocked(workEvent{kind: evtSchedule})
+	return append(detachAttemptRunnerLocked(st), r.finishLocked()...)
 }
 
 // advanceAttemptEffectLocked records a retryable attempt outcome on the
 // target's runner and returns the effect that pulls the next lazy
 // next-hop candidate.
-func (rq *Request) advanceAttemptEffectLocked(st *targetState, att *attempt, err error) []effect {
+func (r *Request) advanceAttemptEffectLocked(st *targetState, att *attempt, err error) []effect {
 	st.runner.errs = append(st.runner.errs, err)
 	targetID := att.targetID
 	gen := st.gen
 	return []effect{func(ctx context.Context) {
-		rq.advanceAttempt(ctx, targetID, gen)
+		r.advanceAttempt(ctx, targetID, gen)
 	}}
 }
 
@@ -1223,8 +1223,8 @@ func detachAttemptRunnerLocked(st *targetState) []effect {
 
 // applyClnErrLocked records a client transaction error report; termination
 // settles the attempt.
-func (rq *Request) applyClnErrLocked(_ context.Context, ev workEvent) []effect {
-	if att := rq.attempts[ev.key]; att != nil && att.gen == ev.gen {
+func (r *Request) applyClnErrLocked(_ context.Context, ev workEvent) []effect {
+	if att := r.attempts[ev.key]; att != nil && att.gen == ev.gen {
 		att.lastErr = ev.err
 	}
 	return nil
@@ -1243,15 +1243,15 @@ func (rq *Request) applyClnErrLocked(_ context.Context, ev workEvent) []effect {
 // skips the downstream Via removal entirely. A non-INVITE exhaustion never
 // manufactures a 408 — the local timeout outcome is the recorded result and
 // owned state retires silently.
-func (rq *Request) applyFinalResLocked(context.Context) []effect {
-	res := rq.final
+func (r *Request) applyFinalResLocked(context.Context) []effect {
+	res := r.final
 	if res != nil {
 		// The committed final answers upstream without a single-attempt
 		// source: the stamp keeps the request identity only.
-		md := rq.stageMetaLocked(StageUpstream, "", "")
+		md := r.stageMetaLocked(StageUpstream, "", "")
 		return []effect{func(ctx context.Context) {
-			if err := rq.processRes(ctx, sip.ClientTransactionKey{}, res); err != nil {
-				rq.prx.logger(ctx).DebugContext(ctx, "proxy final response forwarding failed",
+			if err := r.processRes(ctx, sip.ClientTransactionKey{}, res); err != nil {
+				r.prx.logger(ctx).DebugContext(ctx, "proxy final response forwarding failed",
 					slog.Any("proxy", md),
 					slog.Any("error", err),
 				)
@@ -1261,29 +1261,29 @@ func (rq *Request) applyFinalResLocked(context.Context) []effect {
 
 	var genSts sip.ResponseStatus
 	switch {
-	case rq.outcome == OutcomeCancelled:
+	case r.outcome == OutcomeCancelled:
 		// Cancellation intent only ever lands on an INVITE coordinator, so
 		// the generated response is always the 487 termination response.
 		genSts = sip.ResponseStatusRequestTerminated
-	case rq.outcome == OutcomeTimeout &&
-		rq.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == OutcomeTimeout &&
+		r.req.Method().Equal(sip.RequestMethodInvite):
 		genSts = sip.ResponseStatusRequestTimeout
 	default:
 		return nil
 	}
-	req := rq.req
-	md := rq.stageMetaLocked(StageUpstream, "", "")
+	req := r.req
+	md := r.stageMetaLocked(StageUpstream, "", "")
 	return []effect{func(ctx context.Context) {
 		res, err := req.NewResponse(genSts)
 		if err != nil {
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy generated response build failed",
+			r.prx.logger(ctx).DebugContext(ctx, "proxy generated response build failed",
 				slog.Any("proxy", md),
 				slog.Any("error", err),
 			)
 			return
 		}
-		if err := rq.sendUpstream(ctx, res, "", ""); err != nil {
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy generated response forwarding failed",
+		if err := r.sendUpstream(ctx, res, "", ""); err != nil {
+			r.prx.logger(ctx).DebugContext(ctx, "proxy generated response forwarding failed",
 				slog.Any("proxy", md),
 				slog.Any("error", err),
 			)
@@ -1295,23 +1295,23 @@ func (rq *Request) applyFinalResLocked(context.Context) []effect {
 // upstream response send. Only a successful intercepted write commits the
 // forwarded-final decision; a failure is recorded once and reported through
 // the element error handlers — it never cancels unrelated pending branches.
-func (rq *Request) applySrvSendLocked(_ context.Context, ev workEvent) []effect {
+func (r *Request) applySrvSendLocked(_ context.Context, ev workEvent) []effect {
 	if ev.err != nil {
-		rq.sendErr = ev.err
+		r.sendErr = ev.err
 		err := ev.err
 		return []effect{func(ctx context.Context) {
-			rq.elm.ReportError(ctx, err)
+			r.elm.ReportError(ctx, err)
 		}}
 	}
 	if ev.res != nil && ev.res.Status().IsFinal() {
-		rq.finalForwarded = true
+		r.finalForwarded = true
 	}
 	var sts int
 	if ev.res != nil {
 		sts = int(ev.res.Status())
 	}
 	return []effect{func(ctx context.Context) {
-		rq.emitObs(ctx, Event{
+		r.emitObs(ctx, Event{
 			Kind:       EventKindResponseForwarded,
 			StatusCode: sts,
 			TargetID:   ev.trgtID,
@@ -1322,21 +1322,21 @@ func (rq *Request) applySrvSendLocked(_ context.Context, ev workEvent) []effect 
 
 // applySrvStateLocked tracks the upstream transaction lifecycle; once it is
 // gone the request index entry is released.
-func (rq *Request) applySrvStateLocked(_ context.Context, ev workEvent) []effect {
+func (r *Request) applySrvStateLocked(_ context.Context, ev workEvent) []effect {
 	if ev.to != sip.TransactionStateTerminated {
 		return nil
 	}
-	rq.srvGone = true
-	if rq.srvKey.IsValid() {
-		rq.prx.unregisterSrvReq(rq.srvKey, rq)
+	r.srvGone = true
+	if r.srvKey.IsValid() {
+		r.prx.unregisterSrvReq(r.srvKey, r)
 	}
 	return nil
 }
 
 // activeTargetIDsLocked returns the IDs of started unfinished targets.
-func (rq *Request) activeTargetIDsLocked() []string {
+func (r *Request) activeTargetIDsLocked() []string {
 	var ids []string
-	for id, st := range rq.targets {
+	for id, st := range r.targets {
 		if st.started && !st.done {
 			ids = append(ids, id)
 		}
@@ -1345,9 +1345,9 @@ func (rq *Request) activeTargetIDsLocked() []string {
 }
 
 // nextGenLocked allocates a new admission generation.
-func (rq *Request) nextGenLocked() uint64 {
-	rq.genSeq++
-	return rq.genSeq
+func (r *Request) nextGenLocked() uint64 {
+	r.genSeq++
+	return r.genSeq
 }
 
 // closeSchedulingLocked ends target selection: no new branch may start once
@@ -1355,9 +1355,9 @@ func (rq *Request) nextGenLocked() uint64 {
 // targets settle as declined so request completion does not wait on
 // branches that will never run; already started attempts keep settling
 // through their own events.
-func (rq *Request) closeSchedulingLocked() {
-	rq.schedClosed = true
-	for _, st := range rq.targets {
+func (r *Request) closeSchedulingLocked() {
+	r.schedClosed = true
+	for _, st := range r.targets {
 		if !st.started {
 			st.done = true
 		}
@@ -1375,39 +1375,39 @@ func (rq *Request) closeSchedulingLocked() {
 // more. A request without a live upstream transaction retires silently;
 // an index entry that can no longer be released by a transaction lifecycle
 // event is unregistered eagerly.
-func (rq *Request) failLocked(err error) []effect {
-	if rq.done {
+func (r *Request) failLocked(err error) []effect {
+	if r.done {
 		return nil
 	}
-	rq.done = true
-	rq.finalResolving = false
-	rq.finalResGen++
-	rq.lastErr = err
-	rq.outcome = OutcomeAbandoned
+	r.done = true
+	r.finalResolving = false
+	r.finalResGen++
+	r.lastErr = err
+	r.outcome = OutcomeAbandoned
 
 	var effects []effect
-	for _, st := range rq.targets {
+	for _, st := range r.targets {
 		st.done = true
 		disarmTmrCLocked(st)
 		effects = append(effects, detachAttemptRunnerLocked(st)...)
 	}
-	clear(rq.pendingAdms)
+	clear(r.pendingAdms)
 
-	tx := rq.srvTx
-	if tx == nil || rq.srvGone {
-		if rq.srvKey.IsValid() {
+	tx := r.srvTx
+	if tx == nil || r.srvGone {
+		if r.srvKey.IsValid() {
 			effects = append(effects, func(context.Context) {
-				rq.prx.unregisterSrvReq(rq.srvKey, rq)
+				r.prx.unregisterSrvReq(r.srvKey, r)
 			})
 		}
-		return append(effects, rq.obsCompletionEffectLocked())
+		return append(effects, r.obsCompletionEffectLocked())
 	}
 
-	req := rq.req
+	req := r.req
 	return append(effects,
-		rq.obsCompletionEffectLocked(),
+		r.obsCompletionEffectLocked(),
 		func(ctx context.Context) {
-			rq.rejectUpstream(ctx, req, err, tx)
+			r.rejectUpstream(ctx, req, err, tx)
 		},
 	)
 }
@@ -1422,33 +1422,33 @@ func (rq *Request) failLocked(err error) []effect {
 // exhaustion or any other no-response outcome — the owned upstream
 // transaction is retired silently instead of being abandoned to stale
 // transaction cleanup.
-func (rq *Request) finishLocked() []effect {
-	if rq.done || rq.closed || rq.finalResolving || !rq.begun || len(rq.targets) == 0 {
+func (r *Request) finishLocked() []effect {
+	if r.done || r.closed || r.finalResolving || !r.begun || len(r.targets) == 0 {
 		return nil
 	}
-	for _, st := range rq.targets {
+	for _, st := range r.targets {
 		if !st.done {
 			return nil
 		}
 	}
-	if index, err := defaultFinalResIndex(rq.finals); err == nil {
-		if rq.route == nil || rq.route.ResolveFinalResponse == nil || rq.finals[index].Status().IsSuccessful() {
-			return rq.commitFinalSelectionLocked(index)
+	if index, err := defaultFinalResIndex(r.finals); err == nil {
+		if r.route == nil || r.route.ResolveFinalResponse == nil || r.finals[index].Status().IsSuccessful() {
+			return r.commitFinalSelectionLocked(index)
 		}
-		resolver := rq.route.ResolveFinalResponse
+		resolver := r.route.ResolveFinalResponse
 		selection := FinalResponseSelection{
-			Request:    cloneReqEnvelope(rq.req),
-			Candidates: make([]*sip.ResponseEnvelope, len(rq.finals)),
+			Request:    cloneReqEnvelope(r.req),
+			Candidates: make([]*sip.ResponseEnvelope, len(r.finals)),
 		}
-		for i, candidate := range rq.finals {
+		for i, candidate := range r.finals {
 			selection.Candidates[i] = cloneResEnvelope(candidate)
 		}
-		rq.finalResolving = true
-		rq.finalResGen++
-		resolution := rq.finalResGen
+		r.finalResolving = true
+		r.finalResGen++
+		resolution := r.finalResGen
 		return []effect{func(ctx context.Context) {
 			index, err := resolver(ctx, selection)
-			rq.enqueue(ctx, workEvent{
+			r.enqueue(ctx, workEvent{
 				kind:       evtFinalSelection,
 				resolution: resolution,
 				finalIndex: index,
@@ -1456,25 +1456,25 @@ func (rq *Request) finishLocked() []effect {
 			})
 		}}
 	}
-	rq.done = true
-	rq.outcome = rq.outcomeWithoutResponseLocked()
+	r.done = true
+	r.outcome = r.outcomeWithoutResponseLocked()
 
 	switch {
-	case rq.outcome == OutcomeCancelled:
+	case r.outcome == OutcomeCancelled:
 		// Cancellation intent only ever lands on the INVITE coordinator a
 		// CANCEL matched, so no method check is needed here.
-		rq.queueLocked(workEvent{kind: evtFinalRes})
-	case rq.outcome == OutcomeTimeout &&
-		rq.req.Method().Equal(sip.RequestMethodInvite):
-		rq.queueLocked(workEvent{kind: evtFinalRes})
+		r.queueLocked(workEvent{kind: evtFinalRes})
+	case r.outcome == OutcomeTimeout &&
+		r.req.Method().Equal(sip.RequestMethodInvite):
+		r.queueLocked(workEvent{kind: evtFinalRes})
 	default:
-		if tx := rq.srvTx; tx != nil {
-			md := rq.stageMetaLocked(StageUpstream, "", "")
+		if tx := r.srvTx; tx != nil {
+			md := r.stageMetaLocked(StageUpstream, "", "")
 			return []effect{
-				rq.obsCompletionEffectLocked(),
+				r.obsCompletionEffectLocked(),
 				func(ctx context.Context) {
 					if err := tx.Terminate(ctx, nil); err != nil {
-						rq.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
+						r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
 							slog.Any("proxy", md),
 							slog.Any("error", err),
 						)
@@ -1483,30 +1483,30 @@ func (rq *Request) finishLocked() []effect {
 			}
 		}
 	}
-	return []effect{rq.obsCompletionEffectLocked()}
+	return []effect{r.obsCompletionEffectLocked()}
 }
 
 // outcomeWithoutResponseLocked classifies a settled request with no usable
 // final response. Accepted cancellation takes precedence over a transaction
 // timeout or a downstream non-INVITE 408, which take precedence over other
 // send failures. A request with no branch outcomes classifies as a timeout.
-func (rq *Request) outcomeWithoutResponseLocked() RequestOutcome {
+func (r *Request) outcomeWithoutResponseLocked() RequestOutcome {
 	// An accepted CANCEL ends the request without a usable final: the
 	// original INVITE is answered by a generated 487 rather than the
 	// local-timeout 408.
-	if rq.cancelIntent {
+	if r.cancelIntent {
 		return OutcomeCancelled
 	}
-	invite := rq.req.Method().Equal(sip.RequestMethodInvite)
-	for i := range rq.outcomes {
-		oc := &rq.outcomes[i]
+	invite := r.req.Method().Equal(sip.RequestMethodInvite)
+	for i := range r.outcomes {
+		oc := &r.outcomes[i]
 		if errors.Is(oc.Error, sip.ErrTransactionTimedOut) ||
 			(!invite && oc.Response != nil &&
 				oc.Response.Status().Equal(sip.ResponseStatusRequestTimeout)) {
 			return OutcomeTimeout
 		}
 	}
-	if len(rq.outcomes) > 0 {
+	if len(r.outcomes) > 0 {
 		return OutcomeSendFailure
 	}
 	return OutcomeTimeout
@@ -1515,49 +1515,49 @@ func (rq *Request) outcomeWithoutResponseLocked() RequestOutcome {
 // attachSrvTx claims the admitted upstream server transaction and installs
 // the event subscriptions. It runs inside transaction admission, before
 // Start, so no transaction event can outrun the association.
-func (rq *Request) attachSrvTx(tx sip.ServerTransaction) {
+func (r *Request) attachSrvTx(tx sip.ServerTransaction) {
 	key := tx.Key()
-	rq.stageSrvTx(tx)
+	r.stageSrvTx(tx)
 
-	rq.prx.registerSrvReq(key, rq)
+	r.prx.registerSrvReq(key, r)
 }
 
 // stageSrvTx claims a server transaction and installs the event
 // subscriptions without committing the request index. Restored requests
 // bind through this seam before the guarded index commit, so a failed
 // install can roll back only its own staged registrations.
-func (rq *Request) stageSrvTx(tx sip.ServerTransaction) {
+func (r *Request) stageSrvTx(tx sip.ServerTransaction) {
 	key := tx.Key()
 	unbinds := []func(){
 		tx.BindStateHandler(sip.TransactionStateHandlerFunc(
 			func(ctx context.Context, from, to sip.TransactionState) {
-				rq.enqueue(ctx, workEvent{kind: evtSrvState, from: from, to: to})
+				r.enqueue(ctx, workEvent{kind: evtSrvState, from: from, to: to})
 			},
 		)),
 		tx.BindErrorHandler(sip.ErrorHandlerFunc(
 			func(ctx context.Context, err error) {
-				rq.enqueue(ctx, workEvent{kind: evtSrvErr, err: err})
+				r.enqueue(ctx, workEvent{kind: evtSrvErr, err: err})
 			},
 		)),
 	}
 
-	rq.mu.Lock()
-	if rq.closed {
+	r.mu.Lock()
+	if r.closed {
 		// A retired coordinator never accumulates staged subscriptions:
 		// they detach immediately instead of leaking past the shutdown.
-		rq.mu.Unlock()
+		r.mu.Unlock()
 		for _, unbind := range unbinds {
 			unbind()
 		}
 		return
 	}
-	rq.srvTx = tx
-	rq.srvKey = key
+	r.srvTx = tx
+	r.srvKey = key
 	if tx.State() == sip.TransactionStateTerminated {
-		rq.srvGone = true
+		r.srvGone = true
 	}
-	rq.unbinds = append(rq.unbinds, unbinds...)
-	rq.mu.Unlock()
+	r.unbinds = append(r.unbinds, unbinds...)
+	r.mu.Unlock()
 }
 
 // attachClnTx claims the admitted downstream client transaction and
@@ -1571,15 +1571,15 @@ func (rq *Request) stageSrvTx(tx sip.ServerTransaction) {
 // example the failed UDP side of a local size switch that shares the branch
 // key — keeps its own generation and can never settle the succeeding
 // transaction.
-func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
+func (r *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 	key := tx.Key()
 
-	rq.mu.Lock()
-	if rq.closed {
-		rq.mu.Unlock()
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
 		return
 	}
-	admGen := rq.nextGenLocked()
+	admGen := r.nextGenLocked()
 	adm := &admission{
 		trgtID: owner.trgtID,
 		runGen: owner.gen,
@@ -1588,13 +1588,13 @@ func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 		tx:     tx,
 	}
 	owner.adms = append(owner.adms, adm)
-	rq.pendingAdms[admGen] = adm
-	rq.mu.Unlock()
+	r.pendingAdms[admGen] = adm
+	r.mu.Unlock()
 
 	unbinds := []func(){
 		tx.BindResponseHandler(sip.InboundResponseHandlerFunc(
 			func(ctx context.Context, res *sip.ResponseEnvelope) {
-				rq.enqueue(ctx, workEvent{
+				r.enqueue(ctx, workEvent{
 					kind: evtClnRes,
 					gen:  admGen,
 					key:  key,
@@ -1604,7 +1604,7 @@ func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 		)),
 		tx.BindStateHandler(sip.TransactionStateHandlerFunc(
 			func(ctx context.Context, from, to sip.TransactionState) {
-				rq.enqueue(ctx, workEvent{
+				r.enqueue(ctx, workEvent{
 					kind: evtClnState,
 					gen:  admGen,
 					key:  key,
@@ -1615,7 +1615,7 @@ func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 		)),
 		tx.BindErrorHandler(sip.ErrorHandlerFunc(
 			func(ctx context.Context, err error) {
-				rq.enqueue(ctx, workEvent{
+				r.enqueue(ctx, workEvent{
 					kind: evtClnErr,
 					gen:  admGen,
 					key:  key,
@@ -1625,23 +1625,23 @@ func (rq *Request) attachClnTx(tx sip.ClientTransaction, owner *txOwner) {
 		)),
 	}
 
-	rq.mu.Lock()
-	if rq.closed {
+	r.mu.Lock()
+	if r.closed {
 		// A retired coordinator never accumulates staged subscriptions:
 		// the fresh binds detach immediately and the staged admission is
 		// dropped so the runner can never commit it.
-		delete(rq.pendingAdms, adm.gen)
+		delete(r.pendingAdms, adm.gen)
 		owner.adms = slices.DeleteFunc(owner.adms, func(a *admission) bool {
 			return a == adm
 		})
-		rq.mu.Unlock()
+		r.mu.Unlock()
 		for _, unbind := range unbinds {
 			unbind()
 		}
 		return
 	}
-	rq.unbinds = append(rq.unbinds, unbinds...)
-	rq.mu.Unlock()
+	r.unbinds = append(r.unbinds, unbinds...)
+	r.mu.Unlock()
 }
 
 // preparedRouting transfers an accepted routing result across the pre-send
@@ -2051,36 +2051,36 @@ func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) 
 // coordinator guard, so an in-flight drain or observer dispatch already
 // past the guard finishes undisturbed and a reentrant unbind cannot
 // deadlock.
-func (rq *Request) shutdown(ctx context.Context) {
+func (r *Request) shutdown(ctx context.Context) {
 	// Retirement effects run under the request's own processing element,
 	// never under whichever element the lifecycle context happened to
 	// carry: one instance-wide shutdown retires requests claimed on
 	// different elements, and transaction callbacks must still resolve
 	// the element that claimed them.
-	ctx = sip.ContextWithElement(ctx, rq.elm)
+	ctx = sip.ContextWithElement(ctx, r.elm)
 
-	rq.mu.Lock()
-	if rq.closed {
-		rq.mu.Unlock()
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
 		return
 	}
-	rq.closed = true
-	rq.queue = nil
-	rq.finalResolving = false
-	rq.finalResGen++
+	r.closed = true
+	r.queue = nil
+	r.finalResolving = false
+	r.finalResGen++
 
-	rq.disarmAllTmrsLocked()
+	r.disarmAllTmrsLocked()
 	var (
 		stops   []func()
 		clnTxs  []sip.ClientTransaction
-		srvTx   = rq.srvTx
-		srvGone = rq.srvGone
-		srvKey  = rq.srvKey
-		unbinds = rq.unbinds
-		srvMD   = rq.stageMetaLocked(StageUpstream, "", "")
+		srvTx   = r.srvTx
+		srvGone = r.srvGone
+		srvKey  = r.srvKey
+		unbinds = r.unbinds
+		srvMD   = r.stageMetaLocked(StageUpstream, "", "")
 	)
-	rq.unbinds = nil
-	for _, st := range rq.targets {
+	r.unbinds = nil
+	for _, st := range r.targets {
 		if rn := st.runner; rn != nil {
 			st.runner = nil
 			stops = append(stops, rn.stop)
@@ -2090,23 +2090,23 @@ func (rq *Request) shutdown(ctx context.Context) {
 	// send boundary owned, so a retirement failure stays correlated to the
 	// attempt — or, for a still-pending admission, to its target.
 	var txMDs []Metadata
-	for _, att := range rq.attempts {
+	for _, att := range r.attempts {
 		if att.tx != nil {
 			clnTxs = append(clnTxs, att.tx)
-			txMDs = append(txMDs, rq.stageMetaLocked(StageForward, att.targetID, att.attID))
+			txMDs = append(txMDs, r.stageMetaLocked(StageForward, att.targetID, att.attID))
 		}
 	}
 	// A still-pending client-transaction admission owns its transaction the
 	// same way a committed attempt does: it must terminate here instead of
 	// lingering in the element manager until its own timeout.
-	for _, adm := range rq.pendingAdms {
+	for _, adm := range r.pendingAdms {
 		if adm.tx != nil {
 			clnTxs = append(clnTxs, adm.tx)
-			txMDs = append(txMDs, rq.stageMetaLocked(StageForward, adm.trgtID, ""))
+			txMDs = append(txMDs, r.stageMetaLocked(StageForward, adm.trgtID, ""))
 		}
 	}
-	clear(rq.pendingAdms)
-	rq.mu.Unlock()
+	clear(r.pendingAdms)
+	r.mu.Unlock()
 
 	for _, stop := range stops {
 		stop()
@@ -2116,7 +2116,7 @@ func (rq *Request) shutdown(ctx context.Context) {
 	}
 	for i, tx := range clnTxs {
 		if err := tx.Terminate(ctx, nil); err != nil {
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy branch transaction retirement failed",
+			r.prx.logger(ctx).DebugContext(ctx, "proxy branch transaction retirement failed",
 				slog.Any("proxy", txMDs[i]),
 				slog.Any("error", err),
 			)
@@ -2124,7 +2124,7 @@ func (rq *Request) shutdown(ctx context.Context) {
 	}
 	if srvTx != nil && !srvGone {
 		if err := srvTx.Terminate(ctx, nil); err != nil {
-			rq.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
+			r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
 				slog.Any("proxy", srvMD),
 				slog.Any("error", err),
 			)
@@ -2133,6 +2133,6 @@ func (rq *Request) shutdown(ctx context.Context) {
 	// The transaction subscriptions already detached, so no lifecycle
 	// event can release the index entry: it is released eagerly here.
 	if srvKey.IsValid() {
-		rq.prx.unregisterSrvReq(srvKey, rq)
+		r.prx.unregisterSrvReq(srvKey, r)
 	}
 }

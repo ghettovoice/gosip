@@ -109,15 +109,15 @@ type Event struct {
 // observes the next event, and unbinding does not wait on the in-flight
 // dispatch.
 type EventHandler interface {
-	HandleEvent(ctx context.Context, event Event)
+	HandleEvent(ctx context.Context, evt Event)
 }
 
 // EventHandlerFunc is a function adapter that implements
 // [EventHandler].
-type EventHandlerFunc func(ctx context.Context, event Event)
+type EventHandlerFunc func(ctx context.Context, evt Event)
 
-func (f EventHandlerFunc) HandleEvent(ctx context.Context, event Event) {
-	f(ctx, event)
+func (f EventHandlerFunc) HandleEvent(ctx context.Context, evt Event) {
+	f(ctx, evt)
 }
 
 // BindEventHandler binds the callback invoked on each [Event] this
@@ -129,11 +129,11 @@ func (f EventHandlerFunc) HandleEvent(ctx context.Context, event Event) {
 // an in-flight dispatch that already captured the handler. A nil handler
 // or a bind made once the proxy lifecycle ended returns a noop unbind;
 // [Proxy.Shutdown] and [Proxy.Close] detach every tracked subscription.
-func (prx *Proxy) BindEventHandler(h EventHandler) (unbind func()) {
-	if h == nil {
+func (prx *Proxy) BindEventHandler(hnd EventHandler) (unbind func()) {
+	if hnd == nil {
 		return noop
 	}
-	return prx.trackSub(func() func() { return prx.onEvent.Add(h) })
+	return prx.trackSub(func() func() { return prx.onEvt.Add(hnd) })
 }
 
 // emitEvt is the drain/effect dispatch point of the observation
@@ -142,9 +142,9 @@ func (prx *Proxy) BindEventHandler(h EventHandler) (unbind func()) {
 // and registry locks — callers emit at the boundary where the producing
 // effect already committed — and spawns no per-observer goroutine. No
 // observer holds a routing veto.
-func (prx *Proxy) emitEvt(ctx context.Context, event Event) {
-	for h := range prx.onEvent.All() {
-		h.HandleEvent(ctx, event)
+func (prx *Proxy) emitEvt(ctx context.Context, evt Event) {
+	for h := range prx.onEvt.All() {
+		h.HandleEvent(ctx, evt)
 	}
 }
 
@@ -169,15 +169,15 @@ type operation struct {
 	method sip.RequestMethod
 }
 
-func newOperation(elm *sip.Element, route *Route, method sip.RequestMethod, requestID string) *operation {
-	if requestID == "" {
+func newOper(elm *sip.Element, route *Route, method sip.RequestMethod, reqID string) *operation {
+	if reqID == "" {
 		// A claimed request always carries the minted claim identity; an
 		// operation created outside the claim pipeline still gets a
 		// distinct correlation for its event stream.
-		requestID = util.RandString(24)
+		reqID = util.RandString(24)
 	}
 	return &operation{
-		id:     requestID,
+		id:     reqID,
 		elm:    elm,
 		route:  route,
 		method: method,
@@ -188,26 +188,26 @@ func newOperation(elm *sip.Element, route *Route, method sip.RequestMethod, requ
 // detached event and dispatches it synchronously. Handlers observe the
 // operation's own immutable element, never an element a transient
 // effect context — such as the later answering send's — happened to carry.
-func (op *operation) emit(ctx context.Context, prx *Proxy, ev Event) {
+func (op *operation) emit(ctx context.Context, prx *Proxy, evt Event) {
 	op.seq++
-	ev.RequestID = op.id
-	ev.Sequence = op.seq
-	ev.Time = time.Now()
-	ev.Method = op.method
+	evt.RequestID = op.id
+	evt.Sequence = op.seq
+	evt.Time = time.Now()
+	evt.Method = op.method
 	if op.route != nil {
-		ev.RouteName = op.route.Name
-		ev.Mode = op.route.ForwardMode
+		evt.RouteName = op.route.Name
+		evt.Mode = op.route.ForwardMode
 	}
-	prx.emitEvt(sip.ContextWithElement(ctx, op.elm), ev)
+	prx.emitEvt(sip.ContextWithElement(ctx, op.elm), evt)
 }
 
 // requestID returns the coordinator's observation correlation identity:
 // the operation ID minted once at the request's claim — or restored from
 // its checkpoint — shared with the envelope claim stamps.
-func (rq *Request) requestID() string {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	return rq.id
+func (r *Request) requestID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.id
 }
 
 // emitObs stamps the coordinator-owned correlation and the committed
@@ -218,31 +218,31 @@ func (rq *Request) requestID() string {
 // committed order. A restored coordinator continues the checkpointed
 // sequence under the original request identity instead of minting a new
 // one, so post-activation events keep their historical correlation.
-func (rq *Request) emitObs(ctx context.Context, ev Event) {
-	rq.mu.Lock()
-	rq.evSeq++
-	ev.Sequence = rq.evSeq
-	ev.RequestID = rq.id
-	rq.mu.Unlock()
+func (r *Request) emitObs(ctx context.Context, evt Event) {
+	r.mu.Lock()
+	r.evSeq++
+	evt.Sequence = r.evSeq
+	evt.RequestID = r.id
+	r.mu.Unlock()
 
-	ev.Time = time.Now()
-	ev.Method = rq.req.Method()
-	if rq.route != nil {
-		ev.RouteName = rq.route.Name
-		ev.Mode = rq.route.ForwardMode
+	evt.Time = time.Now()
+	evt.Method = r.req.Method()
+	if r.route != nil {
+		evt.RouteName = r.route.Name
+		evt.Mode = r.route.ForwardMode
 	}
-	rq.prx.emitEvt(sip.ContextWithElement(ctx, rq.elm), ev)
+	r.prx.emitEvt(sip.ContextWithElement(ctx, r.elm), evt)
 }
 
 // nextAttemptID allocates a fresh attempt correlation ID for targetID:
 // every physical send generation of one logical target gets its own ID,
 // so a DNS retry or a size-switch replacement never aliases its
 // predecessor in an observation.
-func (rq *Request) nextAttemptID(targetID string) string {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	rq.attSeq++
-	return fmt.Sprintf("%s#%d", targetID, rq.attSeq)
+func (r *Request) nextAttemptID(targetID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attSeq++
+	return fmt.Sprintf("%s#%d", targetID, r.attSeq)
 }
 
 // savedAttemptSeq parses the numeric counter suffix of a saved attempt
@@ -266,11 +266,11 @@ func savedAttemptSeq(attID string) uint64 {
 // checkpoint authority replaces a missing or stale record, while a
 // related link the copy already knows stays intact. A nil envelope is a
 // no-op.
-func (rq *Request) stampRestoredClaim(env *sip.RequestEnvelope) {
+func (r *Request) stampRestoredClaim(env *sip.RequestEnvelope) {
 	if env == nil {
 		return
 	}
-	md := rq.stageMeta(StageClaim, "", "")
+	md := r.stageMeta(StageClaim, "", "")
 	if cur, ok := MetadataFrom(env.Metadata()); ok {
 		md.RelatedRequestID = cur.RelatedRequestID
 	}
@@ -286,27 +286,25 @@ func (rq *Request) stampRestoredClaim(env *sip.RequestEnvelope) {
 //
 // It returns the resolved attempt correlation IDs keyed by client
 // transaction key for the binding install.
-func (rq *Request) rebuildRestoredMetadata(
-	snap *RequestSnapshot,
-) map[sip.ClientTransactionKey]string {
-	rq.resumeRestoredAttSeq(snap)
-	attIDs := rq.resolveRestoredAttIDs(snap)
+func (r *Request) rebuildRestoredMetadata(snap *RequestSnapshot) map[sip.ClientTransactionKey]string {
+	r.resumeRestoredAttSeq(snap)
+	attIDs := r.resolveRestoredAttIDs(snap)
 
-	rq.stampRestoredClaim(rq.req)
-	rq.stampRestoredClaim(rq.work)
+	r.stampRestoredClaim(r.req)
+	r.stampRestoredClaim(r.work)
 
 	// A stored candidate keeps the attribution of the attempt record that
 	// provably owns it; an unattributed aggregate never gains a winner.
-	for _, res := range rq.finals {
-		targetID, attID := rq.restoredResCorrelation(snap, res, attIDs)
-		stampRes(res, rq.stageMeta(StageResponse, targetID, attID))
+	for _, res := range r.finals {
+		targetID, attID := r.restoredResCorrelation(snap, res, attIDs)
+		stampRes(res, r.stageMeta(StageResponse, targetID, attID))
 	}
 	// A settled attempt's recorded outcome response carries its own
 	// attempt attribution.
-	for i := range rq.outcomes {
-		oc := &rq.outcomes[i]
+	for i := range r.outcomes {
+		oc := &r.outcomes[i]
 		if oc.Response != nil {
-			stampRes(oc.Response, rq.stageMeta(StageResponse, oc.TargetID, attIDs[oc.AttemptKey]))
+			stampRes(oc.Response, r.stageMeta(StageResponse, oc.TargetID, attIDs[oc.AttemptKey]))
 		}
 	}
 	return attIDs
@@ -316,7 +314,7 @@ func (rq *Request) rebuildRestoredMetadata(
 // attempt ID's LAST '#' numeric suffix — a target ID may contain '#'
 // itself — so a post-activation attempt can never alias a recorded one,
 // and a record without a usable saved ID mints above all of them.
-func (rq *Request) resumeRestoredAttSeq(snap *RequestSnapshot) {
+func (r *Request) resumeRestoredAttSeq(snap *RequestSnapshot) {
 	var attSeq uint64
 	noteAttSeq := func(meta *sip.MessageMetadata) {
 		if md, ok := MetadataFrom(meta); ok {
@@ -340,19 +338,17 @@ func (rq *Request) resumeRestoredAttSeq(snap *RequestSnapshot) {
 		}
 	}
 
-	rq.mu.Lock()
-	if attSeq > rq.attSeq {
-		rq.attSeq = attSeq
+	r.mu.Lock()
+	if attSeq > r.attSeq {
+		r.attSeq = attSeq
 	}
-	rq.mu.Unlock()
+	r.mu.Unlock()
 }
 
 // resolveRestoredAttIDs maps every saved attempt record to its attempt
 // correlation ID: a usable saved forward-stage ID is authoritative, while
 // a record without one mints above every saved suffix.
-func (rq *Request) resolveRestoredAttIDs(
-	snap *RequestSnapshot,
-) map[sip.ClientTransactionKey]string {
+func (r *Request) resolveRestoredAttIDs(snap *RequestSnapshot) map[sip.ClientTransactionKey]string {
 	attIDs := make(map[sip.ClientTransactionKey]string, len(snap.Attempts))
 	for i := range snap.Attempts {
 		att := &snap.Attempts[i]
@@ -363,7 +359,7 @@ func (rq *Request) resolveRestoredAttIDs(
 			}
 		}
 		if attID == "" {
-			attID = rq.nextAttemptID(att.TargetID)
+			attID = r.nextAttemptID(att.TargetID)
 		}
 		attIDs[att.Key] = attID
 	}
@@ -374,7 +370,7 @@ func (rq *Request) resolveRestoredAttIDs(
 // response-context candidate provably owns: exactly one saved attempt
 // record must hold an equal stored response — an ambiguous or absent
 // match leaves the aggregate unattributed rather than inventing a winner.
-func (rq *Request) restoredResCorrelation(
+func (r *Request) restoredResCorrelation(
 	snap *RequestSnapshot,
 	res *sip.ResponseEnvelope,
 	attIDs map[sip.ClientTransactionKey]string,
@@ -398,13 +394,13 @@ func (rq *Request) restoredResCorrelation(
 // successful initial send of the request, the one-shot RequestForwarded
 // event. It runs on the drain goroutine outside the coordinator guard,
 // right where the send's actual result committed.
-func (rq *Request) obsAttemptSettled(
+func (r *Request) obsAttemptSettled(
 	ctx context.Context,
 	targetID string,
 	attID string,
 	err error,
 ) {
-	rq.emitObs(ctx, Event{
+	r.emitObs(ctx, Event{
 		Kind:      EventKindForwardAttemptFinished,
 		TargetID:  targetID,
 		AttemptID: attID,
@@ -414,14 +410,14 @@ func (rq *Request) obsAttemptSettled(
 		return
 	}
 
-	rq.mu.Lock()
-	first := !rq.firstFwd
-	rq.firstFwd = true
-	rq.mu.Unlock()
+	r.mu.Lock()
+	first := !r.firstFwd
+	r.firstFwd = true
+	r.mu.Unlock()
 	if !first {
 		return
 	}
-	rq.emitObs(ctx, Event{
+	r.emitObs(ctx, Event{
 		Kind:      EventKindRequestForwarded,
 		TargetID:  targetID,
 		AttemptID: attID,
@@ -435,32 +431,32 @@ func (rq *Request) obsAttemptSettled(
 // detached record at the drain boundary. Committing the observation mark
 // here lets a snapshot record that the completion event already belongs
 // to history, so a restore never replays it.
-func (rq *Request) obsCompletionEffectLocked() effect {
-	rq.evDone = true
+func (r *Request) obsCompletionEffectLocked() effect {
+	r.evDone = true
 
 	var sts sip.ResponseStatus
 	switch {
-	case rq.outcome == OutcomeResponse && rq.final != nil:
-		sts = rq.final.Status()
-	case rq.outcome == OutcomeCancelled:
+	case r.outcome == OutcomeResponse && r.final != nil:
+		sts = r.final.Status()
+	case r.outcome == OutcomeCancelled:
 		// Cancellation intent only ever lands on an INVITE coordinator,
 		// whose terminal answer is the generated 487 termination response.
 		sts = sip.ResponseStatusRequestTerminated
-	case rq.outcome == OutcomeTimeout &&
-		rq.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == OutcomeTimeout &&
+		r.req.Method().Equal(sip.RequestMethodInvite):
 		sts = sip.ResponseStatusRequestTimeout
 	}
-	outcome := rq.outcome
+	outcome := r.outcome
 	var err error
 	switch outcome {
 	case OutcomeRejected, OutcomeTimeout,
 		OutcomeSendFailure, OutcomeAbandoned:
-		err = rq.lastErr
+		err = r.lastErr
 	case OutcomeResponse, OutcomeCancelled, OutcomeSent:
 		// Non-error outcomes carry no error detail.
 	}
 	return func(ctx context.Context) {
-		rq.emitObs(ctx, Event{
+		r.emitObs(ctx, Event{
 			Kind:       EventKindRequestCompleted,
 			Outcome:    outcome,
 			StatusCode: int(sts),
@@ -473,10 +469,10 @@ func (rq *Request) obsCompletionEffectLocked() effect {
 // attempt ID — of the attempt that delivered key, when the attempt record
 // is still known. A response whose producing attempt already retired, or
 // a proxy-generated response, carries no correlation.
-func (rq *Request) attemptCorrelation(key sip.ClientTransactionKey) (targetID, attID string) {
-	rq.mu.Lock()
-	defer rq.mu.Unlock()
-	if att := rq.attempts[key]; att != nil {
+func (r *Request) attemptCorrelation(key sip.ClientTransactionKey) (targetID, attID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if att := r.attempts[key]; att != nil {
 		return att.targetID, att.attID
 	}
 	return "", ""
@@ -599,7 +595,7 @@ func (prx *Proxy) observeRejectedOp(
 	req *sip.RequestEnvelope,
 	err error,
 ) {
-	op := newOperation(elm, route, req.Method(), claimID(req))
+	op := newOper(elm, route, req.Method(), claimID(req))
 	op.emit(ctx, prx, Event{Kind: EventKindRequestHandled})
 	sts := sip.ResponseStatusServerInternalError
 	if rej, ok := errors.AsType[*sip.RequestRejectedError](err); ok &&

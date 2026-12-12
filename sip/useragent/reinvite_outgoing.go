@@ -57,7 +57,7 @@ type reInviteClient struct {
 	settled        bool
 	canceled       bool
 	closed         bool
-	cancelTimer    *time.Timer
+	cancelTmr      *time.Timer
 	cancelDeadline time.Time
 }
 
@@ -72,7 +72,11 @@ func newReInviteClient(ctx context.Context, ua *UserAgent, s *Session, slot *reI
 		notify:          make(chan struct{}, 1),
 		done:            make(chan struct{}),
 		cancelRequested: make(chan struct{}),
-		wireCtx:         wireCtx, endWire: endWire, pendingCtx: pendingCtx, endPending: endPending, timing: timing,
+		wireCtx:         wireCtx,
+		endWire:         endWire,
+		pendingCtx:      pendingCtx,
+		endPending:      endPending,
+		timing:          timing,
 	}
 	if dlg := s.Dialog(); dlg != nil {
 		cl.elm = dialogcore.ReInviteElement(dlg)
@@ -149,8 +153,8 @@ func (cl *reInviteClient) detach() {
 		return
 	}
 	cl.closed = true
-	if cl.cancelTimer != nil {
-		cl.cancelTimer.Stop()
+	if cl.cancelTmr != nil {
+		cl.cancelTmr.Stop()
 	}
 	cl.queue.Drain()
 	unbinds := cl.unbinds
@@ -201,12 +205,12 @@ func (cl *reInviteClient) cancelBy(cause error, deadline time.Time) {
 		close(cl.done)
 	}
 	if cl.canceled && !cl.closed && cl.wireCtx.Err() == nil &&
-		(cl.cancelTimer == nil || deadline.Before(cl.cancelDeadline)) {
-		if cl.cancelTimer != nil {
-			cl.cancelTimer.Stop()
+		(cl.cancelTmr == nil || deadline.Before(cl.cancelDeadline)) {
+		if cl.cancelTmr != nil {
+			cl.cancelTmr.Stop()
 		}
 		cl.cancelDeadline = deadline
-		cl.cancelTimer = time.AfterFunc(time.Until(deadline), cl.endPending)
+		cl.cancelTmr = time.AfterFunc(time.Until(deadline), cl.endPending)
 	}
 }
 

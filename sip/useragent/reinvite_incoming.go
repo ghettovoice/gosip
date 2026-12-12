@@ -16,7 +16,12 @@ import (
 
 // recvReInvite runs after the dialog has checked its state, identity and
 // CSeq and the receiving Element has started the server transaction.
-func (s *Session) recvReInvite(ctx context.Context, req *sip.RequestEnvelope, tx sip.ServerTransaction, seq uint) error {
+func (s *Session) recvReInvite(
+	ctx context.Context,
+	req *sip.RequestEnvelope,
+	tx sip.ServerTransaction,
+	seq uint,
+) error {
 	ua := s.branch.Load().ownerUA()
 	respond := func(status sip.ResponseStatus, hdrs sip.Headers) error {
 		res, err := req.NewResponse(status, sip.ResponseOptions{Headers: hdrs})
@@ -282,7 +287,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 		acked, untrack = dialogcore.TrackReInviteAck(dlg, in.seq)
 		trackAck(acked)
 		unbindAck = in.bindLegacyAck(dlg)
-		return errors.Wrap(sendReInviteResponse(ctx, in.wireCtx, in.tx, res, budget, func() {
+		return errors.Wrap(sendReInviteRes(ctx, in.wireCtx, in.tx, res, budget, func() {
 			atSend = in.sess.reInvite.remoteWatermark()
 		}))
 	})
@@ -309,10 +314,13 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 
 //nolint:contextcheck // Timer G is revocable by UA, but must not inherit the caller
 func (in *IncomingReInvite) finishRejected(
-	ctx context.Context, res *sip.ResponseEnvelope, budget time.Duration, releaseHold func(),
+	ctx context.Context,
+	res *sip.ResponseEnvelope,
+	budget time.Duration,
+	releaseHold func(),
 ) error {
 	wireCtx, stopWire := context.WithCancel(in.wireCtx)
-	err := sendReInviteResponse(ctx, wireCtx, in.tx, res, budget, nil)
+	err := sendReInviteRes(ctx, wireCtx, in.tx, res, budget, nil)
 	in.sess.reInvite.finish(in.slot)
 	if err != nil {
 		stopWire()
@@ -473,10 +481,13 @@ func commitFirstReInviteSend(slot *inviteSendResult, onSent func(), err error) {
 	slot.commit(err)
 }
 
-// sendReInviteResponse distinguishes a queued transaction trigger from
+// sendReInviteRes distinguishes a queued transaction trigger from
 // the first response actually sent through its transport.
-func sendReInviteResponse(
-	ctx, wireParent context.Context, tx sip.ServerTransaction, res *sip.ResponseEnvelope, budget time.Duration,
+func sendReInviteRes(
+	ctx, wireParent context.Context,
+	tx sip.ServerTransaction,
+	res *sip.ResponseEnvelope,
+	budget time.Duration,
 	onSent func(),
 ) error {
 	tp, ok := tx.Transport().(sip.OutboundResponseInterceptorChain)

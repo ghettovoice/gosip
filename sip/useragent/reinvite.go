@@ -206,6 +206,12 @@ type IncomingReInvite struct {
 // Session returns the session the re-INVITE arrived on.
 func (in *IncomingReInvite) Session() *Session { return in.sess }
 
+// Request returns a detached copy of the inbound re-INVITE. Changes to the
+// returned envelope do not affect the responder's stored request.
+func (in *IncomingReInvite) Request() *sip.RequestEnvelope {
+	return in.req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
+}
+
 // Offer returns a detached copy of the peer's offer, so a mutating
 // reader cannot affect later reads or the stored body.
 func (in *IncomingReInvite) Offer() Body {

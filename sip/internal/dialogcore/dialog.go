@@ -108,8 +108,8 @@ type Dialog struct {
 	closeStarted chan struct{}
 
 	// Lifecycle event history and subscribers; deliveries serialize through pending.
-	events    []Event
-	eventSubs shared.CallbackManager[*eventSub]
+	evts    []Event
+	evtSubs shared.CallbackManager[*eventSubscript]
 
 	// Delivery queue: holds pauses draining during branch setup, pending
 	// keeps commit order, draining marks the running worker. holdCh is a
