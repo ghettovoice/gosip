@@ -314,7 +314,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 					t.Errorf("responses after shutdown = %d, want none", len(responses))
 				}
 				fx.ua.mu.Lock()
-				correlations := len(fx.ua.inboundReInviteWires)
+				correlations := len(fx.ua.inReInviteWires)
 				workers := len(fx.ua.reInviteWorks)
 				fx.ua.mu.Unlock()
 				if sessions := len(fx.ua.sessReg.snapshot()); correlations != 0 || workers != 0 || sessions != 0 {

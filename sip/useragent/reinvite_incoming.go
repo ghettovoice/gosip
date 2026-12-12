@@ -102,7 +102,7 @@ func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingRe
 	k := inviteTxKey{elm: elm, key: in.tx.Key()}
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
-	r := ua.inboundReInviteWires[k]
+	r := ua.inReInviteWires[k]
 	if r == nil || r.tx != in.tx {
 		return false
 	}
@@ -112,7 +112,7 @@ func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingRe
 
 func (ua *UserAgent) lookupReInviteCancel(elm *sip.Element, key sip.ServerTransactionKey) *inboundReInviteWire {
 	ua.mu.Lock()
-	r := ua.inboundReInviteWires[inviteTxKey{elm: elm, key: key}]
+	r := ua.inReInviteWires[inviteTxKey{elm: elm, key: key}]
 	ua.mu.Unlock()
 	// The transaction may have terminated before its watcher removed the entry.
 	if r != nil && r.tx.State() == sip.TransactionStateTerminated {

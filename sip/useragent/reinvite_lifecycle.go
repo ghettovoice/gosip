@@ -65,12 +65,12 @@ func (ua *UserAgent) dispatchInboundReInvite(ctx context.Context, tx sip.ServerT
 		r.endWire() //nolint:contextcheck // revocation intentionally runs on the detached wire scope
 		return nil
 	}
-	if ua.inboundReInviteWires == nil {
-		ua.inboundReInviteWires = make(map[inviteTxKey]*inboundReInviteWire)
+	if ua.inReInviteWires == nil {
+		ua.inReInviteWires = make(map[inviteTxKey]*inboundReInviteWire)
 	}
 	// Element registration prevents two live matching transactions for the
 	// same key, so a replacement can only belong to a retired predecessor.
-	ua.inboundReInviteWires[k] = r
+	ua.inReInviteWires[k] = r
 	ua.mu.Unlock()
 
 	done, unbind := watchReInviteTxState(tx, sip.TransactionStateTerminated)
@@ -82,8 +82,8 @@ func (ua *UserAgent) dispatchInboundReInvite(ctx context.Context, tx sip.ServerT
 		case <-wireCtx.Done():
 		}
 		ua.mu.Lock()
-		if ua.inboundReInviteWires[k] == r {
-			delete(ua.inboundReInviteWires, k)
+		if ua.inReInviteWires[k] == r {
+			delete(ua.inReInviteWires, k)
 		}
 		ua.mu.Unlock()
 	}()
@@ -120,16 +120,16 @@ func (ua *UserAgent) retainOutboundReInvite(ctx context.Context, tx sip.ClientTr
 		_ = tx.Terminate(ctx, NewClosedError())
 		return
 	}
-	if ua.outboundReInviteWires == nil {
-		ua.outboundReInviteWires = make(map[*outboundReInviteWire]struct{})
+	if ua.outReInviteWires == nil {
+		ua.outReInviteWires = make(map[*outboundReInviteWire]struct{})
 	}
-	ua.outboundReInviteWires[r] = struct{}{}
+	ua.outReInviteWires[r] = struct{}{}
 	ua.mu.Unlock()
 
 	released, release := context.WithCancel(ctx)
 	retire := func() {
 		ua.mu.Lock()
-		delete(ua.outboundReInviteWires, r)
+		delete(ua.outReInviteWires, r)
 		ua.mu.Unlock()
 		release()
 	}
@@ -149,10 +149,10 @@ func (ua *UserAgent) retainOutboundReInvite(ctx context.Context, tx sip.ClientTr
 // never reached a handler.
 func (ua *UserAgent) endReInviteTransactions() {
 	ua.mu.Lock()
-	wires := ua.inboundReInviteWires
-	ua.inboundReInviteWires = nil
-	outbound := ua.outboundReInviteWires
-	ua.outboundReInviteWires = nil
+	wires := ua.inReInviteWires
+	ua.inReInviteWires = nil
+	outbound := ua.outReInviteWires
+	ua.outReInviteWires = nil
 	ua.mu.Unlock()
 	for _, r := range wires {
 		r.endWire()

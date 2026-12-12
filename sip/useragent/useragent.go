@@ -61,14 +61,14 @@ type UserAgent struct {
 	// receiving element and INVITE server transaction key. Entries drop
 	// on transaction termination, not on the committed final, so a late
 	// CANCEL still gets its own response. Re-INVITE correlation lives in
-	// inboundReInviteWires instead.
+	// inReInviteWires instead.
 	invites map[inviteTxKey]*IncomingInvite
-	// inboundReInviteWires retains server transactions for wire revocation and CANCEL
+	// inReInviteWires retains server transactions for wire revocation and CANCEL
 	// correlation, not graceful drain.
-	inboundReInviteWires map[inviteTxKey]*inboundReInviteWire
-	// outboundReInviteWires retains managed client transactions for wire
+	inReInviteWires map[inviteTxKey]*inboundReInviteWire
+	// outReInviteWires retains managed client transactions for wire
 	// revocation at close; entries retire on transaction termination.
-	outboundReInviteWires map[*outboundReInviteWire]struct{}
+	outReInviteWires map[*outboundReInviteWire]struct{}
 
 	// regMng tracks configured and dynamic registrations.
 	regMng         *registration.Manager
