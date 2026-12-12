@@ -18,12 +18,13 @@ import (
 // snapshot. Active is evaluated at the time Snapshot is read; expired confirmed
 // bindings are inactive even before automatic maintenance runs.
 type BindingSnapshot struct {
-	Contact     *sip.URI
-	ConfirmedAt time.Time
-	ExpiresAt   time.Time
-	Active      bool
-	Response    *sip.ResponseEnvelope
-	Err         error
+	Contact     *sip.URI              `json:"contact"`
+	ConfirmedAt time.Time             `json:"confirmed_at"`
+	ExpiresAt   time.Time             `json:"expires_at"`
+	Active      bool                  `json:"active"`
+	Response    *sip.ResponseEnvelope `json:"response"`
+	// Err is the latest exchange error. It is not part of the JSON representation.
+	Err error `json:"-"`
 }
 
 // Binding is a stable caller-owned handle for one Contact binding in a

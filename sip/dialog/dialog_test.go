@@ -1,6 +1,9 @@
 package dialog_test
 
 import (
+	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -195,6 +198,38 @@ func TestDialog_Lifecycle(t *testing.T) {
 	if tag, _ := fresh.Local.Tag(); tag != "alice" {
 		t.Fatalf("uac.Snapshot().Local tag after mutation = %q, want %q", tag, "alice")
 	}
+}
+
+func TestSnapshot_JSON(t *testing.T) {
+	t.Parallel()
+
+	dlg, _ := diagWithRoutes(t, header.RecordRoute{{URI: looseRouteURI()}})
+	want := dlg.Snapshot()
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("json.Marshal(dialog.Snapshot) error = %v, want nil", err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatalf("json.Unmarshal(snapshot object) error = %v, want nil", err)
+	}
+	wantKeys := []string{"id", "local", "local_cseq", "remote", "remote_cseq", "remote_target", "role", "route_set", "state"}
+	if diff := cmp.Diff(wantKeys, slices.Sorted(maps.Keys(wire))); diff != "" {
+		t.Fatalf("snapshot JSON keys mismatch (-want +got):\n%s", diff)
+	}
+	var id map[string]string
+	if err := json.Unmarshal(wire["id"], &id); err != nil {
+		t.Fatalf("json.Unmarshal(snapshot ID) error = %v, want nil", err)
+	}
+	wantID := map[string]string{"call_id": testCallID, "local_tag": "alice", "remote_tag": "fork-b"}
+	if diff := cmp.Diff(wantID, id); diff != "" {
+		t.Errorf("snapshot JSON ID mismatch (-want +got):\n%s", diff)
+	}
+	var got dialog.Snapshot
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("json.Unmarshal(dialog.Snapshot) error = %v, want nil", err)
+	}
+	assertSameSnap(t, want, got)
 }
 
 func TestDialog_EstablishmentValidation(t *testing.T) {

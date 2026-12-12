@@ -14,8 +14,9 @@ import (
 // tags: the local tag belongs to the endpoint holding the [Dialog] and the
 // remote tag to its peer. Tags compare byte for byte.
 type ID struct {
-	CallID              string
-	LocalTag, RemoteTag string
+	CallID    string `json:"call_id"`
+	LocalTag  string `json:"local_tag"`
+	RemoteTag string `json:"remote_tag"`
 }
 
 // Role is the endpoint role of the local party in a dialog.
@@ -44,13 +45,15 @@ const (
 // restoring it. Mutating a snapshot does not affect the dialog it was taken
 // from. A zero LocalCSeq or RemoteCSeq means that counter is uninitialized.
 type Snapshot struct {
-	ID                    ID
-	Role                  Role
-	State                 State
-	Local, Remote         header.NameAddr
-	LocalCSeq, RemoteCSeq uint
-	RemoteTarget          *sip.URI
-	RouteSet              []header.RouteHop
+	ID           ID                `json:"id"`
+	Role         Role              `json:"role"`
+	State        State             `json:"state"`
+	Local        header.NameAddr   `json:"local"`
+	Remote       header.NameAddr   `json:"remote"`
+	LocalCSeq    uint              `json:"local_cseq"`
+	RemoteCSeq   uint              `json:"remote_cseq"`
+	RemoteTarget *sip.URI          `json:"remote_target"`
+	RouteSet     []header.RouteHop `json:"route_set"`
 }
 
 // Dialog is a single SIP dialog leg created by an INVITE exchange.
