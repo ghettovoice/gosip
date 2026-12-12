@@ -132,7 +132,7 @@ func (r *Registration) BindEventHandler(handler EventHandler) (unbind func()) {
 	if fn, ok := handler.(EventHandlerFunc); ok && fn == nil {
 		return noop
 	}
-	if r == nil || r.elm == nil {
+	if r == nil || r.sender == nil {
 		return noop
 	}
 

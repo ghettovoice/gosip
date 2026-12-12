@@ -306,7 +306,7 @@ func (r *Registration) sendReg(
 		return nil, nil, errors.Wrap(err)
 	}
 
-	tx, err := r.elm.SendRequestStateful(ctx, req, sip.SendRequestStatefulOptions{
+	tx, err := r.sender.SendRequestStateful(ctx, req, sip.SendRequestStatefulOptions{
 		Logger:        r.opts.Logger,
 		BeforeAttempt: r.admitAttempt,
 	})

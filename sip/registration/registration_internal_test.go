@@ -125,17 +125,51 @@ func TestNew(t *testing.T) {
 		})
 	}
 
-	t.Run("nil Element", func(t *testing.T) {
+	t.Run("nil sender", func(t *testing.T) {
 		t.Parallel()
 
-		reg, err := New(nil, validOpts())
-		if err == nil {
-			t.Fatal("New(nil Element) error = nil, want invalid input error")
+		var elm *sip.Element
+		if reg, err := New(elm, validOpts()); reg != nil || !errors.Is(err, errInvalidReg) {
+			t.Errorf("New(nil *sip.Element) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
-		if reg != nil {
-			t.Errorf("New(nil Element) registration = %+v, want nil", reg)
+		reg, err := New(nil, validOpts())
+		if reg != nil || !errors.Is(err, errInvalidReg) {
+			t.Errorf("New(nil) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
 	})
+}
+
+type statefulSenderStub func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestStatefulOptions) (sip.ClientTransaction, error)
+
+func (s statefulSenderStub) SendRequestStateful(
+	ctx context.Context,
+	req *sip.RequestEnvelope,
+	opts ...sip.SendRequestStatefulOptions,
+) (sip.ClientTransaction, error) {
+	return s(ctx, req, opts...)
+}
+
+func TestRegistration_Start_CustomSender(t *testing.T) {
+	t.Parallel()
+
+	wantErr := errors.New("injected send failure")
+	sender := statefulSenderStub(func(ctx context.Context, req *sip.RequestEnvelope, opts ...sip.SendRequestStatefulOptions) (sip.ClientTransaction, error) {
+		if got := req.Method(); got != sip.RequestMethodRegister {
+			t.Errorf("request method = %v, want REGISTER", got)
+		}
+		if len(opts) != 1 || opts[0].BeforeAttempt == nil || !opts[0].BeforeAttempt(ctx, &sip.RequestAttempt{Request: req}) {
+			t.Error("expected the live registration to admit the send attempt")
+		}
+		return nil, wantErr
+	})
+	reg, err := New(sender, validOpts())
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	t.Cleanup(reg.Stop)
+	if res, err := reg.Start(t.Context()); res != nil || !errors.Is(err, wantErr) {
+		t.Errorf("reg.Start() = %v, %v; want nil, %v", res, err, wantErr)
+	}
 }
 
 func TestRegistration_Start(t *testing.T) {

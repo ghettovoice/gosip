@@ -1,10 +1,11 @@
 // Package registration provides standalone SIP client registrations.
 //
-// A registration borrows the SIP Element passed to New. The Element remains
-// owned by its caller: Registration.Stop, Manager.Close, and Manager.Shutdown
-// never close or shut it down. Construction and tracking send nothing. Start
-// sends the initial REGISTER at most once, and Stop performs only local
-// lifecycle sealing; it does not send a zero-expiry deregistration request.
+// A registration borrows the [StatefulRequestSender] passed to [New], typically
+// a `*sip.Element`. The sender remains caller-owned; [Registration.Stop],
+// [Manager.Close], and [Manager.Shutdown] never close or shut it down.
+// Construction and tracking send nothing. Start sends the initial REGISTER at
+// most once, and Stop seals the registration locally without sending a
+// zero-expiry deregistration request.
 //
 // The minimal standalone flow checks both the local operation error and the
 // final SIP status. An initial final response is exchange evidence, not proof
