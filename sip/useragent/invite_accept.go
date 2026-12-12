@@ -146,6 +146,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 		sess.finish(sessOutcome(term))
 		return sess, errors.Wrap(term.Err)
 	}
+	sess.publish()
 	return sess, nil
 }
 

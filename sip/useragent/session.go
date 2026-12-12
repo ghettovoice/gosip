@@ -85,6 +85,15 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	return s
 }
 
+// publish makes an attached session available to the user agent's lookup.
+func (s *Session) publish() {
+	if branch := s.branch.Load(); branch != nil {
+		if ua := branch.ownerUA(); ua != nil {
+			ua.sessReg.publish(s)
+		}
+	}
+}
+
 // Dialog returns the session's bound dialog, or nil when the session
 // never attached to a branch.
 func (s *Session) Dialog() *dialog.Dialog {
@@ -133,7 +142,7 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 // SessionEvent is an observation of a committed session event.
 // Its only current concrete type is [SessionTerminatedEvent].
 type SessionEvent interface {
-	sessionEvent()
+	sessEvt()
 }
 
 // SessionTerminatedEvent reports the session's committed termination outcome.
@@ -142,17 +151,17 @@ type SessionTerminatedEvent struct {
 	Err error
 }
 
-func (SessionTerminatedEvent) sessionEvent() {}
+func (SessionTerminatedEvent) sessEvt() {}
 
 // SessionEventHandler observes committed events on a session.
 type SessionEventHandler interface {
-	HandleSessionEvent(ev SessionEvent)
+	HandleSessionEvent(evt SessionEvent)
 }
 
 // SessionEventHandlerFunc adapts a function to [SessionEventHandler].
 type SessionEventHandlerFunc func(SessionEvent)
 
-func (f SessionEventHandlerFunc) HandleSessionEvent(ev SessionEvent) { f(ev) }
+func (f SessionEventHandlerFunc) HandleSessionEvent(evt SessionEvent) { f(evt) }
 
 // BindEventHandler binds handler to session events. The [SessionTerminatedEvent]
 // is delivered exactly once on its own goroutine after [Session.Done] closes;

@@ -138,6 +138,48 @@ func (ua *UserAgent) BindDialogHandler(handler DialogHandler) (unbind func()) {
 	return ua.dlgSubs.Add(handler)
 }
 
+// LookupDialog returns the live, publicly registered dialog for id, including
+// early dialogs. It performs no I/O and reports a miss before startup, after
+// lifecycle sealing, or for cleanup-only routes.
+func (ua *UserAgent) LookupDialog(id dialog.ID) (*dialog.Dialog, bool) {
+	if ua == nil {
+		return nil, false
+	}
+	ua.mu.Lock()
+	err := ua.admitEndpointLocked()
+	mng := ua.dlgMng
+	ua.mu.Unlock()
+	if err != nil || mng == nil {
+		return nil, false
+	}
+	dlg, ok := mng.LookupDialog(id)
+	if !ok || !dialogcore.IsAppVisible(dlg) {
+		return nil, false
+	}
+	return dlg, true
+}
+
+// LookupSession returns the live, published session for dialog id. An early
+// dialog or an INVITE exchange whose session is still being established has
+// no published session. It performs no I/O and reports a miss before startup
+// or after lifecycle sealing.
+func (ua *UserAgent) LookupSession(id dialog.ID) (*Session, bool) {
+	dlg, ok := ua.LookupDialog(id)
+	if !ok {
+		return nil, false
+	}
+	sess := ua.sessReg.lookup(dlg)
+	if sess == nil {
+		return nil, false
+	}
+	select {
+	case <-dlg.Done():
+		return nil, false
+	default:
+		return sess, true
+	}
+}
+
 // registerBranch runs the user-agent branch setup and publishes the branch's
 // dialog in the private manager.
 //
@@ -190,7 +232,13 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 		for _, handler := range setup {
 			handler.HandleDialog(ctx, dlg)
 		}
-		return ua.dlgMng.RegisterDialog(dlg)
+		if err := ua.dlgMng.RegisterDialog(dlg); err != nil {
+			return errors.Wrap(err)
+		}
+		if notify {
+			dialogcore.MarkAppVisible(dlg)
+		}
+		return nil
 	})
 	if err == nil {
 		return nil
@@ -218,8 +266,28 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 // before Done closes — without ever waiting for public termination
 // callbacks.
 type sessRegistry struct {
-	mu  sync.Mutex
-	set map[*Session]struct{}
+	mu        sync.Mutex
+	set       map[*Session]struct{}
+	published map[*dialog.Dialog]*Session
+}
+
+// publish indexes a session by its exact dialog instance, unless it already retired.
+func (r *sessRegistry) publish(s *Session) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.set[s]; !ok {
+		return
+	}
+	if r.published == nil {
+		r.published = make(map[*dialog.Dialog]*Session)
+	}
+	r.published[s.Dialog()] = s
+}
+
+func (r *sessRegistry) lookup(dlg *dialog.Dialog) *Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.published[dlg]
 }
 
 // add inserts s into the registry.
@@ -238,6 +306,9 @@ func (r *sessRegistry) remove(s *Session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.set, s)
+	if dlg := s.Dialog(); r.published[dlg] == s {
+		delete(r.published, dlg)
+	}
 }
 
 // has reports whether s is a live association.

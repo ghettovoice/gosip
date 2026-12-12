@@ -462,6 +462,7 @@ func (op *InviteOperation) publish(branch *inviteBranch) {
 		op.firstRes = cloneOpRes(branch.res)
 	}
 	op.sessions = append(op.sessions, sess)
+	sess.publish()
 	op.mu.Unlock()
 
 	if first {

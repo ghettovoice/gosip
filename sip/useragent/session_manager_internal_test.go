@@ -456,6 +456,50 @@ func TestSessionManager_Association(t *testing.T) {
 	}
 }
 
+func TestUserAgent_LookupDialog(t *testing.T) {
+	t.Parallel()
+	ua := newSessUA(t)
+	t.Cleanup(func() { _ = ua.Close() })
+	early, _ := newSessDiag(t, ua.elm, "lookup-early@example.test", sip.ResponseStatusRinging)
+	if err := ua.registerBranch(t.Context(), newSessBranch(early), true); err != nil {
+		t.Fatalf("ua.registerBranch(early) error = %v, want nil", err)
+	}
+	id := early.ID()
+	for _, agent := range []*UserAgent{nil, {}, ua} {
+		if got, ok := agent.LookupDialog(id); got != nil || ok {
+			t.Errorf("LookupDialog() without a started endpoint = %p, %t, want nil, false", got, ok)
+		}
+		if got, ok := agent.LookupSession(id); got != nil || ok {
+			t.Errorf("LookupSession() without a started endpoint = %p, %t, want nil, false", got, ok)
+		}
+	}
+	if err := ua.Start(t.Context()); err != nil {
+		t.Fatalf("ua.Start() error = %v, want nil", err)
+	}
+	if got, ok := ua.LookupDialog(id); got != early || !ok {
+		t.Errorf("LookupDialog(early) = %p, %t, want %p, true", got, ok, early)
+	}
+	if got, ok := ua.LookupSession(id); got != nil || ok {
+		t.Errorf("LookupSession(early) = %p, %t, want nil, false", got, ok)
+	}
+	otherFork := id
+	otherFork.RemoteTag = "other-fork"
+	if got, ok := ua.LookupDialog(otherFork); got != nil || ok {
+		t.Errorf("LookupDialog(other fork) = %p, %t, want nil, false", got, ok)
+	}
+	cleanup, _ := newSessDiag(t, ua.elm, "lookup-cleanup@example.test", sip.ResponseStatusOK)
+	if err := ua.registerBranch(t.Context(), newSessBranch(cleanup), false); err != nil {
+		t.Fatalf("ua.registerBranch(cleanup) error = %v, want nil", err)
+	}
+	if got, ok := ua.LookupDialog(cleanup.ID()); got != nil || ok {
+		t.Errorf("LookupDialog(cleanup only) = %p, %t, want nil, false", got, ok)
+	}
+	dialogcore.Finish(early, dialogcore.TerminationExplicit, nil, nil)
+	if got, ok := ua.LookupDialog(id); got != nil || ok {
+		t.Errorf("LookupDialog(terminated) = %p, %t, want nil, false", got, ok)
+	}
+}
+
 func TestUserAgent_DialogComposition(t *testing.T) {
 	t.Parallel()
 

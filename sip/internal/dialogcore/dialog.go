@@ -124,6 +124,8 @@ type Dialog struct {
 	// Registration ownership lease and the retire hook fired by Finish.
 	reg        *regLease
 	retireHook func()
+	// appVisible distinguishes a user agent's public branch from a cleanup-only route.
+	appVisible bool
 
 	// Shared close exchange: at most one is admitted per dialog, gated
 	// by the registration lease's claimed flag; closeCancel cancels the
@@ -151,6 +153,20 @@ type Dialog struct {
 
 // ID returns the dialog's immutable identity.
 func (d *Dialog) ID() ID { return d.id }
+
+// MarkAppVisible marks a registered user-agent branch as visible to the application.
+func MarkAppVisible(dlg *Dialog) {
+	dlg.mu.Lock()
+	dlg.appVisible = true
+	dlg.mu.Unlock()
+}
+
+// IsAppVisible reports whether the branch was made public and is still live.
+func IsAppVisible(dlg *Dialog) bool {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	return dlg.appVisible && !dlg.termSet
+}
 
 // Snapshot returns a detached snapshot of the dialog's current state. The
 // party addresses, remote target, and route hops are clones, so mutating

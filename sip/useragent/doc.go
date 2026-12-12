@@ -66,6 +66,8 @@
 // way. A [Session] exposes the bound dialog, a sticky Done signal,
 // concurrency-safe shared-BYE termination, termination subscriptions, and
 // re-INVITE. Offer and answer content stays application-owned and opaque.
+// [UserAgent.LookupDialog] finds public dialogs by ID, and
+// [UserAgent.LookupSession] finds their published sessions.
 //
 // Managed outbound registration uses the shared registration client state:
 // configured [Options.Registrations] start after endpoint startup without

@@ -16,6 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
 // negCall is one recorded negotiator invocation: the branch's dialog ID
@@ -629,13 +630,28 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 			if got := len(op.Sessions()); got != 0 {
 				t.Fatalf("op.Sessions() len = %d after failed ACK, want 0", got)
 			}
+			id, err := dialog.IDFromResponse(resB.Message())
+			if err != nil {
+				t.Fatalf("dialog.IDFromResponse(2xx) error = %v, want nil", err)
+			}
+			if got, ok := ua.LookupSession(id); got != nil || ok {
+				t.Errorf("LookupSession(after failed ACK) = %p, %t, want nil, false", got, ok)
+			}
 
 			feed(t, inv, resB.Clone().(*sip.ResponseEnvelope))
 			nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv)
 			pubSess(t, op, 1)
+			want := op.Sessions()[0]
+			if got, ok := ua.LookupSession(id); got != want || !ok {
+				t.Errorf("LookupSession(after ACK replay) = %p, %t, want %p, true", got, ok, want)
+			}
 
 			if _, err := op.Wait(ctx); err != nil {
 				t.Fatalf("op.Wait() error = %v, want nil", err)
+			}
+			dialogcore.Finish(want.Dialog(), dialogcore.TerminationExplicit, nil, nil)
+			if got, ok := ua.LookupSession(id); got != nil || ok {
+				t.Errorf("LookupSession(terminated) = %p, %t, want nil, false", got, ok)
 			}
 		})
 	})

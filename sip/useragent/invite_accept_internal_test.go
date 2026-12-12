@@ -447,11 +447,20 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 
 		// Every non-Trying send attempt lands in the capture: the
 		// accepting 200 proves the final went out.
+		sendStarted := make(chan struct{})
+		signalSend := sync.OnceFunc(func() { close(sendStarted) })
+		sendRelease := make(chan struct{})
+		releaseSend := sync.OnceFunc(func() { close(sendRelease) })
+		t.Cleanup(releaseSend)
 		resCh := make(chan *sip.ResponseEnvelope, 16)
 		fx.tp.sendRes = func(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
 			return sip.InterceptOutboundResponse(
 				slices.Collect(fx.base.OutboundResponseInterceptors.All()),
 				sip.ResponseSenderFunc(func(_ context.Context, r *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+					if r.Status() == sip.ResponseStatusOK {
+						signalSend()
+						<-sendRelease
+					}
 					if !r.Status().Equal(sip.ResponseStatusTrying) {
 						resCh <- r
 					}
@@ -508,12 +517,20 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 		if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
 			t.Fatalf("Ringing() error = %v, want ErrResponseFinal", err)
 		}
+		testutil.WaitClosed(t, sendStarted, "accepting response send")
+		if got, ok := ua.LookupSession(dlg.ID()); got != nil || ok {
+			t.Errorf("LookupSession(during 2xx send) = %p, %t, want nil, false", got, ok)
+		}
+		releaseSend()
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil || got.sess == nil {
 			t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
 		}
 		if got.sess.Dialog() != dlg {
 			t.Fatalf("Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
+		}
+		if sess, ok := ua.LookupSession(dlg.ID()); sess != got.sess || !ok {
+			t.Errorf("LookupSession(after Accept) = %p, %t, want %p, true", sess, ok, got.sess)
 		}
 		if got := setups.Load(); got != 1 {
 			t.Fatalf("dialog setups = %d, want 1", got)
