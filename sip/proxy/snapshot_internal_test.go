@@ -1602,7 +1602,7 @@ func TestProxyRequestSnapshot_PublishedRevision(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx, ok := elm.LoadClientTransaction(key)
+		clnTx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -1669,7 +1669,7 @@ func TestProxyRequestSnapshot_FinalCandidateIndex(t *testing.T) {
 				if err != nil {
 					t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 				}
-				tx, ok := elm.LoadClientTransaction(key)
+				tx, ok := elm.LookupClientTransaction(key)
 				if !ok {
 					t.Fatal("forwarding client transaction not registered")
 				}
@@ -1784,7 +1784,7 @@ func TestProxy_RestoreRequest_DormantInstall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -1943,7 +1943,7 @@ func TestProxy_RestoreRequest_InvalidValuesLeaveBindingsUntouched(t *testing.T) 
 				if err != nil {
 					t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 				}
-				clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+				clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 				if !ok {
 					t.Fatal("forwarding client transaction not registered")
 				}
@@ -2097,7 +2097,7 @@ func TestProxy_RestoreRequest_RollbackOnlyStaged(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -2354,7 +2354,7 @@ func TestProxy_RestoreRequest_PromotedMode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -2449,7 +2449,7 @@ func newRestoreElmFixture(tb testing.TB, route Route, opts Options) *restoreElmF
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	clnTx, ok := elm.LoadClientTransaction(clnKey)
+	clnTx, ok := elm.LookupClientTransaction(clnKey)
 	if !ok {
 		tb.Fatal("forwarding client transaction not registered")
 	}

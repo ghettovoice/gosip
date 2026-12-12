@@ -630,7 +630,7 @@ func finalResolverTarget(tb testing.TB, elm *sip.Element, rq *Request, id string
 	rq.mu.Lock()
 	key := rq.targets[id].txKey
 	rq.mu.Unlock()
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
 		tb.Fatalf("client transaction for target %q not registered", id)
 	}
@@ -872,7 +872,7 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 						rq.mu.Lock()
 						original, key := rq.srvTx, rq.srvKey
 						rq.mu.Unlock()
-						if tx, ok := elm.LoadServerTransaction(key); !ok || tx != original || original.Key() != key {
+						if tx, ok := elm.LookupServerTransaction(key); !ok || tx != original || original.Key() != key {
 							t.Fatal("original upstream transaction pointer/key not registered")
 						}
 						var replacements []sip.ServerTransaction

@@ -55,7 +55,7 @@ func (r *UnhandledRequest) ensureTxLocked(ctx context.Context) error {
 	if r.tx != nil {
 		return nil
 	}
-	tp, ok := r.elm.TransportFromRequest(r.req)
+	tp, ok := r.elm.LookupTransportForRequest(r.req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}

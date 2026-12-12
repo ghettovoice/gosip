@@ -291,7 +291,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				if _, err := accepted.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrClosed) {
 					t.Errorf("ReInvite after shutdown = %v, want %v", err, ErrClosed)
 				}
-				if _, registered := fx.elm.LoadClientTransaction(inv.tx.Key()); registered {
+				if _, registered := fx.elm.LookupClientTransaction(inv.tx.Key()); registered {
 					t.Error("pending re-INVITE transaction is still registered after shutdown")
 				}
 				recv := sip.InterceptInboundResponse(
@@ -475,7 +475,7 @@ func TestReInviteLifecycle_ProceedingTimeout(t *testing.T) {
 			t.Fatalf("re-INVITE result = %v, want timeout", result.err)
 		}
 		synctest.Wait()
-		if _, registered := fx.elm.LoadClientTransaction(inv.tx.Key()); registered {
+		if _, registered := fx.elm.LookupClientTransaction(inv.tx.Key()); registered {
 			t.Errorf("after timeout: transaction still registered, state %v", inv.tx.State())
 		}
 		select {
@@ -591,7 +591,7 @@ func TestReInviteLifecycle_RejectedReplayAfterClose(t *testing.T) {
 				if err != nil {
 					t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 				}
-				if _, registered := fx.elm.LoadServerTransaction(key); registered {
+				if _, registered := fx.elm.LookupServerTransaction(key); registered {
 					t.Error("rejected re-INVITE transaction is still registered after close")
 				}
 			})
@@ -631,7 +631,7 @@ func TestReInviteLifecycle_CompletedReplayAfterClose(t *testing.T) {
 		if state := inv.tx.State(); state != sip.TransactionStateTerminated {
 			t.Errorf("re-INVITE transaction state after Close = %v, want %v", state, sip.TransactionStateTerminated)
 		}
-		if _, registered := fx.elm.LoadClientTransaction(inv.tx.Key()); registered {
+		if _, registered := fx.elm.LookupClientTransaction(inv.tx.Key()); registered {
 			t.Error("re-INVITE transaction still registered after Close")
 		}
 

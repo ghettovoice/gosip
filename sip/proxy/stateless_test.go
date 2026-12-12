@@ -178,7 +178,7 @@ func TestProxy_StatelessDispatch(t *testing.T) {
 	if got := authorized.Load(); got != 1 {
 		t.Fatalf("route.AuthorizeRequest() called %d times, want 1", got)
 	}
-	if _, ok := elm.LoadServerTransaction(key); ok {
+	if _, ok := elm.LookupServerTransaction(key); ok {
 		t.Fatal("stateless route created a server transaction, want none")
 	}
 	if got := tp.countSendRes(); got != 0 {
@@ -190,7 +190,7 @@ func TestProxy_StatelessDispatch(t *testing.T) {
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
 		t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
 	}
-	if _, ok := elm.LoadServerTransaction(key); ok {
+	if _, ok := elm.LookupServerTransaction(key); ok {
 		t.Fatal("retransmission created a server transaction, want none")
 	}
 }
@@ -523,7 +523,7 @@ func testCardinalityPromoted(
 	if !ok {
 		t.Fatal("multi-target request has no coordinator, want intact stateful promotion")
 	}
-	srv, ok := elm.LoadServerTransaction(key)
+	srv, ok := elm.LookupServerTransaction(key)
 	if !ok || srv.Request().Message().Render() != req.Message().Render() {
 		t.Fatal("promoted server transaction lost original identity")
 	}
@@ -561,7 +561,7 @@ func testCardinalityPromoted(
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := elm.LoadClientTransaction(clientKey)
+		tx, ok := elm.LookupClientTransaction(clientKey)
 		if !ok {
 			t.Fatal("downstream send has no client transaction")
 		}
@@ -891,7 +891,7 @@ func TestProxy_promotion_preserves_routing(t *testing.T) {
 		if !ok {
 			t.Fatal("promoted request not indexed by original upstream key")
 		}
-		srvTx, ok := elm.LoadServerTransaction(srvKey)
+		srvTx, ok := elm.LookupServerTransaction(srvKey)
 		if !ok || srvTx.Key() != srvKey || srvTx.Request().Message().Render() != before {
 			t.Fatal("server transaction did not retain original request identity")
 		}
@@ -906,7 +906,7 @@ func TestProxy_promotion_preserves_routing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx, ok := elm.LoadClientTransaction(clnKey)
+		clnTx, ok := elm.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("promoted client transaction not registered")
 		}
@@ -1262,7 +1262,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
-		if _, ok := elm.LoadServerTransaction(txKey); !ok {
+		if _, ok := elm.LookupServerTransaction(txKey); !ok {
 			t.Fatal("request was not promoted to a stateful admission")
 		}
 		if got := len(drainReqs(tp)); got != 0 {
@@ -1873,7 +1873,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			if _, ok := elm.LoadClientTransaction(key); !ok {
+			if _, ok := elm.LookupClientTransaction(key); !ok {
 				t.Fatal("stateful admission produced no live client transaction")
 			}
 			drainRess(tp) // admission may have emitted an upstream provisional

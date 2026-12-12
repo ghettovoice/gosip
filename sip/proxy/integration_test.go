@@ -1190,9 +1190,9 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := side.elm.LoadServerTransaction(key)
+		tx, ok := side.elm.LookupServerTransaction(key)
 		if !ok {
-			t.Fatalf("side.elm.LoadServerTransaction(%+v) = (_, false), want server transaction", key)
+			t.Fatalf("side.elm.LookupServerTransaction(%+v) = (_, false), want server transaction", key)
 		}
 		confirmed := make(chan struct{}, 1)
 		unbind := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
@@ -1467,7 +1467,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	if err != nil {
 		t.Fatalf("rq.Snapshot() error = %v, want nil", err)
 	}
-	srvTx, ok := side.elm.LoadServerTransaction(srvKey)
+	srvTx, ok := side.elm.LookupServerTransaction(srvKey)
 	if !ok {
 		t.Fatal("upstream transaction not registered")
 	}
@@ -1483,7 +1483,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	if err != nil {
 		t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	clnTx, ok := side.elm.LoadClientTransaction(keyQ)
+	clnTx, ok := side.elm.LookupClientTransaction(keyQ)
 	if !ok {
 		t.Fatal("forwarding client transaction of target Q not registered")
 	}

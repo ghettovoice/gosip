@@ -57,7 +57,7 @@ func admitInviteAndSettle(
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	clnTx, ok := elm.LoadClientTransaction(clnKey)
+	clnTx, ok := elm.LookupClientTransaction(clnKey)
 	if !ok {
 		tb.Fatal("forwarding client transaction not registered")
 	}
@@ -66,7 +66,7 @@ func admitInviteAndSettle(
 	if err != nil {
 		tb.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 	}
-	srvTx, ok := elm.LoadServerTransaction(invKey)
+	srvTx, ok := elm.LookupServerTransaction(invKey)
 	if !ok {
 		tb.Fatal("upstream server transaction not registered")
 	}

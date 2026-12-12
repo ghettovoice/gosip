@@ -172,7 +172,7 @@ func attemptClnTx(tb testing.TB, elm *sip.Element, req *sip.RequestEnvelope) sip
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
 		tb.Fatal("forwarding client transaction not registered")
 	}

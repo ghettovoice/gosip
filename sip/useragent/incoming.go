@@ -364,7 +364,7 @@ func startInboundTx(
 // retransmissions are absorbed by the transaction match and never reach
 // the target twice.
 func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, ct *claimTarget) error {
-	tp, ok := elm.TransportFromRequest(req)
+	tp, ok := elm.LookupTransportForRequest(req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}

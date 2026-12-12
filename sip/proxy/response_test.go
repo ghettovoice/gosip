@@ -1204,7 +1204,7 @@ func TestProxy_ResponseForwarding_SuccessAfterLogicalCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream server transaction not registered")
 			}
@@ -1402,7 +1402,7 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				if got := timeouts.Load(); got != 1 {
 					t.Fatalf("local timeout reports=%d, want 1", got)
 				}
-				if _, ok := elm.LoadServerTransaction(upstreamSrvKey(t, inReq)); ok {
+				if _, ok := elm.LookupServerTransaction(upstreamSrvKey(t, inReq)); ok {
 					t.Fatal("upstream server transaction still registered: owned state did not retire silently")
 				}
 				if got := factoryCalls.Load(); got != 1 {
@@ -1444,7 +1444,7 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				// final is discarded — never through a fabricated
 				// replacement transaction and never through a stateless
 				// fallback.
-				srvTx, ok := elm.LoadServerTransaction(upstreamSrvKey(t, inReq))
+				srvTx, ok := elm.LookupServerTransaction(upstreamSrvKey(t, inReq))
 				if !ok {
 					t.Fatal("admitted server transaction not registered")
 				}
@@ -1662,7 +1662,7 @@ func TestProxy_AcceptedLifetime(t *testing.T) {
 		if err != nil {
 			tb.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := elm.LoadServerTransaction(key)
+		tx, ok := elm.LookupServerTransaction(key)
 		if !ok {
 			tb.Fatal("admitted server transaction not registered")
 		}

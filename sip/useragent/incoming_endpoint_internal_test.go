@@ -227,7 +227,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		if _, ok := fx.elm.LoadServerTransaction(key); ok {
+		if _, ok := fx.elm.LookupServerTransaction(key); ok {
 			t.Fatal("server transaction exists after plain decline, want none")
 		}
 		if expired == nil {
@@ -303,7 +303,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		if _, ok := fx.elm.LoadServerTransaction(key); !ok {
+		if _, ok := fx.elm.LookupServerTransaction(key); !ok {
 			t.Fatal("server transaction missing after fallback error, want stateful rejection")
 		}
 	})
@@ -383,7 +383,7 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		if _, ok := fx.elm.LoadServerTransaction(key); ok {
+		if _, ok := fx.elm.LookupServerTransaction(key); ok {
 			t.Fatal("server transaction exists after rejected successful INVITE response, want none")
 		}
 		if len(reasons) != 1 || reasons[0] != UnhandledNotLocal {

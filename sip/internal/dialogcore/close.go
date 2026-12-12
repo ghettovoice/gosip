@@ -279,7 +279,7 @@ func BindRegisteredUASInvite(dlg *Dialog) (rollback func()) {
 		return nil
 	}
 
-	tx, ok := dlg.elm.LoadServerTransaction(dlg.srvKey)
+	tx, ok := dlg.elm.LookupServerTransaction(dlg.srvKey)
 	if !ok {
 		return nil
 	}

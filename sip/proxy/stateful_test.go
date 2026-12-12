@@ -63,7 +63,7 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			tx, ok := elm.LoadClientTransaction(key)
+			tx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				return errors.ErrorWrap("client transaction not registered at send")
 			}
@@ -119,7 +119,7 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey(outReq) error = %v, want nil", err)
 		}
-		clnTx, ok := elm.LoadClientTransaction(key)
+		clnTx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -242,7 +242,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 		if err != nil {
 			tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := elm.LoadClientTransaction(key)
+		tx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			tb.Fatal("forwarding client transaction not registered")
 		}
@@ -897,7 +897,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			if err != nil {
 				t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 			}
-			srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+			srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}

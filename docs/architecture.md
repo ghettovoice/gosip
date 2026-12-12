@@ -310,7 +310,7 @@ must be set before first use.
 Responsibilities:
 
 - **Transport tracking**: `TrackTransport`/`UntrackTransport`,
-  `TransportByProto`, metadata provider for resolution.
+  `LookupTransport`, metadata provider for resolution.
 - **Listeners**: `Listen` (caller serves) and `ListenManaged` (retained for
   `Start`); `Start` is a one-shot managed runtime that starts dormant
   transactions and serves managed listeners under a detached context.

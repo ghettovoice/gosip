@@ -172,7 +172,8 @@ func (tpm *TransportManager) untrackTp(tp Transport) {
 	tpm.log().Debug("transport untracked", slog.Any("transport", tp))
 }
 
-func (tpm *TransportManager) TransportByProto(proto TransportProto) (Transport, bool) {
+// LookupTransport returns the tracked transport for proto, if present.
+func (tpm *TransportManager) LookupTransport(proto TransportProto) (Transport, bool) {
 	tp, ok := tpm.tps.Load(proto.Canonic())
 	if !ok {
 		return nil, false
@@ -583,7 +584,7 @@ func (tpm *TransportManager) admitReqTp(req *RequestEnvelope) (Transport, error)
 		return nil, errors.Wrap(NewTransportManagerClosedError())
 	}
 
-	tp, ok := tpm.TransportFromRequest(req)
+	tp, ok := tpm.LookupTransportForRequest(req)
 	if !ok {
 		return nil, errors.Wrap(NewNoTransportError())
 	}
@@ -598,7 +599,7 @@ func (tpm *TransportManager) admitResTp(res *ResponseEnvelope) (Transport, error
 		return nil, errors.Wrap(NewTransportManagerClosedError())
 	}
 
-	tp, ok := tpm.TransportFromResponse(res)
+	tp, ok := tpm.LookupTransportForResponse(res)
 	if !ok {
 		return nil, errors.Wrap(NewNoTransportError())
 	}
@@ -617,7 +618,9 @@ func (tpm *TransportManager) SendRequest(
 	return errors.Wrap(tp.SendRequest(ctx, req, opts...))
 }
 
-func (tpm *TransportManager) TransportFromRequest(req *RequestEnvelope) (Transport, bool) {
+// LookupTransportForRequest finds the tracked transport for the request's
+// protocol, using the topmost Via if the envelope has no valid transport protocol.
+func (tpm *TransportManager) LookupTransportForRequest(req *RequestEnvelope) (Transport, bool) {
 	proto := req.Transport().Proto
 	if !proto.IsValid() {
 		req.WithMessage(func(r *Request) {
@@ -627,7 +630,7 @@ func (tpm *TransportManager) TransportFromRequest(req *RequestEnvelope) (Transpo
 		})
 	}
 
-	tp, ok := tpm.TransportByProto(proto)
+	tp, ok := tpm.LookupTransport(proto)
 	if !ok {
 		return nil, false
 	}
@@ -646,7 +649,9 @@ func (tpm *TransportManager) SendResponse(
 	return errors.Wrap(tp.SendResponse(ctx, res, opts...))
 }
 
-func (tpm *TransportManager) TransportFromResponse(res *ResponseEnvelope) (Transport, bool) {
+// LookupTransportForResponse finds the tracked transport for the response's
+// protocol, using the topmost Via if the envelope has no valid transport protocol.
+func (tpm *TransportManager) LookupTransportForResponse(res *ResponseEnvelope) (Transport, bool) {
 	proto := res.Transport().Proto
 	if !proto.IsValid() {
 		res.WithMessage(func(r *Response) {
@@ -656,7 +661,7 @@ func (tpm *TransportManager) TransportFromResponse(res *ResponseEnvelope) (Trans
 		})
 	}
 
-	tp, ok := tpm.TransportByProto(proto)
+	tp, ok := tpm.LookupTransport(proto)
 	if !ok {
 		return nil, false
 	}
@@ -684,7 +689,7 @@ func (tpm *TransportManager) admitLisTp(proto TransportProto) (Transport, error)
 		return nil, errors.Wrap(NewTransportManagerClosedError())
 	}
 
-	tp, ok := tpm.TransportByProto(proto)
+	tp, ok := tpm.LookupTransport(proto)
 	if !ok {
 		return nil, errors.Wrap(NewNoTransportError())
 	}

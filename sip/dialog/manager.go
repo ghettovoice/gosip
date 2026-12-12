@@ -240,7 +240,7 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 		return errors.Wrap(errclass.Classify(errors.ErrorWrap("missing element in inbound request context"), ErrClass,
 			sip.ErrClassElement))
 	}
-	tp, ok := elm.TransportFromRequest(req)
+	tp, ok := elm.LookupTransportForRequest(req)
 	if !ok {
 		return errors.Wrap(sip.NewNoTransportError("no transport for in-dialog request"))
 	}

@@ -447,7 +447,7 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx, ok := elm.LoadClientTransaction(clnKey)
+		clnTx, ok := elm.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}

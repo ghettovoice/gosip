@@ -1799,7 +1799,7 @@ func (prx *Proxy) consumeDupReq(
 	if keyErr != nil {
 		return errors.Wrap(dupErr)
 	}
-	existTx, ok := elm.LoadServerTransaction(key)
+	existTx, ok := elm.LookupServerTransaction(key)
 	if !ok {
 		return errors.Wrap(dupErr)
 	}
@@ -1820,7 +1820,7 @@ func (prx *Proxy) consumeDupReq(
 // serving req: the transport bound to the request's inbound protocol wins,
 // otherwise any tracked transport.
 func (prx *Proxy) srvTpOf(elm *sip.Element, req *sip.RequestEnvelope) sip.ServerTransport {
-	tp, ok := elm.TransportByProto(req.Transport().Proto)
+	tp, ok := elm.LookupTransport(req.Transport().Proto)
 	if !ok {
 		for tp = range elm.AllTransports() {
 			break

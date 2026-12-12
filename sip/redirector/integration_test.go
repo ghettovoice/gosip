@@ -880,7 +880,7 @@ func TestRedirector_Retransmission_Integration(t *testing.T) {
 				if err != nil {
 					tb.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 				}
-				tx, ok := harness.elm.LoadServerTransaction(key)
+				tx, ok := harness.elm.LookupServerTransaction(key)
 				if !ok {
 					tb.Fatal("INVITE server transaction not registered")
 				}

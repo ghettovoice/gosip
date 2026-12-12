@@ -156,7 +156,7 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 				if err != nil {
 					t.Fatalf("rq.Snapshot() error = %v, want nil", err)
 				}
-				srvTx, ok := elm.LoadServerTransaction(srvKey)
+				srvTx, ok := elm.LookupServerTransaction(srvKey)
 				if !ok {
 					t.Fatal("upstream server transaction not registered")
 				}
@@ -438,7 +438,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			txA, ok := elm.LoadClientTransaction(keyA)
+			txA, ok := elm.LookupClientTransaction(keyA)
 			if !ok {
 				t.Fatal("forwarding client transaction of target A not registered")
 			}
@@ -589,7 +589,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := elm.LoadClientTransaction(key)
+			clnTx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -751,7 +751,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := elm.LoadClientTransaction(key)
+			clnTx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -823,7 +823,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := elm.LoadClientTransaction(key)
+			clnTx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -1026,7 +1026,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 	if err != nil {
 		t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	txA, ok := elm.LoadClientTransaction(keyA)
+	txA, ok := elm.LookupClientTransaction(keyA)
 	if !ok {
 		t.Fatal("client transaction of target A not registered")
 	}
@@ -1048,7 +1048,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 		t.Fatalf("rq.Snapshot() error = %v, want nil", err)
 	}
 
-	srvTx, ok := elm.LoadServerTransaction(srvKey)
+	srvTx, ok := elm.LookupServerTransaction(srvKey)
 	if !ok {
 		t.Fatal("upstream transaction not registered")
 	}
@@ -1056,7 +1056,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 	if err != nil {
 		t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	txB, ok := elm.LoadClientTransaction(keyB)
+	txB, ok := elm.LookupClientTransaction(keyB)
 	if !ok {
 		t.Fatal("client transaction of target B not registered")
 	}
@@ -1074,7 +1074,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 	if err != nil {
 		t.Fatalf("sip.MakeServerTransactionKey(foreign) error = %v, want nil", err)
 	}
-	foreignTx, ok := elm.LoadServerTransaction(foreignKey)
+	foreignTx, ok := elm.LookupServerTransaction(foreignKey)
 	if !ok {
 		t.Fatal("foreign upstream transaction not registered")
 	}
@@ -1535,7 +1535,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -1568,7 +1568,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := elm.LoadClientTransaction(clnKey)
+			clnTx, ok := elm.LookupClientTransaction(clnKey)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -1781,7 +1781,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -1822,7 +1822,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		if err != nil {
 			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 		}
-		srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
 			t.Fatal("upstream transaction not registered")
 		}
@@ -2008,7 +2008,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		if snap.OriginalRequest.Message().Render() != original || snap.OriginalRequest == snap.WorkingRequest {
 			t.Fatal("snapshot did not independently retain original and working requests")
 		}
-		srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
 			t.Fatal("server transaction missing")
 		}
@@ -2017,7 +2017,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("client transaction missing")
 		}
@@ -2191,7 +2191,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 		}
-		srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
 			t.Fatal("upstream transaction not registered")
 		}
@@ -2204,7 +2204,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -2329,7 +2329,7 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+		clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -2345,7 +2345,7 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 		if err != nil {
 			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 		}
-		srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
 			t.Fatal("upstream transaction not registered")
 		}
@@ -2563,7 +2563,7 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				if err != nil {
 					t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 				}
-				clnTx1, ok := elm1.LoadClientTransaction(clnKey)
+				clnTx1, ok := elm1.LookupClientTransaction(clnKey)
 				if !ok {
 					t.Fatal("forwarding client transaction not registered")
 				}
@@ -2579,7 +2579,7 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				if err != nil {
 					t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 				}
-				srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+				srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 				if !ok {
 					t.Fatal("upstream transaction not registered")
 				}

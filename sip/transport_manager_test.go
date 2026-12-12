@@ -386,7 +386,7 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 		t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
 	}
 
-	got, ok := mgr.TransportByProto("udp")
+	got, ok := mgr.LookupTransport("udp")
 	if !ok {
 		t.Fatalf("mgr.GetTransport(\"udp\") not found")
 	}
@@ -401,7 +401,7 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 		t.Fatalf("udp.SendRequest calls = %v, want %v", got, want)
 	}
 
-	if _, ok := mgr.TransportByProto("tls"); ok {
+	if _, ok := mgr.LookupTransport("tls"); ok {
 		t.Fatalf("mgr.GetTransport(\"tls\") should not be found")
 	}
 
@@ -422,7 +422,7 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 		t.Fatalf("mgr.UntrackTransport(udp) error = %v, want nil", err)
 	}
 
-	if _, ok := mgr.TransportByProto("UDP"); ok {
+	if _, ok := mgr.LookupTransport("UDP"); ok {
 		t.Fatalf("mgr.GetTransport(\"UDP\") should not be found")
 	}
 

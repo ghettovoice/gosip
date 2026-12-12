@@ -342,7 +342,7 @@ func (txm *TransactionManager) InterceptInboundRequest(
 	req *RequestEnvelope,
 ) (finErr error) {
 	if txKey, err := MakeServerTransactionKey(req); err == nil {
-		if tx, ok := txm.LoadServerTransaction(txKey); ok {
+		if tx, ok := txm.LookupServerTransaction(txKey); ok {
 			// transaction found, pass request to it
 			err := tx.RecvRequest(ContextWithTransaction(ctx, tx), req)
 			if err == nil {
@@ -377,7 +377,7 @@ func (txm *TransactionManager) InterceptInboundRequest(
 				return
 			}
 
-			tx, ok := txm.LoadServerTransaction(txKey)
+			tx, ok := txm.LookupServerTransaction(txKey)
 			if !ok {
 				return
 			}
@@ -413,7 +413,7 @@ func (txm *TransactionManager) InterceptInboundResponse(
 	res *ResponseEnvelope,
 ) error {
 	if txKey, err := MakeClientTransactionKey(res); err == nil {
-		if tx, ok := txm.LoadClientTransaction(txKey); ok {
+		if tx, ok := txm.LookupClientTransaction(txKey); ok {
 			// transaction found, pass response to it
 			if err = tx.RecvResponse(ContextWithTransaction(ctx, tx), res); err == nil {
 				// response is consumed by the client transaction,
@@ -547,11 +547,11 @@ func (*TransactionManager) checkClnTx(tx ClientTransaction) error {
 // runtime indexes.
 //
 // It covers new, restored and custom [ClientTransaction] implementations.
-// The transaction is validated and published to the load indexes first, then
+// The transaction is validated and published to the lookup indexes first, then
 // handlers bound via [TransactionManager.BindClientTransactionHandler] are
 // notified exactly once outside the manager and registration locks, so a
 // handler may read the transaction back through
-// [TransactionManager.LoadClientTransaction], register other transactions or
+// [TransactionManager.LookupClientTransaction], register other transactions or
 // close the manager. Nil, invalid, started, terminated, duplicate and
 // closed-manager registrations are rejected without notification.
 //
@@ -681,7 +681,9 @@ func (txm *TransactionManager) NewClientTransaction(
 	return tx, nil
 }
 
-func (txm *TransactionManager) LoadClientTransaction(key ClientTransactionKey) (ClientTransaction, bool) {
+// LookupClientTransaction returns the registered client transaction for key.
+// It returns nil and false if no transaction matches.
+func (txm *TransactionManager) LookupClientTransaction(key ClientTransactionKey) (ClientTransaction, bool) {
 	rec, ok := txm.clnTxs.Load(key)
 	if !ok {
 		return nil, false
@@ -731,7 +733,7 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	if _, ok := txm.LoadClientTransaction(cncKey); ok {
+	if _, ok := txm.LookupClientTransaction(cncKey); ok {
 		return nil, errors.Wrap(NewTransactionDuplicateError())
 	}
 
@@ -799,11 +801,11 @@ func (*TransactionManager) checkSrvTx(tx ServerTransaction) error {
 // runtime indexes.
 //
 // It covers new, restored and custom [ServerTransaction] implementations.
-// The transaction is validated and published to the load and merged-request
+// The transaction is validated and published to the lookup and merged-request
 // indexes first, then handlers bound via
 // [TransactionManager.BindServerTransactionHandler] are notified exactly once
 // outside the manager and registration locks, so a handler may read the
-// transaction back through [TransactionManager.LoadServerTransaction] or
+// transaction back through [TransactionManager.LookupServerTransaction] or
 // [TransactionManager.LookupMergedRequest], register other transactions or
 // close the manager. Nil, invalid, started, terminated, duplicate and
 // closed-manager registrations are rejected without notification.
@@ -935,7 +937,9 @@ func (txm *TransactionManager) NewServerTransaction(
 	return tx, nil
 }
 
-func (txm *TransactionManager) LoadServerTransaction(key ServerTransactionKey) (ServerTransaction, bool) {
+// LookupServerTransaction returns the registered server transaction matching key.
+// It returns nil and false if no transaction matches.
+func (txm *TransactionManager) LookupServerTransaction(key ServerTransactionKey) (ServerTransaction, bool) {
 	isAck := util.EqualFold(key.Method, string(RequestMethodAck))
 	if isAck {
 		key.Method = string(RequestMethodInvite)

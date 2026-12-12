@@ -519,7 +519,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterClientTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadClientTransaction(rtx.Key())
+						_, ok := txm.LookupClientTransaction(rtx.Key())
 						return ok
 					},
 					noSend: func(t *testing.T) { t.Helper(); rTP.ensureNoSendReq(t) },
@@ -581,7 +581,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterClientTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadClientTransaction(rtx.Key())
+						_, ok := txm.LookupClientTransaction(rtx.Key())
 						return ok
 					},
 					noSend: func(t *testing.T) { t.Helper(); rTP.ensureNoSendReq(t) },
@@ -639,7 +639,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterServerTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadServerTransaction(rtx.Key())
+						_, ok := txm.LookupServerTransaction(rtx.Key())
 						return ok
 					},
 					noSend: func(t *testing.T) { t.Helper(); rTP.ensureNoSendRes(t) },
@@ -700,7 +700,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterServerTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadServerTransaction(rtx.Key())
+						_, ok := txm.LookupServerTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendRes(t) },
@@ -754,7 +754,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterClientTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadClientTransaction(rtx.Key())
+						_, ok := txm.LookupClientTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendReq(t) },
@@ -807,7 +807,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterClientTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadClientTransaction(rtx.Key())
+						_, ok := txm.LookupClientTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendReq(t) },
@@ -860,7 +860,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterClientTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadClientTransaction(rtx.Key())
+						_, ok := txm.LookupClientTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendReq(t) },
@@ -918,7 +918,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterServerTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadServerTransaction(rtx.Key())
+						_, ok := txm.LookupServerTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendRes(t) },
@@ -971,7 +971,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						return txm.RegisterServerTransaction(ctx, rtx)
 					},
 					loaded: func(txm *sip.TransactionManager) bool {
-						_, ok := txm.LoadServerTransaction(rtx.Key())
+						_, ok := txm.LookupServerTransaction(rtx.Key())
 						return ok
 					},
 					noSend:            func(t *testing.T) { t.Helper(); rTP.ensureNoSendRes(t) },

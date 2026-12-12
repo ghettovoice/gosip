@@ -319,7 +319,7 @@ func ExampleProxy_statelessDestination() {
 			// In a real deployment the transport and the remote address come
 			// from the application's stable uplink assignment, not from a
 			// fresh DNS lookup.
-			tp, ok := elm.TransportByProto(sip.UDPMetadata().Proto)
+			tp, ok := elm.LookupTransport(sip.UDPMetadata().Proto)
 			if !ok {
 				return proxy.BoundDelivery{}, fmt.Errorf("no UDP transport for target %s", target.ID)
 			}

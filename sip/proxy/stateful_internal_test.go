@@ -503,7 +503,7 @@ func TestProxy_promotion_admission(t *testing.T) {
 					if err != nil {
 						return errors.Wrap(err)
 					}
-					tx, ok := elm.LoadClientTransaction(key)
+					tx, ok := elm.LookupClientTransaction(key)
 					if !ok {
 						return errors.ErrorWrap("client transaction missing during Start")
 					}
@@ -833,7 +833,7 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		clnTx, ok := elm.LoadClientTransaction(key)
+		clnTx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			t.Fatal("forwarding client transaction not registered")
 		}
@@ -965,7 +965,7 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 		if st == nil || !st.txKey.IsValid() {
 			tb.Fatalf("target %q has no attempt transaction", id)
 		}
-		tx, ok := elm.LoadClientTransaction(st.txKey)
+		tx, ok := elm.LookupClientTransaction(st.txKey)
 		if !ok {
 			tb.Fatalf("client transaction for target %q not registered", id)
 		}

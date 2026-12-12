@@ -782,7 +782,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 						resErr <- errors.Wrap(err)
 						return
 					}
-					tx, ok := elm.LoadClientTransaction(key)
+					tx, ok := elm.LookupClientTransaction(key)
 					if !ok {
 						resErr <- errors.ErrorWrap("forwarding client transaction not registered inside send")
 						return

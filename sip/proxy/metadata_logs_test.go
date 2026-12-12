@@ -386,7 +386,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			txA, ok := elm.LoadClientTransaction(key)
+			txA, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}

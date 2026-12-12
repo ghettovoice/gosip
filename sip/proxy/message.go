@@ -296,7 +296,7 @@ func (prx *Proxy) ownsVia(elm *sip.Element, via header.ViaHop) bool {
 	if !via.IsValid() {
 		return false
 	}
-	tp, ok := elm.TransportByProto(via.Transport)
+	tp, ok := elm.LookupTransport(via.Transport)
 	return ok && tp != nil && tp.MatchSentBy(via.Addr)
 }
 

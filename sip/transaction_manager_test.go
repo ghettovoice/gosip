@@ -669,8 +669,8 @@ func TestTransactionManager_InboundResponse_DeliversToTransaction(t *testing.T) 
 			t.Fatalf("client transaction handler calls = %d with tx %p, want 1 with stub transaction %p",
 				hdlrCalls.Load(), hdlrTx, tx)
 		}
-		if stored, ok := txm.LoadClientTransaction(key); !ok || stored != tx {
-			t.Fatalf("txm.LoadClientTransaction() = %p, %v, want stub transaction %p, true", stored, ok, tx)
+		if stored, ok := txm.LookupClientTransaction(key); !ok || stored != tx {
+			t.Fatalf("txm.LookupClientTransaction() = %p, %v, want stub transaction %p, true", stored, ok, tx)
 		}
 
 		nextCalled := false
@@ -842,8 +842,8 @@ func TestTransactionManager_NewServerTransaction_Duplicate(t *testing.T) {
 		if got := tx.State(); got != sip.TransactionStateProceeding {
 			t.Fatalf("server transaction state = %v, want %v", got, sip.TransactionStateProceeding)
 		}
-		if stored, ok := txm.LoadServerTransaction(tx.Key()); !ok || stored != tx {
-			t.Fatalf("txm.LoadServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
+		if stored, ok := txm.LookupServerTransaction(tx.Key()); !ok || stored != tx {
+			t.Fatalf("txm.LookupServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
 		}
 	})
 }
@@ -1047,12 +1047,12 @@ func TestTransactionManager_InboundRequest_AckMatching(t *testing.T) {
 					t.Fatalf("ack key.Method = %q, want %q", key.Method, sip.RequestMethodAck)
 				}
 
-				got, found := txm.LoadServerTransaction(key)
+				got, found := txm.LookupServerTransaction(key)
 				if found != tt.wantFound {
-					t.Fatalf("txm.LoadServerTransaction() found = %v, want %v", found, tt.wantFound)
+					t.Fatalf("txm.LookupServerTransaction() found = %v, want %v", found, tt.wantFound)
 				}
 				if tt.wantFound && got != tx {
-					t.Fatalf("txm.LoadServerTransaction() = %p, want %p", got, tx)
+					t.Fatalf("txm.LookupServerTransaction() = %p, want %p", got, tx)
 				}
 				if key.Method != string(sip.RequestMethodAck) {
 					t.Fatalf("key.Method = %q after lookup, want unchanged %q", key.Method, sip.RequestMethodAck)
@@ -1148,12 +1148,12 @@ func TestTransactionManager_InboundRequest_LegacyAckLookupMisses(t *testing.T) {
 		}
 
 		key.Method = string(sip.RequestMethodInvite)
-		if _, found := txm.LoadServerTransaction(key); found {
-			t.Fatal("txm.LoadServerTransaction(invite key) found = true, want false")
+		if _, found := txm.LookupServerTransaction(key); found {
+			t.Fatal("txm.LookupServerTransaction(invite key) found = true, want false")
 		}
 		key.Method = string(sip.RequestMethodCancel)
-		if _, found := txm.LoadServerTransaction(key); found {
-			t.Fatal("txm.LoadServerTransaction(cancel key) found = true, want false")
+		if _, found := txm.LookupServerTransaction(key); found {
+			t.Fatal("txm.LookupServerTransaction(cancel key) found = true, want false")
 		}
 
 		niTp := newStubSrvTransp(false)
@@ -1176,8 +1176,8 @@ func TestTransactionManager_InboundRequest_LegacyAckLookupMisses(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		if _, found := txm.LoadServerTransaction(niKey); found {
-			t.Fatal("txm.LoadServerTransaction(ack key) found non-invite transaction, want false")
+		if _, found := txm.LookupServerTransaction(niKey); found {
+			t.Fatal("txm.LookupServerTransaction(ack key) found non-invite transaction, want false")
 		}
 		if niTx.MatchMessage(niAck) {
 			t.Fatal("niTx.MatchMessage(ack) = true, want false")
@@ -1478,9 +1478,9 @@ func TestTransactionManager_RegisterClientTransaction(t *testing.T) {
 		}
 		tp.ensureNoSendReq(t)
 
-		stored, ok := txm.LoadClientTransaction(tx.Key())
+		stored, ok := txm.LookupClientTransaction(tx.Key())
 		if !ok || stored != tx {
-			t.Fatalf("txm.LoadClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
+			t.Fatalf("txm.LookupClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
 		}
 		res := newInRes(t, req, sip.ResponseStatusRinging)
 		errCh := make(chan error, 1)
@@ -1554,8 +1554,8 @@ func TestTransactionManager_RegisterClientTransaction(t *testing.T) {
 		}
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
 		time.Sleep(10 * time.Millisecond)
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
-			t.Fatal("txm.LoadClientTransaction() found terminated transaction, want removed")
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
+			t.Fatal("txm.LookupClientTransaction() found terminated transaction, want removed")
 		}
 	})
 }
@@ -1594,9 +1594,9 @@ func TestTransactionManager_RegisterServerTransaction(t *testing.T) {
 		}
 		tp.ensureNoSendRes(t)
 
-		stored, ok := txm.LoadServerTransaction(tx.Key())
+		stored, ok := txm.LookupServerTransaction(tx.Key())
 		if !ok || stored != tx {
-			t.Fatalf("txm.LoadServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
+			t.Fatalf("txm.LookupServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
 		}
 
 		if mergedKey, ok := txm.LookupMergedRequest(req); !ok || !mergedKey.Equal(tx.Key()) {
@@ -1612,8 +1612,8 @@ func TestTransactionManager_RegisterServerTransaction(t *testing.T) {
 		}
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
 		time.Sleep(10 * time.Millisecond)
-		if _, ok := txm.LoadServerTransaction(tx.Key()); ok {
-			t.Fatal("txm.LoadServerTransaction() found terminated transaction, want removed")
+		if _, ok := txm.LookupServerTransaction(tx.Key()); ok {
+			t.Fatal("txm.LookupServerTransaction() found terminated transaction, want removed")
 		}
 		if _, ok := txm.LookupMergedRequest(req); ok {
 			t.Fatal("txm.LookupMergedRequest() found terminated transaction, want removed")
@@ -1675,9 +1675,9 @@ func TestTransactionManager_RegisterClientTransaction_Custom(t *testing.T) {
 		if err := txm.RegisterClientTransaction(ctx, tx); err != nil {
 			t.Fatalf("txm.RegisterClientTransaction(ctx, custom) error = %v, want nil", err)
 		}
-		stored, ok := txm.LoadClientTransaction(tx.Key())
+		stored, ok := txm.LookupClientTransaction(tx.Key())
 		if !ok || stored != tx {
-			t.Fatalf("txm.LoadClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
+			t.Fatalf("txm.LookupClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
 		}
 	})
 }
@@ -2040,16 +2040,16 @@ func TestTransactionManager_RegisterClientTransaction_SameBuiltinTwice(t *testin
 		if err := txmB.RegisterClientTransaction(ctx, tx); err != nil {
 			t.Fatalf("txmB.RegisterClientTransaction(ctx) error = %v, want nil", err)
 		}
-		if stored, ok := txmB.LoadClientTransaction(tx.Key()); !ok || stored != tx {
-			t.Fatalf("txmB.LoadClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
+		if stored, ok := txmB.LookupClientTransaction(tx.Key()); !ok || stored != tx {
+			t.Fatalf("txmB.LookupClientTransaction() = %p, %v, want %p, true", stored, ok, tx)
 		}
 
 		if err := txmA.Close(); err != nil {
 			t.Fatalf("txmA.Close() error = %v, want nil", err)
 		}
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
-		if _, ok := txmB.LoadClientTransaction(tx.Key()); ok {
-			t.Fatal("txmB.LoadClientTransaction() found terminated shared transaction, want removed")
+		if _, ok := txmB.LookupClientTransaction(tx.Key()); ok {
+			t.Fatal("txmB.LookupClientTransaction() found terminated shared transaction, want removed")
 		}
 	})
 }
@@ -2089,9 +2089,9 @@ func TestTransactionManager_RegisterClientTransaction_RejectedDuplicateRetained(
 		if err := txmB.RegisterClientTransaction(ctx, tx2); err != nil {
 			t.Fatalf("txmB.RegisterClientTransaction(ctx, tx2) error = %v, want nil", err)
 		}
-		stored, ok := txmB.LoadClientTransaction(tx2.Key())
+		stored, ok := txmB.LookupClientTransaction(tx2.Key())
 		if !ok || stored != tx2 {
-			t.Fatalf("txmB.LoadClientTransaction() = %p, %v, want %p, true", stored, ok, tx2)
+			t.Fatalf("txmB.LookupClientTransaction() = %p, %v, want %p, true", stored, ok, tx2)
 		}
 	})
 }
@@ -2109,8 +2109,8 @@ func TestTransactionManager_RegisterClientTransaction_BindReentrantClose(t *test
 	if err := txm.RegisterClientTransaction(ctx, tx); !errors.Is(err, sip.ErrTransactionManagerClosed) {
 		t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want %v", err, sip.ErrTransactionManagerClosed)
 	}
-	if _, ok := txm.LoadClientTransaction(tx.key); ok {
-		t.Fatal("txm.LoadClientTransaction() found transaction after close, want removed")
+	if _, ok := txm.LookupClientTransaction(tx.key); ok {
+		t.Fatal("txm.LookupClientTransaction() found transaction after close, want removed")
 	}
 }
 
@@ -2128,8 +2128,8 @@ func TestTransactionManager_RegisterClientTransaction_PendingStateReplay(t *test
 	if err := txm.RegisterClientTransaction(ctx, tx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 		t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 	}
-	if _, ok := txm.LoadClientTransaction(tx.key); ok {
-		t.Fatal("txm.LoadClientTransaction() found terminated transaction, want removed")
+	if _, ok := txm.LookupClientTransaction(tx.key); ok {
+		t.Fatal("txm.LookupClientTransaction() found terminated transaction, want removed")
 	}
 	if tx.stateUnbinds.Load() != 1 || tx.startUnbinds.Load() != 1 {
 		t.Fatalf("unbinds after rejection = %d state, %d start, want 1, 1", tx.stateUnbinds.Load(), tx.startUnbinds.Load())
@@ -2160,8 +2160,8 @@ func TestTransactionManager_RegisterClientTransaction_StartBindReentrantClose(t 
 	if err := txm.RegisterClientTransaction(ctx, tx); !errors.Is(err, sip.ErrTransactionManagerClosed) {
 		t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want %v", err, sip.ErrTransactionManagerClosed)
 	}
-	if _, ok := txm.LoadClientTransaction(tx.key); ok {
-		t.Fatal("txm.LoadClientTransaction() found transaction after close, want removed")
+	if _, ok := txm.LookupClientTransaction(tx.key); ok {
+		t.Fatal("txm.LookupClientTransaction() found transaction after close, want removed")
 	}
 }
 
@@ -2204,16 +2204,16 @@ func TestTransactionManager_Close_KeepsOtherManagerTransactions(t *testing.T) {
 		if err := txmA.Close(); err != nil {
 			t.Fatalf("txmA.Close() error = %v, want nil", err)
 		}
-		if _, ok := txmA.LoadServerTransaction(shared.Key()); ok {
+		if _, ok := txmA.LookupServerTransaction(shared.Key()); ok {
 			t.Fatal("txmA still holds shared tx after Close, want removed")
 		}
 		if got := shared.State(); got != sip.TransactionStateTerminated {
 			t.Fatalf("shared.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
-		if _, ok := txmB.LoadServerTransaction(shared.Key()); ok {
+		if _, ok := txmB.LookupServerTransaction(shared.Key()); ok {
 			t.Fatal("txmB still holds terminated shared tx, want removed")
 		}
-		if _, ok := txmB.LoadServerTransaction(other.Key()); !ok {
+		if _, ok := txmB.LookupServerTransaction(other.Key()); !ok {
 			t.Fatal("txmB lost unrelated transaction after txmA close, want kept")
 		}
 	})
@@ -2470,8 +2470,8 @@ func TestTransactionManager_NewClientTransaction_FactoryReturnsActiveExisting(t 
 		if existing.State() == sip.TransactionStateTerminated {
 			t.Fatal("existing transaction terminated by rejected factory result, want alive")
 		}
-		if stored, ok := txm.LoadClientTransaction(existing.Key()); !ok || stored != existing {
-			t.Fatalf("txm.LoadClientTransaction() = %p, %v, want %p, true", stored, ok, existing)
+		if stored, ok := txm.LookupClientTransaction(existing.Key()); !ok || stored != existing {
+			t.Fatalf("txm.LookupClientTransaction() = %p, %v, want %p, true", stored, ok, existing)
 		}
 	})
 }
@@ -2524,8 +2524,8 @@ func TestTransactionManager_RegisterServerTransaction_RejectedPreservesMergedKey
 			t.Fatalf("txm.RegisterServerTransaction(ctx, started txB) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		assertMerged(txA.Key())
-		if _, ok := txm.LoadServerTransaction(txB.Key()); ok {
-			t.Fatal("txm.LoadServerTransaction(txB) found rejected transaction, want absent")
+		if _, ok := txm.LookupServerTransaction(txB.Key()); ok {
+			t.Fatal("txm.LookupServerTransaction(txB) found rejected transaction, want absent")
 		}
 
 		custom := &replayTermSrvTransact{ctx: ctx}
@@ -2539,8 +2539,8 @@ func TestTransactionManager_RegisterServerTransaction_RejectedPreservesMergedKey
 			t.Fatalf("txm.RegisterServerTransaction(ctx, terminating custom) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		assertMerged(txA.Key())
-		if _, ok := txm.LoadServerTransaction(custom.key); ok {
-			t.Fatal("txm.LoadServerTransaction(custom) found rejected transaction, want absent")
+		if _, ok := txm.LookupServerTransaction(custom.key); ok {
+			t.Fatal("txm.LookupServerTransaction(custom) found rejected transaction, want absent")
 		}
 
 		if err := txB.Terminate(ctx, errors.ErrorWrap("done")); err != nil {
@@ -2771,7 +2771,7 @@ func TestTransactionManager_CustomClientTransactionWatchdog(t *testing.T) {
 		if !errors.Is(tx.lastTermErr(), sip.ErrTransactionTimedOut) {
 			t.Fatalf("custom tx terminate error = %v, want %v", tx.lastTermErr(), sip.ErrTransactionTimedOut)
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated custom tx still registered, want absent")
 		}
 		if tx.stateUnbinds.Load() != 1 || tx.startUnbinds.Load() != 1 {
@@ -2812,7 +2812,7 @@ func TestTransactionManager_CustomServerTransactionWatchdog(t *testing.T) {
 		if !errors.Is(tx.lastTermErr(), sip.ErrTransactionTimedOut) {
 			t.Fatalf("custom server tx terminate error = %v, want %v", tx.lastTermErr(), sip.ErrTransactionTimedOut)
 		}
-		if _, ok := txm.LoadServerTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupServerTransaction(tx.Key()); ok {
 			t.Fatal("terminated custom server tx still registered, want absent")
 		}
 	})
@@ -2830,7 +2830,7 @@ func TestTransactionManager_CustomServerTransactionCleanup(t *testing.T) {
 		if err := txm.RegisterServerTransaction(ctx, tx); err != nil {
 			t.Fatalf("txm.RegisterServerTransaction(ctx) error = %v, want nil", err)
 		}
-		if _, ok := txm.LoadServerTransaction(tx.Key()); !ok {
+		if _, ok := txm.LookupServerTransaction(tx.Key()); !ok {
 			t.Fatal("custom server tx not found, want registered")
 		}
 		if key, ok := txm.LookupMergedRequest(tx.Request()); !ok || key != tx.Key() {
@@ -2840,7 +2840,7 @@ func TestTransactionManager_CustomServerTransactionCleanup(t *testing.T) {
 		if err := tx.Terminate(ctx, errors.ErrorWrap("done")); err != nil {
 			t.Fatalf("custom.Terminate() error = %v, want nil", err)
 		}
-		if _, ok := txm.LoadServerTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupServerTransaction(tx.Key()); ok {
 			t.Fatal("terminated custom server tx still registered, want absent")
 		}
 		if key, ok := txm.LookupMergedRequest(tx.Request()); ok {
@@ -2885,7 +2885,7 @@ func TestTransactionManager_CustomTransactionAdmissionRejected(t *testing.T) {
 			if err := txm.RegisterClientTransaction(ctx, cln); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 				t.Fatalf("RegisterClientTransaction(%s) error = %v, want %v", tt.name, err, sip.ErrTransactionActionNotAllowed)
 			}
-			if _, ok := txm.LoadClientTransaction(cln.Key()); ok {
+			if _, ok := txm.LookupClientTransaction(cln.Key()); ok {
 				t.Fatal("rejected custom client tx registered, want absent")
 			}
 			if cln.stateUnbinds.Load() != wantUnbinds || cln.startUnbinds.Load() != wantUnbinds {
@@ -2897,7 +2897,7 @@ func TestTransactionManager_CustomTransactionAdmissionRejected(t *testing.T) {
 			if err := txm.RegisterServerTransaction(ctx, srv); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 				t.Fatalf("RegisterServerTransaction(%s) error = %v, want %v", tt.name, err, sip.ErrTransactionActionNotAllowed)
 			}
-			if _, ok := txm.LoadServerTransaction(srv.Key()); ok {
+			if _, ok := txm.LookupServerTransaction(srv.Key()); ok {
 				t.Fatal("rejected custom server tx registered, want absent")
 			}
 			if key, ok := txm.LookupMergedRequest(srv.Request()); ok {
@@ -2942,10 +2942,10 @@ func TestTransactionManager_CustomTransactionTwoManagers(t *testing.T) {
 		if !errors.Is(tx.lastTermErr(), sip.ErrTransactionTimedOut) {
 			t.Fatalf("custom tx terminate error = %v, want %v", tx.lastTermErr(), sip.ErrTransactionTimedOut)
 		}
-		if _, ok := txmB.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txmB.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated tx still in txmB, want removed")
 		}
-		if _, ok := txmA.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txmA.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated tx still in txmA, want removed")
 		}
 	})
@@ -2995,10 +2995,10 @@ func TestTransactionManager_SharedBuiltinTransactionManagers(t *testing.T) {
 		if got := tx.State(); got != sip.TransactionStateTerminated {
 			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
-		if _, ok := txmB.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txmB.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated tx still in txmB, want removed")
 		}
-		if _, ok := txmA.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txmA.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated tx still in txmA, want removed")
 		}
 	})
@@ -3093,12 +3093,12 @@ func TestTransactionManager_RegisterNonComparableTransaction(t *testing.T) {
 		if err := txm.RegisterClientTransaction(ctx, tx); err != nil {
 			t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want nil", err)
 		}
-		if got, ok := txm.LoadClientTransaction(tx.Key()); !ok {
+		if got, ok := txm.LookupClientTransaction(tx.Key()); !ok {
 			t.Fatal("non-comparable tx not found, want registered")
 		} else {
 			_ = got.Terminate(ctx, errors.ErrorWrap("done"))
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("terminated non-comparable tx still registered, want absent")
 		}
 	})
@@ -3143,7 +3143,7 @@ func TestTransactionManager_DelayedRecordCallbackKeepsReplacement(t *testing.T) 
 		}
 
 		staleHdlr.HandleTransactionState(ctx, sip.TransactionStateProceeding, sip.TransactionStateTerminated)
-		if got, ok := txm.LoadClientTransaction(second.Key()); !ok || got == first {
+		if got, ok := txm.LookupClientTransaction(second.Key()); !ok || got == first {
 			t.Fatal("delayed old-record callback removed replacement, want kept")
 		}
 	})
@@ -3166,7 +3166,7 @@ func TestTransactionManager_Close_ReleasesRegistrationOnTerminateError(t *testin
 		if err := txm.Close(); err == nil {
 			t.Fatal("txm.Close() error = nil, want non-nil from failing Terminate")
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("tx still registered after Close with failed Terminate, want removed")
 		}
 		if tx.stateUnbinds.Load() != 1 || tx.startUnbinds.Load() != 1 {
@@ -3213,8 +3213,8 @@ func TestTransactionManager_Close_CleansMutatingServerTransaction(t *testing.T) 
 		if key, ok := txm.LookupMergedRequest(origReq); !ok || !key.Equal(origKey) {
 			t.Fatalf("LookupMergedRequest(origReq) = %q, %v, want %q, true", key, ok, origKey)
 		}
-		if _, ok := txm.LoadServerTransaction(origKey); !ok {
-			t.Fatal("LoadServerTransaction(origKey) not found, want registered")
+		if _, ok := txm.LookupServerTransaction(origKey); !ok {
+			t.Fatal("LookupServerTransaction(origKey) not found, want registered")
 		}
 
 		err := txm.Close()
@@ -3228,8 +3228,8 @@ func TestTransactionManager_Close_CleansMutatingServerTransaction(t *testing.T) 
 		if key, ok := txm.LookupMergedRequest(origReq); ok {
 			t.Fatalf("LookupMergedRequest(origReq) = %q, true after Close, want not found", key)
 		}
-		if _, ok := txm.LoadServerTransaction(origKey); ok {
-			t.Fatal("LoadServerTransaction(origKey) found tx after Close, want absent")
+		if _, ok := txm.LookupServerTransaction(origKey); ok {
+			t.Fatal("LookupServerTransaction(origKey) found tx after Close, want absent")
 		}
 		if tx.stateUnbinds.Load() != 1 || tx.startUnbinds.Load() != 1 {
 			t.Fatalf("unbinds after close = %d state, %d start, want 1, 1", tx.stateUnbinds.Load(), tx.startUnbinds.Load())
@@ -3283,7 +3283,7 @@ func TestTransactionManager_RegisterStartDuringCandidateRead(t *testing.T) {
 	if err := <-errCh; !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 		t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 	}
-	if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+	if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 		t.Fatal("registering started tx succeeded, want absent")
 	}
 }
@@ -3366,7 +3366,7 @@ func TestTransactionManager_StartTimeout(t *testing.T) {
 		if !errors.Is(tx.lastTermErr(), sip.ErrTransactionTimedOut) {
 			t.Fatalf("tx termination error = %v, want %v", tx.lastTermErr(), sip.ErrTransactionTimedOut)
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("timed out unstarted transaction still registered")
 		}
 	})
@@ -3395,7 +3395,7 @@ func TestTransactionManager_StartCancelsStartTimeout(t *testing.T) {
 		if got := tx.termCalls.Load(); got != 0 {
 			t.Fatalf("tx terminate calls = %d, want 0", got)
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); !ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); !ok {
 			t.Fatal("started transaction removed after start timeout")
 		}
 	})
@@ -3603,7 +3603,7 @@ func TestTransactionManager_RegisterClientTransaction_Notifies(t *testing.T) {
 		txm.BindClientTransactionHandler(sip.ClientTransactionHandlerFunc(func(_ context.Context, htx sip.ClientTransaction) {
 			hdlrCalls.Add(1)
 
-			got, ok := txm.LoadClientTransaction(htx.Key())
+			got, ok := txm.LookupClientTransaction(htx.Key())
 			if !ok || got != htx {
 				t.Errorf("notified transaction is missing from load index")
 			}
@@ -3627,7 +3627,7 @@ func TestTransactionManager_RegisterClientTransaction_Notifies(t *testing.T) {
 			t.Fatal("tx.Started() = true, want false (registration must not start the transaction)")
 		}
 		tp.ensureNoSendReq(t)
-		if got, ok := txm.LoadClientTransaction(tx.Key()); !ok || got != tx {
+		if got, ok := txm.LookupClientTransaction(tx.Key()); !ok || got != tx {
 			t.Fatal("registered transaction missing from load index")
 		}
 
@@ -3763,7 +3763,7 @@ func TestTransactionManager_RegisterServerTransaction_Notifies(t *testing.T) {
 		txm.BindServerTransactionHandler(sip.ServerTransactionHandlerFunc(func(_ context.Context, htx sip.ServerTransaction) {
 			hdlrCalls.Add(1)
 
-			got, ok := txm.LoadServerTransaction(htx.Key())
+			got, ok := txm.LookupServerTransaction(htx.Key())
 			if !ok || got != htx {
 				t.Errorf("notified transaction is missing from load index")
 			}
@@ -3902,7 +3902,7 @@ func TestTransactionManager_RegisterClientTransaction_HandlerClosesManager(t *te
 		if got := hdlrCalls.Load(); got != 1 {
 			t.Fatalf("handler calls = %d, want 1", got)
 		}
-		if _, ok := txm.LoadClientTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupClientTransaction(tx.Key()); ok {
 			t.Fatal("transaction still in load index after manager close")
 		}
 	})
@@ -3941,7 +3941,7 @@ func TestTransactionManager_RegisterServerTransaction_HandlerClosesManager(t *te
 		if got := hdlrCalls.Load(); got != 1 {
 			t.Fatalf("handler calls = %d, want 1", got)
 		}
-		if _, ok := txm.LoadServerTransaction(tx.Key()); ok {
+		if _, ok := txm.LookupServerTransaction(tx.Key()); ok {
 			t.Fatal("transaction still in load index after manager close")
 		}
 	})
@@ -4101,7 +4101,7 @@ func TestTransactionManager_StartTimeoutValues(t *testing.T) {
 					t.Fatalf("txm.RegisterClientTransaction(ctx, tx) error = %v, want nil", err)
 				}
 				return &tx.customTxCore, func() bool {
-					_, ok := txm.LoadClientTransaction(tx.Key())
+					_, ok := txm.LookupClientTransaction(tx.Key())
 					return ok
 				}
 			},
@@ -4120,7 +4120,7 @@ func TestTransactionManager_StartTimeoutValues(t *testing.T) {
 					t.Fatalf("txm.RegisterServerTransaction(ctx, tx) error = %v, want nil", err)
 				}
 				return &tx.customTxCore, func() bool {
-					_, ok := txm.LoadServerTransaction(tx.Key())
+					_, ok := txm.LookupServerTransaction(tx.Key())
 					return ok
 				}
 			},
@@ -4204,7 +4204,7 @@ func TestTransactionManager_StaleTimeoutValues(t *testing.T) {
 					t.Fatalf("tx.Start(ctx) error = %v, want nil", err)
 				}
 				return &tx.customTxCore, func() bool {
-					_, ok := txm.LoadClientTransaction(tx.Key())
+					_, ok := txm.LookupClientTransaction(tx.Key())
 					return ok
 				}
 			},
@@ -4226,7 +4226,7 @@ func TestTransactionManager_StaleTimeoutValues(t *testing.T) {
 					t.Fatalf("tx.Start(ctx) error = %v, want nil", err)
 				}
 				return &tx.customTxCore, func() bool {
-					_, ok := txm.LoadServerTransaction(tx.Key())
+					_, ok := txm.LookupServerTransaction(tx.Key())
 					return ok
 				}
 			},

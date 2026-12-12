@@ -1125,9 +1125,9 @@ func TestElement_SendResponseStateful_DormantExisting(t *testing.T) {
 	if tx.State() == sip.TransactionStateTerminated {
 		t.Fatal("dormant transaction terminated by elm.SendResponseStateful, want unchanged")
 	}
-	stored, ok := elm.LoadServerTransaction(tx.Key())
+	stored, ok := elm.LookupServerTransaction(tx.Key())
 	if !ok || stored != tx {
-		t.Fatalf("elm.LoadServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
+		t.Fatalf("elm.LookupServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
 	}
 }
 
@@ -1339,8 +1339,8 @@ func TestElement_ZeroValueLazy_Init(t *testing.T) {
 	if got := slices.Collect(elm.AllTransports()); len(got) != 0 {
 		t.Errorf("elm.AllTransports() = %v, want no transports", got)
 	}
-	if _, ok := elm.TransportByProto(sip.UDPMetadata().Proto); ok {
-		t.Error("elm.TransportByProto(UDP) = true, want no transports")
+	if _, ok := elm.LookupTransport(sip.UDPMetadata().Proto); ok {
+		t.Error("elm.LookupTransport(UDP) = true, want no transports")
 	}
 	if got := slices.Collect(elm.AllTransportMetadata()); len(got) != 0 {
 		t.Errorf("elm.AllTransportMetadata() = %v, want no transport metadata", got)
@@ -1354,11 +1354,11 @@ func TestElement_ZeroValueLazy_Init(t *testing.T) {
 	if got := slices.Collect(elm.AllServerTransactions()); len(got) != 0 {
 		t.Errorf("elm.AllServerTransactions() = %v, want no transactions", got)
 	}
-	if _, ok := elm.LoadClientTransaction(sip.ClientTransactionKey{}); ok {
-		t.Error("elm.LoadClientTransaction(zero key) = true, want no transaction")
+	if _, ok := elm.LookupClientTransaction(sip.ClientTransactionKey{}); ok {
+		t.Error("elm.LookupClientTransaction(zero key) = true, want no transaction")
 	}
-	if _, ok := elm.LoadServerTransaction(sip.ServerTransactionKey{}); ok {
-		t.Error("elm.LoadServerTransaction(zero key) = true, want no transaction")
+	if _, ok := elm.LookupServerTransaction(sip.ServerTransactionKey{}); ok {
+		t.Error("elm.LookupServerTransaction(zero key) = true, want no transaction")
 	}
 
 	// Resolved defaults must not be written back to the public configuration.
@@ -4779,8 +4779,8 @@ func TestElement_UntrackTransport_RejectedAfterStartAndClose(t *testing.T) {
 	if err := elm.UntrackTransport(tp); !errors.Is(err, sip.ErrElementStarted) {
 		t.Fatalf("elm.UntrackTransport() error = %v, want %v", err, sip.ErrElementStarted)
 	}
-	if got, ok := elm.TransportByProto("UDP"); !ok || got != tp {
-		t.Fatalf("elm.TransportByProto() = (%v, %v) after rejected untrack, want the tracked transport", got, ok)
+	if got, ok := elm.LookupTransport("UDP"); !ok || got != tp {
+		t.Fatalf("elm.LookupTransport() = (%v, %v) after rejected untrack, want the tracked transport", got, ok)
 	}
 
 	if err := elm.Close(); err != nil {

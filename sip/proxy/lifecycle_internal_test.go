@@ -244,7 +244,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -252,7 +252,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := elm.LoadClientTransaction(clnKey)
+			clnTx, ok := elm.LookupClientTransaction(clnKey)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -281,10 +281,10 @@ func TestProxy_Close(t *testing.T) {
 			if got := clnTx.State(); got != sip.TransactionStateTerminated {
 				t.Fatalf("client transaction state=%v, want %v", got, sip.TransactionStateTerminated)
 			}
-			if _, ok := elm.LoadServerTransaction(srvKey); ok {
+			if _, ok := elm.LookupServerTransaction(srvKey); ok {
 				t.Fatal("upstream transaction still registered after close")
 			}
-			if _, ok := elm.LoadClientTransaction(clnKey); ok {
+			if _, ok := elm.LookupClientTransaction(clnKey); ok {
 				t.Fatal("client transaction still registered after close")
 			}
 			if _, ok := prx.LookupRequest(elm, srvKey); ok {
@@ -386,7 +386,7 @@ func TestProxy_Close(t *testing.T) {
 				t.Fatalf("pendTx.Start() error = %v, want nil", err)
 			}
 			pendKey := pendTx.Key()
-			if _, ok := elm.LoadClientTransaction(pendKey); !ok {
+			if _, ok := elm.LookupClientTransaction(pendKey); !ok {
 				t.Fatal("pending admission transaction not registered")
 			}
 
@@ -399,7 +399,7 @@ func TestProxy_Close(t *testing.T) {
 				t.Fatalf("pending admission transaction state=%v, want %v",
 					got, sip.TransactionStateTerminated)
 			}
-			if _, ok := elm.LoadClientTransaction(pendKey); ok {
+			if _, ok := elm.LookupClientTransaction(pendKey); ok {
 				t.Fatal("pending admission transaction still registered after close")
 			}
 			if err := prx.Close(); err != nil {
@@ -431,7 +431,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -745,7 +745,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTxA, ok := a.elm.LoadServerTransaction(srvKeyA)
+			srvTxA, ok := a.elm.LookupServerTransaction(srvKeyA)
 			if !ok {
 				t.Fatal("element A upstream transaction not registered")
 			}
@@ -753,7 +753,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTxB, ok := b.elm.LoadServerTransaction(srvKeyB)
+			srvTxB, ok := b.elm.LookupServerTransaction(srvKeyB)
 			if !ok {
 				t.Fatal("element B upstream transaction not registered")
 			}
@@ -864,7 +864,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := a.elm.LoadServerTransaction(srvKey)
+			srvTx, ok := a.elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -872,7 +872,7 @@ func TestProxy_Close(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 			}
-			clnTx, ok := a.elm.LoadClientTransaction(clnKey)
+			clnTx, ok := a.elm.LookupClientTransaction(clnKey)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}

@@ -219,7 +219,7 @@ func TestProxy_Cancel(t *testing.T) {
 		if err != nil {
 			tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := elm.LoadClientTransaction(key)
+		tx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			tb.Fatal("forwarding client transaction not registered")
 		}
@@ -289,7 +289,7 @@ func TestProxy_Cancel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey(cancel) error = %v, want nil", err)
 			}
-			cncTx, ok := elm.LoadServerTransaction(cncKey)
+			cncTx, ok := elm.LookupServerTransaction(cncKey)
 			if !ok {
 				t.Fatal("cancel server transaction not registered")
 			}
@@ -416,11 +416,11 @@ func TestProxy_Cancel(t *testing.T) {
 			// Exactly one downstream CANCEL transaction exists; the settled
 			// branch key never produced one.
 			keyA := cancelClnTxKey(t, sends[0])
-			if _, ok := elm.LoadClientTransaction(keyA); ok {
+			if _, ok := elm.LookupClientTransaction(keyA); ok {
 				t.Fatal("settled branch produced a CANCEL transaction")
 			}
 			keyB := cancelClnTxKey(t, sends[1])
-			if _, ok := elm.LoadClientTransaction(keyB); !ok {
+			if _, ok := elm.LookupClientTransaction(keyB); !ok {
 				t.Fatal("live branch has no CANCEL transaction")
 			}
 			synctest.Wait()
@@ -466,7 +466,7 @@ func TestProxy_Cancel(t *testing.T) {
 
 			intercept(t, ctx, elm, prx, cancel)
 			synctest.Wait()
-			cncTx, ok := elm.LoadServerTransaction(cncKey)
+			cncTx, ok := elm.LookupServerTransaction(cncKey)
 			if !ok {
 				t.Fatal("cancel server transaction not registered")
 			}
@@ -475,7 +475,7 @@ func TestProxy_Cancel(t *testing.T) {
 			// absorbed: no second transaction, no second cancellation pass.
 			intercept(t, ctx, elm, prx, cancel.Clone().(*sip.RequestEnvelope))
 			synctest.Wait()
-			again, ok := elm.LoadServerTransaction(cncKey)
+			again, ok := elm.LookupServerTransaction(cncKey)
 			if !ok || again != cncTx {
 				t.Fatalf("cancel transaction after duplicate = (%v, %t), want the same %v", again, ok, cncTx)
 			}

@@ -33,7 +33,7 @@ func fwdClnTx(tb testing.TB, elm *sip.Element, outReq *sip.RequestEnvelope) sip.
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey(outReq) error = %v, want nil", err)
 	}
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
 		tb.Fatal("forwarding client transaction not registered")
 	}
@@ -49,7 +49,7 @@ func fwdSrvTxBehavior(tb testing.TB, elm *sip.Element, req *sip.RequestEnvelope)
 	if err != nil {
 		tb.Fatalf("sip.MakeServerTransactionKey(req) error = %v, want nil", err)
 	}
-	tx, ok := elm.LoadServerTransaction(key)
+	tx, ok := elm.LookupServerTransaction(key)
 	if !ok {
 		tb.Fatal("admitted server transaction not registered")
 	}

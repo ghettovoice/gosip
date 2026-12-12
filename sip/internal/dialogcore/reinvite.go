@@ -126,7 +126,7 @@ func startReInviteTx(ctx, wireCtx context.Context, d *Dialog, req *sip.RequestEn
 		if att.IsRFC2543Fallback() {
 			continue
 		}
-		tp, ok := d.elm.TransportByProto(att.Addr.Transport)
+		tp, ok := d.elm.LookupTransport(att.Addr.Transport)
 		if !ok {
 			last = sip.NewNoTransportError()
 			continue

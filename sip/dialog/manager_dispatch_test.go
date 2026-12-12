@@ -1497,12 +1497,12 @@ func TestManagedReInviteDispatch_Request(t *testing.T) {
 		if !inv.tx.Key().Equal(wantKey) {
 			t.Errorf("hook tx key = %v, want exact request key %v", inv.tx.Key(), wantKey)
 		}
-		gotB, ok := fx.elmB.LoadServerTransaction(wantKey)
+		gotB, ok := fx.elmB.LookupServerTransaction(wantKey)
 		if !ok || gotB != inv.tx {
-			t.Errorf("B LoadServerTransaction() = %v, %v, want the exact hook transaction", gotB, ok)
+			t.Errorf("B LookupServerTransaction() = %v, %v, want the exact hook transaction", gotB, ok)
 		}
-		if gotA, ok := fx.elmA.LoadServerTransaction(wantKey); ok {
-			t.Errorf("A LoadServerTransaction() = %v, true, want no transaction on the dialog's outbound element", gotA)
+		if gotA, ok := fx.elmA.LookupServerTransaction(wantKey); ok {
+			t.Errorf("A LookupServerTransaction() = %v, true, want no transaction on the dialog's outbound element", gotA)
 		}
 		snapshotter, ok := inv.tx.(sip.ServerTransactionSnapshotter)
 		if !ok {

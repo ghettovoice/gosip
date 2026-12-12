@@ -212,7 +212,7 @@ func (prx *Proxy) statelessDest(
 			target.ID,
 		)
 	}
-	tp, ok := elm.TransportByProto(addr.Transport)
+	tp, ok := elm.LookupTransport(addr.Transport)
 	if !ok {
 		return BoundDelivery{}, errors.PrefixWrap(
 			errNoStatelessDest,
@@ -415,7 +415,7 @@ func (prx *Proxy) matchResSentBy(ctx context.Context, elm *sip.Element, via head
 	if tp, ok := sip.TransportFromContext(ctx); ok {
 		return tp.Metadata().Proto.Equal(via.Transport) && tp.MatchSentBy(via.Addr)
 	}
-	tp, ok := elm.TransportByProto(via.Transport)
+	tp, ok := elm.LookupTransport(via.Transport)
 	return ok && tp != nil && tp.MatchSentBy(via.Addr)
 }
 
@@ -426,7 +426,7 @@ func (prx *Proxy) hasLiveClnTx(elm *sip.Element, res *sip.ResponseEnvelope) bool
 	if err != nil {
 		return false
 	}
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	return ok && tx != nil && tx.State() != sip.TransactionStateTerminated
 }
 
@@ -476,7 +476,7 @@ func (prx *Proxy) forwardStatelessRes(ctx context.Context, elm *sip.Element, res
 		return nil
 	}
 
-	tp, ok := elm.TransportByProto(nextVia.Transport)
+	tp, ok := elm.LookupTransport(nextVia.Transport)
 	if !ok || tp == nil {
 		return errors.Wrap(sip.NewNoTransportError())
 	}

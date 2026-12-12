@@ -177,7 +177,7 @@ func TestProxy_TimerC(t *testing.T) {
 			elm, prx, tp := newInternalTestProxy(t, route, Options{ServedDomains: served})
 
 			rq, key, outReq := commitAttempt(t, elm, prx, tp, sip.MagicCookie+".timer-c-rearm")
-			clnTx, ok := elm.LoadClientTransaction(key)
+			clnTx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}
@@ -285,7 +285,7 @@ func TestProxy_TimerC(t *testing.T) {
 			elm, prx, tp := newInternalTestProxy(t, route, Options{ServedDomains: served})
 
 			rq, key, outReq := commitAttempt(t, elm, prx, tp, sip.MagicCookie+".timer-c-cancelled")
-			clnTx, ok := elm.LoadClientTransaction(key)
+			clnTx, ok := elm.LookupClientTransaction(key)
 			if !ok {
 				t.Fatal("forwarding client transaction not registered")
 			}

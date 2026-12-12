@@ -453,7 +453,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 
 	// A transaction registered outside a stamped send context never binds
 	// to the observer.
-	tp, ok := elm.TransportByProto(sip.UDPMetadata().Proto)
+	tp, ok := elm.LookupTransport(sip.UDPMetadata().Proto)
 	if !ok {
 		t.Fatal("element has no UDP transport")
 	}

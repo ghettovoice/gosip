@@ -694,7 +694,7 @@ func requiresTag(hdrs sip.Headers, tag string) bool {
 // responder is ever exposed. Retransmissions are absorbed by the
 // transaction match and never reach the handler twice.
 func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope) error {
-	tp, ok := elm.TransportFromRequest(req)
+	tp, ok := elm.LookupTransportForRequest(req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound INVITE"))
 	}
@@ -833,7 +833,7 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 		}
 	}
 
-	tp, ok := elm.TransportFromRequest(req)
+	tp, ok := elm.LookupTransportForRequest(req)
 	if !ok {
 		return true, errors.Wrap(NewInvalidRequestError("no transport for inbound CANCEL"))
 	}

@@ -56,7 +56,7 @@ func TestProxy_Configuration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
-		if _, ok := elm.LoadServerTransaction(key); !ok {
+		if _, ok := elm.LookupServerTransaction(key); !ok {
 			t.Fatal("no server transaction for zero ForwardMode, want stateful handling")
 		}
 	})

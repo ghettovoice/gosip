@@ -722,19 +722,24 @@ func (elm *Element) UntrackTransport(tp Transport) error {
 	return errors.Wrap(elm.tpm.UntrackTransport(tp))
 }
 
-func (elm *Element) TransportByProto(proto TransportProto) (Transport, bool) {
+// LookupTransport returns the tracked transport for proto, if present.
+func (elm *Element) LookupTransport(proto TransportProto) (Transport, bool) {
 	elm.ensureInit()
-	return elm.tpm.TransportByProto(proto)
+	return elm.tpm.LookupTransport(proto)
 }
 
-func (elm *Element) TransportFromRequest(req *RequestEnvelope) (Transport, bool) {
+// LookupTransportForRequest finds the tracked transport for the request's
+// protocol, using the topmost Via if the envelope has no valid transport protocol.
+func (elm *Element) LookupTransportForRequest(req *RequestEnvelope) (Transport, bool) {
 	elm.ensureInit()
-	return elm.tpm.TransportFromRequest(req)
+	return elm.tpm.LookupTransportForRequest(req)
 }
 
-func (elm *Element) TransportFromResponse(res *ResponseEnvelope) (Transport, bool) {
+// LookupTransportForResponse finds the tracked transport for the response's
+// protocol, using the topmost Via if the envelope has no valid transport protocol.
+func (elm *Element) LookupTransportForResponse(res *ResponseEnvelope) (Transport, bool) {
 	elm.ensureInit()
-	return elm.tpm.TransportFromResponse(res)
+	return elm.tpm.LookupTransportForResponse(res)
 }
 
 func (elm *Element) AllTransports() iter.Seq[Transport] {
@@ -926,9 +931,11 @@ func (elm *Element) NewCancelClientTransaction(
 	return errors.Wrap2(txm.NewCancelClientTransaction(ctx, invTx, txOpts))
 }
 
-func (elm *Element) LoadClientTransaction(key ClientTransactionKey) (ClientTransaction, bool) {
+// LookupClientTransaction returns the registered client transaction for key.
+// It returns nil and false if no transaction matches.
+func (elm *Element) LookupClientTransaction(key ClientTransactionKey) (ClientTransaction, bool) {
 	elm.ensureInit()
-	return elm.txm.LoadClientTransaction(key)
+	return elm.txm.LookupClientTransaction(key)
 }
 
 func (elm *Element) AllClientTransactions() iter.Seq[ClientTransaction] {
@@ -974,9 +981,11 @@ func (elm *Element) NewServerTransaction(
 	return errors.Wrap2(elm.txm.NewServerTransaction(ctx, req, tp, txOpts))
 }
 
-func (elm *Element) LoadServerTransaction(key ServerTransactionKey) (ServerTransaction, bool) {
+// LookupServerTransaction returns the registered server transaction matching key.
+// It returns nil and false if no transaction matches.
+func (elm *Element) LookupServerTransaction(key ServerTransactionKey) (ServerTransaction, bool) {
 	elm.ensureInit()
-	return elm.txm.LoadServerTransaction(key)
+	return elm.txm.LookupServerTransaction(key)
 }
 
 func (elm *Element) AllServerTransactions() iter.Seq[ServerTransaction] {
@@ -1061,7 +1070,7 @@ func (ra *RequestAttempt) DoStateless(ctx context.Context, opts ...SendRequestOp
 // doStateless is the lease-free core of [RequestAttempt.DoStateless]; internal
 // shutdown sends call it directly after public admission has been sealed.
 func (ra *RequestAttempt) doStateless(ctx context.Context, opts ...SendRequestOptions) error {
-	tp, ok := ra.elm.TransportByProto(ra.Addr.Transport)
+	tp, ok := ra.elm.LookupTransport(ra.Addr.Transport)
 	if !ok {
 		return errors.Wrap(NewNoTransportError())
 	}
@@ -1120,7 +1129,7 @@ func (ra *RequestAttempt) DoStateful(ctx context.Context, opts ...ClientTransact
 
 // doStateful is the lease-free core of [RequestAttempt.DoStateful].
 func (ra *RequestAttempt) doStateful(ctx context.Context, opts ...ClientTransactionOptions) (ClientTransaction, error) {
-	tp, ok := ra.elm.TransportByProto(ra.Addr.Transport)
+	tp, ok := ra.elm.LookupTransport(ra.Addr.Transport)
 	if !ok {
 		return nil, errors.Wrap(NewNoTransportError())
 	}
@@ -1828,7 +1837,7 @@ func (elm *Element) cancelTxOf(invTx ClientTransaction) ClientTransaction {
 	if err != nil {
 		return nil
 	}
-	tx, _ := elm.txm.LoadClientTransaction(key)
+	tx, _ := elm.txm.LookupClientTransaction(key)
 	return tx
 }
 
@@ -1867,9 +1876,9 @@ func (elm *Element) SendResponseStateful(
 
 	sendOpts := util.LastSliceElem(opts, SendResponseStatefulOptions{})
 
-	tx, ok := elm.LoadServerTransaction(txKey)
+	tx, ok := elm.LookupServerTransaction(txKey)
 	if !ok {
-		tp, ok := elm.TransportFromRequest(req)
+		tp, ok := elm.LookupTransportForRequest(req)
 		if !ok {
 			return nil, errors.Wrap(NewNoTransportError())
 		}
@@ -1885,7 +1894,7 @@ func (elm *Element) SendResponseStateful(
 			}
 			tx = newTx
 		case errors.Is(err, ErrTransactionDuplicate):
-			tx, ok = elm.LoadServerTransaction(txKey)
+			tx, ok = elm.LookupServerTransaction(txKey)
 			if !ok {
 				return nil, errors.Wrap(err)
 			}

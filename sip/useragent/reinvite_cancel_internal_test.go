@@ -293,7 +293,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 					tx := testutil.WaitResult(t, registered, "registered INVITE")
 					synctest.Wait()
 					fx.quiet(t, "canceled before Start")
-					if _, loaded := fx.elm.LoadClientTransaction(tx.Key()); tx.Started() || loaded ||
+					if _, loaded := fx.elm.LookupClientTransaction(tx.Key()); tx.Started() || loaded ||
 						tx.State() != sip.TransactionStateTerminated {
 						t.Fatalf("canceled transaction started = %t, registered = %t, state = %v; want false, false, terminated",
 							tx.Started(), loaded, tx.State())

@@ -90,7 +90,7 @@ func (prx *Proxy) admitMatchedCancel(
 	cncTx, err := prx.newSrvTx(ctx, elm, route, req, tp)
 	if errors.Is(err, sip.ErrTransactionDuplicate) {
 		if key, keyErr := sip.MakeServerTransactionKey(req); keyErr == nil {
-			if existTx, ok := elm.LoadServerTransaction(key); ok {
+			if existTx, ok := elm.LookupServerTransaction(key); ok {
 				if err := existTx.RecvRequest(sip.ContextWithTransaction(ctx, existTx), req); err != nil {
 					return errors.Wrap(err)
 				}
@@ -173,7 +173,7 @@ func (prx *Proxy) forwardAck(ctx context.Context, elm *sip.Element, route *Route
 	// The transaction manager index maps an ACK key onto the related
 	// INVITE transaction, so a lookup finds a non-2xx ACK's hop-by-hop
 	// owner and leaves an end-to-end ACK unmatched.
-	if tx, ok := elm.LoadServerTransaction(key); ok {
+	if tx, ok := elm.LookupServerTransaction(key); ok {
 		if err := tx.RecvRequest(sip.ContextWithTransaction(ctx, tx), req); err != nil {
 			// The hop-by-hop ACK is consumed on its own claim record;
 			// no related link is recorded for a dispatched ACK.

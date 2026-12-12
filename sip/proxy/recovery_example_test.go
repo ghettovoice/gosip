@@ -278,7 +278,7 @@ func ExampleRequestSnapshot_finalCandidateIndex() {
 		fmt.Println("error:", err)
 		return
 	}
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
 		fmt.Println("error: forwarding client transaction not registered")
 		return

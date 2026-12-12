@@ -116,7 +116,7 @@ func TestProxy_promotion_observations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 		}
-		tx, ok := elm.LoadClientTransaction(key)
+		tx, ok := elm.LookupClientTransaction(key)
 		if !ok {
 			t.Fatal("promoted transaction missing")
 		}
@@ -603,7 +603,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -933,7 +933,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 				t.Fatalf("attempt fields (-want +got): %s", diff)
 			}
 
-			srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+			srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -1044,7 +1044,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 				if err != nil {
 					t.Fatalf("sip.MakeClientTransactionKey(%s) error = %v, want nil", id, err)
 				}
-				tx, ok := elm1.LoadClientTransaction(key)
+				tx, ok := elm1.LookupClientTransaction(key)
 				if !ok {
 					t.Fatalf("client transaction of target %s not registered", id)
 				}
@@ -1054,7 +1054,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 				}
 				clnSnaps[key] = mustClnTxSnap(t, snapper)
 			}
-			srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+			srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -1564,7 +1564,7 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTx, ok := elm.LoadServerTransaction(srvKey)
+			srvTx, ok := elm.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}
@@ -1641,7 +1641,7 @@ func TestProxy_ObserverElementContext(t *testing.T) {
 			if err != nil {
 				t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
 			}
-			srvTx1, ok := elm1.LoadServerTransaction(srvKey)
+			srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 			if !ok {
 				t.Fatal("upstream transaction not registered")
 			}

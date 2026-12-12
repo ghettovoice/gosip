@@ -345,7 +345,7 @@ func TestProxy_StatefulAuthorizationContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.MakeServerTransactionKey(req) error = %v, want nil", err)
 	}
-	registered, ok := elm.LoadServerTransaction(key)
+	registered, ok := elm.LookupServerTransaction(key)
 	if !ok || registered != tx {
 		t.Fatalf("registered transaction = (%v, %t), want authorization transaction %v", registered, ok, tx)
 	}
@@ -719,7 +719,7 @@ func TestProxy_MissingElement(t *testing.T) {
 		if _, ok := prx.LookupRequest(elm, key); ok {
 			t.Fatal("request index entry installed before the element check")
 		}
-		if _, ok := elm.LoadServerTransaction(key); ok {
+		if _, ok := elm.LookupServerTransaction(key); ok {
 			t.Fatal("server transaction installed before the element check")
 		}
 		if got := len(drainReqs(tp)) + tp.countSendRes(); got != 0 {
@@ -914,7 +914,7 @@ func branchClnTx(tb testing.TB, elm *sip.Element, outReq *sip.RequestEnvelope) s
 	if err != nil {
 		tb.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
 	}
-	tx, ok := elm.LoadClientTransaction(key)
+	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
 		tb.Fatal("forwarding client transaction not registered")
 	}
@@ -1163,7 +1163,7 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 			}
-			srvTxB, ok := b.elm.LoadServerTransaction(key)
+			srvTxB, ok := b.elm.LookupServerTransaction(key)
 			if !ok {
 				t.Fatal("element B upstream transaction not registered")
 			}
