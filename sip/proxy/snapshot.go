@@ -260,14 +260,6 @@ func (prx *Proxy) BindSnapshotHandler(h RequestSnapshotHandler) (unbind func()) 
 	return prx.trackSub(func() func() { return prx.onSnap.Add(h) })
 }
 
-// LookupRequest returns the request coordinator associated with the given
-// upstream server transaction key inside elm's processing namespace. A nil or
-// unseen element reports no association and never allocates a scope: element
-// identity is the [*sip.Element] pointer alone.
-func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) (*Request, bool) {
-	return prx.loadSrvReq(elm, key)
-}
-
 // Snapshot returns a detached [RequestSnapshot] of the committed
 // coordinator state.
 //

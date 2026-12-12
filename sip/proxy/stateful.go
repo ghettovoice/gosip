@@ -2034,6 +2034,14 @@ func (prx *Proxy) loadSrvReq(elm *sip.Element, key sip.ServerTransactionKey) (*R
 	return rq, ok
 }
 
+// LookupRequest returns the request coordinator associated with the given
+// upstream server transaction key inside elm's processing namespace. A nil or
+// unseen element reports no association and never allocates a scope: element
+// identity is the [*sip.Element] pointer alone.
+func (prx *Proxy) LookupRequest(elm *sip.Element, key sip.ServerTransactionKey) (*Request, bool) {
+	return prx.loadSrvReq(elm, key)
+}
+
 // shutdown retires the coordinator at the proxy lifecycle end. Queued
 // decisions and every later enqueue are dropped, armed Timer C deadlines
 // disarm, lazy address runners release, the staged transaction
