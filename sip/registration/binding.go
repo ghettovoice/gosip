@@ -85,14 +85,14 @@ func (b *Binding) Snapshot() BindingSnapshot {
 }
 
 func bindingOwner(bnd *Binding) (*Registration, error) {
-	if bnd == nil || bnd.reg == nil || bnd.reg.sender == nil {
+	if bnd == nil || bnd.reg == nil || bnd.reg.snd == nil {
 		return nil, errors.Wrap(newInvalidRegErr("uninitialized binding"))
 	}
 	return bnd.reg, nil
 }
 
 func (r *Registration) validateBindingLocked(bnd *Binding) error {
-	if bnd == nil || bnd.reg != r || bnd.reg.sender == nil {
+	if bnd == nil || bnd.reg != r || bnd.reg.snd == nil {
 		return errors.Wrap(newInvalidRegErr("uninitialized or foreign binding"))
 	}
 	if r.stopped {
@@ -241,7 +241,7 @@ func (r *Registration) AddBinding(
 	cnt *sip.URI,
 	opts ...BindingOptions,
 ) (*Binding, *sip.ResponseEnvelope, error) {
-	if r == nil || r.sender == nil {
+	if r == nil || r.snd == nil {
 		return nil, nil, errors.Wrap(newInvalidRegErr("uninitialized registration"))
 	}
 	if err := validateBindingContact(cnt); err != nil {

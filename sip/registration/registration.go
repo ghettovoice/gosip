@@ -26,7 +26,11 @@ type StatefulRequestSender interface {
 	// When set, the last options value's BeforeAttempt must be called before
 	// creating or sending each candidate transaction. A false result skips
 	// that candidate. This lets registration prevent new attempts after Stop.
-	SendRequestStateful(ctx context.Context, req *sip.RequestEnvelope, opts ...sip.SendRequestStatefulOptions) (sip.ClientTransaction, error)
+	SendRequestStateful(
+		ctx context.Context,
+		req *sip.RequestEnvelope,
+		opts ...sip.SendRequestStatefulOptions,
+	) (sip.ClientTransaction, error)
 }
 
 // Registration is a standalone client registration owned by its caller.
@@ -35,8 +39,8 @@ type StatefulRequestSender interface {
 // initial REGISTER exchange at most once. The registration borrows, but does
 // not close, the sender passed to [New].
 type Registration struct {
-	sender StatefulRequestSender
-	opts   Options
+	snd  StatefulRequestSender
+	opts Options
 
 	mu      sync.Mutex
 	owner   *Manager
@@ -61,8 +65,8 @@ type Registration struct {
 // validated and copied; later caller mutation does not affect the
 // registration. A zero-value registration is not valid for use. A nil sender,
 // including a typed nil, is invalid.
-func New(sender StatefulRequestSender, opts ...Options) (*Registration, error) {
-	if util.IsNil(sender) {
+func New(snd StatefulRequestSender, opts ...Options) (*Registration, error) {
+	if util.IsNil(snd) {
 		return nil, errors.Wrap(newInvalidRegErr("nil request sender"))
 	}
 
@@ -76,7 +80,7 @@ func New(sender StatefulRequestSender, opts ...Options) (*Registration, error) {
 	//nolint:gosec // cancellation is registration-owned and invoked by Stop or manager Close
 	lcCtx, cancelLc := context.WithCancel(context.Background())
 	reg := &Registration{
-		sender:   sender,
+		snd:      snd,
 		opts:     regOpts,
 		callID:   sip.GenerateCallID(0, "registration"),
 		locTag:   sip.GenerateTag(0),
@@ -136,7 +140,7 @@ func (r *Registration) sealLocked() context.CancelFunc {
 // its manager immediately; a registration with an exchange in flight is
 // retired when that exchange lease settles.
 func (r *Registration) Stop() {
-	if r == nil || r.sender == nil {
+	if r == nil || r.snd == nil {
 		return
 	}
 
@@ -164,7 +168,7 @@ func (r *Registration) Stop() {
 // caller's context cause. A second Start is a conflict whether the first
 // exchange is still running or already settled.
 func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error) {
-	if r == nil || r.sender == nil {
+	if r == nil || r.snd == nil {
 		return nil, errors.Wrap(newInvalidRegErr("uninitialized registration"))
 	}
 

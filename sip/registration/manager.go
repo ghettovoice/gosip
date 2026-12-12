@@ -28,7 +28,7 @@ func sameRegKey(aor1, registrar1, aor2, registrar2 *sip.URI) bool {
 // one registration for each AOR/configured-registrar SIP identity. Tracking
 // performs no I/O.
 func (m *Manager) TrackRegistration(reg *Registration) error {
-	if reg == nil || reg.sender == nil {
+	if reg == nil || reg.snd == nil {
 		return errors.Wrap(newInvalidRegErr("uninitialized registration"))
 	}
 
