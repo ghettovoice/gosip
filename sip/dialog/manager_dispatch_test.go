@@ -497,7 +497,7 @@ func TestManager_SharedIngress_Integration(t *testing.T) {
 		t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonRemoteBye)
 	}
 	if term.Error != nil {
-		t.Fatalf("termination Err = %v, want nil", term.Error)
+		t.Fatalf("term.Error = %v, want nil", term.Error)
 	}
 	if _, ok := env.mng.LookupDialog(id); ok {
 		t.Fatal("mng.LookupDialog(terminated) = (_, true), want (_, false): route must retire")

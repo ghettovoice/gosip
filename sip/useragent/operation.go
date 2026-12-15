@@ -10,10 +10,10 @@ import (
 
 // Result is the terminal outcome of an operation.
 //
-// Response carries the final response envelope on a completed exchange and
-// is nil for failed or canceled outcomes. Error carries the terminal error;
-// a canceled operation reports an [ErrCanceled] error that also matches
-// [context.Canceled] or [context.DeadlineExceeded] according to its cause.
+// Response is the final response, if available, and may accompany Error.
+// A canceled outcome has no response and reports an [ErrCanceled] error that
+// also matches [context.Canceled] or [context.DeadlineExceeded] according to
+// its cause.
 type Result struct {
 	Response *sip.ResponseEnvelope
 	Error    error

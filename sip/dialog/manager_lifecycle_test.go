@@ -69,7 +69,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				t.Fatalf("termination cause = %v, want %v", term.Cause, cause)
 			}
 			if term.Error != nil {
-				t.Fatalf("termination Err = %v, want nil", term.Error)
+				t.Fatalf("term.Error = %v, want nil", term.Error)
 			}
 
 			// A registered early dialog also terminates locally without

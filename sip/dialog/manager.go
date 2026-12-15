@@ -64,6 +64,8 @@ type RegisterOptions struct {
 	// [ErrInvalidRegistration]. Nil, including a typed nil, means no
 	// explicit transaction. The transaction value must be comparable (a
 	// pointer is sufficient). Registration neither starts nor closes it.
+	// Timer L observation requires the transaction to implement
+	// AcceptedExpired() bool and report normal expiry.
 	InitialServerInviteTransaction sip.ServerTransaction
 }
 
@@ -324,7 +326,7 @@ func (m *Manager) retireEntry(id ID, tkn uint64) {
 }
 
 // Close seals registration admission and force-finishes every dialog
-// still owned by this manager with [TerminationManagerClosed]: it sends
+// still owned by this manager with [TerminationReasonManagerClosed]: it sends
 // no SIP and never closes or waits on any endpoint. Entries claimed by an
 // admitted close exchange are still finished; entries detached first are
 // skipped. The call is idempotent, and managers and endpoints unrelated

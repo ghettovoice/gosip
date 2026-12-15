@@ -506,7 +506,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 				termCh <- term.Error
 			}))
 			if err := closer.Terminate(ctx, nil); err != nil {
-				t.Fatalf("sessB.Terminate() error = %v, want nil", err)
+				t.Fatalf("closer.Terminate() error = %v, want nil", err)
 			}
 			waitChan(t, closer.Done(), "closer sess.Done()")
 			waitChan(t, other.Done(), "other sess.Done()")

@@ -205,7 +205,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	}
 	out := testutil.WaitResult(t, updated, "outbound ReInvite result")
 	if out.err != nil {
-		t.Fatalf("ua.ReInvite() error = %v, want nil", out.err)
+		t.Fatalf("sess.ReInvite() error = %v, want nil", out.err)
 	}
 	assertWireReInviteAnswer(t, out.res, outAnswer)
 	if diff := cmp.Diff(initial.RouteSet, dlg.Snapshot().RouteSet); diff != "" {

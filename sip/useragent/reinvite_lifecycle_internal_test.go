@@ -278,7 +278,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				select {
 				case result := <-call:
 					if !errors.Is(result.err, ErrCanceled) && !errors.Is(result.err, ErrClosed) {
-						t.Errorf("pending ua.ReInvite() = %+v, want canceled or closed", result)
+						t.Errorf("pending.ReInvite() = %+v, want canceled or closed", result)
 					}
 				default:
 					t.Error("shutdown did not settle pending update")
@@ -437,7 +437,7 @@ func TestReInviteLifecycle_ForcedRetainedCancel(t *testing.T) {
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRinging, Body{}))
 		cancel()
 		if result := testutil.WaitResult(t, call, "canceled update"); !errors.Is(result.err, ErrCanceled) {
-			t.Fatalf("ua.ReInvite() = %v, want %v", result.err, ErrCanceled)
+			t.Fatalf("s.ReInvite() = %v, want %v", result.err, ErrCanceled)
 		}
 		fx.next(t, sip.RequestMethodCancel, tag)
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRequestTerminated, Body{}))

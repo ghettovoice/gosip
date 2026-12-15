@@ -549,9 +549,9 @@ resumption of INVITE operations in the first slice.
   its protocol state. The application supplies live bindings again
   (callbacks, negotiator, and any media resources); they are not serialized.
 - The manager validates the snapshot and bindings before exposing the
-  restored entry in its ID registry. The application supplies the
-  outbound Element when reconstructing the Dialog, before registering it
-  by ID; no Element is part of the snapshot. Restore must not
+  restored entry in its ID registry. The application supplies a live request
+  attempt producer when reconstructing the dialog, before registering it by ID.
+  The producer is not part of the snapshot. Restore must not
   send a new INVITE or replay session creation or confirmation events.
   The application owns storage and coordinates the handoff so the old
   and restored instances cannot both act on the same dialog.

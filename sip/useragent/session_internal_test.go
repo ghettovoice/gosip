@@ -276,7 +276,7 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 			t.Fatalf("termination cause = %v, want %v", term.Cause, cause)
 		}
 		if term.Error != nil {
-			t.Fatalf("termination Err = %v, want nil", term.Error)
+			t.Fatalf("term.Error = %v, want nil", term.Error)
 		}
 		if err := <-subCh; err != nil {
 			t.Fatalf("subscriber outcome = %v, want nil", err)

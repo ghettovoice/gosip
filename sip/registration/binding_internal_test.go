@@ -483,7 +483,7 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 						t.Errorf("bnd.Snapshot() after unconfirmed response = %+v, want inactive with no expiration", snap)
 					}
 					if !errors.Is(snap.Error, ErrUnconfirmed) {
-						t.Errorf("bnd.Snapshot().Err = %v, want ErrUnconfirmed", snap.Error)
+						t.Errorf("bnd.Snapshot().Error = %v, want ErrUnconfirmed", snap.Error)
 					}
 				})
 			})

@@ -534,7 +534,7 @@ through `Dialog().Snapshot()`), `Done()` closes on the terminal commit,
 concurrent callers — a failed BYE reports `ErrSessionByeFailed` — and
 `BindEventHandler` accepts a `SessionEventHandler` and delivers one
 `SessionTerminatedEvent` exactly once per subscription, even after the session
-already ended; its `Err` is the committed outcome, nil for a clean end. Use
+already ended; its `Error` is the committed outcome, nil for a clean end. Use
 `SessionEventHandlerFunc` to adapt a function. A session does
 not implement inbound BYE: the peer's BYE is answered by the dialog, whose
 termination the session observes for its own commit.
@@ -623,10 +623,10 @@ components have already had a chance to claim the request.
 A request the endpoint does not route reaches `OnUnhandledRequest`
 synchronously, if configured. Its reason is one of:
 
-- `UnhandledNotLocal`: the Request-URI is not the endpoint identity;
-- `UnhandledNoHandler`: the request is local but no ordinary handler claims
+- `UnhandledReasonNotLocal`: the Request-URI is not the endpoint identity;
+- `UnhandledReasonNoHandler`: the request is local but no ordinary handler claims
   its method;
-- `UnhandledNoExchange`: an ACK, tagged INVITE, or CANCEL has no owned
+- `UnhandledReasonNoExchange`: an ACK, tagged INVITE, or CANCEL has no owned
   exchange to join.
 
 `UnhandledRequest.Request()` returns a detached clone. The hook runs before

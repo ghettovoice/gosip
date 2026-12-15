@@ -524,7 +524,7 @@ func TestBinding_Recovery(t *testing.T) {
 					time.Sleep(time.Second)
 					synctest.Wait()
 					if err := initial.Snapshot().Error; err == nil {
-						t.Fatal("bnd.Snapshot().Err = nil after failed refresh write")
+						t.Fatal("initial.Snapshot().Error = nil after failed refresh write")
 					}
 
 					advanceNoWire(t, fx, 900*time.Millisecond, "before connection recovery delay")

@@ -115,7 +115,7 @@ func (r *Registration) clearSubscriptLocked() {
 
 // BindEventHandler subscribes handler to binding state events.
 //
-// The subscriber first receives one EventReplay for each currently admitted
+// The subscriber first receives one [EventKindReplay] for each currently admitted
 // binding in admission order, followed by future events in commit order. Each
 // event is claimed individually and delivered outside the registration lock;
 // events for one subscriber retain FIFO order. Unbinding is idempotent and

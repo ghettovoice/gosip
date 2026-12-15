@@ -37,9 +37,9 @@ type RequestOptions struct {
 // Request sends one ordinary managed in-dialog request through the
 // dialog's registered route: it shares first-send ordering and local CSeq
 // allocation with the close exchange's BYE and waits for the transaction's
-// detached final response. The dialog's bound request attempt producer
-// resolves and admits the client transaction; the dialog never owns
-// transport or transaction lifetime.
+// detached final response. The bound producer supplies send candidates;
+// [sip.RequestAttempt.DoStateful] creates and starts the transaction.
+// The dialog never owns transport or transaction lifetime.
 //
 // A detached, unconfirmed, closing, or terminated dialog rejects the send
 // before any CSeq is allocated, and a UAC dialog awaiting its initial ACK
@@ -367,8 +367,8 @@ func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction) (*
 	}
 }
 
-// txErr reduces a terminated client transaction to its last error, or a
-// generic timeout when the transaction recorded none.
+// txErr returns the transaction's last error, or reports that it terminated
+// without a final response if no error was recorded.
 func txErr(tx sip.ClientTransaction) error {
 	if err := tx.LastError(); err != nil {
 		return errors.Wrap(err)

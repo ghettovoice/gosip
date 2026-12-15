@@ -299,7 +299,7 @@ registrations but likewise does not own their borrowed Elements. A
 standalone `dialog.Manager` remains usable without a UA: it owns the
 dialogs registered with it, not the Elements carrying their traffic.
 Dialog identity is local to that manager's registry, not to an Element.
-A Dialog receives its required outbound Element at construction.
+A dialog receives its required request attempt producer at construction.
 Sharing a standalone dialog manager across explicit attachments shares
 dialog lookup, but not transaction registries. The UA-owned manager is
 scoped to the UA's one private endpoint. A receiving Element owns its
@@ -345,8 +345,8 @@ every RFC.
 Follow the transaction and proxy recovery model: expose detached,
 serializable checkpoints of committed protocol state and keep storage
 policy with the application. Rebind live dependencies explicitly on
-restore; a restored dialog takes an explicit outbound Element before
-`RegisterDialog` — never serialize an Element or rebind on ingress.
+restore; a restored dialog takes a live request attempt producer before
+`RegisterDialog`. Never serialize that producer or rebind it on ingress.
 Validate snapshot versions, bindings, and ownership before exposing
 routes or activating work; a failed restore must leave existing
 registrations unchanged. A snapshot is not atomic with network sends and

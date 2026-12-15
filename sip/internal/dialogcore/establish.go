@@ -146,7 +146,7 @@ func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 // On exposeAndSend's failure every still-queued confirmation and
 // acknowledgment delivery — the staged notifications and any replays
 // queued before the hold — is discarded and the staged dialog is
-// finished locally with [TerminationExplicit]: never the graceful close
+// finished locally with [TerminationReasonExplicit]: never the graceful close
 // path, which could emit a bogus BYE, so the manager retires its exact
 // route. Timer L evidence recorded inside the scope does not mask the
 // send error as the committed cause and outcome. A terminal result
