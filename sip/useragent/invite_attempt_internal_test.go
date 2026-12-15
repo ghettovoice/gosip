@@ -145,7 +145,7 @@ func (p *wirePeer) nextInvite(tb testing.TB, seq uint) wirePeerReq {
 				return wr
 			}
 		case <-deadline:
-			tb.Fatalf("wire peer: no INVITE with CSeq %d within %s", seq, wireAttemptTimeout)
+			tb.Fatalf("no INVITE with CSeq %d within %s", seq, wireAttemptTimeout)
 		}
 	}
 }
@@ -155,7 +155,7 @@ func (p *wirePeer) send(tb testing.TB, wr wirePeerReq, res *sip.Response) {
 	tb.Helper()
 
 	if _, err := p.conn.WriteTo([]byte(shared.Render(res)), wr.src); err != nil {
-		tb.Fatalf("wire peer: send response: %v", err)
+		tb.Fatalf("send response: %v", err)
 	}
 }
 
@@ -203,7 +203,7 @@ func awaitOutcome(tb testing.TB, ch <-chan inviteAttemptOutcome) inviteAttemptOu
 	case out := <-ch:
 		return out
 	case <-time.After(wireAttemptTimeout):
-		tb.Fatal("runInviteAttempts did not settle within the wire timeout")
+		tb.Fatal("ua.runInviteAttempts() did not settle within the wire timeout")
 		return inviteAttemptOutcome{}
 	}
 }
@@ -280,7 +280,7 @@ func assertAttemptEvtTx(tb testing.TB, evt inviteAttemptEvent, tx sip.ClientTran
 func resEvts(evts []inviteAttemptEvent) []inviteAttemptEvent {
 	return slices.Collect(func(yield func(inviteAttemptEvent) bool) {
 		for _, e := range evts {
-			if e.kind == inviteAttemptEvtRes && !yield(e) {
+			if e.kind == inviteAttEvtKindRes && !yield(e) {
 				return
 			}
 		}
@@ -305,7 +305,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
-	obs := newInviteAttemptObs(ua, elm)
+	obs := newInviteAttemptObserver(ua, elm)
 	t.Cleanup(obs.close)
 
 	// Before the transaction's initial send returns, the outbound
@@ -430,7 +430,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 		t.Fatal("observer closed before the accepted 2xx replay")
 	}
 	assertAttemptEvtTx(t, evt, invTx)
-	if evt.kind != inviteAttemptEvtRes || evt.res == nil || evt.res.Status() != sip.ResponseStatusOK {
+	if evt.kind != inviteAttEvtKindRes || evt.res == nil || evt.res.Status() != sip.ResponseStatusOK {
 		t.Errorf("replay event = %+v, want a 200 response event", evt)
 	}
 
@@ -446,7 +446,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 		if !ok {
 			break
 		}
-		if e.kind == inviteAttemptEvtRes {
+		if e.kind == inviteAttEvtKindRes {
 			t.Errorf("teardown leaked a response event: %+v", e)
 		}
 	}
@@ -483,7 +483,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	}
 
 	// A context stamped for a different observer claims that observer only.
-	obs2 := newInviteAttemptObs(ua, elm)
+	obs2 := newInviteAttemptObserver(ua, elm)
 	t.Cleanup(obs2.close)
 	leg2 := obs2.beginLeg()
 	ctx2 := context.WithValue(ctx, inviteAttemptCtxKey{}, leg2)
@@ -575,7 +575,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 		peer := newWirePeer(t)
-		obs := newInviteAttemptObs(ua, elm)
+		obs := newInviteAttemptObserver(ua, elm)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
@@ -656,7 +656,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
 		peer := newWirePeer(t)
-		obs := newInviteAttemptObs(ua, elm)
+		obs := newInviteAttemptObserver(ua, elm)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
@@ -665,7 +665,9 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 
 		for _, seq := range []uint{1, 2} {
 			wr := peer.nextInvite(t, seq)
-			peer.send(t, wr, wireRes(t, wr.req, sip.ResponseStatusUnauthorized, sip.ResponseOptions{LocalTag: "challenged"}))
+			peer.send(t, wr, wireRes(t, wr.req, sip.ResponseStatusUnauthorized, sip.ResponseOptions{
+				LocalTag: "challenged",
+			}))
 		}
 
 		out := awaitOutcome(t, outCh)
@@ -707,7 +709,7 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
 
-		obs := newInviteAttemptObs(ua, elm)
+		obs := newInviteAttemptObserver(ua, elm)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
@@ -721,7 +723,9 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		}))
 
 		leg2 := peerB.nextInvite(t, 2)
-		peerB.send(t, leg2, wireRes(t, leg2.req, sip.ResponseStatusBusyHere, sip.ResponseOptions{LocalTag: "declined"}))
+		peerB.send(t, leg2, wireRes(t, leg2.req, sip.ResponseStatusBusyHere, sip.ResponseOptions{
+			LocalTag: "declined",
+		}))
 
 		out := awaitOutcome(t, outCh)
 		if out.err != nil {
@@ -786,7 +790,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 		}
 		res, err := sent.env.NewResponse(sts, sip.ResponseOptions{LocalTag: tag})
 		if err != nil {
-			t.Fatalf("INVITE NewResponse() error = %v, want nil", err)
+			t.Fatalf("INVITE req.NewResponse() error = %v, want nil", err)
 		}
 		feed(t, sent, res)
 	}
@@ -804,7 +808,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
 			ua, elm := fx.ua, fx.elm
 
-			obs := newInviteAttemptObs(ua, elm)
+			obs := newInviteAttemptObserver(ua, elm)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
@@ -842,7 +846,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
 			ua, elm := fx.ua, fx.elm
 
-			obs := newInviteAttemptObs(ua, elm)
+			obs := newInviteAttemptObserver(ua, elm)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
@@ -895,7 +899,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
 			ua, elm := fx.ua, fx.elm
 
-			obs := newInviteAttemptObs(ua, elm)
+			obs := newInviteAttemptObserver(ua, elm)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
@@ -934,7 +938,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
 			ua, elm := fx.ua, fx.elm
 
-			obs := newInviteAttemptObs(ua, elm)
+			obs := newInviteAttemptObserver(ua, elm)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
@@ -975,7 +979,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			fx := newLocatedInviteMemFixture(t, Options{Authenticator: auth, MaxAuthAttempts: 1}, lctr)
 			ua, elm := fx.ua, fx.elm
 
-			obs := newInviteAttemptObs(ua, elm)
+			obs := newInviteAttemptObserver(ua, elm)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 

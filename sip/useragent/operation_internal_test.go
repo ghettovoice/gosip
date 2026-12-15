@@ -256,8 +256,8 @@ func TestOperation_CallbackOnce(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("OnComplete not invoked within 5s")
 	}
-	if cbResult.Err != nil {
-		t.Fatalf("OnComplete result error = %v, want nil", cbResult.Err)
+	if cbResult.Error != nil {
+		t.Fatalf("OnComplete result error = %v, want nil", cbResult.Error)
 	}
 	if cbResult.Response == nil || cbResult.Response.Status() != sip.ResponseStatusOK {
 		t.Fatalf("OnComplete result response = %v, want 200 OK", cbResult.Response)

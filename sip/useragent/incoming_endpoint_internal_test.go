@@ -42,7 +42,7 @@ func endpointDispatchTarget(tb testing.TB, raw string) *sip.URI {
 	return target
 }
 
-func endpointResponseTap(fx *inviteMemFixture) <-chan *sip.ResponseEnvelope {
+func endpointResTap(fx *inviteMemFixture) <-chan *sip.ResponseEnvelope {
 	responses := make(chan *sip.ResponseEnvelope, 8)
 	fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 		responses <- res
@@ -51,7 +51,7 @@ func endpointResponseTap(fx *inviteMemFixture) <-chan *sip.ResponseEnvelope {
 	return responses
 }
 
-func endpointRecvResponse(tb testing.TB, responses <-chan *sip.ResponseEnvelope) *sip.ResponseEnvelope {
+func endpointRecvRes(tb testing.TB, responses <-chan *sip.ResponseEnvelope) *sip.ResponseEnvelope {
 	tb.Helper()
 	select {
 	case res := <-responses:
@@ -91,11 +91,11 @@ func TestUserAgent_EndpointDispatch(t *testing.T) {
 		{name: "aor message invokes handler", method: sip.RequestMethodMessage, target: aor, wantLocal: true},
 		{name: "contact message invokes handler", method: sip.RequestMethodMessage, target: contact, contact: contact, wantLocal: true},
 		{name: "alias message invokes handler", method: sip.RequestMethodMessage, target: foreign, alias: true, wantLocal: true},
-		{name: "foreign uri with local to misses", method: sip.RequestMethodMessage, target: foreign, wantReason: UnhandledNotLocal},
-		{name: "tagged invite misses as no exchange", method: sip.RequestMethodInvite, target: aor, taggedTo: true, wantReason: UnhandledNoExchange},
-		{name: "unmatched cancel misses as no exchange", method: sip.RequestMethodCancel, target: aor, wantReason: UnhandledNoExchange},
+		{name: "foreign uri with local to misses", method: sip.RequestMethodMessage, target: foreign, wantReason: UnhandledReasonNotLocal},
+		{name: "tagged invite misses as no exchange", method: sip.RequestMethodInvite, target: aor, taggedTo: true, wantReason: UnhandledReasonNoExchange},
+		{name: "unmatched cancel misses as no exchange", method: sip.RequestMethodCancel, target: aor, wantReason: UnhandledReasonNoExchange},
 		{name: "local options invokes auto answer", method: sip.RequestMethodOptions, target: aor, wantLocal: true},
-		{name: "local unknown method has no handler", method: sip.RequestMethod("FOO"), target: aor, wantReason: UnhandledNoHandler},
+		{name: "local unknown method has no handler", method: sip.RequestMethod("FOO"), target: aor, wantReason: UnhandledReasonNoHandler},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -119,7 +119,7 @@ func TestUserAgent_EndpointDispatch(t *testing.T) {
 					return true, nil
 				},
 			})
-			responses := endpointResponseTap(fx)
+			responses := endpointResTap(fx)
 
 			req := endpointDispatchReq(t, tc.method, tc.target)
 			if tc.taggedTo {
@@ -140,27 +140,27 @@ func TestUserAgent_EndpointDispatch(t *testing.T) {
 
 			if tc.wantLocal {
 				if tc.method == sip.RequestMethodMessage && messageCalls.Load() != 1 {
-					t.Fatalf("OnMessage calls = %d, want 1", messageCalls.Load())
+					t.Fatalf("opts.OnMessage calls = %d, want 1", messageCalls.Load())
 				}
-				if got := endpointRecvResponse(t, responses); !got.Status().IsSuccessful() {
+				if got := endpointRecvRes(t, responses); !got.Status().IsSuccessful() {
 					t.Fatalf("response status = %v, want successful", got.Status())
 				}
 			} else {
 				if messageCalls.Load() != 0 {
-					t.Fatalf("OnMessage calls = %d, want 0", messageCalls.Load())
+					t.Fatalf("opts.OnMessage calls = %d, want 0", messageCalls.Load())
 				}
 				endpointNoResponse(t, responses)
 			}
 
 			if tc.wantReason != 0 {
 				if fallbackCalls.Load() != 1 {
-					t.Fatalf("OnUnhandledRequest calls = %d, want 1", fallbackCalls.Load())
+					t.Fatalf("opts.OnUnhandledRequest calls = %d, want 1", fallbackCalls.Load())
 				}
 				if got := fallbackReasons[0]; got != tc.wantReason {
 					t.Fatalf("fallback reason = %v, want %v", got, tc.wantReason)
 				}
 			} else if fallbackCalls.Load() != 0 {
-				t.Fatalf("OnUnhandledRequest calls = %d, want 0", fallbackCalls.Load())
+				t.Fatalf("opts.OnUnhandledRequest calls = %d, want 0", fallbackCalls.Load())
 			}
 		})
 	}
@@ -176,7 +176,7 @@ func TestUserAgent_EndpointDispatchDialogBypassesLocalMatch(t *testing.T) {
 			return true, nil
 		},
 	})
-	responses := endpointResponseTap(fx)
+	responses := endpointResTap(fx)
 	dlg, _ := newSessDiag(t, fx.elm, "dialog-bypass@example.test", sip.ResponseStatusOK)
 	if err := fx.ua.dlgMng.RegisterDialog(dlg); err != nil {
 		t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
@@ -189,9 +189,9 @@ func TestUserAgent_EndpointDispatchDialogBypassesLocalMatch(t *testing.T) {
 	fx.deliver(t, req)
 
 	if fallbackCalls.Load() != 0 {
-		t.Fatalf("OnUnhandledRequest calls = %d, want 0", fallbackCalls.Load())
+		t.Fatalf("opts.OnUnhandledRequest calls = %d, want 0", fallbackCalls.Load())
 	}
-	if got := endpointRecvResponse(t, responses); !got.Status().IsFinal() {
+	if got := endpointRecvRes(t, responses); !got.Status().IsFinal() {
 		t.Fatalf("dialog response status = %v, want final", got.Status())
 	}
 }
@@ -211,7 +211,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 				return false, nil
 			},
 		})
-		responses := endpointResponseTap(fx)
+		responses := endpointResTap(fx)
 		req := endpointDispatchReq(t, sip.RequestMethodMessage, foreign)
 		var downstream []*sip.RequestEnvelope
 		fx.deliverTo(t, req, sip.RequestReceiverFunc(func(_ context.Context, got *sip.RequestEnvelope) error {
@@ -234,7 +234,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 			t.Fatal("fallback handle = nil, want retained synchronous handle")
 		}
 		if err := expired.Respond(t.Context(), sip.ResponseStatusNotFound); !errors.Is(err, ErrClosed) {
-			t.Fatalf("expired Respond() error = %v, want %v", err, ErrClosed)
+			t.Fatalf("expired req.Respond() error = %v, want %v", err, ErrClosed)
 		}
 	})
 
@@ -264,11 +264,11 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 					return tc.handled, tc.hookErr
 				},
 			})
-			responses := endpointResponseTap(fx)
+			responses := endpointResTap(fx)
 			req := endpointDispatchReq(t, sip.RequestMethodMessage, foreign)
 			fx.deliver(t, req)
 
-			got := endpointRecvResponse(t, responses)
+			got := endpointRecvRes(t, responses)
 			if got.Status() != sip.ResponseStatusNotFound {
 				t.Fatalf("response status = %v, want %v", got.Status(), sip.ResponseStatusNotFound)
 			}
@@ -276,11 +276,11 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 				t.Fatalf("response CSeq method = %v (present %t), want %v", cseq, ok, sip.RequestMethodMessage)
 			}
 			fx.deliver(t, req)
-			if got := endpointRecvResponse(t, responses); got.Status() != sip.ResponseStatusNotFound {
+			if got := endpointRecvRes(t, responses); got.Status() != sip.ResponseStatusNotFound {
 				t.Fatalf("replayed response status = %v, want %v", got.Status(), sip.ResponseStatusNotFound)
 			}
 			if calls.Load() != 1 {
-				t.Fatalf("OnUnhandledRequest calls = %d, want 1", calls.Load())
+				t.Fatalf("opts.OnUnhandledRequest calls = %d, want 1", calls.Load())
 			}
 		})
 	}
@@ -292,11 +292,11 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{
 			OnUnhandledRequest: func(context.Context, *UnhandledRequest) (bool, error) { return false, hookErr },
 		})
-		responses := endpointResponseTap(fx)
+		responses := endpointResTap(fx)
 		req := endpointDispatchReq(t, sip.RequestMethodMessage, foreign)
 		fx.deliver(t, req)
 
-		if got := endpointRecvResponse(t, responses); got.Status() != sip.ResponseStatusServerInternalError {
+		if got := endpointRecvRes(t, responses); got.Status() != sip.ResponseStatusServerInternalError {
 			t.Fatalf("response status = %v, want %v", got.Status(), sip.ResponseStatusServerInternalError)
 		}
 		key, err := sip.MakeServerTransactionKey(req)
@@ -331,7 +331,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		if respondErr != nil {
 			t.Fatalf("req.Respond() error = %v, want nil", respondErr)
 		}
-		if got := endpointRecvResponse(t, responses); got.Status() != sip.ResponseStatusNotFound {
+		if got := endpointRecvRes(t, responses); got.Status() != sip.ResponseStatusNotFound {
 			t.Fatalf("response status = %v, want %v", got.Status(), sip.ResponseStatusNotFound)
 		}
 		endpointNoResponse(t, responses)
@@ -348,7 +348,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 				return false, nil
 			},
 		})
-		responses := endpointResponseTap(fx)
+		responses := endpointResTap(fx)
 		fx.deliver(t, endpointDispatchReq(t, sip.RequestMethodAck, foreign))
 		endpointNoResponse(t, responses)
 	})
@@ -374,7 +374,7 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 				return true, nil
 			},
 		})
-		responses := endpointResponseTap(fx)
+		responses := endpointResTap(fx)
 		req := endpointDispatchReq(t, sip.RequestMethodInvite, foreign)
 		fx.deliver(t, req)
 
@@ -386,11 +386,11 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 		if _, ok := fx.elm.LookupServerTransaction(key); ok {
 			t.Fatal("server transaction exists after rejected successful INVITE response, want none")
 		}
-		if len(reasons) != 1 || reasons[0] != UnhandledNotLocal {
-			t.Fatalf("fallback reasons = %v, want [%v]", reasons, UnhandledNotLocal)
+		if len(reasons) != 1 || reasons[0] != UnhandledReasonNotLocal {
+			t.Fatalf("fallback reasons = %v, want [%v]", reasons, UnhandledReasonNotLocal)
 		}
 		if got := inviteCalls.Load(); got != 0 {
-			t.Fatalf("OnInvite calls = %d, want 0", got)
+			t.Fatalf("opts.OnInvite calls = %d, want 0", got)
 		}
 	})
 
@@ -415,17 +415,17 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 					return false, sip.NewRequestRejectedError(errors.New("application rejection"), slog.LevelWarn, tc.status)
 				},
 			})
-			responses := endpointResponseTap(fx)
+			responses := endpointResTap(fx)
 			fx.deliver(t, endpointDispatchReq(t, sip.RequestMethodInvite, foreign))
 
-			if got := endpointRecvResponse(t, responses); got.Status() != tc.want {
+			if got := endpointRecvRes(t, responses); got.Status() != tc.want {
 				t.Fatalf("response status = %v, want %v", got.Status(), tc.want)
 			}
-			if len(reasons) != 1 || reasons[0] != UnhandledNotLocal {
-				t.Fatalf("fallback reasons = %v, want [%v]", reasons, UnhandledNotLocal)
+			if len(reasons) != 1 || reasons[0] != UnhandledReasonNotLocal {
+				t.Fatalf("fallback reasons = %v, want [%v]", reasons, UnhandledReasonNotLocal)
 			}
 			if got := inviteCalls.Load(); got != 0 {
-				t.Fatalf("OnInvite calls = %d, want 0", got)
+				t.Fatalf("opts.OnInvite calls = %d, want 0", got)
 			}
 		})
 	}
@@ -441,10 +441,10 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 				return true, nil
 			},
 		})
-		responses := endpointResponseTap(fx)
+		responses := endpointResTap(fx)
 		fx.deliver(t, endpointDispatchReq(t, sip.RequestMethodInvite, foreign))
 
-		if got := endpointRecvResponse(t, responses); got.Status() != sip.ResponseStatusNotFound {
+		if got := endpointRecvRes(t, responses); got.Status() != sip.ResponseStatusNotFound {
 			t.Fatalf("response status = %v, want %v", got.Status(), sip.ResponseStatusNotFound)
 		}
 	})

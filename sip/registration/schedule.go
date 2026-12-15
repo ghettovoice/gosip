@@ -100,7 +100,7 @@ func (b *Binding) expireIfDueLocked(now time.Time) {
 	if b.snap.Active && !b.snap.ExpiresAt.IsZero() && !b.snap.ExpiresAt.After(now) {
 		b.snap.Active = false
 		if b.reg != nil {
-			b.reg.publishBindEvtLocked(EventExpired, b)
+			b.reg.publishBindEvtLocked(EventKindExpired, b)
 		}
 	}
 }
@@ -128,7 +128,7 @@ func resRetryAfter(res *sip.ResponseEnvelope) (time.Duration, bool) {
 	return retryAfter.Delay, true
 }
 
-func retryableBindingFailure(err error, res *sip.ResponseEnvelope, locCanceled bool) bool {
+func retryableBindFailure(err error, res *sip.ResponseEnvelope, locCanceled bool) bool {
 	if locCanceled || errclass.IsCanceled(err) ||
 		errors.Is(err, transport.ErrTransportClosed) ||
 		errors.Is(err, sip.ErrTransportManagerClosed) ||
@@ -163,7 +163,7 @@ func (b *Binding) applyPositiveFailureLocked(
 	if locCanceled || errclass.IsCanceled(err) {
 		return
 	}
-	retryable := !b.opts.ManualRefresh && retryableBindingFailure(err, res, locCanceled)
+	retryable := !b.opts.ManualRefresh && retryableBindFailure(err, res, locCanceled)
 	if retryable {
 		if b.recoveryDelay <= 0 {
 			b.recoveryDelay = recoveryInitialDelay

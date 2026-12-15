@@ -48,8 +48,17 @@ func (ua *UserAgent) buildInviteReq(target sip.AnyURI, offer Body) (*sip.Request
 	if opts.ContentType != nil {
 		hdrs.Set(opts.ContentType)
 	}
-	req, err := sip.NewRequest(sip.RequestMethodInvite, target.Clone(), ua.opts.AOR.Clone(), target.Clone(),
-		sip.RequestOptions{RPort: true, Headers: hdrs, Body: opts.Body})
+	req, err := sip.NewRequest(
+		sip.RequestMethodInvite,
+		target.Clone(),
+		ua.opts.AOR.Clone(),
+		target.Clone(),
+		sip.RequestOptions{
+			RPort:   true,
+			Headers: hdrs,
+			Body:    opts.Body,
+		},
+	)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}

@@ -190,11 +190,11 @@ func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error)
 	r.mu.Unlock()
 
 	initial := []contactChange{{
-		contact: initialCnt,
-		ttl:     initialTTL,
+		cnt: initialCnt,
+		ttl: initialTTL,
 	}}
 	sent, res, err := r.exchange(ctx, initialBnd, initial)
-	observedAt := responseObservedAt(res)
+	observedAt := resObservedAt(res)
 
 	r.mu.Lock()
 	if ctx.Err() != nil {
@@ -205,18 +205,18 @@ func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error)
 		if cancel != nil {
 			cancel()
 		}
-		r.finishExchange(exchangeDone, err)
+		r.finishExchange(exchangeDone, errors.Wrap(err))
 		return res, errors.Wrap(&startupCanceledError{error: errors.Prefix(ErrStartupCanceled, cerr), reg: r})
 	}
 	if r.stopped {
 		r.mu.Unlock()
-		r.finishExchange(exchangeDone, err)
+		r.finishExchange(exchangeDone, errors.Wrap(err))
 		return res, errors.Wrap(newRegClosedErr())
 	}
 	r.state = startupSettled
-	commitErr := r.commitBindingLocked(initialBnd, sent, res, err, observedAt, nil, false, false)
+	commitErr := r.commitBindLocked(initialBnd, sent, res, errors.Wrap(err), observedAt, nil, false, false)
 	r.mu.Unlock()
-	r.finishExchange(exchangeDone, err)
+	r.finishExchange(exchangeDone, errors.Wrap(err))
 	if err != nil {
 		return res, errors.Wrap(err)
 	}

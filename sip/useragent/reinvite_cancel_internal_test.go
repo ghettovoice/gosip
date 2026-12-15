@@ -37,7 +37,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 				sess := reInviteSess(t, fx, reInviteServerTiming)
 				responses := make(chan *sip.ResponseEnvelope, 16)
 				var appCtx context.Context
-				captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+				captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 					if err := ctx.Err(); err != nil {
 						return err
 					}
@@ -57,12 +57,12 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 					}
 				}
 
-				inv := inboundReInviteEnvelope(inboundReInvite(t, sess, 1))
+				inv := inReInviteEnvelope(inReInvite(t, sess, 1))
 				fx.deliver(t, inv)
 				call := testutil.WaitResult(t, calls, "first OnReInvite")
 				cancelReq, err := sip.NewCancelRequestEnvelope(inv)
 				if err != nil {
-					t.Fatalf("NewCancelRequestEnvelope() error = %v, want nil", err)
+					t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 				}
 
 				switch scenario {
@@ -71,7 +71,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 						t.Fatalf("Accept() error = %v, want nil", err)
 					}
 					wantFinal(sip.RequestMethodInvite, sip.ResponseStatusOK)
-					fx.deliver(t, inboundReInviteEnvelope(sessDiagReq(t, sess.Dialog().ID(), sip.RequestMethodAck, 1)))
+					fx.deliver(t, inReInviteEnvelope(sessDiagReq(t, sess.Dialog().ID(), sip.RequestMethodAck, 1)))
 					fx.deliver(t, cancelReq)
 					wantFinal(sip.RequestMethodCancel, sip.ResponseStatusOK)
 				case "pending":
@@ -86,13 +86,13 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 					elm := fx.elm
 					if scenario == "retired" {
 						if err := call.in.Decline(t.Context()); err != nil {
-							t.Fatalf("Decline() error = %v, want nil", err)
+							t.Fatalf("in.Decline() error = %v, want nil", err)
 						}
 						wantFinal(sip.RequestMethodInvite, sip.ResponseStatusNotAcceptableHere)
 						if err := call.in.tx.Terminate(t.Context(), nil); err != nil {
-							t.Fatalf("Terminate() error = %v, want nil", err)
+							t.Fatalf("tx.Terminate() error = %v, want nil", err)
 						}
-						fx.deliver(t, inboundReInviteEnvelope(inboundReInvite(t, sess, 2)))
+						fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 2)))
 						call = testutil.WaitResult(t, calls, "new OnReInvite")
 					} else {
 						elm = &sip.Element{}
@@ -130,7 +130,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 			})
 			sess := reInviteSess(t, fx, reInviteServerTiming)
 			responses := make(chan *sip.ResponseEnvelope, 16)
-			captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+			captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -140,16 +140,16 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 				return nil
 			})
 
-			inv := inboundReInvite(t, sess, 1)
+			inv := inReInvite(t, sess, 1)
 			inv.Body = nil
 			inv.Headers.Delete("Content-Type")
-			env := inboundReInviteEnvelope(inv)
+			env := inReInviteEnvelope(inv)
 			fx.deliver(t, env)
 			reInviteFinal(t, responses, sip.ResponseStatusNotAcceptableHere)
 
 			cancelReq, err := sip.NewCancelRequestEnvelope(env)
 			if err != nil {
-				t.Fatalf("NewCancelRequestEnvelope() error = %v, want nil", err)
+				t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 			}
 			fx.deliver(t, cancelReq)
 			res := reInviteFinal(t, responses, sip.ResponseStatusOK)
@@ -174,7 +174,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 			})
 			sess := reInviteSess(t, fx, reInviteServerTiming)
 			responses := make(chan *sip.ResponseEnvelope, 16)
-			captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+			captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -199,7 +199,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 			}))
 			defer unbind()
 
-			inv := inboundReInviteEnvelope(inboundReInvite(t, sess, 1))
+			inv := inReInviteEnvelope(inReInvite(t, sess, 1))
 			deliverErr := make(chan error, 1)
 			go func() {
 				recv := sip.InterceptInboundRequest(
@@ -223,7 +223,7 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 
 			cancelReq, err := sip.NewCancelRequestEnvelope(inv)
 			if err != nil {
-				t.Fatalf("NewCancelRequestEnvelope() error = %v, want nil", err)
+				t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 			}
 			fx.deliver(t, cancelReq)
 			res := reInviteFinal(t, responses, sip.ResponseStatusOK)
@@ -272,7 +272,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 					before := sess.Dialog().Snapshot().LocalCSeq
 					cancel()
 					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, context.Canceled) {
-						t.Errorf("ReInvite() error = %v, want %v", err, context.Canceled)
+						t.Errorf("sess.ReInvite() error = %v, want %v", err, context.Canceled)
 					}
 					synctest.Wait()
 					fx.quiet(t, "canceled before send")
@@ -288,7 +288,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 						registered <- tx
 					})))
 					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, ErrCanceled) {
-						t.Fatalf("ReInvite() error = %v, want %v", err, ErrCanceled)
+						t.Fatalf("sess.ReInvite() error = %v, want %v", err, ErrCanceled)
 					}
 					tx := testutil.WaitResult(t, registered, "registered INVITE")
 					synctest.Wait()
@@ -305,7 +305,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				inv := nextStrict(t, fx, sip.RequestMethodInvite, "tagB")
 				cancel()
 				if got := testutil.WaitResult(t, call, "canceled caller"); got.res != nil || !errors.Is(got.err, context.Canceled) {
-					t.Fatalf("ReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
+					t.Fatalf("sess.ReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
 				}
 				synctest.Wait()
 				fx.quiet(t, "Calling after cancellation")
@@ -368,7 +368,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				nextStrict(t, fx, sip.RequestMethodAck, "tagB")
 				if result := testutil.WaitResult(t, again, "reused session"); result.err != nil ||
 					result.res == nil || result.res.Status() != sip.ResponseStatusOK {
-					t.Fatalf("next ReInvite() = %+v, want success", result)
+					t.Fatalf("next sess.ReInvite() = %+v, want success", result)
 				}
 				drainExcept(t, fx)
 			})

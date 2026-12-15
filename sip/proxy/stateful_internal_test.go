@@ -255,9 +255,9 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 					defer rq.mu.Unlock()
 					return decision{
 						Done: rq.done, Closed: rq.closed, Outcome: rq.outcome,
-						Index: rq.finalResIndex, Final: rq.final, LastErr: rq.lastErr,
-						EvDone: rq.evDone, EvSeq: rq.evSeq,
-						Resolving: rq.finalResolving, Generation: rq.finalResGen,
+						Index: rq.finResIndex, Final: rq.final, LastErr: rq.lastErr,
+						EvDone: rq.evtDone, EvSeq: rq.evtSeq,
+						Resolving: rq.finResolving, Generation: rq.finResGen,
 						SchedClosed: rq.schedClosed, Finals: slices.Clone(rq.finals),
 					}
 				}
@@ -286,8 +286,8 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 				if tt.mismatched {
 					for _, err := range []error{nil, cause} {
 						rq.enqueue(t.Context(), workEvent{
-							kind: evtFinalSelection, resolution: pending.Generation + 1,
-							finalIndex: 0, err: err,
+							kind: evtFinSelection, resolution: pending.Generation + 1,
+							finIdx: 0, err: err,
 						})
 					}
 				}
@@ -387,8 +387,8 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 
 				for _, err := range []error{nil, cause} {
 					rq.enqueue(t.Context(), workEvent{
-						kind: evtFinalSelection, resolution: pending.Generation,
-						finalIndex: 0, err: err,
+						kind: evtFinSelection, resolution: pending.Generation,
+						finIdx: 0, err: err,
 					})
 				}
 				rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
@@ -845,8 +845,8 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		if att == nil {
 			t.Fatal("client transaction not associated with an attempt")
 		}
-		if att.targetID != "A" {
-			t.Fatalf("attempt target=%q, want %q", att.targetID, "A")
+		if att.trgtID != "A" {
+			t.Fatalf("attempt target=%q, want %q", att.trgtID, "A")
 		}
 		if st == nil || !st.txKey.Equal(key) {
 			t.Fatalf("attempt txKey=%v, want %v", st.txKey, key)

@@ -32,7 +32,7 @@ func reInviteLifecycleFixture(
 		},
 	})
 	responses := make(chan *sip.ResponseEnvelope, 16)
-	captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+	captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -46,7 +46,7 @@ func reInviteLifecycleFixture(
 
 func reInviteLifecycleRemoteBye(t *testing.T, fx *inviteMemFixture, s *Session, seq uint) {
 	t.Helper()
-	fx.deliver(t, inboundReInviteEnvelope(sessDiagReq(t, s.Dialog().ID(), sip.RequestMethodBye, seq)))
+	fx.deliver(t, inReInviteEnvelope(sessDiagReq(t, s.Dialog().ID(), sip.RequestMethodBye, seq)))
 	testutil.WaitClosed(t, s.Done(), "remote BYE session close")
 }
 
@@ -58,7 +58,7 @@ func TestReInviteLifecycle_RemoteBye(t *testing.T) {
 		fx, calls, responses := reInviteLifecycleFixture(t, release)
 		s := reInviteSess(t, fx, reInviteServerTiming)
 		target := s.Dialog().Snapshot().RemoteTarget
-		fx.deliver(t, inboundReInviteEnvelope(inboundReInvite(t, s, 1)))
+		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		call := testutil.WaitResult(t, calls, "blocked OnReInvite")
 
 		reInviteLifecycleRemoteBye(t, fx, s, 2)
@@ -95,6 +95,7 @@ func TestReInviteLifecycle_RemoteBye(t *testing.T) {
 
 func TestReInviteLifecycle_LateSuccess(t *testing.T) {
 	t.Parallel()
+
 	for _, mode := range []string{"caller cancellation", "remote BYE", "local BYE"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -212,7 +213,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				pending := reInviteSess(t, fx, reInviteServerTiming)
 				accepted := reInviteSess(t, fx, reInviteServerTiming)
 
-				fx.deliver(t, inboundReInviteEnvelope(inboundReInvite(t, inbound, 1)))
+				fx.deliver(t, inReInviteEnvelope(inReInvite(t, inbound, 1)))
 				blocked := testutil.WaitResult(t, calls, "blocked OnReInvite")
 				call := callReInvite(t.Context(), pending, memOffer)
 				inv := fx.next(t, sip.RequestMethodInvite, pending.Dialog().ID().RemoteTag)
@@ -262,10 +263,10 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 					feed(t, acceptedInv, answer)
 					fx.next(t, sip.RequestMethodAck, accepted.Dialog().ID().RemoteTag)
 					if err := testutil.WaitResult(t, result, "shutdown budget"); !errors.Is(err, context.DeadlineExceeded) {
-						t.Errorf("Shutdown() = %v, want deadline ending accepted observation", err)
+						t.Errorf("ua.Shutdown() = %v, want deadline ending accepted observation", err)
 					}
 				} else if err := fx.ua.Close(); err != nil {
-					t.Fatalf("Close() = %v, want nil", err)
+					t.Fatalf("ua.Close() = %v, want nil", err)
 				}
 
 				synctest.Wait()
@@ -277,7 +278,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				select {
 				case result := <-call:
 					if !errors.Is(result.err, ErrCanceled) && !errors.Is(result.err, ErrClosed) {
-						t.Errorf("pending ReInvite() = %+v, want canceled or closed", result)
+						t.Errorf("pending ua.ReInvite() = %+v, want canceled or closed", result)
 					}
 				default:
 					t.Error("shutdown did not settle pending update")
@@ -323,7 +324,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				peer, local := inviteAttemptTarget(memPeerAddr), inviteAttemptTarget(memLocAddr)
 				probe, err := sip.NewRequest(sip.RequestMethodOptions, peer, local, peer)
 				if err != nil {
-					t.Fatalf("NewRequest(OPTIONS) = %v, want nil", err)
+					t.Fatalf("req.NewRequest(OPTIONS) = %v, want nil", err)
 				}
 				if err := fx.elm.SendRequestStateless(t.Context(), sip.NewRequestEnvelope(probe)); !errors.Is(err, sip.ErrElementClosed) {
 					t.Fatalf("owned Element probe = %v, want %v", err, sip.ErrElementClosed)
@@ -346,7 +347,7 @@ func TestReInviteLifecycle_ForcedResponse(t *testing.T) {
 		s := reInviteSess(t, fx, reInviteServerTiming)
 		target := s.Dialog().Snapshot().RemoteTarget
 		started := make(chan struct{})
-		captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+		captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 			if res.Status() != sip.ResponseStatusOK {
 				return nil
 			}
@@ -354,10 +355,10 @@ func TestReInviteLifecycle_ForcedResponse(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		})
-		fx.deliver(t, inboundReInviteEnvelope(inboundReInvite(t, s, 1)))
+		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		testutil.WaitClosed(t, started, "first 2xx send")
 		if err := fx.ua.Close(); err != nil {
-			t.Fatalf("Close() = %v, want nil", err)
+			t.Fatalf("ua.Close() = %v, want nil", err)
 		}
 		if err := testutil.WaitResult(t, result, "revoked Accept"); !errors.Is(err, context.Canceled) {
 			t.Errorf("in-flight Accept = %v, want context.Canceled", err)
@@ -385,7 +386,7 @@ func TestReInviteLifecycle_CloseDuringReplay(t *testing.T) {
 		replaying := make(chan struct{})
 		replayResult := make(chan error, 1)
 		var firstSent bool
-		captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+		captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 			seq, _ := res.Message().Headers.CSeq()
 			if seq.Method != sip.RequestMethodInvite || res.Status() != sip.ResponseStatusOK {
 				return nil
@@ -399,9 +400,9 @@ func TestReInviteLifecycle_CloseDuringReplay(t *testing.T) {
 			replayResult <- ctx.Err()
 			return ctx.Err()
 		})
-		fx.deliver(t, inboundReInviteEnvelope(inboundReInvite(t, s, 1)))
+		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		if err := testutil.WaitResult(t, accepted, "Accept"); err != nil {
-			t.Fatalf("Accept() = %v, want nil", err)
+			t.Fatalf("in.Accept() = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, replaying, "2xx retransmit in the transport")
 		reInviteLifecycleRemoteBye(t, fx, s, 2)
@@ -436,7 +437,7 @@ func TestReInviteLifecycle_ForcedRetainedCancel(t *testing.T) {
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRinging, Body{}))
 		cancel()
 		if result := testutil.WaitResult(t, call, "canceled update"); !errors.Is(result.err, ErrCanceled) {
-			t.Fatalf("ReInvite() = %v, want %v", result.err, ErrCanceled)
+			t.Fatalf("ua.ReInvite() = %v, want %v", result.err, ErrCanceled)
 		}
 		fx.next(t, sip.RequestMethodCancel, tag)
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRequestTerminated, Body{}))
@@ -531,6 +532,7 @@ func TestReInviteLifecycle_CanceledLateSuccessAckFailure(t *testing.T) {
 
 func TestReInviteLifecycle_RejectedReplayAfterClose(t *testing.T) {
 	t.Parallel()
+
 	for _, tt := range []struct {
 		name string
 		want sip.ResponseStatus
@@ -556,7 +558,7 @@ func TestReInviteLifecycle_RejectedReplayAfterClose(t *testing.T) {
 				fx := newInviteMemFixture(t, opts)
 				s := reInviteSess(t, fx, reInviteServerTiming)
 				responses := make(chan *sip.ResponseEnvelope, 8)
-				captureReInviteResponses(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+				captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 					if err := ctx.Err(); err != nil {
 						return err
 					}
@@ -565,15 +567,15 @@ func TestReInviteLifecycle_RejectedReplayAfterClose(t *testing.T) {
 				})
 				if tt.name == "stale cseq" {
 					info := sessDiagReq(t, s.Dialog().ID(), sip.RequestMethodInfo, 2)
-					fx.deliver(t, inboundReInviteEnvelope(info))
+					fx.deliver(t, inReInviteEnvelope(info))
 					reInviteFinal(t, responses, sip.ResponseStatusMethodNotAllowed)
 				}
-				req := inboundReInvite(t, s, 1)
+				req := inReInvite(t, s, 1)
 				if tt.name == "bodyless" {
 					req.Body = nil
 					req.Headers.Delete("Content-Type")
 				}
-				deliver := func() { fx.deliver(t, inboundReInviteEnvelope(req.Clone().(*sip.Request))) }
+				deliver := func() { fx.deliver(t, inReInviteEnvelope(req.Clone().(*sip.Request))) }
 				deliver()
 				reInviteFinal(t, responses, tt.want)
 				deliver()

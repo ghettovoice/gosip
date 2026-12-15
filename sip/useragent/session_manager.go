@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
@@ -16,9 +17,12 @@ import (
 // the branch only gates session attachment. An early branch carries no session,
 // and a sealed branch — abandoned by a failed setup — admits none.
 type sessBranch struct {
-	// dlg is the branch dialog bound at construction; it carries its own
-	// outbound element, so the branch retains no transport state.
+	// dlg is the branch dialog bound at construction.
 	dlg *dialog.Dialog
+	// elm is the branch's original outbound element, retained immutable
+	// from construction so the exact endpoint identity survives routing
+	// snapshots: a receiving element may differ from the outbound one.
+	elm *sip.Element
 
 	mu     sync.Mutex
 	sess   *Session
@@ -30,9 +34,9 @@ type sessBranch struct {
 }
 
 // newSessBranch wraps d in the session-attachment gate used by branch
-// registration.
-func newSessBranch(d *dialog.Dialog) *sessBranch {
-	return &sessBranch{dlg: d}
+// registration, retaining the branch's original outbound element.
+func newSessBranch(dlg *dialog.Dialog, elm *sip.Element) *sessBranch {
+	return &sessBranch{dlg: dlg, elm: elm}
 }
 
 // ownerUA returns the user agent that published the branch, or nil when
@@ -63,13 +67,14 @@ func (b *sessBranch) setOwner(ua *UserAgent) {
 // owned by another branch is rejected as well: the ownership claim is an
 // atomic compare-and-swap on the session side, since every candidate
 // branch serializes only on its own mutex.
-func (b *sessBranch) attachSess(s *Session) bool {
-	if s == nil {
+func (b *sessBranch) attachSess(sess *Session) bool {
+	if sess == nil {
 		return false
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
 	if b.sealed || b.sess != nil {
 		return false
 	}
@@ -78,10 +83,10 @@ func (b *sessBranch) attachSess(s *Session) bool {
 	}
 	// The branch-side checks passed; claim the session last so a failed
 	// candidate leaves it unowned.
-	if !s.branch.CompareAndSwap(nil, b) {
+	if !sess.branch.CompareAndSwap(nil, b) {
 		return false
 	}
-	b.sess = s
+	b.sess = sess
 	return true
 }
 
@@ -128,14 +133,14 @@ func (f DialogHandlerFunc) HandleDialog(ctx context.Context, dlg *dialog.Dialog)
 // transaction locks; a blocked handler holds the branch setup open. The
 // returned unbind detaches handler and is idempotent. A nil handler or nil
 // [DialogHandlerFunc] returns a no-op.
-func (ua *UserAgent) BindDialogHandler(handler DialogHandler) (unbind func()) {
-	if handler == nil {
+func (ua *UserAgent) BindDialogHandler(hnd DialogHandler) (unbind func()) {
+	if hnd == nil {
 		return func() {}
 	}
-	if f, ok := handler.(DialogHandlerFunc); ok && f == nil {
+	if f, ok := hnd.(DialogHandlerFunc); ok && f == nil {
 		return func() {}
 	}
-	return ua.dlgSubs.Add(handler)
+	return ua.dlgSubs.Add(hnd)
 }
 
 // LookupDialog returns the live, publicly registered dialog for id, including
@@ -145,13 +150,16 @@ func (ua *UserAgent) LookupDialog(id dialog.ID) (*dialog.Dialog, bool) {
 	if ua == nil {
 		return nil, false
 	}
+
 	ua.mu.Lock()
 	err := ua.admitEndpointLocked()
 	mng := ua.dlgMng
 	ua.mu.Unlock()
+
 	if err != nil || mng == nil {
 		return nil, false
 	}
+
 	dlg, ok := mng.LookupDialog(id)
 	if !ok || !dialogcore.IsAppVisible(dlg) {
 		return nil, false
@@ -168,10 +176,12 @@ func (ua *UserAgent) LookupSession(id dialog.ID) (*Session, bool) {
 	if !ok {
 		return nil, false
 	}
+
 	sess := ua.sessReg.lookup(dlg)
 	if sess == nil {
 		return nil, false
 	}
+
 	select {
 	case <-dlg.Done():
 		return nil, false
@@ -203,8 +213,8 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 	if branch == nil || branch.dlg == nil {
 		return errors.Wrap(NewInvalidRequestError("missing session branch"))
 	}
-	dlg := branch.dlg
 
+	dlg := branch.dlg
 	// Publish the owning agent first: a session attaching between
 	// registration and the owner's assignment would otherwise never
 	// reach the internal session registry.
@@ -255,7 +265,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 	// that other manager.
 	branch.seal()
 	if got, routed := ua.dlgMng.LookupDialog(dlg.ID()); !routed || got != dlg {
-		dialogcore.Finish(dlg, dialogcore.TerminationExplicit, err, err)
+		dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
 	}
 	return errors.Wrap(err)
 }
@@ -272,16 +282,17 @@ type sessRegistry struct {
 }
 
 // publish indexes a session by its exact dialog instance, unless it already retired.
-func (r *sessRegistry) publish(s *Session) {
+func (r *sessRegistry) publish(sess *Session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.set[s]; !ok {
+
+	if _, ok := r.set[sess]; !ok {
 		return
 	}
 	if r.published == nil {
 		r.published = make(map[*dialog.Dialog]*Session)
 	}
-	r.published[s.Dialog()] = s
+	r.published[sess.Dialog()] = sess
 }
 
 func (r *sessRegistry) lookup(dlg *dialog.Dialog) *Session {
@@ -291,31 +302,34 @@ func (r *sessRegistry) lookup(dlg *dialog.Dialog) *Session {
 }
 
 // add inserts s into the registry.
-func (r *sessRegistry) add(s *Session) {
+func (r *sessRegistry) add(sess *Session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.set == nil {
 		r.set = make(map[*Session]struct{})
 	}
-	r.set[s] = struct{}{}
+	r.set[sess] = struct{}{}
 }
 
 // remove drops s from the registry; removing an absent session is a
 // no-op.
-func (r *sessRegistry) remove(s *Session) {
+func (r *sessRegistry) remove(sess *Session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.set, s)
-	if dlg := s.Dialog(); r.published[dlg] == s {
+
+	delete(r.set, sess)
+	if dlg := sess.Dialog(); r.published[dlg] == sess {
 		delete(r.published, dlg)
 	}
 }
 
 // has reports whether s is a live association.
-func (r *sessRegistry) has(s *Session) bool {
+func (r *sessRegistry) has(sess *Session) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, ok := r.set[s]
+
+	_, ok := r.set[sess]
 	return ok
 }
 
@@ -326,6 +340,7 @@ func (r *sessRegistry) has(s *Session) bool {
 func (r *sessRegistry) snapshot() []*Session {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	out := make([]*Session, 0, len(r.set))
 	for s := range r.set {
 		out = append(out, s)

@@ -198,7 +198,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		deliver(memInDiagBye(t, local, sessA.Dialog().ID(), 77))
 		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
 		term := testutil.WaitResult(t, termCh, "crossed BYE termination")
-		if term.Reason != dialog.TerminationRemoteBye || term.Err != nil {
+		if term.Reason != dialog.TerminationReasonRemoteBye || term.Error != nil {
 			t.Fatalf("sessA termination = %+v, want remote BYE with nil error", term)
 		}
 		testutil.WaitClosed(t, sessA.Done(), "session done")

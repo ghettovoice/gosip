@@ -381,10 +381,7 @@ func (prx *Proxy) chooseRecRoute(ctx context.Context, in, out *sip.RequestEnvelo
 		case 1:
 			u = compat[0].Clone().(*sip.URI) //nolint:forcetypeassert // the concrete type is fixed by construction
 		default:
-			return nil, errors.PrefixWrap(
-				errAmbiguousIdentity,
-				"%d compatible configured identities", len(compat),
-			)
+			return nil, errors.PrefixWrap(errAmbiguousIdentity, "%d compatible configured identities", len(compat))
 		}
 	}
 

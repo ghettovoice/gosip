@@ -41,16 +41,16 @@ type Route struct {
 // outside the supported redirect set, is rejected.
 func (r *Route) validate() error {
 	if r.ResolveContacts == nil {
-		return errclass.Classify(
+		return errors.Wrap(errclass.Classify(
 			errors.ErrorfWrap("invalid redirector route %q: nil contact resolver", r.Name),
 			sip.ErrClassElement,
-		)
+		))
 	}
 	if r.Status != 0 && !redirectStatusSupported(r.Status) {
-		return errclass.Classify(
+		return errors.Wrap(errclass.Classify(
 			errors.ErrorfWrap("invalid redirector route %q: unsupported status %d", r.Name, r.Status),
 			sip.ErrClassElement,
-		)
+		))
 	}
 	return nil
 }

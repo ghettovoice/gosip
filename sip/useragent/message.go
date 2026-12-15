@@ -57,10 +57,11 @@ func (ua *UserAgent) Message(
 	if err := ua.admitEndpoint(); err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	elm := ua.elm
 	ctx = sip.ContextWithElement(ctx, elm)
 
-	o := util.LastSliceElem(opts, MessageOperationOptions{})
+	opOpts := util.LastSliceElem(opts, MessageOperationOptions{})
 
 	// The URI scheme is deliberately not checked: the element's
 	// URIConverter owns non-SIP target conversion.
@@ -68,21 +69,21 @@ func (ua *UserAgent) Message(
 		return nil, errors.Wrap(NewInvalidRequestError("invalid target URI %q", target))
 	}
 	target = target.Clone()
-	body := bytes.Clone(o.Body)
+	body := bytes.Clone(opOpts.Body)
 
-	if o.ContentType != "" {
-		if _, _, err := mime.ParseMediaType(o.ContentType); err != nil {
-			return nil, errors.Wrap(NewInvalidRequestError("invalid content type %q", o.ContentType))
+	if opOpts.ContentType != "" {
+		if _, _, err := mime.ParseMediaType(opOpts.ContentType); err != nil {
+			return nil, errors.Wrap(NewInvalidRequestError("invalid content type %q", opOpts.ContentType))
 		}
 	}
 
-	req, err := ua.buildReq(sip.RequestMethodMessage, target, body, o.ContentType)
+	req, err := ua.buildReq(sip.RequestMethodMessage, target, body, opOpts.ContentType)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	op, err := ua.startOp(ctx, o.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
-		return ua.runOp(opCtx, elm, req, o.OperationOptions)
+	op, err := ua.startOp(ctx, opOpts.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
+		return errors.Wrap2(ua.runOp(opCtx, elm, req, opOpts.OperationOptions))
 	})
 	if err != nil {
 		return nil, errors.Wrap(err)

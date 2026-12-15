@@ -18,7 +18,7 @@ func newBearerServer(t *testing.T, opts func(*auth.BearerServerOptions[testAccou
 	t.Helper()
 
 	options := auth.BearerServerOptions[testAccount]{
-		ServerOptions: testAuthServerOpts(),
+		ServerOptions: testAuthzSrvOpts(),
 		AuthzServer:   testAuthzSrvURI(t),
 		Scope:         "write",
 		ValidateToken: func(_ context.Context, _ *sip.Request, token string) (testAccount, error) {
@@ -90,10 +90,10 @@ func bearerChalOf(t *testing.T, err error) *header.BearerChallenge {
 	return challenges[0]
 }
 
-func testAuthServerOpts() auth.ServerOptions { return auth.ServerOptions{Realm: testRealm} }
+func testAuthzSrvOpts() auth.ServerOptions { return auth.ServerOptions{Realm: testRealm} }
 
-func testAuthServerOptsP(proxy bool) auth.ServerOptions {
-	opts := testAuthServerOpts()
+func testAuthServerOptsPrx(proxy bool) auth.ServerOptions {
+	opts := testAuthzSrvOpts()
 	opts.Proxy = proxy
 	return opts
 }
@@ -115,7 +115,7 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		srv, err := auth.NewBearerServer(auth.BearerServerOptions[*testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			AuthzServer:   testAuthzSrvURI(t),
 			ValidateToken: func(_ context.Context, _ *sip.Request, token string) (*testAccount, error) {
 				return &testAccount{ID: "account-1"}, nil
@@ -454,7 +454,7 @@ func TestBearerServer_AuthenticateRequest_ZeroPointerPrincipalOnError(t *testing
 
 	const outage errors.Error = "validator down"
 	srv, err := auth.NewBearerServer(auth.BearerServerOptions[*testAccount]{
-		ServerOptions: testAuthServerOpts(),
+		ServerOptions: testAuthzSrvOpts(),
 		AuthzServer:   testAuthzSrvURI(t),
 		ValidateToken: func(_ context.Context, _ *sip.Request, token string) (*testAccount, error) {
 			if token == "down" {

@@ -104,9 +104,12 @@ func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingRe
 	if !ok {
 		return false
 	}
+
 	k := inviteTxKey{elm: elm, key: in.tx.Key()}
+
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
+
 	r := ua.inReInviteWires[k]
 	if r == nil || r.tx != in.tx {
 		return false
@@ -115,7 +118,7 @@ func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingRe
 	return r.canceled
 }
 
-func (ua *UserAgent) lookupReInviteCancel(elm *sip.Element, key sip.ServerTransactionKey) *inboundReInviteWire {
+func (ua *UserAgent) lookupReInviteCancel(elm *sip.Element, key sip.ServerTransactionKey) *inReInviteWire {
 	ua.mu.Lock()
 	r := ua.inReInviteWires[inviteTxKey{elm: elm, key: key}]
 	ua.mu.Unlock()
@@ -198,9 +201,9 @@ func (in *IncomingReInvite) declineUndecided() {
 
 // Accept sends a 200 OK with a nonempty answer and commits any peer
 // target refresh only after the send succeeds. It does not wait for
-// ACK. A nil ctx, an already canceled ctx, or an invalid answer leaves
-// the offer undecided. Once the send starts, its result wins over
-// caller cancellation. A final decision cannot be retried, even if
+// ACK. An already canceled ctx or an invalid answer
+// leaves the offer undecided. Once the send starts, its result wins
+// over caller cancellation. A final decision cannot be retried, even if
 // sending fails; later calls return [ErrResponseFinal].
 func (in *IncomingReInvite) Accept(ctx context.Context, answer Body) error {
 	return errors.Wrap(in.finish(ctx, sip.ResponseStatusOK, answer))
@@ -221,12 +224,10 @@ func (in *IncomingReInvite) reserveFinal() bool {
 }
 
 func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatus, body Body) error {
-	if ctx == nil {
-		return errors.Wrap(NewInvalidRequestError("nil context"))
-	}
 	if in.final.Load() {
 		return errors.Wrap(NewResponseFinalError())
 	}
+
 	ua := in.sess.branch.Load().ownerUA()
 	var opts sip.ResponseOptions
 	if status.IsSuccessful() {
@@ -240,6 +241,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 		opts.Headers = make(sip.Headers).Set(header.Contact{{URI: ua.inviteContact()}}, answer.ContentType)
 		opts.Body = answer.Body
 	}
+
 	res, err := in.req.NewResponse(status, opts)
 	if err != nil {
 		return errors.Wrap(err)
@@ -268,7 +270,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 	} else {
 		defer in.cancel()
 	}
-	trackAck, releaseHold := in.sess.reInvite.holdRemoteBoundary(in.seq)
+	trackAck, releaseHold := in.sess.reInvite.holdRmtBoundary(in.seq)
 
 	budget := ua.opts.InviteServerTiming.TimeL()
 	callerCtx, stop := linkReInviteWire(ctx, in.wireCtx)
@@ -426,8 +428,7 @@ replay:
 	// The built-in transaction arms L before the first send, but its
 	// callback can still race our deadline. Allow it one T1 to publish
 	// the transition, without using our own deadline as expiry evidence.
-	if _, builtIn := in.tx.(*sip.InviteServerTransaction); builtIn &&
-		in.tx.State() != sip.TransactionStateTerminated && !srvTxNormalTimedOut(in.tx) {
+	if _, builtIn := in.tx.(*sip.InviteServerTransaction); builtIn && in.tx.State() != sip.TransactionStateTerminated && !srvTxNormalTimedOut(in.tx) {
 		grace := time.NewTimer(timing.TimeA())
 		defer grace.Stop()
 		select {
@@ -478,7 +479,7 @@ func commitFirstReInviteSend(slot *inviteSendResult, onSent func(), err error) {
 	if err == nil && onSent != nil {
 		onSent()
 	}
-	slot.commit(err)
+	slot.commit(errors.Wrap(err))
 }
 
 // sendReInviteRes distinguishes a queued transaction trigger from
@@ -507,14 +508,17 @@ func sendReInviteRes(
 	wireBase := context.WithValue(wireParent, reInviteSendKey{}, slot)
 	wireCtx, stopWire := context.WithTimeout(wireBase, 2*budget)
 	unbindSend := tp.UseOutboundResponseInterceptor(sip.OutboundResponseInterceptorFunc(func(
-		wire context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions,
+		wire context.Context,
+		next sip.ResponseSender,
+		res *sip.ResponseEnvelope,
+		opts ...sip.SendResponseOptions,
 	) error {
 		current, ok := sip.ServerTransactionFromContext(wire)
 		if res != slot.res || wire.Value(reInviteSendKey{}) != slot || !ok || !current.Key().Equal(tx.Key()) || slot.done.Load() {
 			return errors.Wrap(next.SendResponse(wire, res, opts...))
 		}
 		if err := ctx.Err(); err != nil {
-			slot.commit(err)
+			slot.commit(errors.Wrap(err))
 			return errors.Wrap(err)
 		}
 		if !phase.CompareAndSwap(0, sending) {
@@ -526,7 +530,7 @@ func sendReInviteRes(
 		unhook := context.AfterFunc(ctx, stop)
 		defer unhook()
 		err := next.SendResponse(firstCtx, res, opts...)
-		commitFirstReInviteSend(slot, onSent, err)
+		commitFirstReInviteSend(slot, onSent, errors.Wrap(err))
 		return errors.Wrap(err)
 	}))
 	var pending, sent bool
@@ -555,7 +559,7 @@ func sendReInviteRes(
 	defer unbindErr()
 
 	if err := tx.SendResponse(wireCtx, res); err != nil {
-		return preferObservedSendErr(slot, err)
+		return preferObservedSendErr(slot, errors.Wrap(err))
 	}
 	var sendErr error
 	select {

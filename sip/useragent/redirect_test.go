@@ -97,9 +97,9 @@ func replyPeerRedirect(
 	sendPeerRes(tb, peer, src, res)
 }
 
-// redirectSenderOptions builds the sender endpoint configuration for the
+// redirectSenderOpts builds the sender endpoint configuration for the
 // given redirect policy and authenticator.
-func redirectSenderOptions(tb testing.TB, policy *useragent.RedirectPolicy, authn sip.ClientAuthenticator) useragent.Options {
+func redirectSenderOpts(tb testing.TB, policy *useragent.RedirectPolicy, authn sip.ClientAuthenticator) useragent.Options {
 	tb.Helper()
 
 	contact, err := sip.ParseURI("sip:alice@pc.ua.test")
@@ -118,7 +118,7 @@ func redirectSenderOptions(tb testing.TB, policy *useragent.RedirectPolicy, auth
 func newRedirectSender(tb testing.TB, policy *useragent.RedirectPolicy, auth sip.ClientAuthenticator) *msgSenderFixture {
 	tb.Helper()
 
-	endpoint := newWireUA(tb, redirectSenderOptions(tb, policy, auth))
+	endpoint := newWireUA(tb, redirectSenderOpts(tb, policy, auth))
 	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: msgAOR(tb)}
 }
 
@@ -424,8 +424,9 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		}
 
 		captured, src := readReq(t, peer)
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "carol")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "carol")},
+		})
 
 		// Carol sits at depth 1 and is followed; her own redirect would
 		// open depth 2 beyond the cap, so the operation resolves her
@@ -434,8 +435,9 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		if got := reqURIUser(t, captured); got != "carol" {
 			t.Fatalf("request URI user = %q, want carol", got)
 		}
-		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily,
-			header.Contact{{URI: peerURI(t, peer, "dave")}})
+		replyPeerRedirect(t, peer, captured, src, sip.ResponseStatusMovedTemporarily, header.Contact{
+			{URI: peerURI(t, peer, "dave")},
+		})
 
 		waitCtx, stopWait := context.WithTimeout(t.Context(), wireReadTimeout)
 		defer stopWait()
@@ -802,7 +804,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		var gateCalls []*sip.URI
 		meta := sip.UDPMetadata()
 		meta.Flags.SetSecured(true)
-		endpoint := newWireUAWithMetadata(t, redirectSenderOptions(t, &useragent.RedirectPolicy{
+		endpoint := newWireUAWithMetadata(t, redirectSenderOpts(t, &useragent.RedirectPolicy{
 			Timeout:     10 * time.Second,
 			AllowTarget: approveAll(&gateCalls),
 		}, nil), meta)

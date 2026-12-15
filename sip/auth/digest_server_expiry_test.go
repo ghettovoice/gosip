@@ -31,7 +31,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		entered := make(chan struct{}, 2)
 		release := make(chan struct{})
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 				entered <- struct{}{}
 				<-release // hold both callers so commits truly race
@@ -43,10 +43,11 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := func() *sip.RequestEnvelope {
-			return reqWithDigest(t,
-				proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-				false,
-			)
+			return reqWithDigest(t, proofCreds(t,
+				reqMsg(), reqURI(),
+				testUser, testPassword,
+				nonce, "cn-1", "SHA-256", 1,
+			), false)
 		}
 
 		type result struct {
@@ -99,7 +100,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		var reenterErr, envErr atomic.Value
 		var srv *auth.DigestServer[testAccount]
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 				// Reading the envelope under authentication inside the
 				// callback must not deadlock: no envelope lock may be
@@ -119,8 +120,10 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		authReq = reqWithDigest(t, proofCreds(
-			t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1,
+		authReq = reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword,
+			nonce, "cn-1", "SHA-256", 1,
 		), false)
 		principal, err := srv.AuthenticateRequest(t.Context(), authReq)
 		if err != nil || principal.ID != "account-1" {
@@ -144,7 +147,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		release := make(chan struct{})
 		var blocking atomic.Bool
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 				if blocking.Swap(false) {
 					close(entered)
@@ -158,10 +161,11 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		}
 		blocking.Store(true)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword,
+			nonce, "cn-1", "SHA-256", 1,
+		), false)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
@@ -183,10 +187,11 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		// Cancellation must not have consumed replay state: the very same
 		// proof and count still authenticate under a fresh context.
 		principal, err := srv.AuthenticateRequest(t.Context(),
-			reqWithDigest(t,
-				proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-				false,
-			),
+			reqWithDigest(t, proofCreds(t,
+				reqMsg(), reqURI(),
+				testUser, testPassword,
+				nonce, "cn-1", "SHA-256", 1,
+			), false),
 		)
 		if err != nil || principal.ID != "account-1" {
 			t.Fatalf("retry after cancellation: principal = %+v, err = %v, want account-1", principal, err)
@@ -199,7 +204,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			release := make(chan struct{})
 			lookupStarted := make(chan struct{})
 			srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-				ServerOptions: testAuthServerOpts(),
+				ServerOptions: testAuthzSrvOpts(),
 				NonceTTL:      time.Minute,
 				LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 					close(lookupStarted)
@@ -289,7 +294,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 		release := make(chan struct{})
 		lookupStarted := make(chan struct{})
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			MaxNonces:     2,
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 				close(lookupStarted)
@@ -370,8 +375,10 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			for range 3 {
 				_, _ = srv.AuthenticateRequest(t.Context(), newAuthReq(t))
 			}
-			valid2 := proofCreds(
-				t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-2", "SHA-256", 1,
+			valid2 := proofCreds(t,
+				reqMsg(), reqURI(),
+				testUser, testPassword,
+				nonce, "cn-2", "SHA-256", 1,
 			)
 			_, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, valid2, false))
 			if !errors.As(err, &rejection) {

@@ -33,11 +33,11 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 
 	var initialInvites, publications atomic.Int32
 	accepted := make(chan acceptResult, 1)
-	endpointA := newWireUAWithLocalContact(t, useragent.Options{
+	endpointA := newWireUAWithLocContact(t, useragent.Options{
 		OnInvite:   func(context.Context, *useragent.IncomingInvite) { initialInvites.Add(1) },
 		OnReInvite: onReInviteA,
 	})
-	endpointB := newWireUAWithLocalContact(t, useragent.Options{
+	endpointB := newWireUAWithLocContact(t, useragent.Options{
 		OnInvite: func(ctx context.Context, in *useragent.IncomingInvite) {
 			initialInvites.Add(1)
 			sess, err := in.Accept(ctx, useragent.AcceptOptions{Body: inviteAnswer})
@@ -68,22 +68,22 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("useragent: Invite() error = %v, want nil", err)
+		t.Fatalf("Invite() error = %v, want nil", err)
 	}
 	sessA := firstReInviteSession(ctx, t, op)
 	if got := testutil.WaitResult(t, published, "initial OnSession"); got != sessA {
-		t.Fatalf("useragent: OnSession = %p, want initial caller session %p", got, sessA)
+		t.Fatalf("OnSession = %p, want initial caller session %p", got, sessA)
 	}
 	result := testutil.WaitResult(t, accepted, "initial Accept")
 	if result.err != nil {
-		t.Fatalf("useragent: Accept() error = %v, want nil", result.err)
+		t.Fatalf("in.Accept() error = %v, want nil", result.err)
 	}
 	sessB := result.sess
 	dlgA, dlgB := sessA.Dialog(), sessB.Dialog()
 	initialA, initialB := dlgA.Snapshot(), dlgB.Snapshot()
 	idA, idB := initialA.ID, initialB.ID
 	if idA.CallID == "" || idA.CallID != idB.CallID || idA.LocalTag != idB.RemoteTag || idA.RemoteTag != idB.LocalTag {
-		t.Fatalf("useragent: initial dialog IDs are not inverse: caller %+v, callee %+v", idA, idB)
+		t.Fatalf("initial dialog IDs are not inverse: caller %+v, callee %+v", idA, idB)
 	}
 	waitChan(t, dlgB.Acknowledged(), "initial ACK at callee")
 
@@ -102,7 +102,7 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		wantSeq := update.initialSeq + 1
 		res, err := update.sender.ReInvite(ctx, update.offer)
 		if err != nil {
-			t.Fatalf("useragent: %s ReInvite() error = %v, want nil", update.name, err)
+			t.Fatalf("%s ReInvite() error = %v, want nil", update.name, err)
 		}
 		assertWireReInviteAnswer(t, res, update.answer)
 		assertWireReInviteHandled(t, update.handled, update.receiver, update.offer)
@@ -112,14 +112,14 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 			return req.Method == sip.RequestMethodInvite && bytes.Equal(req.Body, update.offer.Data)
 		})
 		if inviteIndex < 0 {
-			t.Fatalf("useragent: no outbound %s re-INVITE", update.name)
+			t.Fatalf("no outbound %s re-INVITE", update.name)
 		}
 		invite := reqs[inviteIndex]
 		if seq, method := reqCSeq(t, invite); seq != wantSeq || method != sip.RequestMethodInvite {
-			t.Fatalf("useragent: %s CSeq = %d %s, want %d INVITE", update.name, seq, method, wantSeq)
+			t.Fatalf("%s CSeq = %d %s, want %d INVITE", update.name, seq, method, wantSeq)
 		}
 		if got := reqCallID(t, invite); got != idA.CallID {
-			t.Errorf("useragent: %s Call-ID = %q, want original %q", update.name, got, idA.CallID)
+			t.Errorf("%s Call-ID = %q, want original %q", update.name, got, idA.CallID)
 		}
 		// ReInvite returns after sending the ACK, not after receiver dispatch.
 		// That dispatch is the boundary after which the receiving UA can originate an update.
@@ -127,28 +127,28 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 	}
 
 	if got := sessA.Dialog(); got != dlgA || dlgA.ID() != idA {
-		t.Errorf("useragent: caller dialog = %p, want original %p with ID %+v", got, dlgA, idA)
+		t.Errorf("caller dialog = %p, want original %p with ID %+v", got, dlgA, idA)
 	}
 	if got := sessB.Dialog(); got != dlgB || dlgB.ID() != idB {
-		t.Errorf("useragent: callee dialog = %p, want original %p with ID %+v", got, dlgB, idB)
+		t.Errorf("callee dialog = %p, want original %p with ID %+v", got, dlgB, idB)
 	}
 	if got := op.Sessions(); len(got) != 1 || got[0] != sessA {
-		t.Errorf("useragent: op.Sessions() = %v, want only the initial session %p", got, sessA)
+		t.Errorf("op.Sessions() = %v, want only the initial session %p", got, sessA)
 	}
 	if got := publications.Load(); got != 1 {
-		t.Errorf("useragent: OnSession calls = %d, want 1", got)
+		t.Errorf("OnSession calls = %d, want 1", got)
 	}
 	if got := initialInvites.Load(); got != 1 {
-		t.Errorf("useragent: OnInvite calls = %d, want 1", got)
+		t.Errorf("OnInvite calls = %d, want 1", got)
 	}
 
 	if err := sessA.Terminate(ctx, nil); err != nil {
-		t.Fatalf("useragent: Terminate() error = %v, want nil", err)
+		t.Fatalf("sess.Terminate() error = %v, want nil", err)
 	}
 	waitChan(t, sessA.Done(), "caller Done after BYE")
 	waitChan(t, sessB.Done(), "callee Done after BYE")
 	if findTapReq(tapA.getReqs(), sip.RequestMethodBye) == nil {
-		t.Error("useragent: Terminate() sent no BYE")
+		t.Error("sess.Terminate() sent no BYE")
 	}
 }
 
@@ -159,7 +159,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	outOffer, outAnswer := reInviteBody("outbound offer"), reInviteBody("outbound answer")
 	inOffer, inAnswer := reInviteBody("inbound offer"), reInviteBody("inbound answer")
 	onReInvite, handled := recordWireReInvite(inAnswer)
-	endpoint := newWireUAWithLocalContact(t, useragent.Options{OnReInvite: onReInvite})
+	endpoint := newWireUAWithLocContact(t, useragent.Options{OnReInvite: onReInvite})
 	localURI := uriFor(endpoint.addr)
 	ackAtUA := observeWireReInviteAcks(t, endpoint.elm)
 	ua := endpoint.ua
@@ -169,11 +169,11 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 
 	op, err := ua.Invite(ctx, oldURI, useragent.InviteOptions{Offer: inviteOffer})
 	if err != nil {
-		t.Fatalf("useragent: Invite() error = %v, want nil", err)
+		t.Fatalf("ua.Invite() error = %v, want nil", err)
 	}
 	initialInvite, src := readReq(t, oldPeer)
 	if initialInvite.Method() != sip.RequestMethodInvite {
-		t.Fatalf("useragent: old peer received %s, want initial INVITE", initialInvite.Method())
+		t.Fatalf("old peer received %s, want initial INVITE", initialInvite.Method())
 	}
 	sendPeerRes(t, oldPeer, src, wireReInviteOK(t, initialInvite, inviteAnswer, oldURI, nil))
 	callID := reqCallID(t, initialInvite.Message())
@@ -189,10 +189,10 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	}()
 	update, src := readReq(t, oldPeer)
 	if update.Method() != sip.RequestMethodInvite || !update.URI().Equal(oldURI) {
-		t.Fatalf("useragent: old peer received %s %s, want re-INVITE to %s", update.Method(), update.Message().URI, oldURI)
+		t.Fatalf("old peer received %s %s, want re-INVITE to %s", update.Method(), update.Message().URI, oldURI)
 	}
 	if got := reqCallID(t, update.Message()); got != callID {
-		t.Fatalf("useragent: outbound re-INVITE Call-ID = %q, want original %q", got, callID)
+		t.Fatalf("outbound re-INVITE Call-ID = %q, want original %q", got, callID)
 	}
 	// A re-INVITE can replace the target, not establish a new route set.
 	conflictingRoute := header.RecordRoute{{URI: oldURI}}
@@ -201,15 +201,15 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	// The new peer never received this INVITE, so it must see the ACK first.
 	ack := readWireReInviteAck(ctx, t, newPeer, update.Message(), false)
 	if got := ack.URI; got == nil || !got.Equal(newURI) {
-		t.Errorf("useragent: ACK Request-URI = %s, want %s", got, newURI)
+		t.Errorf("ACK Request-URI = %s, want %s", got, newURI)
 	}
 	out := testutil.WaitResult(t, updated, "outbound ReInvite result")
 	if out.err != nil {
-		t.Fatalf("useragent: ReInvite() error = %v, want nil", out.err)
+		t.Fatalf("ua.ReInvite() error = %v, want nil", out.err)
 	}
 	assertWireReInviteAnswer(t, out.res, outAnswer)
 	if diff := cmp.Diff(initial.RouteSet, dlg.Snapshot().RouteSet); diff != "" {
-		t.Errorf("useragent: route set changed after re-INVITE (-want +got):\n%s", diff)
+		t.Errorf("route set changed after re-INVITE (-want +got):\n%s", diff)
 	}
 	exchangeWireReInviteInfo(ctx, t, sess, newPeer, newURI)
 
@@ -225,7 +225,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 			RPort:     true,
 		})
 		if err != nil {
-			t.Fatalf("useragent: build peer %s: %v", method, err)
+			t.Fatalf("build peer %s: %v", method, err)
 		}
 		sip.EnsureRequestVia(req, sip.UDPMetadata().Proto, newURI.Addr)
 		return sip.NewRequestEnvelope(req)
@@ -236,7 +236,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	answer := readNonTrying(t, newPeer)
 	assertWireReInviteAnswer(t, answer, inAnswer)
 	if seq, ok := answer.Headers().CSeq(); !ok || seq.SeqNum != peerSeq || seq.Method != sip.RequestMethodInvite {
-		t.Fatalf("useragent: inbound re-INVITE response CSeq = %v, want %d INVITE", seq, peerSeq)
+		t.Fatalf("inbound re-INVITE response CSeq = %v, want %d INVITE", seq, peerSeq)
 	}
 	assertWireReInviteHandled(t, handled, sess, inOffer)
 	sendReq(t, newPeer, endpoint.addr, peerReq(sip.RequestMethodAck))
@@ -275,7 +275,7 @@ func firstReInviteSession(ctx context.Context, tb testing.TB, op *useragent.Invi
 	tb.Helper()
 	sess, err := op.First(ctx)
 	if err != nil {
-		tb.Fatalf("useragent: op.First() error = %v, want nil", err)
+		tb.Fatalf("op.First() error = %v, want nil", err)
 	}
 	return sess
 }
@@ -284,27 +284,27 @@ func assertWireReInviteHandled(tb testing.TB, results <-chan wireReInviteResult,
 	tb.Helper()
 	got := testutil.WaitResult(tb, results, "OnReInvite handler")
 	if got.err != nil {
-		tb.Fatalf("useragent: IncomingReInvite.Accept() error = %v, want nil", got.err)
+		tb.Fatalf("in.Accept() error = %v, want nil", got.err)
 	}
 	if got.session != sess {
-		tb.Errorf("useragent: IncomingReInvite.Session() = %p, want original session %p", got.session, sess)
+		tb.Errorf("in.Session() = %p, want original session %p", got.session, sess)
 	}
 	if diff := cmp.Diff(offer, got.offer); diff != "" {
-		tb.Errorf("useragent: IncomingReInvite.Offer() mismatch (-want +got):\n%s", diff)
+		tb.Errorf("in.Offer() mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func assertWireReInviteAnswer(tb testing.TB, res *sip.ResponseEnvelope, answer useragent.Body) {
 	tb.Helper()
 	if res == nil {
-		tb.Fatal("useragent: re-INVITE response = nil, want 200 OK")
+		tb.Fatal("re-INVITE response = nil, want 200 OK")
 	}
 	if got := res.Status(); got != sip.ResponseStatusOK {
-		tb.Fatalf("useragent: re-INVITE response status = %v, want 200 OK", got)
+		tb.Fatalf("re-INVITE response status = %v, want 200 OK", got)
 	}
 	ct, _ := res.Headers().ContentType()
 	if !bytes.Equal(res.Message().Body, answer.Data) || ct == nil || ct.RenderValue() != answer.ContentType {
-		tb.Errorf("useragent: re-INVITE answer = %q (%v), want %q (%s)",
+		tb.Errorf("re-INVITE answer = %q (%v), want %q (%s)",
 			res.Message().Body, ct, answer.Data, answer.ContentType)
 	}
 }
@@ -317,18 +317,18 @@ func readWireReInviteAck(
 	tb.Helper()
 
 	if invite == nil || invite.Method != sip.RequestMethodInvite {
-		tb.Fatalf("useragent: captured request = %v, want INVITE", invite)
+		tb.Fatalf("captured request = %v, want INVITE", invite)
 	}
 	callID := reqCallID(tb, invite)
 	wantSeq, method := reqCSeq(tb, invite)
 	if method != sip.RequestMethodInvite {
-		tb.Fatalf("useragent: INVITE CSeq method = %s, want INVITE", method)
+		tb.Fatalf("INVITE CSeq method = %s, want INVITE", method)
 	}
 	var branch string
 	if allowRetransmissions {
 		branch = wireViaBranch(invite)
 		if branch == "" {
-			tb.Fatal("useragent: captured INVITE has no Via branch")
+			tb.Fatal("captured INVITE has no Via branch")
 		}
 	}
 
@@ -337,21 +337,21 @@ func readWireReInviteAck(
 		deadline = testDeadline
 	}
 	if err := peer.SetReadDeadline(deadline); err != nil {
-		tb.Fatalf("useragent: set ACK read deadline: %v", err)
+		tb.Fatalf("set ACK read deadline: %v", err)
 	}
 	buf := make([]byte, 64*1024)
 	for {
 		n, _, err := peer.ReadFromUDP(buf)
 		if err != nil {
-			tb.Fatalf("useragent: read ACK %q/%d: %v", callID, wantSeq, err)
+			tb.Fatalf("read ACK %q/%d: %v", callID, wantSeq, err)
 		}
 		msg, err := sip.ParseMessage(buf[:n])
 		if err != nil {
-			tb.Fatalf("useragent: parse datagram while waiting for ACK: %v", err)
+			tb.Fatalf("parse datagram while waiting for ACK: %v", err)
 		}
 		req, ok := msg.(*sip.Request)
 		if !ok || req == nil {
-			tb.Fatalf("useragent: received %T, want ACK request", msg)
+			tb.Fatalf("received %T, want ACK request", msg)
 		}
 		if branch != "" && req.Method == sip.RequestMethodInvite {
 			seq, method := reqCSeq(tb, req)
@@ -377,16 +377,16 @@ func wireViaBranch(req *sip.Request) string {
 func assertWireReInviteAck(tb testing.TB, req *sip.Request, callID string, wantSeq uint) {
 	tb.Helper()
 	if req == nil || req.Method != sip.RequestMethodAck {
-		tb.Fatalf("useragent: received %v, want ACK", req)
+		tb.Fatalf("received %v, want ACK", req)
 	}
 	if seq, method := reqCSeq(tb, req); seq != wantSeq || method != sip.RequestMethodAck {
-		tb.Fatalf("useragent: ACK CSeq = %d %s, want %d ACK", seq, method, wantSeq)
+		tb.Fatalf("ACK CSeq = %d %s, want %d ACK", seq, method, wantSeq)
 	}
 	if got := reqCallID(tb, req); got != callID {
-		tb.Fatalf("useragent: ACK Call-ID = %q, want %q", got, callID)
+		tb.Fatalf("ACK Call-ID = %q, want %q", got, callID)
 	}
 	if len(req.Body) != 0 {
-		tb.Errorf("useragent: ACK body = %q, want empty", req.Body)
+		tb.Errorf("ACK body = %q, want empty", req.Body)
 	}
 }
 
@@ -428,14 +428,14 @@ func waitWireReInviteAck(ctx context.Context, tb testing.TB, acks <-chan wireReI
 	for {
 		select {
 		case <-ctx.Done():
-			tb.Fatalf("useragent: waiting for dispatch of ACK %s/%d: %v", callID, seq, ctx.Err())
+			tb.Fatalf("waiting for dispatch of ACK %s/%d: %v", callID, seq, ctx.Err())
 		case ack := <-acks:
 			if ack.callID == callID && ack.seq == seq {
 				if ack.err != nil {
-					tb.Fatalf("useragent: ACK %s/%d dispatch error = %v, want nil", callID, seq, ack.err)
+					tb.Fatalf("ACK %s/%d dispatch error = %v, want nil", callID, seq, ack.err)
 				}
 				if ack.bodyLen != 0 {
-					tb.Errorf("useragent: ACK %s/%d body length = %d, want 0", callID, seq, ack.bodyLen)
+					tb.Errorf("ACK %s/%d body length = %d, want 0", callID, seq, ack.bodyLen)
 				}
 				return
 			}
@@ -447,7 +447,7 @@ func wireReInviteOK(tb testing.TB, req *sip.RequestEnvelope, answer useragent.Bo
 	tb.Helper()
 	ct, err := sip.ParseHeader("Content-Type: " + answer.ContentType)
 	if err != nil {
-		tb.Fatalf("useragent: parse answer Content-Type: %v", err)
+		tb.Fatalf("parse answer Content-Type: %v", err)
 	}
 	headers := make(sip.Headers).Set(header.Contact{{URI: contact}}).Set(ct).Set(header.ContentLength(len(answer.Data)))
 	if len(routes) != 0 {
@@ -455,7 +455,7 @@ func wireReInviteOK(tb testing.TB, req *sip.RequestEnvelope, answer useragent.Bo
 	}
 	res, err := req.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{Headers: headers, Body: answer.Data})
 	if err != nil {
-		tb.Fatalf("useragent: build peer 200 OK: %v", err)
+		tb.Fatalf("build peer 200 OK: %v", err)
 	}
 	return res
 }
@@ -469,14 +469,14 @@ func exchangeWireReInviteInfo(ctx context.Context, tb testing.TB, sess *useragen
 	}()
 	req, src := readReq(tb, peer)
 	if req.Method() != sip.RequestMethodInfo || !req.URI().Equal(target) {
-		tb.Fatalf("useragent: peer received %s %s, want INFO to %s", req.Method(), req.Message().URI, target)
+		tb.Fatalf("peer received %s %s, want INFO to %s", req.Method(), req.Message().URI, target)
 	}
 	replyPeerRes(tb, peer, req, src, sip.ResponseStatusOK)
 	got := testutil.WaitResult(tb, done, "managed INFO result")
 	if got.err != nil {
-		tb.Fatalf("useragent: Session.Request(INFO) error = %v, want nil", got.err)
+		tb.Fatalf("sess.Request(INFO) error = %v, want nil", got.err)
 	}
 	if got.res == nil || got.res.Status() != sip.ResponseStatusOK {
-		tb.Fatalf("useragent: Session.Request(INFO) response = %v, want 200 OK", got.res)
+		tb.Fatalf("sess.Request(INFO) response = %v, want 200 OK", got.res)
 	}
 }

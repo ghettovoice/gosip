@@ -2,6 +2,7 @@ package dialogcore
 
 import (
 	"context"
+	"iter"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
@@ -33,37 +34,26 @@ func (d *Dialog) reInviteReadyLocked() error {
 	return nil
 }
 
-// StartReInvite sends one managed in-dialog re-INVITE through the dialog's
-// shared first-send gate: local CSeq allocation and the first wire send
-// are serialized with ordinary sends and the close exchange's BYE, and
-// the gate is released once the first transport send returns, including
-// on send errors — the exchange never waits for the INVITE final response.
-// Admission runs inside the gate and before any CSeq is consumed with the
-// same readiness rules as [CheckReInviteReady]. The returned transaction
-// is the exact registered first attempt even when its first send failed,
-// so callers can classify an ambiguous outcome; once a transaction exists
-// no further candidate is tried and no oversized-transport fallback
-// creates a second transaction. ctx governs admission through registration;
-// wireCtx governs the started transaction's sends, including retransmissions.
+// StartReInvite admits one managed re-INVITE and invokes start
+// synchronously under the shared first-send gate: local CSeq allocation
+// and the starter's first send are serialized with ordinary sends and
+// the close exchange's BYE, and the gate is released once start returns
+// — the exchange never waits for the INVITE final response. Admission
+// runs inside the gate and before any CSeq is consumed with the same
+// readiness rules as [CheckReInviteReady]; a rejected admission or a
+// failed attempt production never invokes start. start must not be nil.
 //
 // The contact becomes the request's sole Contact field, cloned before
 // exposure. It returns [ErrInvalidMessage] for an invalid contact URI or
 // options, [ErrInvalidState] on a detached, unconfirmed, closing, or
 // unacknowledged dialog, and [ErrTerminated] after the terminal commit.
-//
-//nolint:contextcheck // a nil caller context normalizes to a background wait
 func StartReInvite(
-	ctx, wireCtx context.Context,
+	ctx context.Context,
 	dlg *Dialog,
 	opts RequestOptions,
 	contact *sip.URI,
+	start func(context.Context, iter.Seq[*sip.RequestAttempt], sip.TimingConfig) (sip.ClientTransaction, error),
 ) (route ReInviteRoute, tx sip.ClientTransaction, err error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if wireCtx == nil {
-		wireCtx = ctx
-	}
 	if contact == nil || !contact.IsValid() {
 		return route, nil, errors.Wrap(newInvalidMsgErr("invalid contact URI"))
 	}
@@ -74,7 +64,7 @@ func StartReInvite(
 	select {
 	case dlg.sendGate <- struct{}{}:
 	case <-dlg.done:
-		return route, nil, errors.Wrap(newTerminatedErr())
+		return route, nil, errors.Wrap(newTermErr())
 	case <-ctx.Done():
 		return route, nil, errors.Wrap(ctx.Err())
 	}
@@ -86,7 +76,7 @@ func StartReInvite(
 		serr = ctx.Err()
 	}
 	if serr == nil && len(opts.Body) == 0 {
-		serr = errors.Wrap(newInvalidMsgErr("missing re-INVITE offer"))
+		serr = newInvalidMsgErr("missing re-INVITE offer")
 	}
 	var req *sip.Request
 	var seq uint
@@ -107,61 +97,15 @@ func StartReInvite(
 	req.Headers.Set(header.Contact{{URI: contact}})
 	env := finishReq(req, seq, route.routes)
 
-	tx, err = startReInviteTx(ctx, wireCtx, dlg, env, timing)
+	attempts, err := dlg.produceReqAttempts(ctx, env)
+	if err != nil {
+		return route, nil, errors.Wrap(err)
+	}
+	tx, err = start(ctx, attempts, timing)
 	if err != nil {
 		return route, tx, errors.Wrap(err)
 	}
 	return route, tx, nil
-}
-
-// startReInviteTx produces the request attempts and starts the first
-// usable client transaction without any size-driven transport switch:
-// the oversized fallback inside RequestAttempt.DoStateful can register a
-// second transaction for one logical send, which a re-INVITE must never
-// do. Retries apply only to candidates that created no transaction; the
-// first transaction is returned even when its first send failed.
-func startReInviteTx(
-	ctx, wireCtx context.Context,
-	dlg *Dialog,
-	req *sip.RequestEnvelope,
-	timing sip.TimingConfig,
-) (sip.ClientTransaction, error) {
-	attempts, err := dlg.elm.ProduceRequestAttempts(ctx, req)
-	if err != nil {
-		return nil, errors.Wrap(err)
-	}
-
-	var last error
-	for att := range attempts {
-		if att.IsRFC2543Fallback() {
-			continue
-		}
-		tp, ok := dlg.elm.LookupTransport(att.Addr.Transport)
-		if !ok {
-			last = sip.NewNoTransportError()
-			continue
-		}
-		// ProduceRequestAttempts owns a separate envelope per candidate,
-		// and no later candidate is touched once a transaction exists.
-		att.Request.PrepareVia(tp.Metadata().Proto, sip.Addr{})
-		tx, err := dlg.elm.NewClientTransaction(ctx, att.Request, tp, sip.ClientTransactionOptions{Timing: timing})
-		if tx == nil {
-			last = err
-			continue
-		}
-		if err != nil {
-			return tx, errors.Wrap(err)
-		}
-		if err := ctx.Err(); err != nil {
-			_ = tx.Terminate(context.WithoutCancel(ctx), err)
-			return tx, errors.Wrap(err)
-		}
-		return tx, errors.Wrap(tx.Start(sip.ContextWithTransaction(wireCtx, tx)))
-	}
-	if last == nil {
-		last = errors.ErrorfWrap("dialog %v send produced no transaction", req.Message().Method)
-	}
-	return nil, errors.Wrap(last)
 }
 
 // reInviteBinding is the exact managed inbound re-INVITE endpoint of a
@@ -295,10 +239,6 @@ func DispatchDialogAck(dlg *Dialog, req *sip.RequestEnvelope) bool {
 	}
 	return false
 }
-
-// ReInviteElement returns the dialog's immutable outbound element: the
-// element managed re-INVITE sends and their stateless ACKs leave through.
-func ReInviteElement(dlg *Dialog) *sip.Element { return dlg.elm }
 
 // ReInviteTiming snapshots the dialog's effective timing configuration.
 func ReInviteTiming(dlg *Dialog) sip.TimingConfig {

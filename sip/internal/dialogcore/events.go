@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 )
 
@@ -45,21 +46,21 @@ func (e TerminatedEvent) clone() Event { return e }
 type TerminationReason uint8
 
 const (
-	// TerminationExplicit marks a dialog ended by explicit local
+	// TerminationReasonExplicit marks a dialog ended by explicit local
 	// termination without a completed wire exchange: an early or
 	// unregistered dialog close, an acknowledgment wait that expired
 	// without Timer L evidence, or a force-finish.
-	TerminationExplicit TerminationReason = iota + 1
-	// TerminationRemoteBye marks a dialog ended by a remote BYE request.
-	TerminationRemoteBye
-	// TerminationLocalBye marks a dialog ended by its own BYE exchange.
-	TerminationLocalBye
-	// TerminationTimeout marks a dialog ended after the initial INVITE
+	TerminationReasonExplicit TerminationReason = iota + 1
+	// TerminationReasonRemoteBye marks a dialog ended by a remote BYE request.
+	TerminationReasonRemoteBye
+	// TerminationReasonLocalBye marks a dialog ended by its own BYE exchange.
+	TerminationReasonLocalBye
+	// TerminationReasonTimeout marks a dialog ended after the initial INVITE
 	// server transaction's Timer L expired normally without an ACK.
-	TerminationTimeout
-	// TerminationManagerClosed marks a dialog force-finished by manager
+	TerminationReasonTimeout
+	// TerminationReasonManagerClosed marks a dialog force-finished by manager
 	// teardown without any SIP exchange.
-	TerminationManagerClosed
+	TerminationReasonManagerClosed
 )
 
 // Termination is the committed terminal result of a [Dialog]. Reason
@@ -69,7 +70,7 @@ const (
 type Termination struct {
 	Reason TerminationReason
 	Cause  error
-	Err    error
+	Error  error
 }
 
 type eventSubscript struct {
@@ -99,11 +100,11 @@ type queuedDelivery struct {
 	terminal bool
 }
 
-// commitEventLocked appends a committed event and queues delivery to the
+// commitEvtLocked appends a committed event and queues delivery to the
 // subscribers present at commit. Binds after commit get a targeted replay
 // instead, even if the original delivery has not drained yet. It must be
 // called with d.mu held.
-func (d *Dialog) commitEventLocked(evt Event) {
+func (d *Dialog) commitEvtLocked(evt Event) {
 	d.evts = append(d.evts, evt)
 	subs := slices.Collect(d.evtSubs.All())
 	if len(subs) == 0 {
@@ -163,15 +164,15 @@ func (d *Dialog) drain() {
 // The returned unbind is idempotent, stops pending deliveries, and does
 // not wait for an in-flight callback. A nil handler or nil [EventHandlerFunc]
 // returns a no-op.
-func (d *Dialog) BindEventHandler(handler EventHandler) (unbind func()) {
-	if handler == nil {
+func (d *Dialog) BindEventHandler(hnd EventHandler) (unbind func()) {
+	if hnd == nil {
 		return func() {}
 	}
-	if f, ok := handler.(EventHandlerFunc); ok && f == nil {
+	if f, ok := hnd.(EventHandlerFunc); ok && f == nil {
 		return func() {}
 	}
 
-	sub := &eventSubscript{handler: handler}
+	sub := &eventSubscript{handler: hnd}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -272,7 +273,7 @@ func WithBranchSetup(dlg *Dialog, install func() error) error {
 		dlg.discardPendingLocked(mark)
 	}
 	dlg.maybeDrainLocked()
-	return err
+	return errors.Wrap(err)
 }
 
 // releaseHoldLocked lets a close exchange parked on the staging boundary
@@ -334,7 +335,7 @@ func (d *Dialog) recordAckLocked(req *sip.RequestEnvelope) {
 	}
 
 	d.openGateLocked()
-	d.commitEventLocked(AcknowledgedEvent{Ack: d.recvAck})
+	d.commitEvtLocked(AcknowledgedEvent{Ack: d.recvAck})
 }
 
 // openGateLocked opens the BYE gate once: either a matching ACK arrived
@@ -365,7 +366,11 @@ func (d *Dialog) recordGateTimeout() {
 		if cause == nil {
 			cause = context.DeadlineExceeded
 		}
-		d.gateRes = &Termination{Reason: TerminationTimeout, Cause: cause, Err: cause}
+		d.gateRes = &Termination{
+			Reason: TerminationReasonTimeout,
+			Cause:  errors.Wrap(cause),
+			Error:  errors.Wrap(cause),
+		}
 	}
 	d.openGateLocked()
 }
@@ -379,7 +384,7 @@ func (d *Dialog) recordGateTimeout() {
 // runs after the state mutation, never under dlg.mu.
 func Finish(dlg *Dialog, reason TerminationReason, cause, outcome error) bool {
 	dlg.mu.Lock()
-	cleanup := dlg.finishLocked(reason, cause, outcome)
+	cleanup := dlg.finishLocked(reason, errors.Wrap(cause), errors.Wrap(outcome))
 	if cleanup != nil {
 		dlg.maybeDrainLocked()
 	}
@@ -402,14 +407,14 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 		return nil
 	}
 
-	if d.gateRes != nil && (reason == TerminationExplicit || reason == TerminationLocalBye) {
+	if d.gateRes != nil && (reason == TerminationReasonExplicit || reason == TerminationReasonLocalBye) {
 		rec := *d.gateRes
-		reason, cause, outcome = rec.Reason, rec.Cause, rec.Err
+		reason, cause, outcome = rec.Reason, rec.Cause, rec.Error
 	}
 	d.termSet = true
 	d.signalCloseStartedLocked()
 	d.state = StateTerminated
-	d.term = Termination{Reason: reason, Cause: cause, Err: outcome}
+	d.term = Termination{Reason: reason, Cause: errors.Wrap(cause), Error: errors.Wrap(outcome)}
 	if d.done != nil {
 		close(d.done)
 	}
@@ -428,7 +433,7 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 	// dropped, never closed — teardown observers have the done signal.
 	d.reInvite = nil
 	d.reInviteAcks = nil
-	d.commitEventLocked(TerminatedEvent{Termination: d.term})
+	d.commitEvtLocked(TerminatedEvent{Termination: d.term})
 	return termCleanup(cancel, watches, retire)
 }
 

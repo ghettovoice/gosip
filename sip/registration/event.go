@@ -9,16 +9,16 @@ import (
 type EventKind uint8
 
 const (
-	// EventReplay reports the current state of an existing binding to a new subscriber.
-	EventReplay EventKind = iota + 1
-	// EventConfirmed reports a confirmed positive registration, refresh, or replacement.
-	EventConfirmed
-	// EventExchangeFailed reports an exchange error, missing response, rejection, or unconfirmed 2xx.
-	EventExchangeFailed
-	// EventExpired reports that a confirmed binding passed its expiration time.
-	EventExpired
-	// EventRemoved reports a confirmed explicit binding removal.
-	EventRemoved
+	// EventKindReplay reports the current state of an existing binding to a new subscriber.
+	EventKindReplay EventKind = iota + 1
+	// EventKindConfirmed reports a confirmed positive registration, refresh, or replacement.
+	EventKindConfirmed
+	// EventKindExchangeFailed reports an exchange error, missing response, rejection, or unconfirmed 2xx.
+	EventKindExchangeFailed
+	// EventKindExpired reports that a confirmed binding passed its expiration time.
+	EventKindExpired
+	// EventKindRemoved reports a confirmed explicit binding removal.
+	EventKindRemoved
 )
 
 // Event carries one detached binding state snapshot.
@@ -124,12 +124,12 @@ func (r *Registration) clearSubscriptLocked() {
 // started. Stop or manager Close invalidates subscriptions without waiting for
 // application callbacks. Nil handlers and nil EventHandlerFunc values return a
 // no-op unbind function.
-func (r *Registration) BindEventHandler(handler EventHandler) (unbind func()) {
+func (r *Registration) BindEventHandler(hnd EventHandler) (unbind func()) {
 	noop := func() {}
-	if handler == nil {
+	if hnd == nil {
 		return noop
 	}
-	if fn, ok := handler.(EventHandlerFunc); ok && fn == nil {
+	if fn, ok := hnd.(EventHandlerFunc); ok && fn == nil {
 		return noop
 	}
 	if r == nil || r.snd == nil {
@@ -146,11 +146,11 @@ func (r *Registration) BindEventHandler(handler EventHandler) (unbind func()) {
 		bnd.expireIfDueLocked(now)
 	}
 	sub := new(evtSubscript)
-	sub.handler = handler
+	sub.handler = hnd
 	r.subscripts = append(r.subscripts, sub)
 	for _, bnd := range r.binds {
 		r.enqueueEvtLocked(sub, Event{
-			Kind:     EventReplay,
+			Kind:     EventKindReplay,
 			Binding:  bnd,
 			Snapshot: bnd.snapLocked(now),
 		})

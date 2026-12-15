@@ -33,9 +33,8 @@ func (r *Request) armTmrCLocked(ctx context.Context, st *targetState) {
 	ctx = sip.ContextWithElement(ctx, r.elm)
 	st.tmrC = time.AfterFunc(dur, func() {
 		if err := r.onTmrC(ctx, st); err != nil {
-			r.prx.logger(ctx).DebugContext(
-				ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", r.stageMeta(StageForward, st.target.ID, "")),
+			r.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
+				slog.Any("proxy", r.stageMeta(StageForward, st.trgt.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -58,7 +57,7 @@ func (r *Request) armRestoredTmrCLocked(ctx context.Context, st *targetState) {
 	st.tmrC = time.AfterFunc(time.Until(deadline), func() {
 		if err := r.onTmrC(ctx, st); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", r.stageMeta(StageForward, st.target.ID, "")),
+				slog.Any("proxy", r.stageMeta(StageForward, st.trgt.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -113,19 +112,18 @@ func disarmTmrCLocked(st *targetState) {
 // not any single transaction key.
 func (r *Request) onTmrC(ctx context.Context, st *targetState) error {
 	r.mu.Lock()
-	var ev workEvent
+	var evt workEvent
 	switch {
-	case st.done,
-		st.timeC.IsZero() || st.timeC.After(time.Now()):
+	case st.done, st.timeC.IsZero() || st.timeC.After(time.Now()):
 	default:
-		ev = workEvent{kind: evtTmrC, trgtID: st.target.ID, gen: st.gen, key: st.txKey}
+		evt = workEvent{kind: evtTmrC, trgtID: st.trgt.ID, gen: st.gen, key: st.txKey}
 	}
 	r.mu.Unlock()
 
-	if ev.kind != evtTmrC {
-		return errors.PrefixWrap(errTmrCStale, "target %q", st.target.ID)
+	if evt.kind != evtTmrC {
+		return errors.PrefixWrap(errTmrCStale, "target %q", st.trgt.ID)
 	}
-	r.enqueue(ctx, ev)
+	r.enqueue(ctx, evt)
 	return nil
 }
 
@@ -145,9 +143,9 @@ func (r *Request) onTmrC(ctx context.Context, st *targetState) error {
 // already-cancelled attempt never re-issues the downstream CANCEL: like an
 // attempt without any provisional it settles as a timeout outcome, as if
 // the branch transaction had received a 408.
-func (r *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
-	st := r.targets[ev.trgtID]
-	if r.done || st == nil || st.done || st.gen != ev.gen ||
+func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
+	st := r.targets[evt.trgtID]
+	if r.done || st == nil || st.done || st.gen != evt.gen ||
 		st.timeC.IsZero() || st.timeC.After(time.Now()) {
 		return nil
 	}
@@ -160,18 +158,16 @@ func (r *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 		st.cancelling = true
 		att.cancelled = true
 		r.rearmTmrCLocked(st)
-		tx, targetID, attID := att.tx, att.targetID, att.attID
-		return []effect{func(ctx context.Context) {
-			r.cancelAttemptTx(ctx, tx, targetID, attID)
-		}}
+		tx, trgtID, attID := att.tx, att.trgtID, att.attID
+		return []effect{func(ctx context.Context) { r.cancelAttemptTx(ctx, tx, trgtID, attID) }}
 	}
 
 	disarmTmrCLocked(st)
 	st.done = true
 	err := sip.NewTransactionTimedOutError()
 	oc := BranchOutcome{
-		TargetID:  ev.trgtID,
-		Error:     err,
+		TargetID:  evt.trgtID,
+		Error:     errors.Wrap(err),
 		Completed: true,
 	}
 	var effects []effect
@@ -180,7 +176,7 @@ func (r *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 		oc.AttemptKey = st.txKey
 		oc.Cancelled = att.cancelled
 		if tx := att.tx; tx != nil {
-			md := r.stageMetaLocked(StageForward, att.targetID, att.attID)
+			md := r.stageMetaLocked(StageForward, att.trgtID, att.attID)
 			effects = append(effects, func(ctx context.Context) {
 				if err := tx.Terminate(ctx, nil); err != nil {
 					r.prx.logger(ctx).DebugContext(ctx, "proxy timer C branch transaction retirement failed",
@@ -192,7 +188,7 @@ func (r *Request) applyTmrCLocked(_ context.Context, ev workEvent) []effect {
 		}
 	}
 	r.outcomes = append(r.outcomes, oc)
-	r.lastErr = err
+	r.lastErr = errors.Wrap(err)
 	r.queueLocked(workEvent{kind: evtSchedule})
 	effects = append(effects, detachAttemptRunnerLocked(st)...)
 	return append(effects, r.finishLocked()...)

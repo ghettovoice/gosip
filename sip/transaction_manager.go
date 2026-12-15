@@ -482,7 +482,7 @@ func (txm *TransactionManager) close() error {
 		run(func() {
 			ctx := ContextWithTransaction(context.Background(), rec.tx)
 			if err := rec.tx.Terminate(ctx, errors.Wrap(NewTransactionManagerClosedError())); err != nil {
-				collectErr(errors.Errorf("terminate client transaction %q: %w", rec.txKey, err))
+				collectErr(errors.ErrorfWrap("terminate client transaction %q: %w", rec.txKey, err))
 			}
 		})
 	}
@@ -492,7 +492,7 @@ func (txm *TransactionManager) close() error {
 		run(func() {
 			ctx := ContextWithTransaction(context.Background(), rec.tx)
 			if err := rec.tx.Terminate(ctx, errors.Wrap(NewTransactionManagerClosedError())); err != nil {
-				collectErr(errors.Errorf("terminate server transaction %q: %w", rec.txKey, err))
+				collectErr(errors.ErrorfWrap("terminate server transaction %q: %w", rec.txKey, err))
 			}
 		})
 	}

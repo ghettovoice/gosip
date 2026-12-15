@@ -106,7 +106,7 @@ func (tpm *TransportManager) close() error {
 	for _, tp := range tpm.tps.All() {
 		run(func() {
 			if err := tp.Close(); err != nil {
-				collectErr(errors.Errorf("close transport %q: %w", tp.Metadata().Proto, err))
+				collectErr(errors.ErrorfWrap("close transport %q: %w", tp.Metadata().Proto, err))
 			}
 			tpm.untrackTp(tp)
 		})

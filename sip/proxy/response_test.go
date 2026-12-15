@@ -97,7 +97,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 				if len(sends) != len(ids) {
 					t.Fatalf("proxy branch sends = %d, want %d", len(sends), len(ids))
 				}
-				var wantMessages []string
+				var wantMsgs []string
 				var retainedRes *sip.ResponseEnvelope
 				for i, out := range sends {
 					tx := fwdClnTx(t, elm, out)
@@ -112,7 +112,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 							})
 							want := res.Clone().(*sip.ResponseEnvelope)
 							want.WithMessage(func(msg *sip.Response) { msg.Headers.PopFirstVia() })
-							wantMessages = append(wantMessages, want.Render())
+							wantMsgs = append(wantMsgs, want.Render())
 							if tt.retained && i == 0 {
 								retainedRes = res.Clone().(*sip.ResponseEnvelope)
 							}
@@ -132,7 +132,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 					res := retainedRes
 					want := res.Clone().(*sip.ResponseEnvelope)
 					want.WithMessage(func(msg *sip.Response) { msg.Headers.PopFirstVia() })
-					wantMessages = append(wantMessages, want.Render())
+					wantMsgs = append(wantMsgs, want.Render())
 					if err := fwdClnTx(t, elm, sends[0]).RecvResponse(t.Context(), res); err != nil {
 						t.Fatalf("clnTx.RecvResponse(retained 200) error = %v, want nil", err)
 					}
@@ -150,7 +150,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 					gotMessages = append(gotMessages, res.Render())
 				}
 				if tt.wantResult == proxy.OutcomeResponse {
-					if diff := cmp.Diff(wantMessages, gotMessages); diff != "" {
+					if diff := cmp.Diff(wantMsgs, gotMessages); diff != "" {
 						t.Errorf("proxy unchanged success messages (-want +got):\n%s", diff)
 					}
 				}

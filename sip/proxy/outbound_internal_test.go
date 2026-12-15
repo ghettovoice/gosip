@@ -78,7 +78,7 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 			route: route,
 			id:    "rq1",
 			attempts: map[sip.ClientTransactionKey]*attempt{
-				key: {targetID: "B", attID: "B#1", gen: 3},
+				key: {trgtID: "B", attID: "B#1", gen: 3},
 			},
 			closed: closed,
 		}

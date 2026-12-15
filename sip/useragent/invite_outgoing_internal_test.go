@@ -649,7 +649,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 			if _, err := op.Wait(ctx); err != nil {
 				t.Fatalf("op.Wait() error = %v, want nil", err)
 			}
-			dialogcore.Finish(want.Dialog(), dialogcore.TerminationExplicit, nil, nil)
+			dialogcore.Finish(want.Dialog(), dialogcore.TerminationReasonExplicit, nil, nil)
 			if got, ok := ua.LookupSession(id); got != nil || ok {
 				t.Errorf("LookupSession(terminated) = %p, %t, want nil, false", got, ok)
 			}

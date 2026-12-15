@@ -23,8 +23,8 @@ type BindingSnapshot struct {
 	ExpiresAt   time.Time             `json:"expires_at"`
 	Active      bool                  `json:"active"`
 	Response    *sip.ResponseEnvelope `json:"response"`
-	// Err is the latest exchange error. It is not part of the JSON representation.
-	Err error `json:"-"`
+	// Error is the latest exchange error. It is not part of the JSON representation.
+	Error error `json:"-"`
 }
 
 // Binding is a stable caller-owned handle for one Contact binding in a
@@ -84,14 +84,14 @@ func (b *Binding) Snapshot() BindingSnapshot {
 	return snap
 }
 
-func bindingOwner(bnd *Binding) (*Registration, error) {
+func bindOwner(bnd *Binding) (*Registration, error) {
 	if bnd == nil || bnd.reg == nil || bnd.reg.snd == nil {
 		return nil, errors.Wrap(newInvalidRegErr("uninitialized binding"))
 	}
 	return bnd.reg, nil
 }
 
-func (r *Registration) validateBindingLocked(bnd *Binding) error {
+func (r *Registration) validateBindLocked(bnd *Binding) error {
 	if bnd == nil || bnd.reg != r || bnd.reg.snd == nil {
 		return errors.Wrap(newInvalidRegErr("uninitialized or foreign binding"))
 	}
@@ -113,8 +113,8 @@ func (r *Registration) validateBindingLocked(bnd *Binding) error {
 	return errors.Wrap(newInvalidRegErr("unknown registration binding"))
 }
 
-// acquireBindingExchange returns the exclusive registration exchange permit.
-func (r *Registration) acquireBindingExchange(ctx context.Context) (chan struct{}, error) {
+// acquireBindExchange returns the exclusive registration exchange permit.
+func (r *Registration) acquireBindExchange(ctx context.Context) (chan struct{}, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Wrap(ctxErr(ctx))
@@ -148,7 +148,7 @@ func (r *Registration) acquireBindingExchange(ctx context.Context) (chan struct{
 	}
 }
 
-func responseObservedAt(res *sip.ResponseEnvelope) time.Time {
+func resObservedAt(res *sip.ResponseEnvelope) time.Time {
 	if res != nil {
 		if observed := res.MessageTime(); !observed.IsZero() {
 			return observed
@@ -157,7 +157,7 @@ func responseObservedAt(res *sip.ResponseEnvelope) time.Time {
 	return time.Now()
 }
 
-func (r *Registration) performBindingExchange(
+func (r *Registration) performBindExchange(
 	ctx context.Context,
 	done chan struct{},
 	bnd *Binding,
@@ -166,21 +166,21 @@ func (r *Registration) performBindingExchange(
 	rem bool,
 ) (*sip.ResponseEnvelope, error) {
 	sent, res, exchangeErr := r.exchange(ctx, bnd, changes)
-	observedAt := responseObservedAt(res)
+	observedAt := resObservedAt(res)
 
 	r.mu.Lock()
 	commitInput := exchangeErr
-	localCanceled := ctx.Err() != nil
-	if localCanceled {
-		commitInput = errors.JoinWrap(exchangeErr, ctxErr(ctx))
+	locCanceled := ctx.Err() != nil
+	if locCanceled {
+		commitInput = errors.Join(exchangeErr, ctxErr(ctx))
 	}
-	commitErr := r.commitBindingLocked(bnd, sent, res, commitInput, observedAt, replacement, rem, localCanceled)
+	commitErr := r.commitBindLocked(bnd, sent, res, errors.Wrap(commitInput), observedAt, replacement, rem, locCanceled)
 	r.mu.Unlock()
-	r.finishExchange(done, exchangeErr)
+	r.finishExchange(done, errors.Wrap(exchangeErr))
 	return res, errors.Wrap(commitErr)
 }
 
-func controlBinding(
+func controlBind(
 	ctx context.Context,
 	bnd *Binding,
 	replacement *sip.URI,
@@ -188,22 +188,22 @@ func controlBinding(
 	gen *uint64,
 	prepareLocked func() ([]contactChange, error),
 ) (*sip.ResponseEnvelope, error) {
-	r, err := bindingOwner(bnd)
+	r, err := bindOwner(bnd)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	done, err := r.acquireBindingExchange(ctx)
+	done, err := r.acquireBindExchange(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
 	r.mu.Lock()
-	err = r.validateBindingLocked(bnd)
+	err = r.validateBindLocked(bnd)
 	if err == nil && gen != nil && *gen != bnd.scheduleGen {
-		err = errors.Wrap(errSupersededRefresh)
+		err = errSupersededRefresh
 	}
 	if err == nil && ctx.Err() != nil {
-		err = errors.Wrap(ctxErr(ctx))
+		err = ctxErr(ctx)
 	}
 	var changes []contactChange
 	if err == nil {
@@ -214,15 +214,15 @@ func controlBinding(
 		r.releaseExchange(done)
 		return nil, errors.Wrap(err)
 	}
-	return r.performBindingExchange(ctx, done, bnd, changes, replacement, remove)
+	return errors.Wrap2(r.performBindExchange(ctx, done, bnd, changes, replacement, remove))
 }
 
 func (r *Registration) contactInUseLocked(cnt *sip.URI, except *Binding) bool {
-	for _, binding := range r.binds {
-		if binding == except || binding.removed || binding.snap.Contact == nil {
+	for _, bnd := range r.binds {
+		if bnd == except || bnd.removed || bnd.snap.Contact == nil {
 			continue
 		}
-		if binding.snap.Contact.Equal(cnt) {
+		if bnd.snap.Contact.Equal(cnt) {
 			return true
 		}
 	}
@@ -244,18 +244,18 @@ func (r *Registration) AddBinding(
 	if r == nil || r.snd == nil {
 		return nil, nil, errors.Wrap(newInvalidRegErr("uninitialized registration"))
 	}
-	if err := validateBindingContact(cnt); err != nil {
+	if err := validateBindContact(cnt); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
 
-	bindingOpts := util.LastSliceElem(opts, r.opts.Binding)
-	if err := validateBindingOpts(bindingOpts); err != nil {
+	bndOpts := util.LastSliceElem(opts, r.opts.Binding)
+	if err := validateBindOpts(bndOpts); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
-	normalizeBindingOpts(&bindingOpts)
+	normalizeBindOpts(&bndOpts)
 	cnt = cloneRegURI(cnt)
 
-	done, err := r.acquireBindingExchange(ctx)
+	done, err := r.acquireBindExchange(ctx)
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
@@ -263,17 +263,17 @@ func (r *Registration) AddBinding(
 	r.mu.Lock()
 	switch {
 	case ctx.Err() != nil:
-		err = errors.Wrap(ctxErr(ctx))
+		err = ctxErr(ctx)
 	case r.stopped:
-		err = errors.Wrap(newRegClosedErr())
+		err = newRegClosedErr()
 	case r.contactInUseLocked(cnt, nil):
-		err = errors.Wrap(newRegConflictErr("duplicate binding Contact"))
+		err = newRegConflictErr("duplicate binding Contact")
 	}
 	var bnd *Binding
 	if err == nil {
 		bnd = &Binding{
 			reg:  r,
-			opts: bindingOpts,
+			opts: bndOpts,
 			snap: BindingSnapshot{
 				Contact: cloneRegURI(cnt),
 			},
@@ -286,8 +286,8 @@ func (r *Registration) AddBinding(
 		return nil, nil, errors.Wrap(err)
 	}
 
-	changes := []contactChange{{contact: cloneRegURI(cnt), ttl: bindingOpts.TTL}}
-	res, err := r.performBindingExchange(ctx, done, bnd, changes, nil, false)
+	changes := []contactChange{{cnt: cloneRegURI(cnt), ttl: bndOpts.TTL}}
+	res, err := r.performBindExchange(ctx, done, bnd, changes, nil, false)
 	return bnd, res, errors.Wrap(err)
 }
 
@@ -296,27 +296,27 @@ func (r *Registration) AddBinding(
 // a 2xx that does not confirm the binding returns ErrUnconfirmed with the
 // final response.
 func (b *Binding) Refresh(ctx context.Context) (*sip.ResponseEnvelope, error) {
-	return b.refresh(ctx, nil)
+	return errors.Wrap2(b.refresh(ctx, nil))
 }
 
 func (b *Binding) refresh(ctx context.Context, gen *uint64) (*sip.ResponseEnvelope, error) {
-	return controlBinding(ctx, b, nil, false, gen, func() ([]contactChange, error) {
+	return errors.Wrap2(controlBind(ctx, b, nil, false, gen, func() ([]contactChange, error) {
 		return []contactChange{{
-			contact: cloneRegURI(b.snap.Contact),
-			ttl:     b.opts.TTL,
+			cnt: cloneRegURI(b.snap.Contact),
+			ttl: b.opts.TTL,
 		}}, nil
-	})
+	}))
 }
 
 // Replace atomically requests removal of this binding's current Contact and
 // addition of replacement in one REGISTER. The handle continues to represent
 // the binding and owns replacement only after the 2xx confirms both sides.
 func (b *Binding) Replace(ctx context.Context, replacement *sip.URI) (*sip.ResponseEnvelope, error) {
-	if err := validateBindingContact(replacement); err != nil {
+	if err := validateBindContact(replacement); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	replacement = cloneRegURI(replacement)
-	return controlBinding(ctx, b, replacement, false, nil, func() ([]contactChange, error) {
+	return errors.Wrap2(controlBind(ctx, b, replacement, false, nil, func() ([]contactChange, error) {
 		current := b.snap.Contact
 		if current.Equal(replacement) {
 			return nil, errors.Wrap(newRegConflictErr("replacement matches current Contact"))
@@ -325,22 +325,22 @@ func (b *Binding) Replace(ctx context.Context, replacement *sip.URI) (*sip.Respo
 			return nil, errors.Wrap(newRegConflictErr("replacement Contact already bound"))
 		}
 		return []contactChange{
-			{contact: cloneRegURI(current), ttl: 0},
-			{contact: cloneRegURI(replacement), ttl: b.opts.TTL},
+			{cnt: cloneRegURI(current), ttl: 0},
+			{cnt: cloneRegURI(replacement), ttl: b.opts.TTL},
 		}, nil
-	})
+	}))
 }
 
 // Unregister requests removal of this binding's current Contact. The handle
 // is retained after rejection or an unconfirmed 2xx. A confirmed removal
 // retires it from Registration.Bindings while Snapshot remains readable.
 func (b *Binding) Unregister(ctx context.Context) (*sip.ResponseEnvelope, error) {
-	return controlBinding(ctx, b, nil, true, nil, func() ([]contactChange, error) {
+	return errors.Wrap2(controlBind(ctx, b, nil, true, nil, func() ([]contactChange, error) {
 		return []contactChange{{
-			contact: cloneRegURI(b.snap.Contact),
-			ttl:     0,
+			cnt: cloneRegURI(b.snap.Contact),
+			ttl: 0,
 		}}, nil
-	})
+	}))
 }
 
 func matchingContact(hdrs sip.Headers, cnt *sip.URI) (*header.ContactAddr, bool) {
@@ -351,8 +351,8 @@ func matchingContact(hdrs sip.Headers, cnt *sip.URI) (*header.ContactAddr, bool)
 			return nil, false
 		}
 		for i := range group {
-			uri, ok := group[i].URI.(*sip.URI)
-			if !ok || uri == nil || !uri.Equal(cnt) {
+			u, ok := group[i].URI.(*sip.URI)
+			if !ok || u == nil || !u.Equal(cnt) {
 				continue
 			}
 			if match != nil {
@@ -365,15 +365,15 @@ func matchingContact(hdrs sip.Headers, cnt *sip.URI) (*header.ContactAddr, bool)
 }
 
 func positiveExpiresHdr(hdrs sip.Headers) (time.Duration, bool) {
-	values := hdrs.Get("Expires")
-	if len(values) != 1 {
+	vals := hdrs.Get("Expires")
+	if len(vals) != 1 {
 		return 0, false
 	}
-	expires, ok := values[0].(*header.Expires)
-	if !ok || expires == nil || !expires.IsValid() || expires.Duration <= 0 {
+	exp, ok := vals[0].(*header.Expires)
+	if !ok || exp == nil || !exp.IsValid() || exp.Duration <= 0 {
 		return 0, false
 	}
-	return expires.Duration, true
+	return exp.Duration, true
 }
 
 func confirmedBindingTTL(hdrs sip.Headers, cnt *sip.URI) (time.Duration, bool) {
@@ -382,11 +382,11 @@ func confirmedBindingTTL(hdrs sip.Headers, cnt *sip.URI) (time.Duration, bool) {
 		return 0, false
 	}
 	if match.Params.Has("expires") {
-		values := match.Params.Get("expires")
-		if len(values) != 1 {
+		vals := match.Params.Get("expires")
+		if len(vals) != 1 {
 			return 0, false
 		}
-		seconds, err := strconv.ParseUint(values[0], 10, 32)
+		seconds, err := strconv.ParseUint(vals[0], 10, 32)
 		if err != nil || seconds == 0 {
 			return 0, false
 		}
@@ -406,16 +406,16 @@ func bindingRemovalConfirmed(hdrs sip.Headers, cnt *sip.URI) bool {
 	if !match.Params.Has("expires") {
 		return false
 	}
-	expires := match.Params.Get("expires")
-	if len(expires) != 1 {
+	exp := match.Params.Get("expires")
+	if len(exp) != 1 {
 		return false
 	}
-	seconds, err := strconv.ParseUint(expires[0], 10, 32)
+	seconds, err := strconv.ParseUint(exp[0], 10, 32)
 	return err == nil && seconds == 0
 }
 
 //nolint:gocognit // commit branches correspond to distinct SIP outcome classes
-func (r *Registration) commitBindingLocked(
+func (r *Registration) commitBindLocked(
 	bnd *Binding,
 	sent *sip.RequestEnvelope,
 	res *sip.ResponseEnvelope,
@@ -423,50 +423,50 @@ func (r *Registration) commitBindingLocked(
 	observedAt time.Time,
 	replacement *sip.URI,
 	remove bool,
-	localCanceled bool,
+	locCanceled bool,
 ) error {
-	if err := r.validateBindingLocked(bnd); err != nil {
+	if err := r.validateBindLocked(bnd); err != nil {
 		return errors.Wrap(err)
 	}
 
 	now := time.Now()
 	bnd.expireIfDueLocked(now)
 	positiveMaintenance := !remove && replacement == nil
-	if positiveMaintenance && bnd.route.target == nil {
-		bnd.rememberPossibleDestLocked(sent, res, exchangeErr)
+	if positiveMaintenance && bnd.route.trgt == nil {
+		bnd.rememberPossibleDestLocked(sent, res, errors.Wrap(exchangeErr))
 	}
-	if retryableBindingFailure(exchangeErr, res, localCanceled) ||
-		localCanceled && sent != nil && res == nil && sent.RemoteAddr() == bnd.route.addr {
+	if retryableBindFailure(exchangeErr, res, locCanceled) ||
+		locCanceled && sent != nil && res == nil && sent.RemoteAddr() == bnd.route.addr {
 		bnd.route.addr = netip.AddrPort{}
 		bnd.route.tp = sip.TransportMetadata{}
 	}
 
 	if exchangeErr != nil {
 		bnd.snap.Response = cloneRes(res)
-		bnd.snap.Err = exchangeErr
+		bnd.snap.Error = errors.Wrap(exchangeErr)
 		if positiveMaintenance {
-			bnd.applyPositiveFailureLocked(now, exchangeErr, nil, localCanceled)
+			bnd.applyPositiveFailureLocked(now, errors.Wrap(exchangeErr), nil, locCanceled)
 		}
-		r.publishBindEvtLocked(EventExchangeFailed, bnd)
+		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
 		return errors.Wrap(exchangeErr)
 	}
 	if res == nil {
-		err := errors.Wrap(newRegIncompleteErr("missing binding exchange response"))
+		err := newRegIncompleteErr("missing binding exchange response")
 		bnd.snap.Response = nil
-		bnd.snap.Err = err
+		bnd.snap.Error = errors.Wrap(err)
 		if positiveMaintenance {
-			bnd.applyPositiveFailureLocked(now, err, nil, localCanceled)
+			bnd.applyPositiveFailureLocked(now, errors.Wrap(err), nil, locCanceled)
 		}
-		r.publishBindEvtLocked(EventExchangeFailed, bnd)
-		return err
+		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
+		return errors.Wrap(err)
 	}
 	if !res.Status().IsSuccessful() {
 		bnd.snap.Response = cloneRes(res)
-		bnd.snap.Err = nil
+		bnd.snap.Error = nil
 		if positiveMaintenance {
-			bnd.applyPositiveFailureLocked(now, nil, res, localCanceled)
+			bnd.applyPositiveFailureLocked(now, nil, res, locCanceled)
 		}
-		r.publishBindEvtLocked(EventExchangeFailed, bnd)
+		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
 		return nil
 	}
 
@@ -487,19 +487,19 @@ func (r *Registration) commitBindingLocked(
 		}
 	}
 	if !confirmed {
-		err := errors.Wrap(ErrUnconfirmed)
+		err := ErrUnconfirmed
 		bnd.snap.Response = cloneRes(res)
-		bnd.snap.Err = err
+		bnd.snap.Error = errors.Wrap(err)
 		if positiveMaintenance {
-			bnd.applyPositiveFailureLocked(now, err, res, localCanceled)
+			bnd.applyPositiveFailureLocked(now, errors.Wrap(err), res, locCanceled)
 		}
-		r.publishBindEvtLocked(EventExchangeFailed, bnd)
-		return err
+		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
+		return errors.Wrap(err)
 	}
 
 	bnd.rememberDestLocked(sent)
 	bnd.snap.Response = cloneRes(res)
-	bnd.snap.Err = nil
+	bnd.snap.Error = nil
 	if remove {
 		bnd.snap.ConfirmedAt = time.Time{}
 		bnd.snap.ExpiresAt = time.Time{}
@@ -514,7 +514,7 @@ func (r *Registration) commitBindingLocked(
 				break
 			}
 		}
-		r.publishBindEvtLocked(EventRemoved, bnd)
+		r.publishBindEvtLocked(EventKindRemoved, bnd)
 		return nil
 	}
 
@@ -530,6 +530,6 @@ func (r *Registration) commitBindingLocked(
 		bnd.refreshAt = observedAt.Add(confirmedRefreshDelay(ttl, bnd.opts.RefreshFraction))
 	}
 	bnd.rescheduleLocked(now)
-	r.publishBindEvtLocked(EventConfirmed, bnd)
+	r.publishBindEvtLocked(EventKindConfirmed, bnd)
 	return nil
 }

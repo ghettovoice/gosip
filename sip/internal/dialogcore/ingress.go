@@ -13,8 +13,8 @@ import (
 // is answered 200 and terminates the dialog, and every other in-dialog
 // request is sequence-checked and answered per its outcome. Responses go
 // through the server transaction carried by ctx — the manager dispatch
-// creates it on the receiving element before calling — so ingress never
-// alters the dialog's outbound element binding and retains no
+// creates it on the receiving endpoint before calling — so ingress never
+// alters the dialog's request attempt producer binding and retains no
 // transaction state.
 //
 // ACK handling performs no transaction work and touches no sequence
@@ -31,7 +31,6 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 	}
 
 	msg := req.Message()
-
 	if msg.Method.Canonic() == sip.RequestMethodAck {
 		if !DispatchDialogAck(d, req) {
 			return errors.Wrap(newMismatchErr("request does not match the dialog"))
@@ -56,13 +55,13 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 	var tx sip.ServerTransaction
 	if binding != nil {
 		var terr error
-		tx, terr = reInviteServerTransaction(ctx, msg)
+		tx, terr = reInviteSrvTx(ctx, msg)
 		if terr != nil {
 			return errors.Wrap(terr)
 		}
 	}
 
-	seq, err := d.validateRequest(msg, binding)
+	seq, err := d.validateReq(msg, binding)
 	if err != nil {
 		var (
 			status = sip.ResponseStatusBadRequest
@@ -77,8 +76,8 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 			status = sip.ResponseStatusMethodNotAllowed
 			opts = []sip.ResponseOptions{{Headers: make(sip.Headers).Set(d.allowMethods())}}
 		}
-		if rerr := d.respond(ctx, req, status, opts...); rerr != nil {
-			return errors.JoinPrefixWrap("dialog request not answered:", err, rerr)
+		if re := d.respond(ctx, req, status, opts...); re != nil {
+			return errors.JoinPrefixWrap("dialog request not answered:", err, re)
 		}
 		return nil
 	}
@@ -87,9 +86,9 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 	case msg.Method.Equal(sip.RequestMethodBye):
 		// The 200 goes out before the terminal commit; a send failure is
 		// left to the transaction and never blocks termination.
-		rerr := d.respond(ctx, req, sip.ResponseStatusOK)
-		Finish(d, TerminationRemoteBye, nil, nil)
-		return errors.Wrap(rerr)
+		re := d.respond(ctx, req, sip.ResponseStatusOK)
+		Finish(d, TerminationReasonRemoteBye, nil, nil)
+		return errors.Wrap(re)
 	case binding != nil:
 		return errors.Wrap(binding.recv(ctx, req, tx, seq))
 	case !sip.IsKnownRequestMethod(msg.Method):
@@ -101,12 +100,12 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 	}
 }
 
-// reInviteServerTransaction adopts the server transaction of one inbound
+// reInviteSrvTx adopts the server transaction of one inbound
 // re-INVITE from ctx: it must exist and belong to exactly this request.
 // A key that cannot be computed preserves the inspection error; a
 // key-carrying but foreign transaction reports the same not-found class
 // as a missing one.
-func reInviteServerTransaction(ctx context.Context, msg *sip.Request) (sip.ServerTransaction, error) {
+func reInviteSrvTx(ctx context.Context, msg *sip.Request) (sip.ServerTransaction, error) {
 	tx, ok := sip.ServerTransactionFromContext(ctx)
 	if !ok || tx == nil {
 		return nil, errors.Wrap(sip.NewTransactionNotFoundError("no server transaction for inbound re-INVITE"))

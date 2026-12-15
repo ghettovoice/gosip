@@ -60,7 +60,7 @@ func TestProxy_FinalResponseResolutionRecovery(t *testing.T) {
 						}
 						assertChallenges := func(res *sip.ResponseEnvelope, want []string) {
 							t.Helper()
-							got := resChallenges(res)
+							got := resChals(res)
 							if len(got) != len(want) {
 								t.Fatalf("authentication challenges = %v, want exactly %v", got, want)
 							}
@@ -227,8 +227,8 @@ func TestProxy_FinalResponseResolutionRecovery(t *testing.T) {
 							t.Fatalf("restored final X-Resolver-Choice = %q, want %q", got, tt.wantChoice)
 						}
 						assertChallenges(restored.final, wantChallenges)
-						if restored.finalResIndex != tt.index {
-							t.Fatalf("restored final index = %d, want %d", restored.finalResIndex, tt.index)
+						if restored.finResIndex != tt.index {
+							t.Fatalf("restored final index = %d, want %d", restored.finResIndex, tt.index)
 						}
 						if got := calls.Load(); got != 0 {
 							t.Fatalf("resolver calls during restore = %d, want 0", got)
@@ -1190,13 +1190,13 @@ func TestProxy_FinalResponseResolutionRestoreValidation(t *testing.T) {
 		reason    string
 	}{
 		{"missing index", "", func(s *RequestSnapshot) { s.FinalCandidateIndex = nil }, nil, presenceReason},
-		{"negative index", "", func(s *RequestSnapshot) { setIndex(s, -1) }, errInvalidFinalResIndex, "-1 is not a final candidate"},
-		{"index equals count", "", func(s *RequestSnapshot) { setIndex(s, 2) }, errInvalidFinalResIndex, "2 is not a final candidate"},
+		{"negative index", "", func(s *RequestSnapshot) { setIndex(s, -1) }, errInvalidFinResIndex, "-1 is not a final candidate"},
+		{"index equals count", "", func(s *RequestSnapshot) { setIndex(s, 2) }, errInvalidFinResIndex, "2 is not a final candidate"},
 		{"selected nil", "", func(s *RequestSnapshot) { s.Candidates[1] = nil }, nil, "nil response context candidate 1"},
-		{"selected provisional", "", func(s *RequestSnapshot) { setStatus(s, 1, 180) }, errInvalidFinalResIndex, "1 is not a final candidate"},
-		{"selected INFO 408", "INFO", func(s *RequestSnapshot) { setStatus(s, 1, 408) }, errInvalidFinalResIndex, "1 selects a non-INVITE 408"},
-		{"negative despite 200", "", func(s *RequestSnapshot) { setStatus(s, 0, 200) }, errInvalidFinalResIndex, "1 violates mandatory response precedence"},
-		{"486 despite 600", "", func(s *RequestSnapshot) { setStatus(s, 0, 600) }, errInvalidFinalResIndex, "1 violates mandatory response precedence"},
+		{"selected provisional", "", func(s *RequestSnapshot) { setStatus(s, 1, 180) }, errInvalidFinResIndex, "1 is not a final candidate"},
+		{"selected INFO 408", "INFO", func(s *RequestSnapshot) { setStatus(s, 1, 408) }, errInvalidFinResIndex, "1 selects a non-INVITE 408"},
+		{"negative despite 200", "", func(s *RequestSnapshot) { setStatus(s, 0, 200) }, errInvalidFinResIndex, "1 violates mandatory response precedence"},
+		{"486 despite 600", "", func(s *RequestSnapshot) { setStatus(s, 0, 600) }, errInvalidFinResIndex, "1 violates mandatory response precedence"},
 		{"processed status mismatch", "", func(s *RequestSnapshot) { s.FinalStatus = 480 }, nil, "final status 480 Temporarily Unavailable does not match the response context"},
 		{"index on unfinished", "unfinished", func(s *RequestSnapshot) { setIndex(s, 0) }, nil, presenceReason},
 		{"index on abandoned", "abandoned", func(s *RequestSnapshot) { setIndex(s, 0) }, nil, presenceReason},
@@ -1288,10 +1288,10 @@ func TestProxy_FinalResponseResolutionRestoreValidation(t *testing.T) {
 				}
 				synctest.Wait()
 				assertFinalRestoreDormant(t, prx, elm, tp, restored, f.snap, bindings)
-				if restored.finalResIndex != tt.index || restored.final == nil ||
+				if restored.finResIndex != tt.index || restored.final == nil ||
 					restored.final.Status() != tt.status || resToTag(restored.final) != tt.tag {
 					t.Fatalf("restored final = (index=%d, %v), want index %d, status %v, tag %q",
-						restored.finalResIndex, restored.final, tt.index, tt.status, tt.tag)
+						restored.finResIndex, restored.final, tt.index, tt.status, tt.tag)
 				}
 				if calls.Load() != 0 || observations.Load() != 0 {
 					t.Fatalf("dormant callbacks = (policy=%d, observations=%d), want (0, 0)", calls.Load(), observations.Load())
@@ -1365,10 +1365,10 @@ func TestProxy_FinalResponseSnapshotVersion(t *testing.T) {
 				}
 				synctest.Wait()
 				assertFinalRestoreDormant(t, prx, elm, tp, restored, f.snap, bindings)
-				if restored.finalResIndex != tt.index || restored.final == nil ||
+				if restored.finResIndex != tt.index || restored.final == nil ||
 					restored.final.Status() != 486 || resToTag(restored.final) != tt.tag {
 					t.Fatalf("restored final = (index=%d, %v), want index %d, status 486, tag %q",
-						restored.finalResIndex, restored.final, tt.index, tt.tag)
+						restored.finResIndex, restored.final, tt.index, tt.tag)
 				}
 				if calls.Load() != 0 || events.Load() != 0 || snapshots.Load() != 0 {
 					t.Fatalf("dormant callbacks = (policy=%d, events=%d, snapshots=%d), want (0, 0, 0)",
@@ -1638,8 +1638,8 @@ func TestProxyRequestSnapshot_FinalCandidateIndex(t *testing.T) {
 		wantCause  error
 	}{
 		{"valid zero index", 0, false, false, nil},
-		{"missing committed index", -1, false, true, errInvalidFinalResIndex},
-		{"out of range committed index", 1, false, true, errInvalidFinalResIndex},
+		{"missing committed index", -1, false, true, errInvalidFinResIndex},
+		{"out of range committed index", 1, false, true, errInvalidFinResIndex},
 		{"missing committed final", 0, true, true, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1678,7 +1678,7 @@ func TestProxyRequestSnapshot_FinalCandidateIndex(t *testing.T) {
 				}
 				synctest.Wait()
 				rq.mu.Lock()
-				rq.finalResIndex = tt.index
+				rq.finResIndex = tt.index
 				if tt.clearFinal {
 					rq.final = nil
 				}
@@ -1704,9 +1704,9 @@ func TestProxyRequestSnapshot_FinalCandidateIndex(t *testing.T) {
 				if err != nil {
 					t.Fatalf("rq.Snapshot() after mutation error = %v, want nil", err)
 				}
-				if next.FinalCandidateIndex == nil || *next.FinalCandidateIndex != 0 || rq.finalResIndex != 0 {
+				if next.FinalCandidateIndex == nil || *next.FinalCandidateIndex != 0 || rq.finResIndex != 0 {
 					t.Fatalf("selection after capture mutation = (%v, %d), want (index 0, 0)",
-						next.FinalCandidateIndex, rq.finalResIndex)
+						next.FinalCandidateIndex, rq.finResIndex)
 				}
 			})
 		})

@@ -208,9 +208,9 @@ func newWireUAWithMetadata(tb testing.TB, opts useragent.Options, meta sip.Trans
 	return newWireUAWithTransport(tb, opts, base, meta.Proto)
 }
 
-// newWireUAWithLocalContact starts a UDP endpoint whose Contact explicitly
+// newWireUAWithLocContact starts a UDP endpoint whose Contact explicitly
 // names its preselected loopback listener.
-func newWireUAWithLocalContact(tb testing.TB, opts useragent.Options) *wireEndpoint {
+func newWireUAWithLocContact(tb testing.TB, opts useragent.Options) *wireEndpoint {
 	tb.Helper()
 
 	base, addr := newWireUDPBase(tb, sip.UDPMetadata())
@@ -265,7 +265,7 @@ func newRawPeer(tb testing.TB) *net.UDPConn {
 
 	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
 	if err != nil {
-		tb.Fatalf("useragent: listen UDP peer: %v", err)
+		tb.Fatalf("listen UDP peer: %v", err)
 	}
 	tb.Cleanup(func() { peer.Close() })
 	return peer
@@ -277,7 +277,7 @@ func sendReq(tb testing.TB, pc net.PacketConn, addr netip.AddrPort, req *sip.Req
 
 	buf := []byte(shared.Render(req.Message()))
 	if _, err := pc.WriteTo(buf, net.UDPAddrFromAddrPort(addr)); err != nil {
-		tb.Fatalf("useragent: send request: %v", err)
+		tb.Fatalf("send request: %v", err)
 	}
 }
 
@@ -288,7 +288,7 @@ func readReq(tb testing.TB, pc net.PacketConn) (*sip.RequestEnvelope, netip.Addr
 	tb.Helper()
 
 	if err := pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
-		tb.Fatalf("useragent: set read deadline: %v", err)
+		tb.Fatalf("set read deadline: %v", err)
 	}
 	var msg sip.Message
 	var addr net.Addr
@@ -296,11 +296,11 @@ func readReq(tb testing.TB, pc net.PacketConn) (*sip.RequestEnvelope, netip.Addr
 		buf := make([]byte, 64*1024)
 		num, src, err := pc.ReadFrom(buf)
 		if err != nil {
-			tb.Fatalf("useragent: read request: %v", err)
+			tb.Fatalf("read request: %v", err)
 		}
 		parsed, err := sip.ParseMessage(buf[:num])
 		if err != nil {
-			tb.Fatalf("useragent: parse request: %v", err)
+			tb.Fatalf("parse request: %v", err)
 		}
 		// Skip in-flight responses: a retransmitted 2xx may still land
 		// while the reader waits for the next request datagram.
@@ -313,7 +313,7 @@ func readReq(tb testing.TB, pc net.PacketConn) (*sip.RequestEnvelope, netip.Addr
 
 	udpAddr, ok := addr.(*net.UDPAddr)
 	if !ok {
-		tb.Fatalf("useragent: read from %T, want *net.UDPAddr", addr)
+		tb.Fatalf("read from %T, want *net.UDPAddr", addr)
 	}
 	return sip.NewRequestEnvelope(req), udpAddr.AddrPort()
 }
@@ -323,20 +323,20 @@ func readRes(tb testing.TB, pc net.PacketConn) *sip.ResponseEnvelope {
 	tb.Helper()
 
 	if err := pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
-		tb.Fatalf("useragent: set read deadline: %v", err)
+		tb.Fatalf("set read deadline: %v", err)
 	}
 	buf := make([]byte, 64*1024)
 	num, _, err := pc.ReadFrom(buf)
 	if err != nil {
-		tb.Fatalf("useragent: read response: %v", err)
+		tb.Fatalf("read response: %v", err)
 	}
 	msg, err := sip.ParseMessage(buf[:num])
 	if err != nil {
-		tb.Fatalf("useragent: parse response: %v", err)
+		tb.Fatalf("parse response: %v", err)
 	}
 	res, ok := msg.(*sip.Response)
 	if !ok {
-		tb.Fatalf("useragent: read %T, want *sip.Response", msg)
+		tb.Fatalf("read %T, want *sip.Response", msg)
 	}
 	return sip.NewResponseEnvelope(res)
 }
@@ -350,11 +350,11 @@ type wireObserverTarget interface {
 	AllTransports() iter.Seq[sip.Transport]
 }
 
-// observeWireRequest reports the downstream result of each inbound
+// observeWireReq reports the downstream result of each inbound
 // request matching method and Call-ID. It binds at the transport edge
 // so requests claimed before the component chain — an ACK absorbed by
 // its INVITE transaction, for example — still produce a signal.
-func observeWireRequest(tb testing.TB, elm wireObserverTarget, method sip.RequestMethod, callID string) <-chan error {
+func observeWireReq(tb testing.TB, elm wireObserverTarget, method sip.RequestMethod, callID string) <-chan error {
 	tb.Helper()
 
 	observed := make(chan error, 8)
@@ -392,11 +392,11 @@ func tapDrain(tb testing.TB, tap *wireTap, mark int, allowed ...sip.ResponseStat
 
 	for _, res := range tap.getOutRess()[mark:] {
 		if !slices.Contains(allowed, res.Status) {
-			tb.Fatalf("useragent: outbound response status %v, want one of %v", res.Status, allowed)
+			tb.Fatalf("outbound response status %v, want one of %v", res.Status, allowed)
 		}
 	}
 	if got := len(tap.getReqs()); got != 0 {
-		tb.Fatalf("useragent: outbound request attempts = %d, want none", got)
+		tb.Fatalf("outbound request attempts = %d, want none", got)
 	}
 }
 
@@ -408,7 +408,7 @@ func waitChan(tb testing.TB, ch <-chan struct{}, name string) {
 	select {
 	case <-ch:
 	case <-time.After(wireReadTimeout):
-		tb.Fatalf("useragent: %s not closed within %s", name, wireReadTimeout)
+		tb.Fatalf("%s not closed within %s", name, wireReadTimeout)
 	}
 }
 

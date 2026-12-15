@@ -73,35 +73,28 @@ func newInAckReq(
 	res *sip.ResponseEnvelope,
 ) *sip.RequestEnvelope {
 	tb.Helper()
-
-	req := sip.NewRequestEnvelope(newAckReq(tb, invite.Message(), res.Message())).
+	return sip.NewRequestEnvelope(newAckReq(tb, invite.Message(), res.Message())).
 		SetTransport(invite.Transport()).
 		SetRemoteAddr(invite.RemoteAddr()).
 		SetLocalAddr(invite.LocalAddr())
-
-	return req
 }
 
 func newAckReq(tb testing.TB, invite *sip.Request, res *sip.Response) *sip.Request {
 	tb.Helper()
 
 	ack := invite.Clone().(*sip.Request)
-
 	ack.Method = sip.RequestMethodAck
 	if via, ok := ack.Headers.FirstVia(); ok && res.Status.IsSuccessful() {
 		if branch, _ := via.Branch(); sip.IsRFC3261Branch(branch) {
 			via.Params.Set("branch", branch+".ack")
 		}
 	}
-
 	if cseq, ok := ack.Headers.CSeq(); ok {
 		ack.Headers.Set(&header.CSeq{SeqNum: cseq.SeqNum, Method: sip.RequestMethodAck})
 	}
-
 	if to, ok := res.Headers.To(); ok {
 		ack.Headers.Set(to.Clone())
 	}
-
 	return ack
 }
 
@@ -112,6 +105,7 @@ func mustClnTxSnap(
 	},
 ) *sip.ClientTransactionSnapshot {
 	tb.Helper()
+
 	snap, err := tx.Snapshot()
 	if err != nil {
 		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)
@@ -126,6 +120,7 @@ func mustSrvTxSnap(
 	},
 ) *sip.ServerTransactionSnapshot {
 	tb.Helper()
+
 	snap, err := tx.Snapshot()
 	if err != nil {
 		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)

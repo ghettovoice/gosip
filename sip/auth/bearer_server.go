@@ -58,7 +58,7 @@ func NewBearerServer[P any](opts BearerServerOptions[P]) (*BearerServer[P], erro
 	if opts.ValidateToken == nil {
 		return nil, errors.ErrorWrap("missing token validator")
 	}
-	_, cloned, err := validateAuthServer(opts.AuthzServer)
+	_, cloned, err := validateAuthzServer(opts.AuthzServer)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -84,7 +84,7 @@ func (s *BearerServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 		return zero, errors.ErrorWrap("uninitialized bearer server")
 	}
 
-	reqMsg, err := serverMsg(ctx, req)
+	reqMsg, err := srvMsg(ctx, req)
 	if err != nil {
 		return zero, errors.Wrap(err)
 	}
@@ -155,6 +155,5 @@ func (s *BearerServer[P]) chal(negative bool) error {
 	if negative {
 		cause = errors.Join(sip.ErrAuthenticationRequired, sip.ErrInvalidCredentials)
 	}
-
-	return authRejection(s.proxy, cause, hdrs)
+	return errors.Wrap(authRejection(s.proxy, errors.Wrap(cause), hdrs))
 }

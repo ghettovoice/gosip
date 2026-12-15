@@ -52,19 +52,19 @@ func TestProxy_Observers(t *testing.T) {
 			sink      = &notified
 		)
 		record := func(name string, mutate bool) EventHandlerFunc {
-			return func(_ context.Context, event Event) {
+			return func(_ context.Context, evt Event) {
 				if mutate {
 					// Mutating the delivered copy must not corrupt the
 					// dispatch value observed by the other subscriber.
-					event.RouteName = "mutated-by-" + name
-					event.StatusCode = 599
+					evt.RouteName = "mutated-by-" + name
+					evt.StatusCode = 599
 				}
 
 				mu.Lock()
 				defer mu.Unlock()
 
 				*sink = append(*sink, name)
-				captured[name] = event
+				captured[name] = evt
 			}
 		}
 
@@ -133,10 +133,10 @@ func TestProxy_Observers(t *testing.T) {
 
 			// A handler bound mid-dispatch observes the next event, never
 			// the in-flight one.
-			prx.BindEventHandler(EventHandlerFunc(func(_ context.Context, event Event) {
+			prx.BindEventHandler(EventHandlerFunc(func(_ context.Context, evt Event) {
 				mu.Lock()
 				defer mu.Unlock()
-				lateSeen = append(lateSeen, event.Kind)
+				lateSeen = append(lateSeen, evt.Kind)
 			}))
 
 			// Self-unbind mid-dispatch is idempotent and does not wait on

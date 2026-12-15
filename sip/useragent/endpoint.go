@@ -19,10 +19,10 @@ func (a endpointAdapter) InterceptInboundRequest(ctx context.Context, next sip.R
 }
 
 func (a endpointAdapter) HandleClientTransaction(ctx context.Context, tx sip.ClientTransaction) {
-	a.ua.handleClientTransaction(ctx, tx)
+	a.ua.handleClnTx(ctx, tx)
 }
 
-func (a endpointAdapter) Capabilities() sip.ElementCapabilities { return a.ua.capabilities() }
+func (a endpointAdapter) Capabilities() sip.ElementCapabilities { return a.ua.capabils() }
 
 // Start prepares and starts the endpoint's owned network stack. Startup is
 // one-shot: a successful endpoint belongs to the user agent until Close or
@@ -57,7 +57,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		case ua.closed || ua.elm == nil:
 			startErr = NewClosedError()
 		case startupCtx.Err() != nil:
-			startErr = errors.Wrap(startupCtx.Err())
+			startErr = startupCtx.Err()
 		default:
 			ua.started = true
 			ua.cancelStartup = nil
@@ -159,7 +159,7 @@ func (ua *UserAgent) closeUnattached(tracked, attached int) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.JoinWrap(errs...)
 }
 
 // stopStartup cancels and waits for an in-progress startup outside the UA
@@ -209,5 +209,5 @@ func (ua *UserAgent) admitEndpointLocked() error {
 func (ua *UserAgent) admitEndpoint() error {
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
-	return ua.admitEndpointLocked()
+	return errors.Wrap(ua.admitEndpointLocked())
 }

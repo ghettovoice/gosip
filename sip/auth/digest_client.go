@@ -45,9 +45,9 @@ type DigestClientOptions struct {
 	Credentials func(
 		ctx context.Context,
 		req *sip.Request,
-		challenge *header.DigestChallenge,
+		chal *header.DigestChallenge,
 		proxy bool,
-	) (username, password string, err error)
+	) (uname, pass string, err error)
 }
 
 // DigestClient implements [sip.ClientAuthenticator] for RFC 7616 Digest over
@@ -243,12 +243,16 @@ func (c *DigestClient) nextNonceCount(proxy bool, nonce string) (string, uint32,
 // selected leg is prepared — any provider error, invalid result, or
 // cancellation leaves it unchanged. ACK and CANCEL return
 // [sip.ErrRequestMethodNotAllowed]. It sends nothing and owns no retry policy.
-func (c *DigestClient) AuthenticateRequest(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) error {
+func (c *DigestClient) AuthenticateRequest(
+	ctx context.Context,
+	req *sip.RequestEnvelope,
+	res *sip.ResponseEnvelope,
+) error {
 	if c == nil {
 		return errors.ErrorWrap("nil digest client")
 	}
 
-	reqMsg, resMsg, err := clientMsgs(ctx, req, res)
+	reqMsg, resMsg, err := clnMsgs(ctx, req, res)
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -341,9 +345,7 @@ func (c *DigestClient) prepareLeg(
 		return nil, errors.Wrap(err)
 	}
 
-	resp, err := digestRes(
-		ha1, string(reqMsg.Method), uriText, selected.Nonce, cnonce, count, selected.Algorithm,
-	)
+	res, err := digestRes(ha1, string(reqMsg.Method), uriText, selected.Nonce, cnonce, count, selected.Algorithm)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -355,7 +357,7 @@ func (c *DigestClient) prepareLeg(
 		Realm:      selected.Realm,
 		Nonce:      selected.Nonce,
 		URI:        reqMsg.URI.Clone(),
-		Response:   resp,
+		Response:   res,
 		Algorithm:  algo,
 		CNonce:     cnonce,
 		Opaque:     selected.Opaque,

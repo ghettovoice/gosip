@@ -24,14 +24,14 @@ func newStandaloneDiag(tb testing.TB, elm *sip.Element, mng *dialog.Manager, elm
 		Headers:  make(sip.Headers).Set(header.Contact{{URI: uriFor(peerAddr)}}),
 	})
 	if err != nil {
-		tb.Fatalf("useragent: INVITE NewResponse(200) error = %v, want nil", err)
+		tb.Fatalf("INVITE NewResponse(200) error = %v, want nil", err)
 	}
 	dlg, err := dialog.NewUAC(elm, inv.Message(), res)
 	if err != nil {
-		tb.Fatalf("useragent: dialog.NewUAC() error = %v, want nil", err)
+		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 	if err := mng.RegisterDialog(dlg); err != nil {
-		tb.Fatalf("useragent: mng.RegisterDialog() error = %v, want nil", err)
+		tb.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 	}
 	return dlg
 }
@@ -52,7 +52,7 @@ func newInDiagBye(tb testing.TB, ruri *sip.URI, id dialog.ID, seq uint) *sip.Req
 		RPort:     true,
 	})
 	if err != nil {
-		tb.Fatalf("useragent: sip.NewRequest(BYE in-dialog) error = %v, want nil", err)
+		tb.Fatalf("sip.NewRequest(BYE in-dialog) error = %v, want nil", err)
 	}
 	req.Headers.Set(header.Contact{{URI: caller}})
 	return sip.NewRequestEnvelope(req)
@@ -73,7 +73,7 @@ func readResMatching(tb testing.TB, pc net.PacketConn, name string, match func(*
 	deadline := time.Now().Add(inviteWireTimeout)
 	for time.Now().Before(deadline) {
 		if err := pc.SetReadDeadline(deadline); err != nil {
-			tb.Fatalf("useragent: set read deadline: %v", err)
+			tb.Fatalf("set read deadline: %v", err)
 		}
 		buf := make([]byte, 64*1024)
 		num, _, err := pc.ReadFrom(buf)
@@ -88,5 +88,5 @@ func readResMatching(tb testing.TB, pc net.PacketConn, name string, match func(*
 			return
 		}
 	}
-	tb.Fatalf("useragent: no %s within %s", name, inviteWireTimeout)
+	tb.Fatalf("no %s within %s", name, inviteWireTimeout)
 }

@@ -112,7 +112,7 @@ func (r *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
 		prx    = r.prx
 		route  = r.route
 		input  = requestInput{original: r.req, working: r.work}
-		target = st.target
+		target = st.trgt
 	)
 	r.mu.Unlock()
 
@@ -185,7 +185,7 @@ func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64)
 		cand, ok := rn.next()
 		if !ok {
 			rn.stop()
-			r.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
+			r.failAttempt(ctx, trgtID, gen, errors.Wrap(attemptRunnerErrs(rn)))
 			return
 		}
 		if cand == nil {
@@ -217,7 +217,7 @@ func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64)
 			// advance like ordinary per-attempt failures.
 			if attemptFinalizeFatal(err) {
 				rn.stop()
-				r.failAttempt(ctx, trgtID, gen, attemptRunnerErrs(rn))
+				r.failAttempt(ctx, trgtID, gen, errors.Wrap(attemptRunnerErrs(rn)))
 				return
 			}
 			continue
@@ -273,25 +273,25 @@ func (r *Request) startBoundAttempt(
 
 	bound, err := r.bindAttemptDelivery(ctx, target.Delivery)
 	if err != nil {
-		attErr := errors.Wrap(&sip.RequestAttemptError{Cause: err})
-		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		r.failAttempt(ctx, trgtID, gen, attErr)
+		attErr := &sip.RequestAttemptError{Cause: err}
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 		return
 	}
 	if bound.Transport == nil {
-		attErr := errors.Wrap(&sip.RequestAttemptError{
-			Cause: errors.ErrorfWrap("no bound transport for proxy target %q delivery", trgtID),
-		})
-		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		r.failAttempt(ctx, trgtID, gen, attErr)
+		attErr := &sip.RequestAttemptError{
+			Cause: errors.Errorf("no bound transport for proxy target %q delivery", trgtID),
+		}
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 		return
 	}
 	if !bound.RemoteAddr.IsValid() {
-		attErr := errors.Wrap(&sip.RequestAttemptError{
-			Cause: errors.ErrorfWrap("no bound remote address for proxy target %q delivery", trgtID),
-		})
-		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		r.failAttempt(ctx, trgtID, gen, attErr)
+		attErr := &sip.RequestAttemptError{
+			Cause: errors.Errorf("no bound remote address for proxy target %q delivery", trgtID),
+		}
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 		return
 	}
 
@@ -300,9 +300,8 @@ func (r *Request) startBoundAttempt(
 		SetRemoteAddr(bound.RemoteAddr)
 
 	if err := prx.finalizeTargetReq(ctx, r.elm, route, input, outReq, sip.GenerateBranch(0)); err != nil {
-		err = errors.Wrap(err)
-		r.obsAttemptSettled(ctx, trgtID, attID, err)
-		r.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(err))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(err))
 		return
 	}
 
@@ -316,22 +315,22 @@ func (r *Request) startBoundAttempt(
 	tx, err := r.elm.NewClientTransaction(ownerCtx, outReq, bound.Transport, route.ClientTransactionOptions)
 	if err != nil {
 		r.discardTxAdmissions(owner)
-		attErr := errors.Wrap(&sip.RequestAttemptError{Cause: err})
-		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		r.failAttempt(ctx, trgtID, gen, attErr)
+		attErr := &sip.RequestAttemptError{Cause: err}
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 		return
 	}
 	if err := tx.Start(sip.ContextWithTransaction(ownerCtx, tx)); err != nil {
 		r.discardTxAdmissions(owner)
 		r.recordAttemptAddr(trgtID, gen, attAddr)
-		attErr := errors.Wrap(&sip.RequestAttemptError{
+		attErr := &sip.RequestAttemptError{
 			Cause:       err,
 			Addr:        attAddr,
 			Request:     cloneReqEnvelope(outReq),
 			Transaction: tx,
-		})
-		r.obsAttemptSettled(ctx, trgtID, attID, attErr)
-		r.failAttempt(ctx, trgtID, gen, attErr)
+		}
+		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 		return
 	}
 
@@ -348,7 +347,7 @@ func (r *Request) failAttempt(ctx context.Context, trgtID string, gen uint64, er
 		kind:   evtAttemptErr,
 		trgtID: trgtID,
 		gen:    gen,
-		err:    err,
+		err:    errors.Wrap(err),
 	})
 }
 
@@ -393,10 +392,10 @@ func (r *Request) commitTxAdmissions(
 	var cancelTx sip.ClientTransaction
 	if win != nil {
 		att := &attempt{
-			targetID: win.trgtID,
-			gen:      win.gen,
-			tx:       tx,
-			addr:     addr,
+			trgtID: win.trgtID,
+			gen:    win.gen,
+			tx:     tx,
+			addr:   addr,
 			// A committed admission implies the initial send's observation
 			// already succeeded; a restore install overwrites the markers
 			// with the checkpoint's stored values.
@@ -429,8 +428,8 @@ func (r *Request) commitTxAdmissions(
 	if cancelTx != nil {
 		r.cancelAttemptTx(ctx, cancelTx, win.trgtID, attID)
 	}
-	for _, ev := range replay {
-		r.enqueue(ctx, ev)
+	for _, e := range replay {
+		r.enqueue(ctx, e)
 	}
 }
 
@@ -461,8 +460,8 @@ func (r *Request) discardTxAdmissions(owner *txOwner) {
 // way the exhausted-iterator path reports them, or reports a bare
 // no-address error when no candidate produced a failure.
 func attemptRunnerErrs(rn *attemptRunner) error {
-	if err := errors.JoinPrefixWrap("send request errors:", rn.errs...); err != nil {
-		return err
+	if err := errors.JoinPrefix("send request errors:", rn.errs...); err != nil {
+		return errors.Wrap(err)
 	}
 	return errors.Wrap(sip.NewNoAddressError())
 }

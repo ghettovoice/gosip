@@ -283,10 +283,10 @@ func mustAcceptInvite(ctx context.Context, tb testing.TB, in *useragent.Incoming
 	}()
 	got := testutil.WaitResult(tb, acceptCh, "Accept result")
 	if got.err != nil {
-		tb.Fatalf("Accept() error = %v, want nil", got.err)
+		tb.Fatalf("in.Accept() error = %v, want nil", got.err)
 	}
 	if got.sess == nil || got.sess.Dialog() == nil {
-		tb.Fatal("Accept() session = nil, want a routable session")
+		tb.Fatal("in.Accept() session = nil, want a routable session")
 	}
 	return got.sess
 }
@@ -390,8 +390,8 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 		name         string
 		callerCloses bool
 	}{
-		{"CallerCloses", true},
-		{"CalleeCloses", false},
+		{"caller closes", true},
+		{"callee closes", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
 			ctx := t.Context()
@@ -400,7 +400,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 
 			negB := &scriptNegotiator{offer: inviteAnswer}
 			accepted := make(chan acceptResult, 1)
-			endpointB := newWireUAWithLocalContact(t, useragent.Options{
+			endpointB := newWireUAWithLocContact(t, useragent.Options{
 				Negotiator: negB,
 				OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 					go func() {
@@ -414,7 +414,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			tapB := newWireTap(t, endpointB.elm)
 
 			negA := &scriptNegotiator{offer: inviteOffer}
-			endpointA := newWireUAWithLocalContact(t, useragent.Options{
+			endpointA := newWireUAWithLocContact(t, useragent.Options{
 				Negotiator: negA,
 				Components: []sip.ElementComponent{txrA},
 			})
@@ -425,7 +425,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 				Timing: fastInviteTiming,
 			})
 			if err != nil {
-				t.Fatalf("Invite() error = %v, want nil", err)
+				t.Fatalf("uaA.Invite() error = %v, want nil", err)
 			}
 			sessA, err := op.First(ctx)
 			if err != nil {
@@ -436,7 +436,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			}
 			got := testutil.WaitResult(t, accepted, "accepted session")
 			if got.err != nil {
-				t.Fatalf("Accept() error = %v, want nil", got.err)
+				t.Fatalf("in.Accept() error = %v, want nil", got.err)
 			}
 			sessB := got.sess
 
@@ -503,10 +503,10 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 					return
 				}
 				termCnt.Add(1)
-				termCh <- term.Err
+				termCh <- term.Error
 			}))
 			if err := closer.Terminate(ctx, nil); err != nil {
-				t.Fatalf("Terminate() error = %v, want nil", err)
+				t.Fatalf("sessB.Terminate() error = %v, want nil", err)
 			}
 			waitChan(t, closer.Done(), "closer sess.Done()")
 			waitChan(t, other.Done(), "other sess.Done()")
@@ -644,7 +644,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	}
 
 	leg.txrB = &wireTxRecorder{}
-	endpointB := newWireUAWithLocalContact(tb, useragent.Options{
+	endpointB := newWireUAWithLocContact(tb, useragent.Options{
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 			in.OnCancel(func() { close(leg.canceled) })
 			leg.gotIn <- in
@@ -654,7 +654,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	addrB := endpointB.addr
 	endpointB.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d }))
 
-	endpointA := newWireUAWithLocalContact(tb, useragent.Options{})
+	endpointA := newWireUAWithLocContact(tb, useragent.Options{})
 	leg.tapA = newWireTap(tb, endpointA.elm)
 	uaA := endpointA.ua
 
@@ -667,7 +667,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 		},
 	})
 	if err != nil {
-		tb.Fatalf("Invite() error = %v, want nil", err)
+		tb.Fatalf("uaA.Invite() error = %v, want nil", err)
 	}
 	leg.op = op
 	return leg
@@ -681,7 +681,7 @@ func (leg *earlyMediaLeg) holdEarly(tb testing.TB) (in *useragent.IncomingInvite
 
 	in = waitIncoming(tb, leg.gotIn)
 	if err := in.Progress(tb.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err != nil {
-		tb.Fatalf("Progress() error = %v, want nil", err)
+		tb.Fatalf("in.Progress() error = %v, want nil", err)
 	}
 	uacD = testutil.WaitResult(tb, leg.uacEarly, "caller early-media dialog")
 	body := testutil.WaitResult(tb, leg.uacBody, "caller early-media body")
@@ -712,14 +712,14 @@ func (leg *earlyMediaLeg) holdEarly(tb testing.TB) (in *useragent.IncomingInvite
 func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 	// Cancel ends the exchange with 487: no confirmed session, no BYE,
 	// and the early dialogs both sides held are finished.
-	t.Run("CancelReleasesEarlyMedia", func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
+	t.Run("cancel releases early media", func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
 		ctx := t.Context()
 
 		leg := newEarlyMediaLeg(t)
 		_, uacD, uasD := leg.holdEarly(t)
 
 		if err := leg.op.Cancel(ctx); err != nil {
-			t.Fatalf("Cancel() error = %v, want nil", err)
+			t.Fatalf("op.Cancel() error = %v, want nil", err)
 		}
 		if _, err := leg.op.Wait(ctx); !errors.Is(err, useragent.ErrCanceled) {
 			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrCanceled)
@@ -760,7 +760,7 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 
 	// Accept promotes the same early dialogs: the application bindings
 	// stay in use and media releases with the session's BYE.
-	t.Run("AcceptPromotesSameDialog", func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
+	t.Run("accept promotes same dialog", func(t *testing.T) { //nolint:paralleltest // wire timers flake under -race load
 		ctx := t.Context()
 
 		leg := newEarlyMediaLeg(t)
@@ -790,7 +790,7 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 			t.Fatalf("callee dialog state = %v, want %v", v.State, dialog.StateConfirmed)
 		}
 		if got := leg.op.Sessions(); len(got) != 1 || got[0] != sessA {
-			t.Fatalf("Sessions() = %d sessions, want exactly the published one", len(got))
+			t.Fatalf("op.Sessions() = %d sessions, want exactly the published one", len(got))
 		}
 
 		var termCnt atomic.Int32
@@ -801,10 +801,10 @@ func TestUserAgent_InviteEarlyMediaLoopback_Integration(t *testing.T) {
 				return
 			}
 			termCnt.Add(1)
-			termCh <- term.Err
+			termCh <- term.Error
 		}))
 		if err := sessA.Terminate(ctx, nil); err != nil {
-			t.Fatalf("Terminate() error = %v, want nil", err)
+			t.Fatalf("sessA.Terminate() error = %v, want nil", err)
 		}
 		waitChan(t, sessA.Done(), "sessA.Done()")
 		waitChan(t, sessB.Done(), "sessB.Done()")

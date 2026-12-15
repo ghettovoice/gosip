@@ -11,12 +11,12 @@ import (
 // Result is the terminal outcome of an operation.
 //
 // Response carries the final response envelope on a completed exchange and
-// is nil for failed or canceled outcomes. Err carries the terminal error;
+// is nil for failed or canceled outcomes. Error carries the terminal error;
 // a canceled operation reports an [ErrCanceled] error that also matches
 // [context.Canceled] or [context.DeadlineExceeded] according to its cause.
 type Result struct {
 	Response *sip.ResponseEnvelope
-	Err      error
+	Error    error
 }
 
 // OperationOptions configures a single operation.
@@ -59,8 +59,8 @@ type operation struct {
 	result Result
 }
 
-// makeOper creates an operation and derives its owned context from ctx.
-func makeOper(ctx context.Context, opts OperationOptions) (*operation, context.Context) {
+// newOper creates an operation and derives its owned context from ctx.
+func newOper(ctx context.Context, opts OperationOptions) (*operation, context.Context) {
 	opCtx, cancel := context.WithCancel(ctx)
 	op := &operation{
 		cancel: cancel,
@@ -75,7 +75,7 @@ func makeOper(ctx context.Context, opts OperationOptions) (*operation, context.C
 // and spawns the worker that runs run to the terminal outcome. A
 // pre-canceled ctx publishes a canceled outcome without ever invoking run.
 func launchOper(ctx context.Context, opts OperationOptions, run func(context.Context) (*sip.ResponseEnvelope, error)) *operation {
-	op, opCtx := makeOper(ctx, opts)
+	op, opCtx := newOper(ctx, opts)
 	go op.work(opCtx, run)
 	return op
 }
@@ -102,9 +102,9 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 	if err := opCtx.Err(); err != nil {
 		// Cancellation observed before the terminal commit suppresses
 		// whatever the runner returned.
-		op.result = Result{Err: NewCanceledError(err)}
+		op.result = Result{Error: errors.Wrap(NewCanceledError(err))}
 	} else {
-		op.result = Result{Response: cloneOpRes(res), Err: rerr}
+		op.result = Result{Response: cloneOpRes(res), Error: errors.Wrap(rerr)}
 	}
 	published := op.result
 	op.mu.Unlock()
@@ -112,7 +112,10 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 	close(op.done)
 
 	if op.opts.OnComplete != nil {
-		op.opts.OnComplete(opCtx, Result{Response: cloneOpRes(published.Response), Err: published.Err})
+		op.opts.OnComplete(opCtx, Result{
+			Response: cloneOpRes(published.Response),
+			Error:    errors.Wrap(published.Error),
+		})
 	}
 }
 
@@ -124,11 +127,11 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 func (op *operation) Wait(ctx context.Context) (*sip.ResponseEnvelope, error) {
 	select {
 	case <-op.done:
-		return op.outcome()
+		return errors.Wrap2(op.outcome())
 	case <-ctx.Done():
 		select {
 		case <-op.done:
-			return op.outcome()
+			return errors.Wrap2(op.outcome())
 		default:
 		}
 		return nil, errors.Wrap(ctx.Err())
@@ -140,7 +143,7 @@ func (op *operation) Wait(ctx context.Context) (*sip.ResponseEnvelope, error) {
 func (op *operation) outcome() (*sip.ResponseEnvelope, error) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
-	return cloneOpRes(op.result.Response), errors.Wrap(op.result.Err)
+	return cloneOpRes(op.result.Response), errors.Wrap(op.result.Error)
 }
 
 // Cancel requests the operation to stop by canceling its owned context.

@@ -21,59 +21,59 @@ func TestManager_TrackRegistration(t *testing.T) {
 	var mng Manager
 
 	if err := mng.TrackRegistration(reg); err != nil {
-		t.Fatalf("TrackRegistration() error = %v, want nil", err)
+		t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
 	}
-	fx.quiet(t, "after TrackRegistration")
+	fx.quiet(t, "after mng.TrackRegistration()")
 
 	aor, _, registrar := testURIs()
 	if got, ok := mng.LookupRegistration(aor, registrar); !ok || got != reg {
-		t.Fatalf("LookupRegistration() before Start = (%v, %v), want original registration and true", got, ok)
+		t.Fatalf("mng.LookupRegistration() before Start = (%v, %v), want original registration and true", got, ok)
 	}
 	if err := new(Manager).TrackRegistration(reg); err == nil {
-		t.Fatal("TrackRegistration(owned registration before Start) error = nil, want conflict")
+		t.Fatal("mng.TrackRegistration(owned registration before Start) error = nil, want conflict")
 	} else if !errclass.IsConflict(err) {
-		t.Errorf("TrackRegistration(owned registration before Start) error = %v, want conflict class", err)
+		t.Errorf("mng.TrackRegistration(owned registration before Start) error = %v, want conflict class", err)
 	}
 
 	done := startAsync(t.Context(), reg)
 	wire := fx.next(t)
 	if got, ok := mng.LookupRegistration(aor, registrar); !ok || got != reg {
-		t.Errorf("LookupRegistration() during exchange = (%v, %v), want original registration and true", got, ok)
+		t.Errorf("mng.LookupRegistration() during exchange = (%v, %v), want original registration and true", got, ok)
 	}
 	respond(t, wire, sip.ResponseStatusForbidden)
 	if got := awaitStart(t, done); got.err != nil {
-		t.Fatalf("Start() error = %v, want nil for final 403", got.err)
+		t.Fatalf("reg.Start() error = %v, want nil for final 403", got.err)
 	}
 	if got, ok := mng.LookupRegistration(aor, registrar); !ok || got != reg {
-		t.Errorf("LookupRegistration() after settled 403 = (%v, %v), want original registration and true", got, ok)
+		t.Errorf("mng.LookupRegistration() after settled 403 = (%v, %v), want original registration and true", got, ok)
 	}
 
 	t.Run("rejects invalid ownership and duplicates", func(t *testing.T) {
 		t.Parallel()
 
 		if err := mng.TrackRegistration(nil); err == nil {
-			t.Error("TrackRegistration(nil) error = nil, want invalid input")
+			t.Error("mng.TrackRegistration(nil) error = nil, want invalid input")
 		}
 		if err := mng.TrackRegistration(&Registration{}); err == nil {
-			t.Error("TrackRegistration(uninitialized) error = nil, want invalid input")
+			t.Error("mng.TrackRegistration(uninitialized) error = nil, want invalid input")
 		}
 
 		if err := mng.TrackRegistration(reg); err == nil {
-			t.Error("TrackRegistration(same registration twice) error = nil, want conflict")
+			t.Error("mng.TrackRegistration(same registration twice) error = nil, want conflict")
 		} else if !errclass.IsConflict(err) {
-			t.Errorf("TrackRegistration(same registration twice) error = %v, want conflict class", err)
+			t.Errorf("mng.TrackRegistration(same registration twice) error = %v, want conflict class", err)
 		}
 		startedFx := newWireFixture(t, nil)
 		unowned := newTestReg(t, startedFx, validOpts())
 		unownedDone := startAsync(t.Context(), unowned)
 		respond(t, startedFx.next(t), sip.ResponseStatusForbidden)
 		if got := awaitStart(t, unownedDone); got.err != nil {
-			t.Fatalf("unowned Start() error = %v, want nil for final 403", got.err)
+			t.Fatalf("unowned reg.Start() error = %v, want nil for final 403", got.err)
 		}
 		if err := new(Manager).TrackRegistration(unowned); err == nil {
-			t.Error("TrackRegistration(started unowned registration) error = nil, want conflict")
+			t.Error("mng.TrackRegistration(started unowned registration) error = nil, want conflict")
 		} else if !errclass.IsConflict(err) {
-			t.Errorf("TrackRegistration(started unowned registration) error = %v, want conflict class", err)
+			t.Errorf("mng.TrackRegistration(started unowned registration) error = %v, want conflict class", err)
 		}
 
 		duplicateOpts := validOpts()
@@ -81,9 +81,9 @@ func TestManager_TrackRegistration(t *testing.T) {
 		duplicateOpts.Registrar.Addr = sip.MakeHostAddr("REGISTRAR.EXAMPLE.TEST")
 		duplicate := newTestReg(t, fx, duplicateOpts)
 		if err := mng.TrackRegistration(duplicate); err == nil {
-			t.Error("TrackRegistration(duplicate SIP identity) error = nil, want conflict")
+			t.Error("mng.TrackRegistration(duplicate SIP identity) error = nil, want conflict")
 		} else if !errclass.IsConflict(err) {
-			t.Errorf("TrackRegistration(duplicate SIP identity) error = %v, want conflict class", err)
+			t.Errorf("mng.TrackRegistration(duplicate SIP identity) error = %v, want conflict class", err)
 		}
 
 		stopped := newTestReg(t, fx, validOpts())
@@ -91,9 +91,9 @@ func TestManager_TrackRegistration(t *testing.T) {
 		stopped.stopped = true
 		stopped.mu.Unlock()
 		if err := new(Manager).TrackRegistration(stopped); err == nil {
-			t.Error("TrackRegistration(pre-start stopped) error = nil, want closed error")
+			t.Error("mng.TrackRegistration(pre-start stopped) error = nil, want closed error")
 		} else if !errclass.IsClosed(err) {
-			t.Errorf("TrackRegistration(pre-start stopped) error = %v, want closed class", err)
+			t.Errorf("mng.TrackRegistration(pre-start stopped) error = %v, want closed class", err)
 		}
 	})
 
@@ -104,20 +104,20 @@ func TestManager_TrackRegistration(t *testing.T) {
 		distinctRegistrar.Registrar.Addr = sip.MakeHostAddr("other-registrar.example.test")
 		byRegistrar := newTestReg(t, fx, distinctRegistrar)
 		if err := mng.TrackRegistration(byRegistrar); err != nil {
-			t.Errorf("TrackRegistration(distinct registrar) error = %v, want nil", err)
+			t.Errorf("mng.TrackRegistration(distinct registrar) error = %v, want nil", err)
 		}
 
 		distinctAOR := validOpts()
 		distinctAOR.AOR.User = sip.MakeUserInfo("bob")
 		byAOR := newTestReg(t, fx, distinctAOR)
 		if err := mng.TrackRegistration(byAOR); err != nil {
-			t.Errorf("TrackRegistration(distinct AOR) error = %v, want nil", err)
+			t.Errorf("mng.TrackRegistration(distinct AOR) error = %v, want nil", err)
 		}
 
 		independent := newTestReg(t, fx, validOpts())
 		independentManager := new(Manager)
 		if err := independentManager.TrackRegistration(independent); err != nil {
-			t.Errorf("TrackRegistration(same key in independent manager) error = %v, want nil", err)
+			t.Errorf("mng.TrackRegistration(same key in independent manager) error = %v, want nil", err)
 		}
 	})
 }
@@ -144,7 +144,7 @@ func TestManager_Close(t *testing.T) {
 			active := newTestReg(t, fx, optionsForUser("active"))
 			for _, reg := range []*Registration{inert, timerReg, active} {
 				if err := mng.TrackRegistration(reg); err != nil {
-					t.Fatalf("TrackRegistration() error = %v, want nil", err)
+					t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
 				}
 			}
 
@@ -154,7 +154,7 @@ func TestManager_Close(t *testing.T) {
 				bindingContactAddr(timerOpts.Contact, new("120")),
 			}, 0)
 			if got := awaitStart(t, timerStart); got.err != nil {
-				t.Fatalf("timer Start() error = %v, want nil", got.err)
+				t.Fatalf("timer reg.Start() error = %v, want nil", got.err)
 			}
 
 			time.Sleep(60 * time.Second)
@@ -172,33 +172,33 @@ func TestManager_Close(t *testing.T) {
 			synctest.Wait()
 
 			if err := mng.Close(); err != nil {
-				t.Fatalf("Close() error = %v, want nil", err)
+				t.Fatalf("mng.Close() error = %v, want nil", err)
 			}
 			if err := mng.Close(); err != nil {
-				t.Fatalf("second Close() error = %v, want nil", err)
+				t.Fatalf("second mng.Close() error = %v, want nil", err)
 			}
 
 			for user, reg := range map[string]*Registration{"inert": inert, "timer": timerReg, "active": active} {
 				if got, ok := mng.LookupRegistration(reg.opts.AOR, reg.opts.Registrar); ok || got != nil {
-					t.Errorf("LookupRegistration(%s after Close) = (%v, %v), want nil and false", user, got, ok)
+					t.Errorf("mng.LookupRegistration(%s after Close) = (%v, %v), want nil and false", user, got, ok)
 				}
 			}
 			fresh := newTestReg(t, fx, optionsForUser("fresh"))
 			if err := mng.TrackRegistration(fresh); err == nil {
-				t.Error("TrackRegistration(after Close) error = nil, want closed error")
+				t.Error("mng.TrackRegistration(after Close) error = nil, want closed error")
 			} else if !errclass.IsClosed(err) {
-				t.Errorf("TrackRegistration(after Close) error = %v, want closed class", err)
+				t.Errorf("mng.TrackRegistration(after Close) error = %v, want closed class", err)
 			}
 
 			if _, err := inert.Start(t.Context()); err == nil {
-				t.Error("inert Start(after Close) error = nil, want closed error")
+				t.Error("inert reg.Start(after Close) error = nil, want closed error")
 			} else if !errclass.IsClosed(err) {
-				t.Errorf("inert Start(after Close) error = %v, want closed class", err)
+				t.Errorf("inert reg.Start(after Close) error = %v, want closed class", err)
 			}
 			if _, err := timerBinding.Refresh(t.Context()); err == nil {
-				t.Error("Refresh(after Close) error = nil, want closed error")
+				t.Error("bnd.Refresh(after Close) error = nil, want closed error")
 			} else if !errclass.IsClosed(err) {
-				t.Errorf("Refresh(after Close) error = %v, want closed class", err)
+				t.Errorf("bnd.Refresh(after Close) error = %v, want closed class", err)
 			}
 
 			activeOpts := optionsForUser("active")
@@ -210,10 +210,10 @@ func TestManager_Close(t *testing.T) {
 			}, 0)
 
 			if got := awaitStart(t, activeStart); got.err == nil {
-				t.Error("active Start(after Close) error = nil, want closed error")
+				t.Error("active reg.Start(after Close) error = nil, want closed error")
 			}
 			if got := awaitBindingControl(t, queued); got.err == nil {
-				t.Error("queued Refresh(after Close) error = nil, want closed error")
+				t.Error("queued bnd.Refresh(after Close) error = nil, want closed error")
 			}
 
 			time.Sleep(61 * time.Second)
@@ -240,7 +240,7 @@ func TestManager_Close(t *testing.T) {
 			}
 			reg := newTestReg(t, fx, opts)
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
 			}
 
 			done := startAsync(t.Context(), reg)
@@ -253,12 +253,12 @@ func TestManager_Close(t *testing.T) {
 			}
 
 			if err := mng.Close(); err != nil {
-				t.Fatalf("Close() with blocked policy error = %v, want nil", err)
+				t.Fatalf("mng.Close() with blocked policy error = %v, want nil", err)
 			}
 			close(release)
 			synctest.Wait()
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Start() after sealed redirect error = nil, want error")
+				t.Error("reg.Start() after sealed redirect error = nil, want error")
 			}
 			fx.quiet(t, "after releasing redirect policy")
 		})
@@ -276,7 +276,7 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 			var mng Manager
 			reg := newTestReg(t, fx, validOpts())
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
 			}
 
 			done := startAsync(t.Context(), reg)
@@ -285,10 +285,10 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 			defer cancel()
 			err := mng.Shutdown(ctx)
 			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("Shutdown() error = %v, want deadline exceeded", err)
+				t.Fatalf("mng.Shutdown() error = %v, want deadline exceeded", err)
 			}
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Start() after Shutdown error = nil, want error")
+				t.Error("reg.Start() after mng.Shutdown() error = nil, want error")
 			}
 
 			time.Sleep(sip.TimingConfig{}.TimeF() + time.Second)
@@ -304,13 +304,13 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 			var mng Manager
 			reg := newTestReg(t, fx, validOpts())
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
 			}
 
 			done := startAsync(t.Context(), reg)
 			wire := fx.next(t)
 			if err := mng.Close(); err != nil {
-				t.Fatalf("Close() error = %v, want nil", err)
+				t.Fatalf("mng.Close() error = %v, want nil", err)
 			}
 
 			shutdownDone := make(chan error, 1)
@@ -322,27 +322,27 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 			synctest.Wait()
 			select {
 			case err := <-shutdownDone:
-				t.Fatalf("Shutdown() returned before final response with error = %v", err)
+				t.Fatalf("mng.Shutdown() returned before final response with error = %v", err)
 			default:
 			}
 			respond(t, wire, sip.ResponseStatusForbidden)
 			select {
 			case err := <-shutdownDone:
 				if err != nil {
-					t.Fatalf("Shutdown() error = %v, want nil", err)
+					t.Fatalf("mng.Shutdown() error = %v, want nil", err)
 				}
 			case <-time.After(wireAttemptTimeout):
-				t.Fatal("Shutdown() did not return after final response")
+				t.Fatal("mng.Shutdown() did not return after final response")
 			}
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Start() after Close error = nil, want error")
+				t.Error("reg.Start() after mng.Close() error = nil, want error")
 			}
 
 			reused := newTestReg(t, fx, validOpts())
 			reusedDone := startAsync(t.Context(), reused)
 			respond(t, fx.next(t), sip.ResponseStatusForbidden)
 			if got := awaitStart(t, reusedDone); got.err != nil {
-				t.Fatalf("untracked Start() on borrowed Element error = %v, want nil", got.err)
+				t.Fatalf("untracked reg.Start() on borrowed Element error = %v, want nil", got.err)
 			}
 		})
 	})

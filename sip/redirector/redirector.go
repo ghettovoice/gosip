@@ -28,11 +28,9 @@ type Redirector struct {
 	// log is the configured fallback logger. The processing element's
 	// logger from the request context wins over it.
 	log *slog.Logger
-
 	// closed commits the lifecycle end: claiming is sealed so a matched
 	// request passes through unchanged afterwards.
 	closed atomic.Bool
-
 	// closeOnce runs the one-shot lifecycle seal of [Redirector.Close].
 	closeOnce sync.Once
 }
@@ -67,8 +65,6 @@ func NewMissingElementError() error {
 // several values are supplied the last whole value wins — option fields
 // are not merged.
 func New(routes []Route, opts ...Options) (*Redirector, error) {
-	o := util.LastSliceElem(opts, Options{})
-
 	ownedRoutes := slices.Clone(routes)
 	for i := range ownedRoutes {
 		if err := ownedRoutes[i].validate(); err != nil {
@@ -76,9 +72,11 @@ func New(routes []Route, opts ...Options) (*Redirector, error) {
 		}
 	}
 
+	rdrOpts := util.LastSliceElem(opts, Options{})
+
 	return &Redirector{
 		routes: ownedRoutes,
-		log:    o.Logger,
+		log:    rdrOpts.Logger,
 	}, nil
 }
 
@@ -129,7 +127,6 @@ func (rdr *Redirector) InterceptInboundRequest(
 	if req.Method().Equal(sip.RequestMethodAck) {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
-
 	if req.Method().Equal(sip.RequestMethodCancel) {
 		return errors.Wrap(rdr.cancelReq(ctx, req))
 	}
@@ -165,7 +162,6 @@ func (rdr *Redirector) cancelReq(ctx context.Context, req *sip.RequestEnvelope) 
 	if !ok {
 		return errors.Wrap(NewMissingElementError())
 	}
-
 	return errors.Wrap(rdr.respond(ctx, elm, req, sip.ResponseStatusCallTransactionDoesNotExist, nil))
 }
 

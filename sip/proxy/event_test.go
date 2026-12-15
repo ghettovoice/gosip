@@ -31,10 +31,10 @@ type evtRecorder struct {
 	evts []proxy.Event
 }
 
-func (r *evtRecorder) record(_ context.Context, ev proxy.Event) {
+func (r *evtRecorder) record(_ context.Context, evt proxy.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.evts = append(r.evts, ev)
+	r.evts = append(r.evts, evt)
 }
 
 func (r *evtRecorder) get() []proxy.Event {

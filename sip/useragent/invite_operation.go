@@ -133,22 +133,19 @@ type InviteOperation struct {
 // a lifecycle seal landing during preparation cancels it — and on
 // success the application worker starts.
 func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...InviteOptions) (*InviteOperation, error) {
-	if ctx == nil {
-		return nil, errors.Wrap(NewInvalidRequestError("nil context"))
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
 	}
-
 	if err := ua.admitEndpoint(); err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	elm := ua.elm
 	ctx = sip.ContextWithElement(ctx, elm)
 
-	invOpts := util.LastSliceElem(opts, InviteOptions{})
+	opOpts := util.LastSliceElem(opts, InviteOptions{})
 
-	neg := invOpts.Negotiator
+	neg := opOpts.Negotiator
 	if neg == nil {
 		neg = ua.opts.Negotiator
 	}
@@ -162,13 +159,13 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 	op := &InviteOperation{
 		ua:         ua,
 		elm:        elm,
-		timing:     invOpts.Timing,
+		timing:     opOpts.Timing,
 		neg:        neg,
-		opts:       invOpts,
+		opts:       opOpts,
 		opCtx:      opCtx,
 		cancel:     cancel,
 		wireCancel: wireCancel,
-		obs:        newInviteAttemptObs(ua, elm),
+		obs:        newInviteAttemptObserver(ua, elm),
 		notify:     newInviteNotifyQueue(),
 		done:       make(chan struct{}),
 		exited:     make(chan struct{}),
@@ -195,7 +192,7 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 			close(op.exited)
 		}
 	}()
-	req, err := ua.prepareInvite(opCtx, target, invOpts, neg)
+	req, err := ua.prepareInvite(opCtx, target, opOpts, neg)
 	if cause := opCtx.Err(); cause != nil {
 		return nil, errors.Wrap(NewCanceledError(cause))
 	}
@@ -214,7 +211,12 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 // request for an already admitted operation. ctx is the operation
 // context, so a lifecycle seal cancels a synchronous negotiator call;
 // no application callback runs while a lock is held.
-func (ua *UserAgent) prepareInvite(ctx context.Context, target sip.AnyURI, opts InviteOptions, neg OfferAnswerNegotiator) (*sip.RequestEnvelope, error) {
+func (ua *UserAgent) prepareInvite(
+	ctx context.Context,
+	target sip.AnyURI,
+	opts InviteOptions,
+	neg OfferAnswerNegotiator,
+) (*sip.RequestEnvelope, error) {
 	offer := opts.Offer
 	switch {
 	case opts.Offerless && (len(offer.Data) > 0 || offer.ContentType != ""):
@@ -269,10 +271,10 @@ func (op *InviteOperation) coordinate(
 	// CANCEL work get TimeC measured from the commit, not from
 	// operation start.
 	stopCleanup := context.AfterFunc(op.opCtx, func() {
-		timer := time.NewTimer(op.timing.TimeC())
-		defer timer.Stop()
+		tmr := time.NewTimer(op.timing.TimeC())
+		defer tmr.Stop()
 		select {
-		case <-timer.C:
+		case <-tmr.C:
 			op.wireCancel()
 		case <-wireParent.Done():
 		}
@@ -296,7 +298,7 @@ func (op *InviteOperation) coordinate(
 
 	go func() {
 		res, err := op.ua.runInviteAttempts(op.opCtx, op.wireCtx, op.elm, req, op.timing, op.obs, cancelWithCause)
-		op.sendFinished(res, err)
+		op.sendFinished(res, errors.Wrap(err))
 	}()
 
 	for {
@@ -317,11 +319,11 @@ func (op *InviteOperation) coordinate(
 		// transactions.
 		op.settle()
 		for {
-			ev, ok := op.obs.next(op.wireCtx)
+			evt, ok := op.obs.next(op.wireCtx)
 			if !ok || op.wireCtx.Err() != nil || op.forcedCleanup() {
 				break
 			}
-			op.handleEvt(ev)
+			op.handleEvt(evt)
 			op.maybeCloseObs()
 		}
 	}
@@ -337,13 +339,13 @@ func (op *InviteOperation) coordinate(
 // already carries them.
 func (op *InviteOperation) handleEvt(evt inviteAttemptEvent) {
 	switch evt.kind {
-	case inviteAttemptEvtRes:
+	case inviteAttEvtKindRes:
 		op.handleRes(evt)
-	case inviteAttemptEvtState:
+	case inviteAttEvtKindState:
 		if evt.to == sip.TransactionStateTerminated {
 			op.retireEarly(evt.att)
 		}
-	case inviteAttemptEvtErr:
+	case inviteAttEvtKindErr:
 	}
 }
 
@@ -353,7 +355,7 @@ func (op *InviteOperation) handleEvt(evt inviteAttemptEvent) {
 func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 	op.mu.Lock()
 	op.sendRes = res
-	op.sendErr = err
+	op.sendErr = errors.Wrap(err)
 	op.sendDone = true
 	op.mu.Unlock()
 
@@ -365,7 +367,7 @@ func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 			continue
 		}
 		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
-			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
+			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 	op.maybeCloseObs()
@@ -423,12 +425,7 @@ func (op *InviteOperation) forcedCleanup() bool {
 // wire cleanup runs — Wait and First resolve promptly while ACK/BYE
 // work continues inside the operation's bounded cleanup window. A done
 // ctx only rejects this call; it never vetoes a commit already made.
-//
-//nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
 func (op *InviteOperation) Cancel(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := ctx.Err(); err != nil {
 		return errors.Wrap(err)
 	}
@@ -470,7 +467,7 @@ func (op *InviteOperation) settle() {
 	case errors.Is(context.Cause(op.opCtx), errInviteRedirectDeadline):
 		// The policy's send clock committed the operation; report the
 		// deadline itself, never a caller cancellation.
-		rerr = errors.Wrap(context.DeadlineExceeded)
+		rerr = context.DeadlineExceeded
 	case op.opCtx.Err() != nil:
 		rerr = NewCanceledError(op.opCtx.Err())
 	case op.canceling || op.forced:
@@ -483,7 +480,7 @@ func (op *InviteOperation) settle() {
 		case op.sendErr != nil:
 			rerr = op.sendErr
 		case res == nil:
-			rerr = errors.Wrap(NewNoFinalResponseError())
+			rerr = NewNoFinalResponseError()
 		case res.Status().IsSuccessful():
 			rerr = NewInviteNoUsableSessionError()
 		default:
@@ -492,7 +489,7 @@ func (op *InviteOperation) settle() {
 	}
 
 	op.res = res
-	op.rerr = rerr
+	op.rerr = errors.Wrap(rerr)
 	op.mu.Unlock()
 
 	close(op.done)
@@ -503,12 +500,7 @@ func (op *InviteOperation) settle() {
 // publication — it never changes once committed — and a failed outcome
 // reports the operation's terminal error. A done ctx only fails this
 // waiter; it never cancels the operation.
-//
-//nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
 func (op *InviteOperation) First(ctx context.Context) (*Session, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	// A published handle always outranks the terminal outcome: after
 	// settle both channels are closed, so every outcome branch rechecks
 	// the first handle instead of racing firstCh for selection.
@@ -519,7 +511,7 @@ func (op *InviteOperation) First(ctx context.Context) (*Session, error) {
 		if s := op.firstSess(); s != nil {
 			return s, nil
 		}
-		return nil, op.errOutcome()
+		return nil, errors.Wrap(op.errOutcome())
 	case <-ctx.Done():
 		select {
 		case <-op.firstCh:
@@ -528,7 +520,7 @@ func (op *InviteOperation) First(ctx context.Context) (*Session, error) {
 			if s := op.firstSess(); s != nil {
 				return s, nil
 			}
-			return nil, op.errOutcome()
+			return nil, errors.Wrap(op.errOutcome())
 		default:
 			return nil, errors.Wrap(ctx.Err())
 		}
@@ -553,20 +545,14 @@ func (op *InviteOperation) Sessions() []*Session {
 // the committed error. It never waits for published sessions to close.
 // Repeated and concurrent calls resolve through independent detached
 // clones, and a done ctx only fails this waiter.
-//
-//nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
 func (op *InviteOperation) Wait(ctx context.Context) (*sip.ResponseEnvelope, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	select {
 	case <-op.done:
-		return op.outcome()
+		return errors.Wrap2(op.outcome())
 	case <-ctx.Done():
 		select {
 		case <-op.done:
-			return op.outcome()
+			return errors.Wrap2(op.outcome())
 		default:
 			return nil, errors.Wrap(ctx.Err())
 		}

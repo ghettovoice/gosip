@@ -22,8 +22,8 @@ import (
 type elemState struct {
 	// reqsMu guards srvRqs, the index of requests this proxy owns under
 	// the element, keyed by their upstream server transaction key.
-	reqsMu sync.Mutex
-	srvRqs map[sip.ServerTransactionKey]*Request
+	reqsMu  sync.Mutex
+	srvReqs map[sip.ServerTransactionKey]*Request
 
 	// rejMu guards rejSends and rejOrd, the pending rejection-send records
 	// and their bounded FIFO eviction order within this element's
@@ -63,7 +63,7 @@ func (prx *Proxy) getElemState(elm *sip.Element, create bool) *elemState {
 	}
 
 	es := &elemState{
-		srvRqs: make(map[sip.ServerTransactionKey]*Request),
+		srvReqs: make(map[sip.ServerTransactionKey]*Request),
 	}
 	if len(prx.opts.StatelessKey) == 0 {
 		es.slFallbackKey = []byte(util.RandString(32))

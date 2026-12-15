@@ -24,7 +24,7 @@ const ErrInvalidConfig errors.Error = "invalid useragent options"
 // as a user agent error.
 func NewInvalidConfigError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInvalidConfig, args...),
+		errors.Prefix(ErrInvalidConfig, args...),
 		ErrClass,
 	)
 }
@@ -37,7 +37,7 @@ const ErrInvalidRequest errors.Error = "invalid useragent request"
 // as a user agent error.
 func NewInvalidRequestError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInvalidRequest, args...),
+		errors.Prefix(ErrInvalidRequest, args...),
 		ErrClass,
 	)
 }
@@ -50,7 +50,7 @@ const ErrMissingElement errors.Error = "missing element"
 // as a user agent error.
 func NewMissingElementError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrMissingElement),
+		errors.Prefix(ErrMissingElement),
 		ErrClass,
 	)
 }
@@ -62,7 +62,7 @@ const ErrStarted errors.Error = "useragent already started"
 // user agent error.
 func NewStartedError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrStarted),
+		errors.Prefix(ErrStarted),
 		ErrClass,
 		errclass.ClassConflict,
 	)
@@ -76,7 +76,7 @@ const ErrNotStarted errors.Error = "useragent not started"
 // agent error.
 func NewNotStartedError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrNotStarted),
+		errors.Prefix(ErrNotStarted),
 		ErrClass,
 	)
 }
@@ -89,7 +89,7 @@ const ErrClosed errors.Error = "useragent closed"
 // agent error.
 func NewClosedError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrClosed),
+		errors.Prefix(ErrClosed),
 		ErrClass,
 		errclass.ClassClosed,
 	)
@@ -110,7 +110,7 @@ func NewCanceledError(cause error) error {
 		class = errclass.ClassTimeout
 	}
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrCanceled, cause),
+		errors.Prefix(ErrCanceled, cause),
 		ErrClass,
 		class,
 	)
@@ -124,7 +124,7 @@ const ErrAuthenticationLimited errors.Error = "authentication attempt limit reac
 // error classified as a user agent error.
 func NewAuthenticationLimitedError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrAuthenticationLimited, args...),
+		errors.Prefix(ErrAuthenticationLimited, args...),
 		ErrClass,
 	)
 }
@@ -137,7 +137,7 @@ const ErrRedirectLoop errors.Error = "redirect loop detected"
 // as a user agent error.
 func NewRedirectLoopError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrRedirectLoop, args...),
+		errors.Prefix(ErrRedirectLoop, args...),
 		ErrClass,
 	)
 }
@@ -150,7 +150,7 @@ const ErrResponseFinal errors.Error = "final response already sent"
 // as a conflicting user agent error.
 func NewResponseFinalError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrResponseFinal),
+		errors.Prefix(ErrResponseFinal),
 		ErrClass,
 		errclass.ClassConflict,
 	)
@@ -164,7 +164,7 @@ const ErrCSeqExhausted errors.Error = "cseq sequence exhausted"
 // as a user agent error.
 func NewCSeqExhaustedError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrCSeqExhausted),
+		errors.Prefix(ErrCSeqExhausted),
 		ErrClass,
 	)
 }
@@ -177,7 +177,7 @@ const ErrNoFinalResponse errors.Error = "no final response"
 // as a user agent error.
 func NewNoFinalResponseError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrNoFinalResponse),
+		errors.Prefix(ErrNoFinalResponse),
 		ErrClass,
 	)
 }
@@ -192,7 +192,7 @@ const ErrInviteDeclined errors.Error = "invite declined"
 // as a user agent error.
 func NewInviteDeclinedError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInviteDeclined, args...),
+		errors.Prefix(ErrInviteDeclined, args...),
 		ErrClass,
 	)
 }
@@ -207,7 +207,7 @@ const ErrInviteNoUsableSession errors.Error = "no usable invite session"
 // error classified as a user agent error.
 func NewInviteNoUsableSessionError(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInviteNoUsableSession, args...),
+		errors.Prefix(ErrInviteNoUsableSession, args...),
 		ErrClass,
 	)
 }
@@ -225,7 +225,7 @@ const ErrInviteAckTimeout errors.Error = "invite ACK timeout"
 // matches the Timer L expiry the sentinel reports.
 func NewInviteAckTimeoutError() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInviteAckTimeout, context.DeadlineExceeded),
+		errors.Prefix(ErrInviteAckTimeout, context.DeadlineExceeded),
 		ErrClass,
 		errclass.ClassTimeout,
 	)
@@ -242,7 +242,7 @@ const ErrSessionByeFailed errors.Error = "session BYE failed"
 // still yields a live [ErrSessionByeFailed] error, never a typed nil.
 func NewSessionByeFailedError(cause error) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrSessionByeFailed, cause),
+		errors.Prefix(ErrSessionByeFailed, cause),
 		ErrClass,
 	)
 }
@@ -256,7 +256,7 @@ const ErrReInvitePending errors.Error = "re-INVITE negotiation pending"
 // as a conflicting user agent error.
 func newReInvitePendingErr() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrReInvitePending),
+		errors.Prefix(ErrReInvitePending),
 		ErrClass,
 		errclass.ClassConflict,
 	)

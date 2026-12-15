@@ -47,25 +47,21 @@ type AcceptOptions struct {
 // while the send was in flight, Accept returns the session together
 // with the committed outcome.
 func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*Session, error) {
-	o := util.LastSliceElem(opts, AcceptOptions{})
-	if ctx == nil {
-		//nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
-		ctx = context.Background()
-	}
+	accOpts := util.LastSliceElem(opts, AcceptOptions{})
 	if in.ua.isClosed() {
 		return nil, errors.Wrap(NewClosedError())
 	}
 
 	// An explicit body is detached and validated up front; every
 	// offer/answer callback runs outside the response send slot.
-	explicit := len(o.Body.Data) > 0
+	explicit := len(accOpts.Body.Data) > 0
 	if explicit {
-		if _, err := normalizeBody(o.Body); err != nil {
+		if _, err := normalizeBody(accOpts.Body); err != nil {
 			return nil, errors.Wrap(err)
 		}
 	}
 
-	neg := o.Negotiator
+	neg := accOpts.Negotiator
 	if neg == nil {
 		neg = in.ua.opts.Negotiator
 	}
@@ -94,13 +90,13 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 		in.sendMu.Unlock()
 		return nil, errors.Wrap(NewResponseFinalError())
 	case in.hasPreview:
-		if explicit && !sameAnswer(in.preview, o.Body) {
+		if explicit && !sameAnswer(in.preview, accOpts.Body) {
 			in.sendMu.Unlock()
 			return nil, errors.Wrap(NewInvalidRequestError("conflicting answer preview"))
 		}
 		finBody = in.preview
 	case explicit:
-		finBody = o.Body
+		finBody = accOpts.Body
 	case in.hasOffer:
 		finBody = answer
 	}
@@ -112,18 +108,18 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 
 	resOpts, err := normalizeBody(finBody)
 	if err != nil {
-		in.release()
+		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
 		return nil, errors.Wrap(err)
 	}
 	res, err := in.newRes(sip.ResponseStatusOK, resOpts, nil)
 	if err != nil {
-		in.release()
+		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
 		return nil, errors.Wrap(err)
 	}
 
 	branch, registered, err := in.acceptBranch(res)
 	if err != nil {
-		in.release()
+		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
 		return nil, errors.Wrap(err)
 	}
 
@@ -134,17 +130,17 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 		return err
 	})
 	if err != nil {
-		in.release()
+		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
 		return nil, errors.Wrap(err)
 	}
 
-	in.driveAccepted(res, sess.Dialog(), neg, !in.hasOffer && len(finBody.Data) > 0)
+	in.driveAccepted(res, sess.Dialog(), neg, !in.hasOffer && len(finBody.Data) > 0) //nolint:contextcheck // the acceptance worker runs on the invite lifecycle scope, not the caller ctx
 
 	// A raced remote BYE may already own the terminal result. Publish it
 	// before returning even if the session's watcher has not run yet.
 	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
 		sess.finish(sessOutcome(term))
-		return sess, errors.Wrap(term.Err)
+		return sess, errors.Wrap(term.Error)
 	}
 	sess.publish()
 	return sess, nil
@@ -167,7 +163,7 @@ func (in *IncomingInvite) acceptBranch(res *sip.ResponseEnvelope) (*sessBranch, 
 	if err != nil {
 		return nil, false, errors.Wrap(err)
 	}
-	in.branch = newSessBranch(dlg)
+	in.branch = newSessBranch(dlg, in.elm)
 	return in.branch, false, nil
 }
 
@@ -221,7 +217,7 @@ func (in *IncomingInvite) publishAccepted(
 		return nil, errors.Wrap(NewClosedError())
 	}
 
-	dialogcore.BindUASInvite(branch.dlg, in.tx, NewInviteAckTimeoutError())
+	dialogcore.BindUASInvite(branch.dlg, in.tx, errors.Wrap(NewInviteAckTimeoutError()))
 	if !registered {
 		err := in.ua.registerBranch(in.ctx, branch, true) //nolint:contextcheck // the registration runs on the exchange scope, not the caller ctx
 		if err != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
@@ -84,11 +85,11 @@ func (b *inviteBranch) diag() *dialog.Dialog { return b.sb.dlg }
 
 // attemptElem returns the outbound element the observed attempt ran
 // on, or nil for an anomalous event.
-func attemptElem(ev inviteAttemptEvent) *sip.Element {
-	if ev.att == nil || ev.att.leg == nil || ev.att.leg.obs == nil {
+func attemptElem(evt inviteAttemptEvent) *sip.Element {
+	if evt.att == nil || evt.att.leg == nil || evt.att.leg.obs == nil {
 		return nil
 	}
-	return ev.att.leg.obs.elm
+	return evt.att.leg.obs.elm
 }
 
 // handleRes dispatches one observed response event: detached progress
@@ -99,8 +100,7 @@ func (op *InviteOperation) handleRes(evt inviteAttemptEvent) {
 	res := evt.res.Message()
 	switch {
 	case res.Status.IsProvisional():
-		if cb := op.opts.OnProgress; cb != nil && !op.canceled() &&
-			!res.Status.Equal(sip.ResponseStatusTrying) {
+		if cb := op.opts.OnProgress; cb != nil && !op.canceled() && !res.Status.Equal(sip.ResponseStatusTrying) {
 			// Progress never drives the protocol and never waits: each
 			// delivery is a detached clone on its own goroutine.
 			go cb(op.opCtx, cloneOpRes(evt.res))
@@ -132,7 +132,7 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 			return
 		}
 
-		branch = &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(d)}
+		branch = &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(d, elm)}
 		op.setBranch(key, branch)
 		dialogcore.SetTiming(d, op.timing)
 		// A provisional arriving after the cancellation commit still
@@ -145,7 +145,8 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 			// later reconstructs the branch for its cleanup ACK.
 			branch.routeFailed = true
 			branch.failed.Store(true)
-			dialogcore.Finish(branch.diag(), dialogcore.TerminationExplicit, err, err)
+			err = errors.Wrap(err)
+			dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, err, err)
 			return
 		}
 	} else if !branch.failed.Load() {
@@ -270,7 +271,7 @@ func (op *InviteOperation) newBranch(key inviteBranchKey, evt inviteAttemptEvent
 		return nil
 	}
 
-	branch := &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(dlg)}
+	branch := &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(dlg, elm)}
 	op.setBranch(key, branch)
 	return branch
 }
@@ -289,7 +290,8 @@ func (op *InviteOperation) confirm(branch *inviteBranch, res *sip.Response) bool
 			// dialog already terminated. Nothing can be ACKed, so the
 			// branch is finished locally.
 			branch.failed.Store(true)
-			dialogcore.Finish(dlg, dialogcore.TerminationExplicit, err, err)
+			err = errors.Wrap(err)
+			dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, err, err)
 			return false
 		}
 	}
@@ -378,7 +380,8 @@ func (op *InviteOperation) prepareAck(branch *inviteBranch, evt inviteAttemptEve
 	ack, err := branch.diag().NewAck(evt.req.Message(), res, branch.ackOpts)
 	if err != nil {
 		branch.failed.Store(true)
-		dialogcore.Finish(branch.diag(), dialogcore.TerminationExplicit, err, err)
+		err = errors.Wrap(err)
+		dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, err, err)
 		return false
 	}
 
@@ -488,7 +491,7 @@ func (op *InviteOperation) startCleanup(branch *inviteBranch) {
 	branch.cleaned = true
 	d := branch.diag()
 	if op.forcedCleanup() || op.wireCtx.Err() != nil {
-		dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
+		dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		return
 	}
 
@@ -507,7 +510,7 @@ func (op *InviteOperation) retireEarly(att *inviteAttempt) {
 			continue
 		}
 		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
-			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
+			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 }
@@ -529,9 +532,9 @@ func (op *InviteOperation) sweepBranches() {
 		d := b.diag()
 		switch {
 		case d.Snapshot().State == dialog.StateEarly:
-			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
+			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		case b.prepared != nil && !b.acked:
-			dialogcore.Finish(d, dialogcore.TerminationExplicit, nil, nil)
+			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 }

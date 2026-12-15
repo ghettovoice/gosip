@@ -25,7 +25,7 @@ type sendCtxKey struct{}
 // token. A token is never a serialized callback and never a stateless response
 // context.
 type send struct {
-	rq       *Request
+	req      *Request
 	res      *sip.ResponseEnvelope
 	targetID string
 	attID    string
@@ -49,10 +49,10 @@ func sendFromCtx(ctx context.Context) (*send, bool) {
 // Later sends under the same token are ignored for bookkeeping.
 func (s *send) settle(ctx context.Context, err error) {
 	s.once.Do(func() {
-		s.rq.enqueue(ctx, workEvent{
+		s.req.enqueue(ctx, workEvent{
 			kind:   evtSrvSend,
 			res:    s.res,
-			err:    err,
+			err:    errors.Wrap(err),
 			trgtID: s.targetID,
 			attID:  s.attID,
 		})
@@ -81,11 +81,7 @@ func (s *send) settle(ctx context.Context, err error) {
 // retained after the first success: later provisionals and additional 2xx
 // responses from still-live sibling branches keep forwarding until the
 // upstream transaction is gone.
-func (r *Request) processRes(
-	ctx context.Context,
-	key sip.ClientTransactionKey,
-	res *sip.ResponseEnvelope,
-) error {
+func (r *Request) processRes(ctx context.Context, key sip.ClientTransactionKey, res *sip.ResponseEnvelope) error {
 	if res == nil {
 		return nil
 	}
@@ -120,8 +116,8 @@ func (r *Request) processRes(
 		return nil
 	}
 
-	targetID, attID := r.attemptCorrelation(key)
-	return errors.Wrap(r.sendUpstream(ctx, out, targetID, attID))
+	trgtID, attID := r.attemptCorrelation(key)
+	return errors.Wrap(r.sendUpstream(ctx, out, trgtID, attID))
 }
 
 // markResForwarding commits the forwarding decision for one downstream
@@ -165,10 +161,10 @@ func (r *Request) markResForwarding(res *sip.ResponseEnvelope) bool {
 	return true
 }
 
-// errNoFinalResCandidate reports a response context that carries no
+// errNoFinResCandidate reports a response context that carries no
 // final response the selection may commit: every candidate is missing or
 // still provisional.
-const errNoFinalResCandidate errors.Error = "no final response candidate"
+const errNoFinResCandidate errors.Error = "no final response candidate"
 
 // DefaultFinalResponseResolver returns the original Candidates index of the
 // highest-ranked final response. It ignores nil and provisional entries and
@@ -184,10 +180,10 @@ const errNoFinalResCandidate errors.Error = "no final response candidate"
 // INVITE success forwarding remain proxy responsibilities. Response finalization
 // is separate, including lone-503 mapping and authentication-challenge aggregation.
 func DefaultFinalResponseResolver(_ context.Context, selection FinalResponseSelection) (int, error) {
-	return errors.Wrap2(defaultFinalResIndex(selection.Candidates))
+	return errors.Wrap2(defFinalResIndex(selection.Candidates))
 }
 
-const errInvalidFinalResIndex errors.Error = "invalid final response index"
+const errInvalidFinResIndex errors.Error = "invalid final response index"
 
 func (r *Request) failFinalSelectionLocked(err error) []effect {
 	return r.failLocked(errors.Wrap(sip.NewRequestRejectedError(
@@ -197,24 +193,26 @@ func (r *Request) failFinalSelectionLocked(err error) []effect {
 	)))
 }
 
-// applyFinalSelectionLocked validates the original frozen response context,
+// applyFinSelectionLocked validates the original frozen response context,
 // never the detached candidate containers the callback was allowed to inspect.
-func (r *Request) applyFinalSelectionLocked(_ context.Context, ev workEvent) []effect {
-	if r.closed || r.done || !r.finalResolving || ev.resolution != r.finalResGen {
+func (r *Request) applyFinSelectionLocked(_ context.Context, evt workEvent) []effect {
+	if r.closed || r.done || !r.finResolving || evt.resolution != r.finResGen {
 		return nil
 	}
-	if ev.err != nil {
-		return r.failFinalSelectionLocked(ev.err)
+	if evt.err != nil {
+		return r.failFinalSelectionLocked(errors.Wrap(evt.err))
 	}
-	if err := validateFinalResIndex(r.finals, ev.finalIndex, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
-		return r.failFinalSelectionLocked(err)
+	if err := validateFinResIndex(r.finals, evt.finIdx, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
+		return r.failFinalSelectionLocked(errors.Wrap(err))
 	}
-	if r.finals[ev.finalIndex].Status().IsSuccessful() {
-		return r.failFinalSelectionLocked(
-			errors.Prefix(errInvalidFinalResIndex, "%d selects a core-owned success", ev.finalIndex),
-		)
+	if r.finals[evt.finIdx].Status().IsSuccessful() {
+		return r.failFinalSelectionLocked(errors.PrefixWrap(
+			errInvalidFinResIndex,
+			"%d selects a core-owned success",
+			evt.finIdx,
+		))
 	}
-	return r.commitFinalSelectionLocked(ev.finalIndex)
+	return r.commitFinalSelectionLocked(evt.finIdx)
 }
 
 // commitFinalSelectionLocked preserves the original envelope identity unless
@@ -225,15 +223,15 @@ func (r *Request) commitFinalSelectionLocked(index int) []effect {
 	}
 	final, err := finalizeRes(r.finals, index)
 	if err != nil {
-		return r.failFinalSelectionLocked(err)
+		return r.failFinalSelectionLocked(errors.Wrap(err))
 	}
 	r.final = final
-	r.finalResIndex = index
+	r.finResIndex = index
 	r.done = true
 	r.outcome = OutcomeResponse
-	r.finalResolving = false
-	r.finalResGen++
-	r.queueLocked(workEvent{kind: evtFinalRes})
+	r.finResolving = false
+	r.finResGen++
+	r.queueLocked(workEvent{kind: evtFinRes})
 	return []effect{r.obsCompletionEffectLocked()}
 }
 
@@ -241,7 +239,7 @@ func (r *Request) commitFinalSelectionLocked(index int) []effect {
 func finalizeRes(candidates []*sip.ResponseEnvelope, index int) (*sip.ResponseEnvelope, error) {
 	if index < 0 || index >= len(candidates) || candidates[index] == nil || !candidates[index].Status().IsFinal() {
 		return nil, errors.Wrap(errclass.Classify(
-			errors.Prefix(errInvalidFinalResIndex, "%d is not a final candidate", index),
+			errors.Prefix(errInvalidFinResIndex, "%d is not a final candidate", index),
 			ErrClass,
 		))
 	}
@@ -263,14 +261,13 @@ func finalizeRes(candidates []*sip.ResponseEnvelope, index int) (*sip.ResponseEn
 	// The winner is returned by pointer identity whenever the selection
 	// needs no rewrite, so the send dedup still recognizes a response that
 	// was already forwarded while its branch was live.
-	if sts := best.Status(); sts.Equal(sip.ResponseStatusUnauthorized) ||
-		sts.Equal(sip.ResponseStatusProxyAuthenticationRequired) {
-		return mergeAuthChallenges(best, finals), nil
+	if sts := best.Status(); sts.Equal(sip.ResponseStatusUnauthorized) || sts.Equal(sip.ResponseStatusProxyAuthenticationRequired) {
+		return mergeAuthChals(best, finals), nil
 	}
 	return best, nil
 }
 
-func defaultFinalResIndex(candidates []*sip.ResponseEnvelope) (int, error) {
+func defFinalResIndex(candidates []*sip.ResponseEnvelope) (int, error) {
 	best := -1
 	for i, cand := range candidates {
 		if cand == nil || !cand.Status().IsFinal() {
@@ -281,22 +278,22 @@ func defaultFinalResIndex(candidates []*sip.ResponseEnvelope) (int, error) {
 		}
 	}
 	if best == -1 {
-		return -1, errors.Wrap(errNoFinalResCandidate)
+		return -1, errors.Wrap(errNoFinResCandidate)
 	}
 	return best, nil
 }
 
-func validateFinalResIndex(candidates []*sip.ResponseEnvelope, index int, invite bool) error {
+func validateFinResIndex(candidates []*sip.ResponseEnvelope, index int, invite bool) error {
 	if index < 0 || index >= len(candidates) || candidates[index] == nil || !candidates[index].Status().IsFinal() {
 		return errors.Wrap(errclass.Classify(
-			errors.Prefix(errInvalidFinalResIndex, "%d is not a final candidate", index),
+			errors.Prefix(errInvalidFinResIndex, "%d is not a final candidate", index),
 			ErrClass,
 		))
 	}
 	selected := candidates[index].Status()
 	if !invite && selected.Equal(sip.ResponseStatusRequestTimeout) {
 		return errors.Wrap(errclass.Classify(
-			errors.Prefix(errInvalidFinalResIndex, "%d selects a non-INVITE 408", index),
+			errors.Prefix(errInvalidFinResIndex, "%d selects a non-INVITE 408", index),
 			ErrClass,
 		))
 	}
@@ -311,7 +308,7 @@ func validateFinalResIndex(candidates []*sip.ResponseEnvelope, index int, invite
 		if status.IsSuccessful() ||
 			status.Class() == shared.ResponseClassGlobalFailure && selected.Class() != shared.ResponseClassGlobalFailure {
 			return errors.Wrap(errclass.Classify(
-				errors.Prefix(errInvalidFinalResIndex, "%d violates mandatory response precedence", index),
+				errors.Prefix(errInvalidFinResIndex, "%d violates mandatory response precedence", index),
 				ErrClass,
 			))
 		}
@@ -360,15 +357,12 @@ func preferredFailure(sts sip.ResponseStatus) bool {
 	}
 }
 
-// mergeAuthChallenges returns an owned clone of the selected
+// mergeAuthChals returns an owned clone of the selected
 // authentication response with every WWW-Authenticate and Proxy-Authenticate
 // header collected across the other candidates appended verbatim, per
 // Section 16.7.5. Candidate order and per-response order are preserved; the
 // stored candidates are never mutated.
-func mergeAuthChallenges(
-	sel *sip.ResponseEnvelope,
-	candidates []*sip.ResponseEnvelope,
-) *sip.ResponseEnvelope {
+func mergeAuthChals(sel *sip.ResponseEnvelope, candidates []*sip.ResponseEnvelope) *sip.ResponseEnvelope {
 	var extra []sip.Header
 	for _, res := range candidates {
 		if res == nil || res == sel {
@@ -408,11 +402,7 @@ func mergeAuthChallenges(
 // is reported through the same single path as a wire error. A missing or
 // unusable upstream transaction discards the response — no replacement
 // transaction is ever fabricated.
-func (r *Request) sendUpstream(
-	ctx context.Context,
-	res *sip.ResponseEnvelope,
-	targetID, attID string,
-) error {
+func (r *Request) sendUpstream(ctx context.Context, res *sip.ResponseEnvelope, targetID, attID string) error {
 	if res == nil {
 		return nil
 	}
@@ -453,9 +443,9 @@ func (r *Request) sendUpstream(
 	// rather than letting it read as a single-attempt source.
 	stampRes(res, md)
 
-	sendToken := &send{rq: r, res: res, targetID: targetID, attID: attID}
+	sendToken := &send{req: r, res: res, targetID: targetID, attID: attID}
 	if err := tx.SendResponse(ctxWithSend(ctx, sendToken), res); err != nil {
-		sendToken.settle(ctx, err)
+		sendToken.settle(ctx, errors.Wrap(err))
 		return errors.Wrap(err)
 	}
 	return nil
@@ -477,13 +467,9 @@ func (r *Request) rejectUpstream(
 	tx sip.ServerTransaction,
 ) {
 	if _, ok := errors.AsType[*sip.RequestRejectedError](err); !ok {
-		err = errors.Wrap(sip.NewRequestRejectedError(
-			err,
-			slog.LevelError,
-			sip.ResponseStatusServerInternalError,
-		))
+		err = sip.NewRequestRejectedError(err, slog.LevelError, sip.ResponseStatusServerInternalError)
 	}
-	if adj := adjustReqRejection(req, err); !errors.Is(adj, errReqConsumed) {
+	if adj := adjustReqRejection(req, errors.Wrap(err)); !errors.Is(adj, errReqConsumed) {
 		if rej, ok := errors.AsType[*sip.RequestRejectedError](adj); ok {
 			sts := rej.ResponseStatus()
 			if !sts.IsValid() {
@@ -491,14 +477,12 @@ func (r *Request) rejectUpstream(
 			}
 			res, resErr := req.NewResponse(sts, rej.RespondOptions().ResponseOptions)
 			if resErr != nil {
-				r.prx.logger(ctx).DebugContext(
-					ctx, "proxy abandonment response generation failed",
+				r.prx.logger(ctx).DebugContext(ctx, "proxy abandonment response generation failed",
 					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", resErr),
 				)
 			} else if err := r.sendUpstream(ctx, res, "", ""); err != nil {
-				r.prx.logger(ctx).DebugContext(
-					ctx, "proxy abandonment response forwarding failed",
+				r.prx.logger(ctx).DebugContext(ctx, "proxy abandonment response forwarding failed",
 					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", err),
 				)
@@ -506,8 +490,7 @@ func (r *Request) rejectUpstream(
 		}
 	}
 	if err := tx.Terminate(ctx, nil); err != nil {
-		r.prx.logger(ctx).DebugContext(
-			ctx, "proxy upstream transaction retirement failed",
+		r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
 			slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
 			slog.Any("error", err),
 		)

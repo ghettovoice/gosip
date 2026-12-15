@@ -215,16 +215,16 @@ redirect handling, offer/answer, registration. Those are UA concerns.
   using a server transaction on the receiving Element, or no transaction
   for a matching 2xx ACK. Responses use that same server transaction.
   CANCEL, mismatched ACK, and lookup misses fall through unchanged.
-- Dialogs are constructed with their required outbound Element:
-  `dialog.NewUAC(elm, invite, res)` and `dialog.NewUAS(elm, invite, res)`;
-  `NewRequest` and `NewACK` remain passive builders. `RegisterDialog(d)`
-  admits the already bound object — it never supplies or changes the
-  Element, and ingress on a different Element never rebinds it.
-  `UnregisterDialog(d)` detaches the exact live object without ending the
-  dialog or sending SIP; it cannot take a route already claimed for
-  closing, and re-registering preserves the Element. `LookupDialog(id)`
-  finds a dialog by ID in that manager. `Dialog.Request` uses that
-  binding.
+- Both dialog constructors take a `dialog.RequestAttemptProducer`; a SIP
+  Element satisfies that interface. `NewRequest` and `NewAck` remain
+  passive builders. `RegisterDialog(d)` does not change the outbound
+  producer, nor does ingress on a different endpoint. Standalone UAS
+  callers that need Timer L observation supply the exact transaction as
+  `dialog.RegisterOptions{InitialServerInviteTransaction: tx}` at registration.
+  A matching ingress ACK does not require this option. `UnregisterDialog(d)`
+  detaches the live dialog without terminating it or sending SIP, and it
+  cannot detach a route already claimed for closing. `LookupDialog(id)`
+  finds a dialog by ID in that manager.
 - The dialog validates CSeq and handles protocol actions. It sends 200 for
   BYE and terminates, 500 for lower CSeq, 405 with Allow for known unsupported
   methods, and 501 for unknown methods.

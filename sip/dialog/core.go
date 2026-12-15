@@ -36,6 +36,10 @@ type (
 	// RequestOptions carries the optional payload of an ordinary in-dialog request
 	// built by [dialogcore.Dialog.NewRequest].
 	RequestOptions = dialogcore.RequestOptions
+	// RequestAttemptProducer produces the ordered send candidates of one
+	// outbound request: a SIP endpoint element satisfies it, and the
+	// dialog constructors accept any implementation of it.
+	RequestAttemptProducer = dialogcore.RequestAttemptProducer
 	// Termination is the committed terminal result of a [Dialog].
 	Termination = dialogcore.Termination
 	// TerminationReason identifies how a [Dialog] ended.
@@ -59,49 +63,47 @@ const (
 )
 
 const (
-	// TerminationExplicit marks a dialog ended by explicit local
+	// TerminationReasonExplicit marks a dialog ended by explicit local
 	// termination without a completed wire exchange.
-	TerminationExplicit = dialogcore.TerminationExplicit
-	// TerminationRemoteBye marks a dialog ended by a remote BYE request.
-	TerminationRemoteBye = dialogcore.TerminationRemoteBye
-	// TerminationLocalBye marks a dialog ended by its own BYE exchange.
-	TerminationLocalBye = dialogcore.TerminationLocalBye
-	// TerminationTimeout marks a dialog ended after the initial INVITE
+	TerminationReasonExplicit = dialogcore.TerminationReasonExplicit
+	// TerminationReasonRemoteBye marks a dialog ended by a remote BYE request.
+	TerminationReasonRemoteBye = dialogcore.TerminationReasonRemoteBye
+	// TerminationReasonLocalBye marks a dialog ended by its own BYE exchange.
+	TerminationReasonLocalBye = dialogcore.TerminationReasonLocalBye
+	// TerminationReasonTimeout marks a dialog ended after the initial INVITE
 	// server transaction's Timer L expired without an ACK.
-	TerminationTimeout = dialogcore.TerminationTimeout
-	// TerminationManagerClosed marks a dialog force-finished by manager
+	TerminationReasonTimeout = dialogcore.TerminationReasonTimeout
+	// TerminationReasonManagerClosed marks a dialog force-finished by manager
 	// teardown.
-	TerminationManagerClosed = dialogcore.TerminationManagerClosed
+	TerminationReasonManagerClosed = dialogcore.TerminationReasonManagerClosed
 )
 
 // NewUAC establishes a caller-side dialog from the sent initial INVITE
 // and the dialog-establishing response to it: a tagged provisional
 // response creates an early dialog and a valid tagged 2xx a confirmed
-// one. elm is the outbound element the dialog is permanently bound to;
-// the dialog never owns or closes it. The dialog owns copies of the
-// parties taken from the response From and To, and the local sequence is
-// seeded with the INVITE's CSeq number.
+// one. attempts is the request attempt producer the dialog is
+// permanently bound to; the dialog never owns or closes it. The dialog
+// owns copies of the parties taken from the response From and To, and
+// the local sequence is seeded with the INVITE's CSeq number.
 //
-// It returns [ErrMissingElement] for a nil element,
+// A nil or typed-nil producer returns an unclassified error. It returns
 // [ErrInvalidMessage] for a malformed INVITE or response,
 // [ErrNotEstablishing] for a response that cannot establish a dialog
 // (100 Trying, an untagged provisional, or an unsuccessful final
 // response), and [ErrMismatch] for a well-formed response that does not
 // correlate to the INVITE attempt.
-func NewUAC(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	d, err := dialogcore.NewUAC(elm, invite, res)
-	return d, errors.Wrap(err)
+func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	return errors.Wrap2(dialogcore.NewUAC(attempts, invite, res))
 }
 
 // NewUAS establishes a callee-side dialog from the received initial
 // INVITE and the endpoint's tagged establishing response to it, bound to
-// elm as its outbound element. The dialog owns copies of the parties
-// taken from the request To and From, with the response's To tag
-// installed on the local party, and the remote sequence is seeded with
-// the INVITE's CSeq number. Error semantics match [NewUAC].
-func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	d, err := dialogcore.NewUAS(elm, invite, res)
-	return d, errors.Wrap(err)
+// attempts as its request attempt producer. The dialog owns copies of
+// the parties taken from the request To and From, with the response's To
+// tag installed on the local party, and the remote sequence is seeded
+// with the INVITE's CSeq number. Error semantics match [NewUAC].
+func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	return errors.Wrap2(dialogcore.NewUAS(attempts, invite, res))
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog
@@ -110,8 +112,7 @@ func NewUAS(elm *sip.Element, invite *sip.Request, res *sip.Response) (*Dialog, 
 // only reads the identity fields; Contact, Via, and CSeq are not
 // required.
 func IDFromRequest(req *sip.Request) (ID, error) {
-	id, err := dialogcore.IDFromRequest(req)
-	return id, errors.Wrap(err)
+	return errors.Wrap2(dialogcore.IDFromRequest(req))
 }
 
 // IDFromResponse extracts the dialog identity of a response to the
@@ -119,6 +120,5 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 // It returns [ErrInvalidMessage] when the required headers or tags are
 // unusable or the response is not for an INVITE.
 func IDFromResponse(res *sip.Response) (ID, error) {
-	id, err := dialogcore.IDFromResponse(res)
-	return id, errors.Wrap(err)
+	return errors.Wrap2(dialogcore.IDFromResponse(res))
 }

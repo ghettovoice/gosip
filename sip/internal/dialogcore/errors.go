@@ -37,16 +37,13 @@ const (
 	// ErrInvalidState reports an operation that is not defined for the
 	// dialog's current role and lifecycle state.
 	ErrInvalidState errors.Error = "invalid dialog state"
-	// ErrMissingElement reports a dialog constructor invoked without the
-	// outbound element the dialog is bound to.
-	ErrMissingElement errors.Error = "missing element"
 )
 
 // newInvalidMsgErr returns an [ErrInvalidMessage] error classified as a
 // SIP message error, with the optional detail attached.
 func newInvalidMsgErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInvalidMessage, args...),
+		errors.Prefix(ErrInvalidMessage, args...),
 		ErrClass,
 		sip.ErrClassMessage,
 	)
@@ -56,7 +53,7 @@ func newInvalidMsgErr(args ...any) error {
 // as a SIP message error, with the optional detail attached.
 func newNotEstablishingErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrNotEstablishing, args...),
+		errors.Prefix(ErrNotEstablishing, args...),
 		ErrClass,
 		sip.ErrClassMessage,
 	)
@@ -66,7 +63,7 @@ func newNotEstablishingErr(args ...any) error {
 // message error, with the optional detail attached.
 func newMismatchErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrMismatch, args...),
+		errors.Prefix(ErrMismatch, args...),
 		ErrClass,
 		sip.ErrClassMessage,
 	)
@@ -76,7 +73,7 @@ func newMismatchErr(args ...any) error {
 // classified as a SIP message error, with the optional detail attached.
 func newUnsupportedMethodErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrUnsupportedMethod, args...),
+		errors.Prefix(ErrUnsupportedMethod, args...),
 		ErrClass,
 		sip.ErrClassMessage,
 	)
@@ -86,17 +83,17 @@ func newUnsupportedMethodErr(args ...any) error {
 // as a SIP message error, with the optional detail attached.
 func newCSeqOutOfOrderErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrCSeqOutOfOrder, args...),
+		errors.Prefix(ErrCSeqOutOfOrder, args...),
 		ErrClass,
 		sip.ErrClassMessage,
 	)
 }
 
-// newTerminatedErr returns an [ErrTerminated] error classified as a
+// newTermErr returns an [ErrTerminated] error classified as a
 // closed dialog error.
-func newTerminatedErr() error {
+func newTermErr() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrTerminated),
+		errors.Prefix(ErrTerminated),
 		ErrClass,
 		errclass.ClassClosed,
 	)
@@ -106,7 +103,7 @@ func newTerminatedErr() error {
 // dialog error, with the optional detail attached.
 func newInvalidStateErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInvalidState, args...),
+		errors.Prefix(ErrInvalidState, args...),
 		ErrClass,
 	)
 }
@@ -115,17 +112,7 @@ func newInvalidStateErr(args ...any) error {
 // a dialog error.
 func newCSeqExhaustedErr() error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrCSeqExhausted),
+		errors.Prefix(ErrCSeqExhausted),
 		ErrClass,
-	)
-}
-
-// newMissingElemErr returns an [ErrMissingElement] error classified as a
-// SIP element error.
-func newMissingElemErr() error {
-	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrMissingElement),
-		ErrClass,
-		sip.ErrClassElement,
 	)
 }

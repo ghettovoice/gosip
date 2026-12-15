@@ -24,10 +24,9 @@ func ExampleNew_integration() {
 	elm := &sip.Element{}
 	defer func() { _ = elm.Close() }()
 
-	tp, err := transport.NewConnLessTransport(
-		sip.UDPMetadata(),
-		transport.TransportOptions{PublicAddr: sip.MakeHostAddr("127.0.0.1")},
-	)
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
+	})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -62,12 +61,7 @@ func ExampleNew_integration() {
 			// whatever it claims.
 			ResolveContacts: func(context.Context, *sip.RequestEnvelope) (header.Contact, error) {
 				return header.Contact{
-					{
-						URI: &sip.URI{
-							User: sip.MakeUserInfo("alice"),
-							Addr: sip.MakeHostPortAddr("192.0.2.10", 5060),
-						},
-					},
+					{URI: &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostPortAddr("192.0.2.10", 5060)}},
 				}, nil
 			},
 		},

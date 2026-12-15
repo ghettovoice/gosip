@@ -16,15 +16,20 @@ import (
 // never carries Contact by package contract. A non-empty body always gets a
 // Content-Type — the parsed contentType when one was supplied so media-type
 // parameters survive, otherwise the text/plain default.
-func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body []byte, contentType string) (*sip.RequestEnvelope, error) {
+func (ua *UserAgent) buildReq(
+	mtd sip.RequestMethod,
+	tgt sip.AnyURI,
+	body []byte,
+	cntType string,
+) (*sip.RequestEnvelope, error) {
 	hdrs := make(sip.Headers)
 
-	if ua.opts.Contact != nil && method.Equal(sip.RequestMethodOptions) {
+	if ua.opts.Contact != nil && mtd.Equal(sip.RequestMethodOptions) {
 		hdrs.Set(header.Contact{{URI: ua.opts.Contact.Clone()}})
 	}
 
 	if len(body) > 0 {
-		mt := contentType
+		mt := cntType
 		if mt == "" {
 			mt = "text/plain"
 		}
@@ -35,7 +40,7 @@ func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body 
 		hdrs.Set(ct)
 	}
 
-	req, err := sip.NewRequest(method, target, ua.opts.AOR, target, sip.RequestOptions{
+	req, err := sip.NewRequest(mtd, tgt, ua.opts.AOR, tgt, sip.RequestOptions{
 		RPort:   true,
 		Headers: hdrs,
 		Body:    body,
@@ -60,7 +65,12 @@ func (ua *UserAgent) buildReq(method sip.RequestMethod, target sip.AnyURI, body 
 // a new target's first send never carries credentials, and an ordinary final
 // failure from a selected contact falls back to the redirect's next pending
 // sibling while a 6xx global failure ends the chain.
-func (ua *UserAgent) runOp(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, opts OperationOptions) (*sip.ResponseEnvelope, error) {
+func (ua *UserAgent) runOp(
+	ctx context.Context,
+	elm *sip.Element,
+	req *sip.RequestEnvelope,
+	opts OperationOptions,
+) (*sip.ResponseEnvelope, error) {
 	// The progress adapter reports only received 101-199 responses — the
 	// element cannot surface a bare 100 — and hands the application a deep
 	// clone. It is suppressed once the operation context is done: a
@@ -120,7 +130,7 @@ func (ua *UserAgent) runOp(ctx context.Context, elm *sip.Element, req *sip.Reque
 
 		next, out, err := ua.nextSend(ctx, tx.Request(), res, rs, &authSends)
 		if err != nil {
-			return out, err
+			return out, errors.Wrap(err)
 		}
 		if next == nil {
 			return out, nil
@@ -143,9 +153,9 @@ func (ua *UserAgent) nextSend(
 	sts := res.Status()
 	switch {
 	case isAuthChal(sts):
-		return ua.authRetry(ctx, sent, res, rs, authSends)
+		return errors.Wrap3(ua.authRetry(ctx, sent, res, rs, authSends))
 	case rs != nil && (sts.IsRedirection() || (!sts.IsSuccessful() && !sts.IsGlobalFailure())):
-		return rs.redirectRetry(ctx, sent, res)
+		return errors.Wrap3(rs.redirectRetry(ctx, sent, res))
 	default:
 		return nil, res, nil
 	}

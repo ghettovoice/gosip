@@ -14,6 +14,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
+	"github.com/ghettovoice/gosip/sip/header"
 )
 
 // termRec binds a termination handler that captures the committed
@@ -61,14 +62,14 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				t.Fatalf("uac.Terminate() error = %v, want nil", err)
 			}
 			term := rec.term(t)
-			if term.Reason != dialog.TerminationExplicit {
-				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationExplicit)
+			if term.Reason != dialog.TerminationReasonExplicit {
+				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonExplicit)
 			}
 			if !errors.Is(term.Cause, cause) {
 				t.Fatalf("termination cause = %v, want %v", term.Cause, cause)
 			}
-			if term.Err != nil {
-				t.Fatalf("termination Err = %v, want nil", term.Err)
+			if term.Error != nil {
+				t.Fatalf("termination Err = %v, want nil", term.Error)
 			}
 
 			// A registered early dialog also terminates locally without
@@ -120,8 +121,8 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				t.Fatalf("uac.Terminate() error = %v, want nil", err)
 			}
 			term := rec.term(t)
-			if term.Reason != dialog.TerminationLocalBye {
-				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationLocalBye)
+			if term.Reason != dialog.TerminationReasonLocalBye {
+				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonLocalBye)
 			}
 			if !errors.Is(term.Cause, cause) {
 				t.Fatalf("termination cause = %v, want %v", term.Cause, cause)
@@ -211,7 +212,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 		env := managedPair(t)
 		peer := newWirePeer(t)
 
-		uas := managedUAS(t, env.elmA, env.addrA, peer, "call-racewin@example.test", sip.TimingConfig{}, false)
+		uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-racewin@example.test", sip.TimingConfig{}, false)
 		if err := env.mng.RegisterDialog(uas); err != nil {
 			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 		}
@@ -256,8 +257,8 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			t.Fatalf("uas.Terminate() error = %v, want nil (committed remote BYE)", err)
 		}
 		term := rec.term(t)
-		if term.Reason != dialog.TerminationRemoteBye {
-			t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationRemoteBye)
+		if term.Reason != dialog.TerminationReasonRemoteBye {
+			t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonRemoteBye)
 		}
 
 		close(release)
@@ -271,7 +272,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				fx := newCloseMemPair(t)
 
-				uas := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-gate-ack@example.test", sip.TimingConfig{}, false)
+				uas, _ := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-gate-ack@example.test", sip.TimingConfig{}, false)
 				if err := fx.mng.RegisterDialog(uas); err != nil {
 					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 				}
@@ -297,8 +298,8 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 					t.Fatalf("uas.Terminate() error = %v, want nil", err)
 				}
 				term := rec.term(t)
-				if term.Reason != dialog.TerminationLocalBye {
-					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationLocalBye)
+				if term.Reason != dialog.TerminationReasonLocalBye {
+					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonLocalBye)
 				}
 				fx.quiet(t, "after gated BYE", sent.req.Message())
 			})
@@ -315,13 +316,13 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				// registry marks the expiry evidence, which pre-binds
 				// the timeout outcome but still releases the close's
 				// BYE.
-				uas := managedUAS(t,
+				uas, tx := managedUAS(t,
 					fx.elmA, fx.addrA, fx.peer,
 					"call-gate-timerl@example.test",
 					timing,
 					true,
 				)
-				if err := fx.mng.RegisterDialog(uas); err != nil {
+				if err := fx.mng.RegisterDialog(uas, dialog.RegisterOptions{InitialServerInviteTransaction: tx}); err != nil {
 					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 				}
 				rec := newTermRec(uas)
@@ -329,12 +330,12 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				synctest.Wait()
 				time.Sleep(timing.TimeL() - time.Nanosecond)
 				synctest.Wait()
-				if srvTxFor(fx.elmA, sip.RequestMethodInvite) == nil {
+				if inviteSrvTx(fx.elmA) == nil {
 					t.Fatal("bound INVITE transaction dropped before Timer L expiry")
 				}
 				time.Sleep(time.Nanosecond)
 				synctest.Wait()
-				if srvTxFor(fx.elmA, sip.RequestMethodInvite) != nil {
+				if inviteSrvTx(fx.elmA) != nil {
 					t.Fatal("bound INVITE transaction survived Timer L expiry")
 				}
 
@@ -348,8 +349,8 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				if err := testutil.WaitResult(t, termErr, "uas.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
 				}
-				if term := rec.term(t); term.Reason != dialog.TerminationTimeout {
-					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
+				if term := rec.term(t); term.Reason != dialog.TerminationReasonTimeout {
+					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonTimeout)
 				}
 				fx.quiet(t, "after timed-out close", sent.req.Message())
 			})
@@ -365,7 +366,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 
 	// A remote BYE retires the route while the dialog still gets its
 	// 200 through the transaction created at the receiving element.
-	uas := managedUAS(t, env.elmA, env.addrA, peer, "call-retire@example.test", sip.TimingConfig{}, false)
+	uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-retire@example.test", sip.TimingConfig{}, false)
 	if err := env.mng.RegisterDialog(uas); err != nil {
 		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
 	}
@@ -416,7 +417,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 		rec := newTermRec(dlg)
 		term := rec.term(t)
 		switch term.Reason {
-		case dialog.TerminationExplicit, dialog.TerminationLocalBye:
+		case dialog.TerminationReasonExplicit, dialog.TerminationReasonLocalBye:
 		default:
 			t.Errorf("dialog %d termination reason = %v, want explicit or local BYE", i, term.Reason)
 		}
@@ -499,8 +500,8 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	for i, dlg := range dlgs {
 		rec := newTermRec(dlg)
 		term := rec.term(t)
-		if term.Reason != dialog.TerminationManagerClosed {
-			t.Errorf("dialog %d termination reason = %v, want %v", i, term.Reason, dialog.TerminationManagerClosed)
+		if term.Reason != dialog.TerminationReasonManagerClosed {
+			t.Errorf("dialog %d termination reason = %v, want %v", i, term.Reason, dialog.TerminationReasonManagerClosed)
 		}
 	}
 
@@ -571,8 +572,8 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 		select {
 		case <-dlg.Done():
 			rec := newTermRec(dlg)
-			if term := rec.term(t); term.Reason != dialog.TerminationManagerClosed {
-				t.Errorf("dialog %d termination reason = %v, want %v", i, term.Reason, dialog.TerminationManagerClosed)
+			if term := rec.term(t); term.Reason != dialog.TerminationReasonManagerClosed {
+				t.Errorf("dialog %d termination reason = %v, want %v", i, term.Reason, dialog.TerminationReasonManagerClosed)
 			}
 		default:
 			// Detach claimed the entry first: the live dialog ends
@@ -601,13 +602,13 @@ func TestManager_Shutdown(t *testing.T) {
 			// INVITE transaction), and an early branch that must end
 			// locally with no wire traffic.
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-drain-uac@example.test")
-			uasAck := managedUAS(t,
+			uasAck, _ := managedUAS(t,
 				fx.elmA, fx.addrA, fx.peer,
 				"call-drain-uas@example.test",
 				sip.TimingConfig{},
 				false,
 			)
-			uasTmr := managedUAS(t,
+			uasTmr, tmrTx := managedUAS(t,
 				fx.elmA, fx.addrA, fx.peer,
 				"call-drain-timerl@example.test",
 				tmrTiming,
@@ -621,10 +622,13 @@ func TestManager_Shutdown(t *testing.T) {
 				t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
 			}
 
-			for i, d := range []*dialog.Dialog{uac, uasAck, uasTmr, crossed, early} {
+			for i, d := range []*dialog.Dialog{uac, uasAck, crossed, early} {
 				if err := fx.mng.RegisterDialog(d); err != nil {
 					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
 				}
+			}
+			if err := fx.mng.RegisterDialog(uasTmr, dialog.RegisterOptions{InitialServerInviteTransaction: tmrTx}); err != nil {
+				t.Fatalf("mng.RegisterDialog(uasTmr) error = %v, want nil", err)
 			}
 
 			recUAC := newTermRec(uac)
@@ -639,8 +643,8 @@ func TestManager_Shutdown(t *testing.T) {
 			// The early branch ends locally: its route retires with the
 			// commit and no BYE, CANCEL, or INVITE response leaves.
 			testutil.WaitClosed(t, early.Done(), "early.Done()")
-			if term := recEarly.term(t); term.Reason != dialog.TerminationManagerClosed {
-				t.Fatalf("early termination reason = %v, want %v", term.Reason, dialog.TerminationManagerClosed)
+			if term := recEarly.term(t); term.Reason != dialog.TerminationReasonManagerClosed {
+				t.Fatalf("early termination reason = %v, want %v", term.Reason, dialog.TerminationReasonManagerClosed)
 			}
 
 			// The two confirmed UAC routes send their shared BYEs at
@@ -697,8 +701,8 @@ func TestManager_Shutdown(t *testing.T) {
 				t.Fatalf("crossed BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
 			}
 			testutil.WaitClosed(t, crossed.Done(), "crossed.Done()")
-			if term := recCross.term(t); term.Reason != dialog.TerminationRemoteBye {
-				t.Fatalf("crossed termination reason = %v, want %v", term.Reason, dialog.TerminationRemoteBye)
+			if term := recCross.term(t); term.Reason != dialog.TerminationReasonRemoteBye {
+				t.Fatalf("crossed termination reason = %v, want %v", term.Reason, dialog.TerminationReasonRemoteBye)
 			}
 			// Answer the stranded local BYE so its client transaction
 			// settles instead of timing out.
@@ -721,8 +725,8 @@ func TestManager_Shutdown(t *testing.T) {
 			}
 			fx.reply(t, byeTmr)
 			testutil.WaitClosed(t, uasTmr.Done(), "uasTmr.Done()")
-			if term := recUASTmr.term(t); term.Reason != dialog.TerminationTimeout {
-				t.Fatalf("Timer L UAS termination reason = %v, want %v", term.Reason, dialog.TerminationTimeout)
+			if term := recUASTmr.term(t); term.Reason != dialog.TerminationReasonTimeout {
+				t.Fatalf("Timer L UAS termination reason = %v, want %v", term.Reason, dialog.TerminationReasonTimeout)
 			}
 
 			// A matching initial ACK opens the first UAS gate the same
@@ -762,8 +766,8 @@ func TestManager_Shutdown(t *testing.T) {
 				"uac":    recUAC.term(t),
 				"uasAck": recUASAck.term(t),
 			} {
-				if term.Reason != dialog.TerminationLocalBye {
-					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationLocalBye)
+				if term.Reason != dialog.TerminationReasonLocalBye {
+					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationReasonLocalBye)
 				}
 			}
 
@@ -793,7 +797,7 @@ func TestManager_Shutdown(t *testing.T) {
 			// A confirmed UAC whose BYE answer stays unsent past the
 			// deadline, and a confirmed UAS whose gate never opens.
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-hold-uac@example.test")
-			uasHeld := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-hold-uas@example.test", sip.TimingConfig{}, false)
+			uasHeld, _ := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-hold-uas@example.test", sip.TimingConfig{}, false)
 			for i, d := range []*dialog.Dialog{uac, uasHeld} {
 				if err := fx.mng.RegisterDialog(d); err != nil {
 					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
@@ -831,8 +835,8 @@ func TestManager_Shutdown(t *testing.T) {
 				"uac":     recUAC.term(t),
 				"uasHeld": recHeld.term(t),
 			} {
-				if term.Reason != dialog.TerminationManagerClosed {
-					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationManagerClosed)
+				if term.Reason != dialog.TerminationReasonManagerClosed {
+					t.Errorf("%s termination reason = %v, want %v", name, term.Reason, dialog.TerminationReasonManagerClosed)
 				}
 			}
 
@@ -898,8 +902,8 @@ func TestManager_Shutdown(t *testing.T) {
 			if _, ok := fx.mng.LookupDialog(uac.ID()); ok {
 				t.Fatal("mng.LookupDialog() after the race = (_, true), want (_, false)")
 			}
-			if term := rec.term(t); term.Reason != dialog.TerminationManagerClosed {
-				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationManagerClosed)
+			if term := rec.term(t); term.Reason != dialog.TerminationReasonManagerClosed {
+				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonManagerClosed)
 			}
 
 			// At most the one admitted BYE exchange may have escaped
@@ -1013,6 +1017,251 @@ func newBarrierBoundUAS(tb testing.TB) (*dialog.Dialog, *barrierInviteSrvTx) {
 	return dlg, btx
 }
 
+// TestManager_RegisterDialog_RejectsWrongInitialInvite covers a supplied
+// initial INVITE transaction that cannot belong to the dialog: an initial
+// server transaction offered for a UAC, or one whose key differs from the
+// UAS dialog's captured initial INVITE key. Registration rejects both
+// before any lease, publish, or transaction watcher.
+func TestManager_RegisterDialog_RejectsWrongInitialInvite(t *testing.T) {
+	t.Parallel()
+
+	assertRejected := func(t *testing.T, dlg *dialog.Dialog, btx *barrierInviteSrvTx) {
+		t.Helper()
+
+		mng := &dialog.Manager{}
+		t.Cleanup(func() { _ = mng.Close() })
+		err := mng.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx})
+		if !errors.Is(err, dialog.ErrInvalidRegistration) {
+			t.Fatalf("mng.RegisterDialog() error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		}
+		if got, ok := mng.LookupDialog(dlg.ID()); got != nil || ok {
+			t.Fatalf("mng.LookupDialog() = %v, %v, want nil, false", got, ok)
+		}
+		select {
+		case <-btx.entered:
+			t.Fatal("registration attempted a forbidden ACK bind")
+		default:
+		}
+	}
+
+	t.Run("initial server transaction for a UAC", func(t *testing.T) {
+		t.Parallel()
+
+		_, btx := newBarrierBoundUAS(t)
+		// Open the barrier up front: a forbidden bind must fail the
+		// test through the entered signal, not deadlock registration.
+		btx.open()
+
+		invite, _ := newInvite(t)
+		uac, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusOK, "bob"))
+		if err != nil {
+			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		}
+		assertRejected(t, uac, btx)
+	})
+
+	t.Run("transaction of a different initial INVITE", func(t *testing.T) {
+		t.Parallel()
+
+		_, btx := newBarrierBoundUAS(t)
+		btx.open()
+
+		// A UAS established by another initial INVITE — different branch
+		// and Call-ID — captures a key the supplied transaction cannot
+		// match.
+		callerURI := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("alice.example.test")}
+		calleeURI := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.test")}
+		inv, err := sip.NewRequest(sip.RequestMethodInvite, calleeURI, callerURI, calleeURI, sip.RequestOptions{
+			CallID:   "call-other@example.test",
+			LocalTag: "alice",
+			SeqNum:   testInviteSeq,
+		})
+		if err != nil {
+			t.Fatalf("sip.NewRequest(INVITE) error = %v, want nil", err)
+		}
+		inv.Headers.Set(header.Contact{{URI: callerURI}})
+		uas, err := dialog.NewUAS(newElem(t), inv, newInviteRes(t, inv, sip.ResponseStatusOK, "bob"))
+		if err != nil {
+			t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		}
+		assertRejected(t, uas, btx)
+	})
+}
+
+// incomparableServerTx wraps a server transaction in a non-comparable
+// value type: the observer dedup compares transaction interface
+// identity, so a non-comparable dynamic value must be rejected at
+// registration rather than panic under the dialog lock.
+type incomparableServerTx struct {
+	*barrierInviteSrvTx
+	_ []byte
+}
+
+// TestManager_RegisterDialog_RejectsIncomparableInitialInvite covers a
+// supplied initial INVITE transaction whose dynamic value is not
+// comparable: registration rejects it before any lease, publish, or
+// watcher, while a pointer wrapper around the same transaction is
+// comparable and registers successfully — proving the failed validation
+// did not reserve the ownership lease.
+func TestManager_RegisterDialog_RejectsIncomparableInitialInvite(t *testing.T) {
+	t.Parallel()
+
+	dlg, btx := newBarrierBoundUAS(t)
+	// Open the barrier up front: a forbidden bind must fail through the
+	// entered signal, and the successful registration must not deadlock.
+	btx.open()
+
+	mng := &dialog.Manager{}
+	t.Cleanup(func() { _ = mng.Close() })
+
+	err := mng.RegisterDialog(dlg, dialog.RegisterOptions{
+		InitialServerInviteTransaction: incomparableServerTx{barrierInviteSrvTx: btx},
+	})
+	if !errors.Is(err, dialog.ErrInvalidRegistration) {
+		t.Fatalf("mng.RegisterDialog(non-comparable tx) error = %v, want %v", err, dialog.ErrInvalidRegistration)
+	}
+	if got, ok := mng.LookupDialog(dlg.ID()); got != nil || ok {
+		t.Fatalf("mng.LookupDialog() after rejection = %v, %v, want nil, false", got, ok)
+	}
+	select {
+	case <-btx.entered:
+		t.Fatal("rejected registration attempted a forbidden ACK bind")
+	default:
+	}
+
+	// A pointer wrapper around the same transaction is comparable and
+	// succeeds on the exact dialog the rejection left unregistered.
+	if err := mng.RegisterDialog(dlg, dialog.RegisterOptions{
+		InitialServerInviteTransaction: &incomparableServerTx{barrierInviteSrvTx: btx},
+	}); err != nil {
+		t.Fatalf("mng.RegisterDialog(comparable tx) error = %v, want nil", err)
+	}
+	if got, ok := mng.LookupDialog(dlg.ID()); !ok || got != dlg {
+		t.Fatalf("mng.LookupDialog() = %v, %v, want %v, true", got, ok, dlg)
+	}
+}
+
+// TestManager_RegisterDialog_InitialInviteOmitted covers a confirmed UAS
+// dialog registered without [dialog.RegisterOptions] while its genuine
+// initial INVITE server transaction lives on the same endpoint: the
+// manager must not infer it. A matching ingress ACK still opens the BYE
+// gate, while normal Timer L expiry of the unsupplied transaction is not
+// evidence — a close with no ACK finishes locally with no BYE.
+func TestManager_RegisterDialog_InitialInviteOmitted(t *testing.T) {
+	t.Parallel()
+
+	t.Run("matching ingress ACK opens the gate", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fx := newCloseMemPair(t)
+
+			uas, _ := managedUAS(t,
+				fx.elmA, fx.addrA, fx.peer,
+				"call-omit-ack@example.test",
+				sip.TimingConfig{T1: 30 * time.Millisecond},
+				true,
+			)
+			if err := fx.mng.RegisterDialog(uas); err != nil {
+				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			}
+			rec := newTermRec(uas)
+
+			// Drain the captured establishing 200 before checking local
+			// sends.
+		drain1:
+			for {
+				select {
+				case <-fx.tpA.responses:
+				default:
+					break drain1
+				}
+			}
+
+			termErr := make(chan error, 1)
+			go func() { termErr <- uas.Terminate(t.Context(), nil) }()
+
+			fx.quiet(t, "before the initial ACK")
+
+			fx.accept(t, wireDiagReq(t, uas.ID(), sip.RequestMethodAck, testInviteSeq, nil))
+			testutil.WaitClosed(t, uas.Acknowledged(), "uas.Acknowledged()")
+
+			sent := testutil.WaitResult(t, fx.tpA.requests, "dialog BYE")
+			if req := sent.req.Message(); req.Method != sip.RequestMethodBye {
+				t.Fatalf("outbound method = %v, want BYE", req.Method)
+			}
+			fx.reply(t, sent)
+			if err := testutil.WaitResult(t, termErr, "uas.Terminate"); err != nil {
+				t.Fatalf("uas.Terminate() error = %v, want nil", err)
+			}
+			if term := rec.term(t); term.Reason != dialog.TerminationReasonLocalBye {
+				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonLocalBye)
+			}
+			fx.quiet(t, "after gated BYE", sent.req.Message())
+		})
+	})
+
+	t.Run("unsupplied transaction expiry is not evidence", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			fx := newCloseMemPair(t)
+			timing := sip.TimingConfig{T1: 30 * time.Millisecond}
+
+			uas, _ := managedUAS(t,
+				fx.elmA, fx.addrA, fx.peer,
+				"call-omit-timerl@example.test",
+				timing,
+				true,
+			)
+			if err := fx.mng.RegisterDialog(uas); err != nil {
+				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			}
+
+			// The genuine transaction expires by normal Timer L without
+			// an ACK, exactly as in the Timer L evidence subtest — but
+			// it was never supplied, so nothing may observe it.
+			synctest.Wait()
+			time.Sleep(timing.TimeL() - time.Nanosecond)
+			synctest.Wait()
+			if inviteSrvTx(fx.elmA) == nil {
+				t.Fatal("initial INVITE transaction dropped before Timer L expiry")
+			}
+			time.Sleep(time.Nanosecond)
+			synctest.Wait()
+			if inviteSrvTx(fx.elmA) != nil {
+				t.Fatal("initial INVITE transaction survived Timer L expiry")
+			}
+
+			// Drain the captured establishing 200 and its
+			// retransmissions before checking local sends.
+		drain2:
+			for {
+				select {
+				case <-fx.tpA.responses:
+				default:
+					break drain2
+				}
+			}
+
+			termErr := make(chan error, 1)
+			go func() { termErr <- uas.Terminate(t.Context(), nil) }()
+
+			// Advance well past the close budget — the dialog keeps the
+			// default timing because no transaction timing was adopted;
+			// the finish must be local, without any BYE on the wire.
+			time.Sleep(2 * time.Minute)
+			synctest.Wait()
+			if err := testutil.WaitResult(t, termErr, "uas.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+			}
+			for _, sent := range fx.drainRequests() {
+				if req := sent.req.Message(); req.Method == sip.RequestMethodBye {
+					t.Fatal("dialog sent BYE without ACK or Timer L evidence, want a local finish")
+				}
+			}
+		})
+	})
+}
+
 // TestManager_RegisterDialog_RollsBackInviteWatchersOnClose covers a
 // manager that closes while RegisterDialog is suspended inside the
 // transaction bind: the registration fails closed, the installed watch
@@ -1025,7 +1274,7 @@ func TestManager_RegisterDialog_RollsBackInviteWatchersOnClose(t *testing.T) {
 
 	var mng dialog.Manager
 	regRes := make(chan error, 1)
-	go func() { regRes <- mng.RegisterDialog(dlg) }()
+	go func() { regRes <- mng.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx}) }()
 
 	// The registration is suspended inside the ACK bind; closing the
 	// manager must finish independently of it.
@@ -1049,7 +1298,7 @@ func TestManager_RegisterDialog_RollsBackInviteWatchersOnClose(t *testing.T) {
 
 	mng2 := &dialog.Manager{}
 	t.Cleanup(func() { _ = mng2.Close() })
-	if err := mng2.RegisterDialog(dlg); err != nil {
+	if err := mng2.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx}); err != nil {
 		t.Fatalf("mng2.RegisterDialog() error = %v, want nil", err)
 	}
 	if got, ok := mng2.LookupDialog(dlg.ID()); !ok || got != dlg {
@@ -1070,7 +1319,7 @@ func TestManager_RegisterDialog_TentativeLeaseStaysInactive(t *testing.T) {
 
 	var mng dialog.Manager
 	regRes := make(chan error, 1)
-	go func() { regRes <- mng.RegisterDialog(dlg) }()
+	go func() { regRes <- mng.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx}) }()
 	testutil.WaitClosed(t, btx.entered, "registration to reach the ACK bind")
 
 	// The tentative lease is not a registration: managed sends still

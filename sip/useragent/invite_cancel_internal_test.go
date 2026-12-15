@@ -44,7 +44,12 @@ func nextStrict(
 			}
 			if !lawful {
 				tb.Fatalf("outbound %v (Call-ID %s, To tag %q), want %s for tag %q",
-					req.Method, callIDOf(req), memToTag(req), method, tag)
+					req.Method,
+					callIDOf(req),
+					memToTag(req),
+					method,
+					tag,
+				)
 			}
 		case <-deadline:
 			tb.Fatalf("no %s with To tag %q captured", method, tag)
@@ -76,7 +81,10 @@ func drainExcept(tb testing.TB, fx *inviteMemFixture, firsts ...inviteWireReq) {
 			}
 			if !lawful {
 				tb.Fatalf("outbound %v (Call-ID %s, To tag %q), want only retransmissions of in-flight exchanges",
-					req.Method, callIDOf(req), memToTag(req))
+					req.Method,
+					callIDOf(req),
+					memToTag(req),
+				)
 			}
 		default:
 			return
@@ -147,18 +155,24 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{})
 
 			setups := make(chan *dialog.Dialog, 8)
-			t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { setups <- d })))
+			t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
+				setups <- d
+			})))
 			medias := make(chan struct{}, 4)
 			sessions := make(chan *Session, 4)
 
 			opCtx, stop := context.WithCancel(ctx)
 			defer stop()
-			op, err := fx.ua.Invite(sip.ContextWithElement(opCtx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
-				Timing:       timing,
-				Offer:        memOffer,
-				OnEarlyMedia: func(context.Context, *dialog.Dialog, Body) { medias <- struct{}{} },
-				OnSession:    func(_ context.Context, s *Session) { sessions <- s },
-			})
+			op, err := fx.ua.Invite(
+				sip.ContextWithElement(opCtx, fx.elm),
+				inviteAttemptTarget(memPeerAddr),
+				InviteOptions{
+					Timing:       timing,
+					Offer:        memOffer,
+					OnEarlyMedia: func(context.Context, *dialog.Dialog, Body) { medias <- struct{}{} },
+					OnSession:    func(_ context.Context, s *Session) { sessions <- s },
+				},
+			)
 			if err != nil {
 				t.Fatalf("ua.Invite() error = %v, want nil", err)
 			}
@@ -214,15 +228,21 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 		fx := newInviteMemFixture(t, Options{})
 
 		setups := make(chan *dialog.Dialog, 8)
-		t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { setups <- d })))
+		t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) {
+			setups <- d
+		})))
 		sessions := make(chan *Session, 4)
 
 		opCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		op, err := fx.ua.Invite(sip.ContextWithElement(opCtx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
-			Timing:    timing,
-			OnSession: func(_ context.Context, s *Session) { sessions <- s },
-		})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(opCtx, fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{
+				Timing:    timing,
+				OnSession: func(_ context.Context, s *Session) { sessions <- s },
+			},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}
@@ -339,10 +359,14 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 
 		opCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		op, err := fx.ua.Invite(sip.ContextWithElement(opCtx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
-			Timing:    timing,
-			OnSession: func(_ context.Context, s *Session) { sessions <- s },
-		})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(opCtx, fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{
+				Timing:    timing,
+				OnSession: func(_ context.Context, s *Session) { sessions <- s },
+			},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}

@@ -58,8 +58,8 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			unbind := reg.BindEventHandler(handler)
 			defer unbind()
 			replay := nextEvt(t, events)
-			if replay.Kind != EventReplay {
-				t.Fatalf("first event kind = %v, want %v", replay.Kind, EventReplay)
+			if replay.Kind != EventKindReplay {
+				t.Fatalf("first event kind = %v, want %v", replay.Kind, EventKindReplay)
 			}
 			if replay.Binding != initial {
 				t.Errorf("replay Binding = %v, want initial handle %v", replay.Binding, initial)
@@ -78,8 +78,8 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 				t.Fatalf("Start() error = %v, want nil", got.err)
 			}
 			confirmed := nextEvt(t, events)
-			if confirmed.Kind != EventConfirmed {
-				t.Fatalf("post-commit event kind = %v, want %v", confirmed.Kind, EventConfirmed)
+			if confirmed.Kind != EventKindConfirmed {
+				t.Fatalf("post-commit event kind = %v, want %v", confirmed.Kind, EventKindConfirmed)
 			}
 			if !confirmed.Snapshot.Active || confirmed.Snapshot.Response == nil {
 				t.Errorf("confirmed snapshot = %+v, want active state with response", confirmed.Snapshot)
@@ -107,7 +107,7 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			}, 0)
 			add := awaitBindingControl(t, added)
 			if add.err != nil {
-				t.Fatalf("AddBinding() error = %v, want nil", add.err)
+				t.Fatalf("reg.AddBinding() error = %v, want nil", add.err)
 			}
 
 			events, handler := captureEvts()
@@ -115,8 +115,8 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			defer unbind()
 			first := nextEvt(t, events)
 			second := nextEvt(t, events)
-			if first.Kind != EventReplay || second.Kind != EventReplay {
-				t.Fatalf("replay kinds = %v, %v, want two %v events", first.Kind, second.Kind, EventReplay)
+			if first.Kind != EventKindReplay || second.Kind != EventKindReplay {
+				t.Fatalf("replay kinds = %v, %v, want two %v events", first.Kind, second.Kind, EventKindReplay)
 			}
 			if first.Binding != initial || second.Binding != add.binding {
 				t.Errorf("replay handles = %v, %v, want initial then added", first.Binding, second.Binding)
@@ -138,20 +138,20 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			done := startAsync(t.Context(), reg)
 			respond(t, fx.next(t), sip.ResponseStatusForbidden)
 			if got := awaitStart(t, done); got.err != nil {
-				t.Fatalf("Start() error = %v, want nil for final 403", got.err)
+				t.Fatalf("reg.Start() error = %v, want nil for final 403", got.err)
 			}
 
 			events, handler := captureEvts()
 			unbind := reg.BindEventHandler(handler)
 			defer unbind()
 			replay := nextEvt(t, events)
-			if replay.Kind != EventReplay {
-				t.Fatalf("first event kind = %v, want %v", replay.Kind, EventReplay)
+			if replay.Kind != EventKindReplay {
+				t.Fatalf("first event kind = %v, want %v", replay.Kind, EventKindReplay)
 			}
 			if replay.Snapshot.Response == nil || replay.Snapshot.Response.Status() != sip.ResponseStatusForbidden {
 				t.Errorf("replay response = %+v, want final 403", replay.Snapshot.Response)
 			}
-			if replay.Snapshot.Active || replay.Snapshot.Err != nil {
+			if replay.Snapshot.Active || replay.Snapshot.Error != nil {
 				t.Errorf("403 replay snapshot = %+v, want inactive state with nil error", replay.Snapshot)
 			}
 		})
@@ -197,16 +197,16 @@ func TestRegistration_BindEventHandler_CommitRace(t *testing.T) {
 		<-bound
 
 		if got := awaitStart(t, done); got.err != nil {
-			t.Fatalf("Start() error = %v, want nil", got.err)
+			t.Fatalf("reg.Start() error = %v, want nil", got.err)
 		}
 		first := nextEvt(t, events)
-		if first.Kind != EventReplay {
-			t.Fatalf("first event kind = %v, want %v", first.Kind, EventReplay)
+		if first.Kind != EventKindReplay {
+			t.Fatalf("first event kind = %v, want %v", first.Kind, EventKindReplay)
 		}
 		if first.Snapshot.ConfirmedAt.IsZero() {
 			confirmed := nextEvt(t, events)
-			if confirmed.Kind != EventConfirmed {
-				t.Fatalf("pending replay successor kind = %v, want %v", confirmed.Kind, EventConfirmed)
+			if confirmed.Kind != EventKindConfirmed {
+				t.Fatalf("pending replay successor kind = %v, want %v", confirmed.Kind, EventKindConfirmed)
 			}
 		} else {
 			synctest.Wait()
@@ -274,8 +274,8 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 			events, handler := captureEvts()
 			unbind := reg.BindEventHandler(handler)
 			defer unbind()
-			if event := nextEvt(t, events); event.Kind != EventReplay {
-				t.Fatalf("first event kind = %v, want %v", event.Kind, EventReplay)
+			if event := nextEvt(t, events); event.Kind != EventKindReplay {
+				t.Fatalf("first event kind = %v, want %v", event.Kind, EventKindReplay)
 			}
 
 			initial := initialBinding(t, reg)
@@ -285,11 +285,11 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 			})
 			respond(t, fx.next(t), sip.ResponseStatusServerInternalError)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("Refresh() error = %v, want nil for final 500", got.err)
+				t.Fatalf("bnd.Refresh() error = %v, want nil for final 500", got.err)
 			}
 			failed := nextEvt(t, events)
-			if failed.Kind != EventExchangeFailed {
-				t.Fatalf("failure event kind = %v, want %v", failed.Kind, EventExchangeFailed)
+			if failed.Kind != EventKindExchangeFailed {
+				t.Fatalf("failure event kind = %v, want %v", failed.Kind, EventKindExchangeFailed)
 			}
 			if !failed.Snapshot.Active {
 				t.Error("failure snapshot Active = false, want previously confirmed true")
@@ -298,8 +298,8 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 			time.Sleep(120 * time.Second)
 			synctest.Wait()
 			expired := nextEvt(t, events)
-			if expired.Kind != EventExpired {
-				t.Fatalf("expiry event kind = %v, want %v", expired.Kind, EventExpired)
+			if expired.Kind != EventKindExpired {
+				t.Fatalf("expiry event kind = %v, want %v", expired.Kind, EventKindExpired)
 			}
 			if expired.Snapshot.Active {
 				t.Error("expired snapshot Active = true, want false")
@@ -321,8 +321,8 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 			events, handler := captureEvts()
 			unbind := reg.BindEventHandler(handler)
 			defer unbind()
-			if event := nextEvt(t, events); event.Kind != EventReplay {
-				t.Fatalf("first event kind = %v, want %v", event.Kind, EventReplay)
+			if event := nextEvt(t, events); event.Kind != EventKindReplay {
+				t.Fatalf("first event kind = %v, want %v", event.Kind, EventKindReplay)
 			}
 
 			first := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -333,10 +333,10 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, first); got.err == nil {
-				t.Fatal("first Unregister() error = nil, want unconfirmed")
+				t.Fatal("first bnd.Unregister() error = nil, want unconfirmed")
 			}
-			if event := nextEvt(t, events); event.Kind != EventExchangeFailed {
-				t.Fatalf("unconfirmed removal event kind = %v, want %v", event.Kind, EventExchangeFailed)
+			if event := nextEvt(t, events); event.Kind != EventKindExchangeFailed {
+				t.Fatalf("unconfirmed removal event kind = %v, want %v", event.Kind, EventKindExchangeFailed)
 			}
 
 			second := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -347,11 +347,11 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("0")),
 			}, 0)
 			if got := awaitBindingControl(t, second); got.err != nil {
-				t.Fatalf("confirmed Unregister() error = %v, want nil", got.err)
+				t.Fatalf("confirmed bnd.Unregister() error = %v, want nil", got.err)
 			}
 			removed := nextEvt(t, events)
-			if removed.Kind != EventRemoved {
-				t.Fatalf("confirmed removal event kind = %v, want %v", removed.Kind, EventRemoved)
+			if removed.Kind != EventKindRemoved {
+				t.Fatalf("confirmed removal event kind = %v, want %v", removed.Kind, EventKindRemoved)
 			}
 			if removed.Snapshot.Active || !removed.Snapshot.ExpiresAt.IsZero() {
 				t.Errorf("removed snapshot = %+v, want inactive state without expiration", removed.Snapshot)
@@ -379,7 +379,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 			var enteredOnce sync.Once
 			unbind := reg.BindEventHandler(EventHandlerFunc(func(event Event) {
 				firstEvents <- event
-				if event.Kind == EventReplay {
+				if event.Kind == EventKindReplay {
 					enteredOnce.Do(func() { close(entered) })
 					<-release
 				}
@@ -388,11 +388,11 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 			peerUnbind := reg.BindEventHandler(peerHandler)
 			defer peerUnbind()
 			<-entered
-			if event := nextEvt(t, firstEvents); event.Kind != EventReplay {
-				t.Fatalf("blocked first event kind = %v, want %v", event.Kind, EventReplay)
+			if event := nextEvt(t, firstEvents); event.Kind != EventKindReplay {
+				t.Fatalf("blocked first event kind = %v, want %v", event.Kind, EventKindReplay)
 			}
-			if event := nextEvt(t, peerEvents); event.Kind != EventReplay {
-				t.Fatalf("peer first event kind = %v, want %v", event.Kind, EventReplay)
+			if event := nextEvt(t, peerEvents); event.Kind != EventKindReplay {
+				t.Fatalf("peer first event kind = %v, want %v", event.Kind, EventKindReplay)
 			}
 
 			refreshed := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -403,10 +403,10 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("Refresh() error = %v, want nil", got.err)
+				t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
 			}
-			if event := nextEvt(t, peerEvents); event.Kind != EventConfirmed {
-				t.Fatalf("peer commit event kind = %v, want %v", event.Kind, EventConfirmed)
+			if event := nextEvt(t, peerEvents); event.Kind != EventKindConfirmed {
+				t.Fatalf("peer commit event kind = %v, want %v", event.Kind, EventKindConfirmed)
 			}
 
 			unbind()
@@ -423,10 +423,10 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, secondRefresh); got.err != nil {
-				t.Fatalf("second Refresh() error = %v, want nil", got.err)
+				t.Fatalf("second bnd.Refresh() error = %v, want nil", got.err)
 			}
-			if event := nextEvt(t, peerEvents); event.Kind != EventConfirmed {
-				t.Fatalf("peer later commit event kind = %v, want %v", event.Kind, EventConfirmed)
+			if event := nextEvt(t, peerEvents); event.Kind != EventKindConfirmed {
+				t.Fatalf("peer later commit event kind = %v, want %v", event.Kind, EventKindConfirmed)
 			}
 			synctest.Wait()
 			assertNoEvt(t, firstEvents, "subsequent after unbind")
@@ -446,7 +446,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 			selfUnbound := make(chan struct{})
 			var unbind func()
 			unbind = reg.BindEventHandler(EventHandlerFunc(func(event Event) {
-				if event.Kind != EventReplay {
+				if event.Kind != EventKindReplay {
 					return
 				}
 				<-assigned
@@ -466,14 +466,14 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 			var once sync.Once
 			reg.BindEventHandler(EventHandlerFunc(func(event Event) {
 				blockedEvents <- event
-				if event.Kind == EventReplay {
+				if event.Kind == EventKindReplay {
 					once.Do(func() { close(entered) })
 					<-release
 				}
 			}))
 			<-entered
-			if event := nextEvt(t, blockedEvents); event.Kind != EventReplay {
-				t.Fatalf("blocked first event kind = %v, want %v", event.Kind, EventReplay)
+			if event := nextEvt(t, blockedEvents); event.Kind != EventKindReplay {
+				t.Fatalf("blocked first event kind = %v, want %v", event.Kind, EventKindReplay)
 			}
 
 			initial := initialBinding(t, reg)
@@ -485,7 +485,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("Refresh() error = %v, want nil", got.err)
+				t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
 			}
 			reg.Stop()
 			close(release)

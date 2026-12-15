@@ -225,7 +225,7 @@ func (elm *Element) shutdownComps(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.JoinWrap(errs...)
 }
 
 // elemInReqInceptor adapts a component's inbound request interceptor to the

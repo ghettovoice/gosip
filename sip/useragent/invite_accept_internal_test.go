@@ -90,7 +90,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 					if !ok {
 						return
 					}
-					outcomes <- term.Err
+					outcomes <- term.Error
 				}))
 				termErr := make(chan error, 1)
 				if tt.terminate {
@@ -145,7 +145,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 			if err := fx.ua.dlgMng.RegisterDialog(fx.dlg); err != nil {
 				t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
 			}
-			sb := newSessBranch(fx.dlg)
+			sb := newSessBranch(fx.dlg, nil)
 			sb.setOwner(fx.ua)
 			sess := newSess(sb, timing)
 
@@ -308,7 +308,6 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 100 * time.Millisecond, T2: 250 * time.Millisecond}
 		fx := newAcceptedUASFixture(t, timing, "retx-schedule@example.test")
-
 		fx.in.driveAccepted(fx.res, fx.dlg, nil, false)
 
 		// The worker arms TimeA first: nothing may leave the transport
@@ -360,7 +359,7 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 		synctest.Wait()
 		nextRetx(t, fx.tp, "after ACK", false)
 
-		dialogcore.Finish(fx.dlg, dialogcore.TerminationExplicit, nil, nil)
+		dialogcore.Finish(fx.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
 	})
 }
 
@@ -470,10 +469,12 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 		}
 
 		const callID = "accept-during-early-setup@example.test"
-		fx.deliver(t, sip.NewRequestEnvelope(wireInvite(t, &sessPeer{addr: memPeerAddr}, callID)).
-			SetTransport(sip.UDPMetadata()).
-			SetLocalAddr(memLocAddr).
-			SetRemoteAddr(memPeerAddr))
+		fx.deliver(t,
+			sip.NewRequestEnvelope(wireInvite(t, &sessPeer{addr: memPeerAddr}, callID)).
+				SetTransport(sip.UDPMetadata()).
+				SetLocalAddr(memLocAddr).
+				SetRemoteAddr(memPeerAddr),
+		)
 		in := testutil.WaitResult(t, invCh, "incoming INVITE")
 		ringCh := make(chan error, 1)
 		go func() { ringCh <- errors.Wrap(in.Ringing(t.Context())) }()
@@ -510,27 +511,27 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 		// still held: the reservation must not wait on the staged dialog.
 		testutil.WaitClosed(t, finalRes, "accepting response build")
 		if !in.finalDecided() {
-			t.Fatal("Accept did not reserve the final response")
+			t.Fatal("in.Accept() did not reserve the final response")
 		}
 		openSetup()
 
 		if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
-			t.Fatalf("Ringing() error = %v, want ErrResponseFinal", err)
+			t.Fatalf("in.Ringing() error = %v, want ErrResponseFinal", err)
 		}
 		testutil.WaitClosed(t, sendStarted, "accepting response send")
 		if got, ok := ua.LookupSession(dlg.ID()); got != nil || ok {
-			t.Errorf("LookupSession(during 2xx send) = %p, %t, want nil, false", got, ok)
+			t.Errorf("ua.LookupSession(during 2xx send) = %p, %t, want nil, false", got, ok)
 		}
 		releaseSend()
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil || got.sess == nil {
-			t.Fatalf("Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
+			t.Fatalf("in.Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
 		}
 		if got.sess.Dialog() != dlg {
-			t.Fatalf("Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
+			t.Fatalf("in.Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
 		}
 		if sess, ok := ua.LookupSession(dlg.ID()); sess != got.sess || !ok {
-			t.Errorf("LookupSession(after Accept) = %p, %t, want %p, true", sess, ok, got.sess)
+			t.Errorf("ua.LookupSession(after Accept) = %p, %t, want %p, true", sess, ok, got.sess)
 		}
 		if got := setups.Load(); got != 1 {
 			t.Fatalf("dialog setups = %d, want 1", got)
@@ -542,7 +543,7 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 			t.Fatalf("provisional cleanup detached the accepted branch: %p", branch)
 		}
 		if got, ok := ua.dlgMng.LookupDialog(dlg.ID()); !ok || got != dlg {
-			t.Fatalf("LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
+			t.Fatalf("ua.dlgMng.LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
 		}
 		res := testutil.WaitResult(t, resCh, "accepting response")
 		if res.Status() != sip.ResponseStatusOK {
@@ -557,7 +558,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	invCh := make(chan *IncomingInvite, 1)
 	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
 	if err != nil {
-		t.Fatalf("New() error = %v, want nil", err)
+		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
 	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	t.Cleanup(func() { _ = ua.Close() })
@@ -578,28 +579,28 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	in := testutil.WaitResult(t, invCh, "incoming INVITE")
 	res, err := in.newRes(sip.ResponseStatusRinging, dialog.RequestOptions{}, nil)
 	if err != nil {
-		t.Fatalf("newRes(180) error = %v, want nil", err)
+		t.Fatalf("in.newRes(180) error = %v, want nil", err)
 	}
 
 	// The creator has finished setup but not entered the send slot.
 	branch, err := in.ensureEarly(res)
 	if err != nil || branch == nil {
-		t.Fatalf("ensureEarly() branch = %p, error = %v; want non-nil, nil", branch, err)
+		t.Fatalf("in.ensureEarly() branch = %p, error = %v; want non-nil, nil", branch, err)
 	}
 	if err := in.Progress(t.Context()); err != nil {
-		t.Fatalf("Progress() error = %v, want nil", err)
+		t.Fatalf("in.Progress() error = %v, want nil", err)
 	}
 	// A second provisional has exposed the route before the creator
 	// attempts rollback. That route now belongs to the exchange.
 	if err := in.Ringing(t.Context()); !errors.Is(err, sendErr) {
-		t.Fatalf("Ringing() error = %v, want %v", err, sendErr)
+		t.Fatalf("in.Ringing() error = %v, want %v", err, sendErr)
 	}
 	if got, ok := ua.dlgMng.LookupDialog(branch.dlg.ID()); !ok || got != branch.dlg {
-		t.Fatalf("LookupDialog after rollback = %p, %t; want exposed dialog %p", got, ok, branch.dlg)
+		t.Fatalf("ua.dlgMng.LookupDialog() after rollback = %p, %t; want exposed dialog %p", got, ok, branch.dlg)
 	}
 	sess, err := in.Accept(t.Context())
 	if err != nil || sess == nil || sess.Dialog() != branch.dlg {
-		t.Fatalf("Accept() session = %p, error = %v; want session on the exposed branch", sess, err)
+		t.Fatalf("in.Accept() session = %p, error = %v; want session on the exposed branch", sess, err)
 	}
 }
 
@@ -628,29 +629,29 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testi
 	in := testutil.WaitResult(t, invCh, "incoming INVITE")
 	res, err := in.newRes(sip.ResponseStatusSessionProgress, dialog.RequestOptions{}, nil)
 	if err != nil {
-		t.Fatalf("newRes(183) error = %v, want nil", err)
+		t.Fatalf("in.newRes(183) error = %v, want nil", err)
 	}
 	selected, err := in.ensureEarly(res)
 	if err != nil {
-		t.Fatalf("ensureEarly() error = %v, want nil", err)
+		t.Fatalf("in.ensureEarly() error = %v, want nil", err)
 	}
 	// Another call obtains the send slot first and fails before the
 	// queued 183 gets to use the branch it selected.
 	if err := in.Ringing(t.Context()); err == nil {
-		t.Fatal("Ringing() error = nil, want injected failure")
+		t.Fatal("in.Ringing() error = nil, want injected failure")
 	}
 	testutil.WaitClosed(t, selected.dlg.Done(), "retired unsent dialog")
 
 	admitted, err := in.lockEarlySend(res, selected)
 	if err != nil {
-		t.Fatalf("lockEarlySend() error = %v, want a re-established route", err)
+		t.Fatalf("in.lockEarlySend() error = %v, want a re-established route", err)
 	}
 	in.sendMu.Unlock()
 	if admitted == selected {
 		t.Fatal("send admitted on the retired branch")
 	}
 	if got, ok := ua.dlgMng.LookupDialog(selected.dlg.ID()); !ok || got != admitted.dlg {
-		t.Fatalf("LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
+		t.Fatalf("ua.dlgMng.LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
 	}
 }
 
@@ -780,10 +781,10 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 			openSend()
 			got := testutil.WaitResult(t, acceptCh, "Accept result")
 			if got.err != nil {
-				t.Fatalf("Accept() error = %v, want nil", got.err)
+				t.Fatalf("in.Accept() error = %v, want nil", got.err)
 			}
 			if got.sess == nil {
-				t.Fatal("Accept() session = nil, want a session")
+				t.Fatal("in.Accept() session = nil, want a session")
 			}
 
 			// The remote BYE already committed: Done is closed on return
@@ -800,7 +801,7 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 				if !ok {
 					return
 				}
-				termCh <- term.Err
+				termCh <- term.Error
 			}))
 			if err := testutil.WaitResult(t, termCh, "termination replay"); err != nil {
 				t.Fatalf("termination outcome = %v, want nil", err)

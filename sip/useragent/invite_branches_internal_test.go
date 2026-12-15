@@ -44,7 +44,7 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 
 			branch := &inviteBranch{
 				elm:    elm,
-				sb:     newSessBranch(uac),
+				sb:     newSessBranch(uac, elm),
 				usable: true,
 			}
 
@@ -52,11 +52,9 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			// produce a matching ACK: the real builder rejects it.
 			bad, err := inv.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
 				LocalTag: "carol",
-				Headers: sip.Headers{
-					"Contact": {
-						header.Contact{{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}}},
-					},
-				},
+				Headers: make(sip.Headers).Set(header.Contact{
+					{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}},
+				}),
 			})
 			if err != nil {
 				t.Fatalf("inv.NewResponse(200) error = %v, want nil", err)
@@ -79,8 +77,8 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			if !ok {
 				t.Fatal("dialog has no committed terminal result, want finish")
 			}
-			if !errors.Is(term.Err, dialog.ErrMismatch) {
-				t.Fatalf("terminal outcome = %v, want %v", term.Err, dialog.ErrMismatch)
+			if !errors.Is(term.Error, dialog.ErrMismatch) {
+				t.Fatalf("terminal outcome = %v, want %v", term.Error, dialog.ErrMismatch)
 			}
 			if tc.register {
 				if got, ok := mng.LookupDialog(uac.ID()); ok {

@@ -35,8 +35,10 @@ func newSentReq(tb testing.TB, seqNum uint, withCreds bool) *sip.RequestEnvelope
 			Set(&header.Authorization{AuthCredentials: &header.BearerCredentials{Token: "t1"}}).
 			Set(&header.ProxyAuthorization{AuthCredentials: &header.BearerCredentials{Token: "t2"}})
 	}
-	req, err := sip.NewRequest(sip.RequestMethodMessage, target, aor, target,
-		sip.RequestOptions{SeqNum: seqNum, Headers: hdrs})
+	req, err := sip.NewRequest(sip.RequestMethodMessage, target, aor, target, sip.RequestOptions{
+		SeqNum:  seqNum,
+		Headers: hdrs,
+	})
 	if err != nil {
 		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
 	}

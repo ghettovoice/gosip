@@ -20,7 +20,7 @@ func TestBindingSnapshot_JSON(t *testing.T) {
 		ConfirmedAt: confirmedAt,
 		ExpiresAt:   confirmedAt.Add(time.Hour),
 		Active:      true,
-		Err:         registration.ErrUnconfirmed,
+		Error:       registration.ErrUnconfirmed,
 	}
 	data, err := json.Marshal(want)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestBindingSnapshot_JSON(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatalf("json.Unmarshal(registration.BindingSnapshot) error = %v, want nil", err)
 	}
-	want.Err = nil
+	want.Error = nil
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("binding snapshot round trip mismatch (-want +got):\n%s", diff)
 	}

@@ -288,7 +288,7 @@ func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 	// before the plan is committed, or while a client-transaction admission
 	// is still pending, the branch decision is partial and nothing may be
 	// captured or published.
-	if !r.begun || r.finalResolving || len(r.pendingAdms) > 0 || r.srvTx == nil || r.work == nil {
+	if !r.begun || r.finResolving || len(r.pendingAdms) > 0 || r.srvTx == nil || r.work == nil {
 		return nil, errors.Wrap(errSnapUnstable)
 	}
 	// The upstream transaction must support its own snapshot capture: the
@@ -313,15 +313,15 @@ func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 		UpstreamKey:                        r.srvKey,
 		OriginalRequest:                    cloneReqEnvelope(r.req),
 		WorkingRequest:                     cloneReqEnvelope(r.work),
-		FinalForwarded:                     r.finalForwarded,
+		FinalForwarded:                     r.finForwarded,
 		Completed:                          r.done,
 		Outcome:                            r.outcome,
 		Cancelled:                          r.cancelIntent,
 		NonInviteServerTransactionBehavior: niBehavior,
 		RequestID:                          r.id,
-		Sequence:                           r.evSeq,
+		Sequence:                           r.evtSeq,
 		FirstForwardCommitted:              r.firstFwd,
-		CompletionCommitted:                r.evDone,
+		CompletionCommitted:                r.evtDone,
 	}
 	if r.route != nil {
 		snap.RouteName = r.route.Name
@@ -334,21 +334,21 @@ func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 		if r.final == nil {
 			return nil, errors.Wrap(NewInvalidSnapshotError("completed response outcome without a final response"))
 		}
-		if err := validateFinalResIndex(r.finals, r.finalResIndex, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
+		if err := validateFinResIndex(r.finals, r.finResIndex, r.req.Method().Equal(sip.RequestMethodInvite)); err != nil {
 			return nil, errors.JoinWrap(NewInvalidSnapshotError("invalid committed final candidate index"), err)
 		}
 		snap.FinalCandidateIndex = new(int)
-		*snap.FinalCandidateIndex = r.finalResIndex
+		*snap.FinalCandidateIndex = r.finResIndex
 	}
 	if err := snapMetaErr("original request", snap.OriginalRequest.Metadata()); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 	if err := snapMetaErr("working request", snap.WorkingRequest.Metadata()); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 	cands, err := r.snapshotCandidatesLocked()
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 	snap.Candidates = cands
 
@@ -361,7 +361,7 @@ func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 
 	atts, err := r.snapshotAttemptsLocked()
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 	snap.Attempts = atts
 
@@ -375,7 +375,7 @@ func (r *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
 	for _, res := range r.finals {
 		clone := cloneResEnvelope(res)
 		if err := snapMetaErr("candidate response", clone.Metadata()); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err)
 		}
 		cands = append(cands, clone)
 	}
@@ -419,7 +419,7 @@ func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 	for key, att := range r.attempts {
 		as := AttemptSnapshot{
 			Key:                   key,
-			TargetID:              att.targetID,
+			TargetID:              att.trgtID,
 			Addr:                  att.addr,
 			ErrorClass:            attemptErrClass(att.lastErr),
 			Completed:             att.settled,
@@ -428,7 +428,7 @@ func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 			InitialSendSucceeded:  att.sendOK,
 			InitialSendErrorClass: att.sendErrCls,
 		}
-		if st := r.targets[att.targetID]; st != nil && st.txKey.Equal(key) {
+		if st := r.targets[att.trgtID]; st != nil && st.txKey.Equal(key) {
 			as.DeferredCancel = st.cancelling && !att.cancelled
 			as.TimerCDeadline = st.timeC
 		}
@@ -439,12 +439,12 @@ func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 		}
 		if as.Request != nil {
 			if err := snapMetaErr("attempt request", as.Request.Metadata()); err != nil {
-				return nil, err
+				return nil, errors.Wrap(err)
 			}
 		}
 		if as.Response != nil {
 			if err := snapMetaErr("attempt response", as.Response.Metadata()); err != nil {
-				return nil, err
+				return nil, errors.Wrap(err)
 			}
 		}
 		atts = append(atts, as)
@@ -503,10 +503,7 @@ func snapReqErr(kind string, req *sip.RequestEnvelope) error {
 		return errors.Wrap(NewInvalidSnapshotError("missing %s", kind))
 	}
 	if err := req.Validate(); err != nil {
-		return errors.JoinWrap(
-			NewInvalidSnapshotError("invalid %s", kind),
-			err,
-		)
+		return errors.JoinWrap(NewInvalidSnapshotError("invalid %s", kind), err)
 	}
 	return nil
 }
@@ -684,7 +681,7 @@ func (r *Request) Start(ctx context.Context) error {
 			// timer retransmissions — back to the authoritative attempt.
 			txs = append(txs, startClnTx{
 				tx:    att.tx,
-				owner: &txOwner{rq: r, trgtID: att.targetID, gen: att.gen},
+				owner: &txOwner{rq: r, trgtID: att.trgtID, gen: att.gen},
 			})
 		}
 	}
@@ -909,10 +906,8 @@ func validateRestoreAttempts(invite bool, snap *RequestSnapshot, states map[stri
 	}
 	seen := make(map[sip.ClientTransactionKey]struct{}, len(snap.Attempts))
 	for i := range snap.Attempts {
-		if err := validateRestoreAttempt(
-			invite, snap, committedDir, &snap.Attempts[i], states, seen,
-		); err != nil {
-			return err
+		if err := validateRestoreAttempt(invite, snap, committedDir, &snap.Attempts[i], states, seen); err != nil {
+			return errors.Wrap(err)
 		}
 	}
 	return nil
@@ -1001,10 +996,10 @@ func validateRestoreOutcome(invite bool, snap *RequestSnapshot) error {
 		}
 	}
 	if err := validateRestoreOutcomeState(snap); err != nil {
-		return err
+		return errors.Wrap(err)
 	}
-	if err := validateRestoreFinalStatus(invite, snap); err != nil {
-		return err
+	if err := validateRestoreFinStatus(invite, snap); err != nil {
+		return errors.Wrap(err)
 	}
 	if invite {
 		if snap.NonInviteServerTransactionBehavior != sip.NonInviteServerTransactionBehaviorLegacy {
@@ -1038,11 +1033,11 @@ func validateRestoreOutcomeState(snap *RequestSnapshot) error {
 	return nil
 }
 
-// validateRestoreFinalStatus checks that a recorded final status is a
+// validateRestoreFinStatus checks that a recorded final status is a
 // valid final response, that it matches the stored response context on a
 // committed response outcome, and that a forwarded final names a final
 // candidate or a committed request decision.
-func validateRestoreFinalStatus(invite bool, snap *RequestSnapshot) error {
+func validateRestoreFinStatus(invite bool, snap *RequestSnapshot) error {
 	response := snap.Completed && snap.Outcome == OutcomeResponse
 	if response != (snap.FinalCandidateIndex != nil) {
 		return errors.Wrap(NewInvalidSnapshotError("final candidate index must be present exactly for a completed response outcome"))
@@ -1052,7 +1047,7 @@ func validateRestoreFinalStatus(invite bool, snap *RequestSnapshot) error {
 	}
 	if response {
 		index := *snap.FinalCandidateIndex
-		if err := validateFinalResIndex(snap.Candidates, index, invite); err != nil {
+		if err := validateFinResIndex(snap.Candidates, index, invite); err != nil {
 			return errors.JoinWrap(NewInvalidSnapshotError("invalid final candidate index"), err)
 		}
 		final, err := finalizeRes(snap.Candidates, index)
@@ -1166,7 +1161,7 @@ func validateRestoreClients(
 	}
 	for key, tx := range bindings {
 		if err := validateRestoreClnBinding(wantType, snap, key, tx); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err)
 		}
 	}
 	return bindings, nil
@@ -1302,11 +1297,11 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 	// post-activation events continue the recorded stream instead of
 	// minting a new identity; a checkpoint without a recorded identity
 	// still gives the coordinator a usable correlation.
-	requestID := snap.RequestID
-	if requestID == "" {
-		requestID = util.RandString(24)
+	reqID := snap.RequestID
+	if reqID == "" {
+		reqID = util.RandString(24)
 	}
-	rq := newReq(ctx, s.elm, s.prx, s.route, cloneReqEnvelope(snap.OriginalRequest), requestID)
+	rq := newReq(ctx, s.elm, s.prx, s.route, cloneReqEnvelope(snap.OriginalRequest), reqID)
 
 	rq.mu.Lock()
 	rq.dormant = true
@@ -1324,13 +1319,13 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 	// The restored dispatch sequence continues the recorded stream under
 	// the original request identity; the committed one-shot decisions are
 	// restored with it so no historical observation can re-fire.
-	rq.evSeq = snap.Sequence
+	rq.evtSeq = snap.Sequence
 	rq.firstFwd = snap.FirstForwardCommitted
-	rq.evDone = snap.CompletionCommitted
+	rq.evtDone = snap.CompletionCommitted
 	rq.cancelIntent = snap.Cancelled
 	rq.schedClosed = snap.Cancelled || snap.Completed
 	rq.done = snap.Completed
-	rq.finalForwarded = snap.FinalForwarded
+	rq.finForwarded = snap.FinalForwarded
 	if snap.Completed {
 		rq.outcome = snap.Outcome
 	}
@@ -1347,8 +1342,8 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 	}
 	if snap.Completed && snap.Outcome == OutcomeResponse {
 		// Validation already proved the selection commits.
-		rq.finalResIndex = *snap.FinalCandidateIndex
-		rq.final, _ = finalizeRes(rq.finals, rq.finalResIndex)
+		rq.finResIndex = *snap.FinalCandidateIndex
+		rq.final, _ = finalizeRes(rq.finals, rq.finResIndex)
 	}
 	// The explicit bindings never alias the caller's map: a later caller
 	// mutation must not rewrite the coordinator's restored flows.
@@ -1357,7 +1352,7 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 		for _, trgt := range group {
 			ts := s.states[trgt.ID]
 			st := &targetState{
-				target:       trgt,
+				trgt:         trgt,
 				started:      ts.Started,
 				done:         ts.Completed,
 				cancelling:   ts.Cancelling || (snap.Cancelled && ts.Started && !ts.Completed),
@@ -1380,7 +1375,7 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 				TargetID:   att.TargetID,
 				AttemptKey: att.Key,
 				Response:   cloneResEnvelope(att.Response),
-				Error:      restoreOutcomeErr(att.ErrorClass),
+				Error:      errors.Wrap(restoreOutcomeErr(att.ErrorClass)),
 				Completed:  true,
 				Cancelled:  att.Cancelled,
 			})
@@ -1453,7 +1448,7 @@ func (r *Request) installRestoredClnTx(
 		rec.settled = att.Completed
 		rec.cancelled = att.Cancelled
 		rec.sawRes = att.Response != nil
-		rec.lastErr = restoreOutcomeErr(att.ErrorClass)
+		rec.lastErr = errors.Wrap(restoreOutcomeErr(att.ErrorClass))
 		rec.sendSettled = att.InitialSendSettled
 		rec.sendOK = att.InitialSendSucceeded
 		rec.sendErrCls = att.InitialSendErrorClass
@@ -1490,10 +1485,10 @@ func (prx *Proxy) commitRestoredReq(rq *Request) error {
 	if prx.closed.Load() {
 		return errors.Wrap(NewClosedError())
 	}
-	if cur, ok := es.srvRqs[key]; ok && cur != rq {
+	if cur, ok := es.srvReqs[key]; ok && cur != rq {
 		return errors.Wrap(NewInvalidSnapshotError("upstream key %v already bound", key))
 	}
-	es.srvRqs[key] = rq
+	es.srvReqs[key] = rq
 	return nil
 }
 
@@ -1519,7 +1514,7 @@ func restoreOutcomeErr(class string) error {
 	case "":
 		return nil
 	case string(errclass.ClassTimeout):
-		return errors.Wrap(sip.NewTransactionTimedOutError())
+		return sip.NewTransactionTimedOutError() //nolint:wrapcheck // this is a sentinel error
 	default:
 		return errclass.Classify(
 			errors.Prefix(errRestoredAttempt, "class %q", class),
@@ -1537,12 +1532,7 @@ func (r *Request) bindAttemptDelivery(ctx context.Context, ref DeliveryRef) (Bou
 	if r.deliveries != nil {
 		bound, ok := r.deliveries[ref]
 		if !ok {
-			return BoundDelivery{}, errors.PrefixWrap(
-				errNoDeliveryResolver,
-				"restored kind %q key %q",
-				ref.Kind,
-				ref.Key,
-			)
+			return BoundDelivery{}, errors.PrefixWrap(errNoDeliveryResolver, "restored kind %q key %q", ref.Kind, ref.Key)
 		}
 		return bound, nil
 	}

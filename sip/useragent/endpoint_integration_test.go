@@ -123,7 +123,7 @@ func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {
 
 	localCalls := make(chan *sip.RequestEnvelope, 4)
 	fallbackReasons := make(chan useragent.UnhandledReason, 4)
-	endpoint := newWireUAWithLocalContact(t, useragent.Options{
+	endpoint := newWireUAWithLocContact(t, useragent.Options{
 		Components: []sip.ElementComponent{prx},
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			localCalls <- in.Request()
@@ -198,8 +198,8 @@ func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {
 	if got := res.Message().Status; got != sip.ResponseStatusNotFound {
 		t.Fatalf("foreign response status = %v, want %v", got, sip.ResponseStatusNotFound)
 	}
-	if reason := testutil.WaitResult(t, fallbackReasons, "foreign fallback reason"); reason != useragent.UnhandledNotLocal {
-		t.Fatalf("foreign fallback reason = %v, want %v", reason, useragent.UnhandledNotLocal)
+	if reason := testutil.WaitResult(t, fallbackReasons, "foreign fallback reason"); reason != useragent.UnhandledReasonNotLocal {
+		t.Fatalf("foreign fallback reason = %v, want %v", reason, useragent.UnhandledReasonNotLocal)
 	}
 	if got := resolverCalls.Load(); got != 1 {
 		t.Fatalf("proxy resolver calls after foreign request = %d, want 1", got)
@@ -225,7 +225,7 @@ func TestUserAgent_EndpointDialogIsolation_Integration(t *testing.T) {
 			invites <- in
 		},
 	})
-	endpointB := newWireUAWithLocalContact(t, useragent.Options{
+	endpointB := newWireUAWithLocContact(t, useragent.Options{
 		OnUnhandledRequest: func(ctx context.Context, unhandled *useragent.UnhandledRequest) (bool, error) {
 			if !unhandled.Request().Method().Equal(sip.RequestMethodBye) {
 				return false, nil

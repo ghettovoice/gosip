@@ -86,9 +86,9 @@ func (ua *UserAgent) Register(
 		ua.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
-	raw, opCtx := makeOper(ctx, OperationOptions{})
+	raw, opCtx := newOper(ctx, OperationOptions{})
 	op := &RegisterOperation{operation: raw, reg: reg}
-	ua.trackOperationLocked(raw)
+	ua.trackOpLocked(raw)
 	ua.mu.Unlock()
 
 	go op.run(opCtx, reg.Start)
@@ -131,7 +131,7 @@ func (op *RegisterOperation) run(
 		err = NewCanceledError(err)
 	}
 	op.mu.Lock()
-	op.result = Result{Response: cloneOpRes(res), Err: err}
+	op.result = Result{Response: cloneOpRes(res), Error: errors.Wrap(err)}
 	op.mu.Unlock()
 	close(op.done)
 }

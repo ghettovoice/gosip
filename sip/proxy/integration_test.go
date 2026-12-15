@@ -201,7 +201,7 @@ type wirePeer struct {
 // additionally keeps a loopback listener whose address is written into the
 // Via sent-by so a restarted proxy side can dial a fresh response
 // connection.
-func newWireUAC(tb testing.TB, proto sip.TransportProto, proxyAddr netip.AddrPort) *wirePeer {
+func newWireUAC(tb testing.TB, proto sip.TransportProto, prxAddr netip.AddrPort) *wirePeer {
 	tb.Helper()
 
 	p := &wirePeer{proto: proto.Canonic()}
@@ -215,7 +215,7 @@ func newWireUAC(tb testing.TB, proto sip.TransportProto, proxyAddr netip.AddrPor
 		p.pc = pc
 		p.addr = netip.MustParseAddrPort(pc.LocalAddr().String())
 	case "TCP":
-		conn, err := net.Dial("tcp", proxyAddr.String())
+		conn, err := net.Dial("tcp", prxAddr.String())
 		if err != nil {
 			tb.Fatalf("net.Dial(uac) error = %v, want nil", err)
 		}

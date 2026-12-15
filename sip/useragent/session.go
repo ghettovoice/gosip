@@ -18,8 +18,8 @@ import (
 type sessState uint8
 
 const (
-	sessActive sessState = iota + 1
-	sessClosed
+	sessStateActive sessState = iota + 1
+	sessStateClosed
 )
 
 // Session is one established session bound to a single confirmed dialog
@@ -42,11 +42,11 @@ type Session struct {
 	// and the internal association's retirement — a closed Done already
 	// guarantees the registry drop — while subscriber callbacks always
 	// dispatch detached and outside the lock.
-	mu        sync.Mutex
-	state     sessState
-	outcome   error
-	done      chan struct{}
-	eventSubs shared.CallbackManager[SessionEventHandler]
+	mu      sync.Mutex
+	state   sessState
+	outcome error
+	done    chan struct{}
+	evtSubs shared.CallbackManager[SessionEventHandler]
 
 	// reInvite is sealed as soon as dialog close starts.
 	// Its lock is leaf: no gate code ever calls back
@@ -68,7 +68,7 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	// state but never transitions: its branch is nil, so Terminate
 	// reports closed and finish is unreachable.
 	s := &Session{
-		state: sessActive, done: make(chan struct{}),
+		state: sessStateActive, done: make(chan struct{}),
 		reInvite: reInviteState{closing: dialogcore.CloseStarted(b.dlg)},
 	}
 	if !b.attachSess(s) {
@@ -124,17 +124,17 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 	}
 	dlg := branch.dlg
 
-	err := dlg.Terminate(ctx, cause)
+	err := dlg.Terminate(ctx, errors.Wrap(cause))
 	if term, ok := dialogcore.TerminalResult(dlg); ok {
 		// The dialog committed — possibly to a remote or forced result
 		// this call never drove. Reconcile the committed outcome through
 		// the session so the caller and the subscribers observe the same
 		// sticky result.
 		outcome := sessOutcome(term)
-		if s.finish(outcome) {
-			return outcome
+		if s.finish(errors.Wrap(outcome)) {
+			return errors.Wrap(outcome)
 		}
-		return s.result()
+		return errors.Wrap(s.result())
 	}
 	return errors.Wrap(err)
 }
@@ -147,8 +147,8 @@ type SessionEvent interface {
 
 // SessionTerminatedEvent reports the session's committed termination outcome.
 type SessionTerminatedEvent struct {
-	// Err is the committed outcome, nil for a clean end.
-	Err error
+	// Error is the committed outcome, nil for a clean end.
+	Error error
 }
 
 func (SessionTerminatedEvent) sessEvt() {}
@@ -180,11 +180,12 @@ func (s *Session) BindEventHandler(handler SessionEventHandler) (unbind func()) 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state == sessClosed {
-		go handler.HandleSessionEvent(SessionTerminatedEvent{Err: s.outcome})
+
+	if s.state == sessStateClosed {
+		go handler.HandleSessionEvent(SessionTerminatedEvent{Error: errors.Wrap(s.outcome)})
 		return func() {}
 	}
-	return s.eventSubs.Add(handler)
+	return s.evtSubs.Add(handler)
 }
 
 // finish commits the session's terminal outcome once: it moves the
@@ -195,28 +196,28 @@ func (s *Session) BindEventHandler(handler SessionEventHandler) (unbind func()) 
 // replaces the stored outcome.
 func (s *Session) finish(outcome error) bool {
 	s.mu.Lock()
-	if s.state != sessActive {
+	if s.state != sessStateActive {
 		s.mu.Unlock()
 		return false
 	}
 	// The admission gate seals before the closure is published, so no
 	// new negotiation can start once termination is observable.
 	s.reInvite.seal()
-	s.state = sessClosed
-	s.outcome = outcome
+	s.state = sessStateClosed
+	s.outcome = errors.Wrap(outcome)
 	if b := s.branch.Load(); b != nil {
 		if ua := b.ownerUA(); ua != nil {
 			ua.sessReg.remove(s)
 		}
 	}
 	close(s.done)
-	subs := slices.Collect(s.eventSubs.All())
-	s.eventSubs = shared.CallbackManager[SessionEventHandler]{}
+	subs := slices.Collect(s.evtSubs.All())
+	s.evtSubs = shared.CallbackManager[SessionEventHandler]{}
 	s.mu.Unlock()
 
-	ev := SessionTerminatedEvent{Err: outcome}
-	for _, handler := range subs {
-		go handler.HandleSessionEvent(ev)
+	evt := SessionTerminatedEvent{Error: errors.Wrap(outcome)}
+	for _, h := range subs {
+		go h.HandleSessionEvent(evt)
 	}
 	return true
 }
@@ -252,11 +253,11 @@ func (s *Session) watch() {
 // unchanged.
 func sessOutcome(term dialogcore.Termination) error {
 	switch {
-	case term.Err == nil:
+	case term.Error == nil:
 		return nil
-	case term.Reason == dialogcore.TerminationLocalBye:
-		return NewSessionByeFailedError(term.Err)
+	case term.Reason == dialogcore.TerminationReasonLocalBye:
+		return errors.Wrap(NewSessionByeFailedError(term.Error))
 	default:
-		return term.Err
+		return term.Error
 	}
 }

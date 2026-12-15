@@ -131,7 +131,7 @@ func (in *IncomingMessage) setUnbind(unbind func()) {
 // outranks even a committed final. A 2xx response to a MESSAGE request
 // must not carry a body or a Contact header; such a call fails with
 // [ErrInvalidRequest] before anything is sent.
-func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatus, opts ...sip.ResponseOptions) error {
+func (in *IncomingMessage) Respond(ctx context.Context, sts sip.ResponseStatus, opts ...sip.ResponseOptions) error {
 	// The agent's seal outranks a committed final: a retained responder
 	// reports closed after shutdown even when its earlier final already
 	// released the handle. Never hold ua.mu when acquiring responseMu:
@@ -152,13 +152,13 @@ func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatu
 	if in.ctx.Err() != nil {
 		return errors.Wrap(NewClosedError())
 	}
-	if !status.IsValid() {
-		return errors.Wrap(NewInvalidRequestError("invalid response status %d", status))
+	if !sts.IsValid() {
+		return errors.Wrap(NewInvalidRequestError("invalid response status %d", sts))
 	}
 
 	resOpts := util.LastSliceElem(opts, sip.ResponseOptions{})
 
-	if err := validateMessageResponse(in.req, status, resOpts); err != nil {
+	if err := validateMsgRes(in.req, sts, resOpts); err != nil {
 		return errors.Wrap(err)
 	}
 
@@ -168,7 +168,7 @@ func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatu
 	// reports a transport failure only through the transaction's error
 	// pipeline, so observe it through the bound error handler.
 	in.sendErr.Store(nil)
-	_, err := in.elm.RespondStateful(ctx, in.req, status, sip.RespondStatefulOptions{ResponseOptions: resOpts})
+	_, err := in.elm.RespondStateful(ctx, in.req, sts, sip.RespondStatefulOptions{ResponseOptions: resOpts})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -183,17 +183,17 @@ func (in *IncomingMessage) Respond(ctx context.Context, status sip.ResponseStatu
 		return errors.Wrap(NewClosedError())
 	}
 
-	if status.IsFinal() {
+	if sts.IsFinal() {
 		in.final = true
 		in.release()
 	}
 	return nil
 }
 
-// validateMessageResponse applies the RFC 3428 restriction on successful
+// validateMsgRes applies the RFC 3428 restriction on successful
 // MESSAGE responses before any response is sent.
-func validateMessageResponse(req *sip.RequestEnvelope, status sip.ResponseStatus, opts sip.ResponseOptions) error {
-	if !req.Method().Equal(sip.RequestMethodMessage) || !status.IsSuccessful() {
+func validateMsgRes(req *sip.RequestEnvelope, sts sip.ResponseStatus, opts sip.ResponseOptions) error {
+	if !req.Method().Equal(sip.RequestMethodMessage) || !sts.IsSuccessful() {
 		return nil
 	}
 	if len(opts.Body) > 0 {
@@ -228,7 +228,7 @@ func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.Reque
 	if ua.dlgMng != nil {
 		scoped := ctx
 		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
-			scoped = dialogcore.WithInboundReInviteDispatch(ctx, ua.dispatchInboundReInvite)
+			scoped = dialogcore.WithInboundReInviteDispatch(ctx, ua.dispatchInReInvite)
 		}
 		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(scoped,
 			sip.RequestReceiverFunc(func(_ context.Context, req *sip.RequestEnvelope) error {
@@ -264,11 +264,11 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 				return errors.Wrap(err)
 			}
 		}
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoExchange))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
 	}
 	if method.Equal(sip.RequestMethodAck) ||
 		(method.Equal(sip.RequestMethodInvite) && inviteToTagged(req.Message().Headers)) {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoExchange))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
 	}
 
 	if ua.isClosed() {
@@ -282,12 +282,12 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 		local = ua.opts.MatchLocalRequest(ctx, detached)
 	}
 	if !local {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNotLocal))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNotLocal))
 	}
 
 	ct, claimed := ua.claim(req)
 	if !claimed {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledNoHandler))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoHandler))
 	}
 	if elm == nil {
 		return errors.Wrap(NewMissingElementError())
@@ -312,8 +312,7 @@ func (ua *UserAgent) claim(req *sip.RequestEnvelope) (*claimTarget, bool) {
 		return &claimTarget{handler: ua.opts.OnOptions}, true
 	case !ua.opts.DisableOptionsAutoAnswer && req.Method().Equal(sip.RequestMethodOptions):
 		return &claimTarget{autoOpts: true}, true
-	case ua.opts.OnInvite != nil && req.Method().Equal(sip.RequestMethodInvite) &&
-		!inviteToTagged(req.Message().Headers):
+	case ua.opts.OnInvite != nil && req.Method().Equal(sip.RequestMethodInvite) && !inviteToTagged(req.Message().Headers):
 		return &claimTarget{invite: true}, true
 	}
 	return nil, false
@@ -444,7 +443,7 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 // set — and only non-empty headers are set, so no bare Allow, Supported,
 // or Accept header renders.
 func (ua *UserAgent) answerOptions(ctx context.Context, in *IncomingMessage) error {
-	caps := ua.capabilities()
+	caps := ua.capabils()
 	hdrs := sip.Headers{}
 	if h := caps.NewAllowHeader(); h != nil {
 		hdrs.Set(h)

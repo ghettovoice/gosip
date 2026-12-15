@@ -1,6 +1,8 @@
 package dialog_test
 
 import (
+	"context"
+	"iter"
 	"testing"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -8,21 +10,90 @@ import (
 	"github.com/ghettovoice/gosip/sip/dialog"
 )
 
-func TestDialog_RequiresElement(t *testing.T) {
+// attemptProducerStub is a test-only [dialog.RequestAttemptProducer]:
+// constructor-bound dialogs must store it without ever invoking it
+// outside a managed send, so any invocation fails the test.
+type attemptProducerStub struct {
+	t testing.TB
+}
+
+func (p *attemptProducerStub) ProduceRequestAttempts(context.Context, *sip.RequestEnvelope, ...sip.LookupMessageAddrsOptions) (iter.Seq[*sip.RequestAttempt], error) {
+	p.t.Error("attemptProducerStub.ProduceRequestAttempts() invoked, want never")
+	return nil, errors.Error("test stub must not produce attempts")
+}
+
+func TestDialog_ConstructorAttemptProducer(t *testing.T) {
+	t.Parallel()
+
+	invite, _ := newInvite(t)
+	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
+
+	// Both constructors accept any request attempt producer; the same
+	// stub instance serves both roles and is never invoked.
+	stub := &attemptProducerStub{t: t}
+	for _, tt := range []struct {
+		name     string
+		new      func() (*dialog.Dialog, error)
+		wantRole dialog.Role
+	}{
+		{"UAC", func() (*dialog.Dialog, error) { return dialog.NewUAC(stub, invite, res200B) }, dialog.RoleUAC},
+		{"UAS", func() (*dialog.Dialog, error) { return dialog.NewUAS(stub, invite, res200B) }, dialog.RoleUAS},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dlg, err := tt.new()
+			if err != nil {
+				t.Fatalf("dialog constructor error = %v, want nil", err)
+			}
+			if dlg == nil {
+				t.Fatal("dialog constructor returned nil dialog, want non-nil")
+			}
+			snap := dlg.Snapshot()
+			if snap.Role != tt.wantRole || snap.State != dialog.StateConfirmed {
+				t.Errorf("(dlg.Snapshot().Role, dlg.Snapshot().State) = (%v, %v), want (%v, %v)",
+					snap.Role, snap.State, tt.wantRole, dialog.StateConfirmed)
+			}
+		})
+	}
+}
+
+func TestDialog_RequiresAttemptProducer(t *testing.T) {
 	t.Parallel()
 
 	invite, _ := newInvite(t)
 	res180B := newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b")
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
 
-	// A nil outbound element is rejected before a dialog exists, for
-	// both roles and both establishment phases.
-	for name, res := range map[string]*sip.Response{"provisional": res180B, "final": res200B} {
-		if dlg, err := dialog.NewUAC(nil, invite, res); dlg != nil || !errors.Is(err, dialog.ErrMissingElement) {
-			t.Errorf("dialog.NewUAC(nil, %s res) = (%v, %v), want (nil, %v)", name, dlg, err, dialog.ErrMissingElement)
-		}
-		if dlg, err := dialog.NewUAS(nil, invite, res); dlg != nil || !errors.Is(err, dialog.ErrMissingElement) {
-			t.Errorf("dialog.NewUAS(nil, %s res) = (%v, %v), want (nil, %v)", name, dlg, err, dialog.ErrMissingElement)
+	// A missing request attempt producer — untyped nil or an interface
+	// carrying a typed-nil provider — is rejected before a dialog
+	// exists, for both roles and both establishment phases, with an
+	// unclassified error: a nil producer is a caller wiring error, not
+	// a dialog failure.
+	producers := map[string]dialog.RequestAttemptProducer{
+		"nil":       nil,
+		"typed nil": (*attemptProducerStub)(nil),
+	}
+	for pname, producer := range producers {
+		for name, res := range map[string]*sip.Response{"provisional": res180B, "final": res200B} {
+			for cname, constructor := range map[string]func() (*dialog.Dialog, error){
+				"NewUAC": func() (*dialog.Dialog, error) { return dialog.NewUAC(producer, invite, res) },
+				"NewUAS": func() (*dialog.Dialog, error) { return dialog.NewUAS(producer, invite, res) },
+			} {
+				dlg, err := constructor()
+				if dlg != nil {
+					t.Errorf("dialog.%s(%s producer, %s res) dlg = %v, want nil", cname, pname, name, dlg)
+				}
+				if err == nil {
+					t.Errorf("dialog.%s(%s producer, %s res) error = nil, want non-nil", cname, pname, name)
+				}
+				if dialog.IsError(err) {
+					t.Errorf("dialog.%s(%s producer, %s res) error = %v, want unclassified error", cname, pname, name, err)
+				}
+				if errors.Is(err, sip.ErrClassElement) {
+					t.Errorf("dialog.%s error = %v, want no element error class", cname, err)
+				}
+			}
 		}
 	}
 }

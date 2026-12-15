@@ -19,7 +19,7 @@ import (
 // rules are applied last: an ACK is never answered, so a rejected ACK is
 // silently consumed instead, and a CANCEL is never authentication-challenged.
 func (prx *Proxy) validateReq(_ context.Context, elm *sip.Element, _ *Route, req *sip.RequestEnvelope) error {
-	return adjustReqRejection(req, prx.checkReq(elm, req))
+	return errors.Wrap(adjustReqRejection(req, prx.checkReq(elm, req)))
 }
 
 // checkReq runs the RFC 3261 Section 16.3 checks in order and reports a failed
@@ -47,11 +47,11 @@ func (prx *Proxy) checkReq(elm *sip.Element, req *sip.RequestEnvelope) error {
 	req.WithMessage(func(r *sip.Request) {
 		// 3. Max-Forwards check.
 		if maxFwd, ok := r.Headers.MaxForwards(); ok && maxFwd == 0 {
-			err = errors.Wrap(exhaustedHopsRejection(r, cpb))
+			err = exhaustedHopsRejection(r, cpb)
 		}
 	})
 	if err != nil {
-		return err
+		return errors.Wrap(err)
 	}
 
 	// 4. Optional loop detection check.
@@ -76,7 +76,7 @@ func (prx *Proxy) checkReq(elm *sip.Element, req *sip.RequestEnvelope) error {
 		}
 
 		if len(unsupOpts) > 0 {
-			err = errors.Wrap(sip.NewRequestRejectedError(
+			err = sip.NewRequestRejectedError(
 				errUnsupOption,
 				slog.LevelDebug,
 				sip.ResponseStatusBadExtension,
@@ -85,11 +85,11 @@ func (prx *Proxy) checkReq(elm *sip.Element, req *sip.RequestEnvelope) error {
 						Headers: make(sip.Headers).Set(unsupOpts),
 					},
 				},
-			))
+			)
 		}
 	})
 
-	return err
+	return errors.Wrap(err)
 }
 
 // exhaustedHopsRejection builds the rejection for a request that arrived with
@@ -129,7 +129,7 @@ func adjustReqRejection(req *sip.RequestEnvelope, err error) error {
 
 	rej, ok := errors.AsType[*sip.RequestRejectedError](err)
 	if !ok {
-		return err
+		return errors.Wrap(err)
 	}
 
 	switch {
@@ -140,7 +140,7 @@ func adjustReqRejection(req *sip.RequestEnvelope, err error) error {
 			rej.ResponseStatus().Equal(sip.ResponseStatusProxyAuthenticationRequired)):
 		return errors.JoinWrap(errReqConsumed, rej.Unwrap())
 	default:
-		return err
+		return errors.Wrap(err)
 	}
 }
 

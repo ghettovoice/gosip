@@ -19,7 +19,6 @@ import (
 // lifecycle tests can prove the proxy never closes a borrowed transport.
 type lcCountingTransp struct {
 	*internalTransp
-
 	closeCalls atomic.Int32
 }
 

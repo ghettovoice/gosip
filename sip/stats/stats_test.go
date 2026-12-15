@@ -25,14 +25,10 @@ import (
 // observation event handler contract across the package boundary.
 var _ proxy.EventHandler = (*stats.Recorder)(nil)
 
-func findTpStats(
-	report stats.Report,
-	proto sip.TransportProto,
-	localAddr netip.AddrPort,
-) (stats.Transport, bool) {
-	for _, transportStats := range report.Transports {
-		if transportStats.Proto == proto && transportStats.Addr == localAddr.String() {
-			return transportStats, true
+func findTpStats(report stats.Report, proto sip.TransportProto, localAddr netip.AddrPort) (stats.Transport, bool) {
+	for _, tpStats := range report.Transports {
+		if tpStats.Proto == proto && tpStats.Addr == localAddr.String() {
+			return tpStats, true
 		}
 	}
 	return stats.Transport{}, false
@@ -48,13 +44,8 @@ type stubStatsTransact struct {
 	hdlrs []sip.TransactionStateHandler
 }
 
-func (tx *stubStatsTransact) Type() sip.TransactionType {
-	return tx.typ
-}
-
-func (*stubStatsTransact) State() sip.TransactionState {
-	return sip.TransactionStateTrying
-}
+func (tx *stubStatsTransact) Type() sip.TransactionType { return tx.typ }
+func (*stubStatsTransact) State() sip.TransactionState  { return sip.TransactionStateTrying }
 
 func (tx *stubStatsTransact) BindStateHandler(handler sip.TransactionStateHandler) (unbind func()) {
 	tx.hdlrs = append(tx.hdlrs, handler)
@@ -62,6 +53,7 @@ func (tx *stubStatsTransact) BindStateHandler(handler sip.TransactionStateHandle
 }
 
 func (*stubStatsTransact) Started() bool { return false }
+
 func (*stubStatsTransact) BindStartHandler(sip.TransactionStartHandler) (unbind func()) {
 	return func() {}
 }
@@ -85,13 +77,8 @@ func newStubStatsClnTransact(typ sip.TransactionType) *stubStatsClnTransact {
 	}
 }
 
-func (*stubStatsClnTransact) Start(context.Context) error {
-	return nil
-}
-
-func (*stubStatsClnTransact) Key() sip.ClientTransactionKey {
-	return sip.ClientTransactionKey{}
-}
+func (*stubStatsClnTransact) Start(context.Context) error   { return nil }
+func (*stubStatsClnTransact) Key() sip.ClientTransactionKey { return sip.ClientTransactionKey{} }
 
 type stubStatsSrvTransact struct {
 	*stubStatsTransact
@@ -104,13 +91,8 @@ func newStubStatsSrvTransact(typ sip.TransactionType) *stubStatsSrvTransact {
 	}
 }
 
-func (*stubStatsSrvTransact) Start(context.Context) error {
-	return nil
-}
-
-func (*stubStatsSrvTransact) Key() sip.ServerTransactionKey {
-	return sip.ServerTransactionKey{}
-}
+func (*stubStatsSrvTransact) Start(context.Context) error   { return nil }
+func (*stubStatsSrvTransact) Key() sip.ServerTransactionKey { return sip.ServerTransactionKey{} }
 
 var (
 	_ sip.ClientTransaction = (*stubStatsClnTransact)(nil)
@@ -120,7 +102,7 @@ var (
 func TestRecorder_ReportTransportStats(t *testing.T) {
 	t.Parallel()
 
-	const transportProto sip.TransportProto = "UDP"
+	const tpProto sip.TransportProto = "UDP"
 	localAddr := netip.MustParseAddrPort("192.0.2.10:5070")
 	remoteAddr := netip.MustParseAddrPort("192.0.2.20:5060")
 	rcdr := &stats.Recorder{}
@@ -139,12 +121,12 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 		return nil
 	})
 
-	inReq := newInInviteReq(t, transportProto, "", localAddr, remoteAddr)
+	inReq := newInInviteReq(t, tpProto, "", localAddr, remoteAddr)
 	if err := rcdr.InterceptInboundRequest(ctx, reqReceiver, inReq); err != nil {
 		t.Fatalf("rcdr.InterceptInboundRequest() error = %v, want nil", err)
 	}
 
-	outReq := newOutInviteReq(t, transportProto, "", localAddr, remoteAddr)
+	outReq := newOutInviteReq(t, tpProto, "", localAddr, remoteAddr)
 	outReq.WithMessage(func(req *sip.Request) {
 		req.Headers.Delete("Timestamp")
 	})
@@ -191,13 +173,13 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 		t.Fatal("rcdr.Report().Time is zero, want non-zero")
 	}
 
-	got, ok := findTpStats(report, transportProto, localAddr)
+	got, ok := findTpStats(report, tpProto, localAddr)
 	if !ok {
-		t.Fatalf("rcdr.Report() transport rcdr for %s at %s not found", transportProto, localAddr)
+		t.Fatalf("rcdr.Report() transport rcdr for %s at %s not found", tpProto, localAddr)
 	}
 
 	want := stats.Transport{
-		Proto:             transportProto,
+		Proto:             tpProto,
 		Addr:              localAddr.String(),
 		RequestsReceived:  1,
 		RequestsSent:      1,

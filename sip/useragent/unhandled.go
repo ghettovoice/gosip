@@ -15,12 +15,12 @@ import (
 type UnhandledReason int
 
 const (
-	// UnhandledNotLocal means the Request-URI is outside the endpoint's local identities.
-	UnhandledNotLocal UnhandledReason = iota + 1
-	// UnhandledNoHandler means the request is local but no configured handler claims it.
-	UnhandledNoHandler
-	// UnhandledNoExchange means the request cannot start or join a standalone exchange.
-	UnhandledNoExchange
+	// UnhandledReasonNotLocal means the Request-URI is outside the endpoint's local identities.
+	UnhandledReasonNotLocal UnhandledReason = iota + 1
+	// UnhandledReasonNoHandler means the request is local but no configured handler claims it.
+	UnhandledReasonNoHandler
+	// UnhandledReasonNoExchange means the request cannot start or join a standalone exchange.
+	UnhandledReasonNoExchange
 )
 
 // UnhandledRequest is the synchronous fallback view of an unclaimed inbound
@@ -114,7 +114,7 @@ func (r *UnhandledRequest) Respond(ctx context.Context, status sip.ResponseStatu
 		return errors.Wrap(NewInvalidRequestError("successful INVITE response requires IncomingInvite.Accept"))
 	}
 	resOpts := util.LastSliceElem(opts, sip.ResponseOptions{})
-	if err := validateMessageResponse(r.req, status, resOpts); err != nil {
+	if err := validateMsgRes(r.req, status, resOpts); err != nil {
 		return errors.Wrap(err)
 	}
 
@@ -126,7 +126,8 @@ func (r *UnhandledRequest) Respond(ctx context.Context, status sip.ResponseStatu
 	}
 	if !r.observed {
 		unbindErr := r.tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
-			r.sendErr.Store(&err)
+			wrapped := errors.Wrap(err)
+			r.sendErr.Store(&wrapped)
 		}))
 		r.tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(ctx context.Context, _, to sip.TransactionState) {
 			if to == sip.TransactionStateTerminated {
@@ -137,8 +138,9 @@ func (r *UnhandledRequest) Respond(ctx context.Context, status sip.ResponseStatu
 	}
 
 	r.sendErr.Store(nil)
-	if err := r.tx.Respond(sip.ContextWithTransaction(ctx, r.tx), status,
-		sip.RespondOptions{ResponseOptions: resOpts}); err != nil {
+	if err := r.tx.Respond(sip.ContextWithTransaction(ctx, r.tx), status, sip.RespondOptions{
+		ResponseOptions: resOpts,
+	}); err != nil {
 		return errors.Wrap(err)
 	}
 	if err := r.sendErr.Swap(nil); err != nil {
@@ -174,8 +176,7 @@ func (ua *UserAgent) handleUnhandled(
 
 	if committed {
 		if hookErr != nil && ua.opts.Logger != nil {
-			ua.opts.Logger.WarnContext(ctx, "unhandled request hook failed after committed response",
-				slog.Any("error", hookErr))
+			ua.opts.Logger.WarnContext(ctx, "unhandled request hook failed after committed response", slog.Any("error", hookErr))
 		}
 		return nil
 	}

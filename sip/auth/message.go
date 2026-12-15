@@ -21,12 +21,12 @@ func renderURI(u uri.URI) (string, error) {
 	return sb.String(), errors.Wrap(err)
 }
 
-// clientMsgs validates the client authentication inputs and returns
+// clnMsgs validates the client authentication inputs and returns
 // detached message snapshots: mutating them does not affect the envelopes.
 // A non-nil contained message with a valid method and target URI suffices;
 // transaction headers are not required. Only 401/407 responses carry
 // challenges.
-func clientMsgs(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) (*sip.Request, *sip.Response, error) {
+func clnMsgs(ctx context.Context, req *sip.RequestEnvelope, res *sip.ResponseEnvelope) (*sip.Request, *sip.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
@@ -54,9 +54,9 @@ func clientMsgs(ctx context.Context, req *sip.RequestEnvelope, res *sip.Response
 	return reqMsg, resMsg, nil
 }
 
-// serverMsg validates the server authentication input and returns a
+// srvMsg validates the server authentication input and returns a
 // detached request snapshot.
-func serverMsg(ctx context.Context, req *sip.RequestEnvelope) (*sip.Request, error) {
+func srvMsg(ctx context.Context, req *sip.RequestEnvelope) (*sip.Request, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err)
 	}

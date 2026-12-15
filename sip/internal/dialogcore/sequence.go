@@ -26,11 +26,11 @@ import (
 // terminated dialog reports [ErrTerminated]. No target refresh or
 // response generation happens here.
 func (d *Dialog) ValidateRequest(req *sip.Request) error {
-	_, err := d.validateRequest(req, nil)
-	return err
+	_, err := d.validateReq(req, nil)
+	return errors.Wrap(err)
 }
 
-// validateRequest is [Dialog.ValidateRequest] with the managed inbound
+// validateReq is [Dialog.ValidateRequest] with the managed inbound
 // re-INVITE overlay: a non-nil binding marks the request as a candidate
 // managed INVITE and must still be the dialog's exact installed binding
 // — a stale one rejects without its hook ever running. The managed path
@@ -39,9 +39,9 @@ func (d *Dialog) ValidateRequest(req *sip.Request) error {
 // ordinary path is unchanged, including its accepted equal number. Both
 // paths only ever advance the remote baseline; nothing rolls it back.
 // It returns the validated CSeq number on success.
-func (d *Dialog) validateRequest(req *sip.Request, binding *reInviteBinding) (uint, error) {
+func (d *Dialog) validateReq(req *sip.Request, binding *reInviteBinding) (uint, error) {
 	if req == nil {
-		return 0, newInvalidMsgErr("nil request")
+		return 0, errors.Wrap(newInvalidMsgErr("nil request"))
 	}
 
 	cseq, err := reqCSeq(req)
@@ -90,7 +90,7 @@ func (d *Dialog) validateRequest(req *sip.Request, binding *reInviteBinding) (ui
 	defer d.mu.Unlock()
 
 	if d.state == StateTerminated {
-		return 0, errors.Wrap(newTerminatedErr())
+		return 0, errors.Wrap(newTermErr())
 	}
 
 	if binding != nil {
@@ -99,7 +99,7 @@ func (d *Dialog) validateRequest(req *sip.Request, binding *reInviteBinding) (ui
 		}
 		// Only local initiation waits for initial acknowledgment.
 		if err := d.reInviteAdmitLocked(); err != nil {
-			return 0, err
+			return 0, errors.Wrap(err)
 		}
 		if cseq.SeqNum <= d.rmtCSeq {
 			return 0, errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d not above %d", cseq.SeqNum, d.rmtCSeq))
@@ -138,23 +138,23 @@ func (d *Dialog) nextLocCSeqLocked() (uint, error) {
 // path; the initial INVITE keeps its own tighter bound in singleCSeq.
 func reqCSeq(req *sip.Request) (*header.CSeq, error) {
 	if !req.Method.IsValid() {
-		return nil, newInvalidMsgErr("invalid request method %q", req.Method)
+		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", req.Method))
 	}
 
 	hs := req.Headers.Get("CSeq")
 	if len(hs) != 1 {
-		return nil, newInvalidMsgErr("CSeq header count %d, want 1", len(hs))
+		return nil, errors.Wrap(newInvalidMsgErr("CSeq header count %d, want 1", len(hs)))
 	}
 
 	cseq, ok := hs[0].(*header.CSeq)
 	if !ok || cseq == nil {
-		return nil, newInvalidMsgErr("invalid CSeq header type %T", hs[0])
+		return nil, errors.Wrap(newInvalidMsgErr("invalid CSeq header type %T", hs[0]))
 	}
 	if cseq.Method != req.Method {
-		return nil, newInvalidMsgErr("CSeq method %q, want %q", cseq.Method, req.Method)
+		return nil, errors.Wrap(newInvalidMsgErr("CSeq method %q, want %q", cseq.Method, req.Method))
 	}
 	if cseq.SeqNum == 0 || cseq.SeqNum > math.MaxUint32 {
-		return nil, newInvalidMsgErr("CSeq number %d out of range", cseq.SeqNum)
+		return nil, errors.Wrap(newInvalidMsgErr("CSeq number %d out of range", cseq.SeqNum))
 	}
 	return cseq, nil
 }

@@ -61,9 +61,9 @@ func TestUserAgent_Capabilities(t *testing.T) {
 
 			ua, err := New(tt.opts)
 			if err != nil {
-				t.Fatalf("New() error = %v, want nil", err)
+				t.Fatalf("useragent.New() error = %v, want nil", err)
 			}
-			caps := ua.capabilities()
+			caps := ua.capabils()
 			if diff := cmp.Diff(tt.want, caps.Methods); diff != "" {
 				t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
 			}
@@ -72,19 +72,19 @@ func TestUserAgent_Capabilities(t *testing.T) {
 
 	ua, err := New(Options{AOR: aor, OnMessage: noopCapabilitiesReqHandler})
 	if err != nil {
-		t.Fatalf("New() error = %v, want nil", err)
+		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
-	caps := ua.capabilities()
+	caps := ua.capabils()
 	caps.Methods[0] = sip.RequestMethodInvite
 	if diff := cmp.Diff(
 		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
-		ua.capabilities().Methods,
+		ua.capabils().Methods,
 	); diff != "" {
 		t.Fatalf("ua.capabilities().Methods after mutation mismatch (-want +got):\n%s", diff)
 	}
 
 	var zero UserAgent
-	if got := zero.capabilities().Methods; len(got) != 0 {
+	if got := zero.capabils().Methods; len(got) != 0 {
 		t.Fatalf("zero.capabilities().Methods = %v, want empty", got)
 	}
 }
@@ -118,7 +118,7 @@ func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 
 	if diff := cmp.Diff(
 		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
-		ua.capabilities().Methods,
+		ua.capabils().Methods,
 	); diff != "" {
 		t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
 	}

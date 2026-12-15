@@ -190,11 +190,7 @@ func (prx *Proxy) statelessDest(
 
 	if trgtIP == nil {
 		if prx.opts.ResolveStatelessDestination == nil {
-			return BoundDelivery{}, errors.PrefixWrap(
-				errNoStatelessDest,
-				"target %q requires a stable resolver",
-				target.ID,
-			)
+			return BoundDelivery{}, errors.PrefixWrap(errNoStatelessDest, "target %q requires a stable resolver", target.ID)
 		}
 		return errors.Wrap2(prx.opts.ResolveStatelessDestination(ctx, req, target))
 	}
@@ -202,15 +198,11 @@ func (prx *Proxy) statelessDest(
 	// Literal-IP targets use the built-in deterministic selection: the
 	// locator emits exactly one candidate for a numeric next hop and never
 	// consults DNS.
-	addr, ok := util.SeqFirst(elm.LookupRequestAddrs(
-		ctx, trgt, sip.LookupMessageAddrsOptions{StableDNSRecordsOrder: true},
-	))
+	addr, ok := util.SeqFirst(elm.LookupRequestAddrs(ctx, trgt, sip.LookupMessageAddrsOptions{
+		StableDNSRecordsOrder: true,
+	}))
 	if !ok {
-		return BoundDelivery{}, errors.PrefixWrap(
-			errNoStatelessDest,
-			"no candidate for target %q",
-			target.ID,
-		)
+		return BoundDelivery{}, errors.PrefixWrap(errNoStatelessDest, "no candidate for target %q", target.ID)
 	}
 	tp, ok := elm.LookupTransport(addr.Transport)
 	if !ok {
@@ -248,17 +240,15 @@ func (prx *Proxy) prepareStatelessFwd(
 	req := input.working
 	bound, err := prx.statelessDest(ctx, elm, req, out, target)
 	if err != nil {
-		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req, err))
+		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req, errors.Wrap(err)))
 	}
 	if bound.Transport == nil {
-		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(
-			elm, req,
+		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
 			errors.PrefixWrap(errNoStatelessDest, "no bound transport for target %q", target.ID),
 		))
 	}
 	if !bound.RemoteAddr.IsValid() {
-		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(
-			elm, req,
+		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
 			errors.PrefixWrap(errNoStatelessDest, "no bound remote address for target %q", target.ID),
 		))
 	}
@@ -269,8 +259,7 @@ func (prx *Proxy) prepareStatelessFwd(
 
 	branch := prx.statelessBranchToken(elm, req, target)
 	if branch == "" {
-		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(
-			elm, req,
+		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
 			errors.PrefixWrap(errNoStatelessDest, "no stateless branch key"),
 		))
 	}
@@ -311,7 +300,6 @@ func (prx *Proxy) prepareStatelessFwd(
 		md.RouteName = slRoute.Name
 	}
 	stampForward(out, md)
-
 	return out, bound, nil
 }
 

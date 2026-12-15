@@ -207,8 +207,8 @@ func stampForward(env *sip.RequestEnvelope, md Metadata) {
 // empty: they belong on the known downstream copies, never on the
 // inbound claim. The parent's own envelopes are never touched. A nil
 // envelope or an empty parent identity is a no-op.
-func linkRelatedReq(route *Route, req *sip.RequestEnvelope, relatedID string) {
-	if req == nil || relatedID == "" {
+func linkRelatedReq(route *Route, req *sip.RequestEnvelope, relID string) {
+	if req == nil || relID == "" {
 		return
 	}
 	md, ok := MetadataFrom(req.Metadata())
@@ -224,7 +224,7 @@ func linkRelatedReq(route *Route, req *sip.RequestEnvelope, relatedID string) {
 		// unstamped envelope still gets a usable lightweight one.
 		md.RequestID = util.RandString(24)
 	}
-	md.RelatedRequestID = relatedID
+	md.RelatedRequestID = relID
 	md.TargetID = ""
 	md.AttemptID = ""
 	md.Stage = StageClaim

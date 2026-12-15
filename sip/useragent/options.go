@@ -42,10 +42,11 @@ func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...Opt
 	if err := ua.admitEndpoint(); err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	elm := ua.elm
 	ctx = sip.ContextWithElement(ctx, elm)
 
-	operOpts := util.LastSliceElem(opts, OptionsOperationOptions{})
+	opOpts := util.LastSliceElem(opts, OptionsOperationOptions{})
 
 	// The URI scheme is deliberately not checked: the element's
 	// URIConverter owns non-SIP target conversion.
@@ -59,8 +60,8 @@ func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...Opt
 		return nil, errors.Wrap(err)
 	}
 
-	op, err := ua.startOp(ctx, operOpts.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
-		return ua.runOp(opCtx, elm, req, operOpts.OperationOptions)
+	op, err := ua.startOp(ctx, opOpts.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
+		return errors.Wrap2(ua.runOp(opCtx, elm, req, opOpts.OperationOptions))
 	})
 	if err != nil {
 		return nil, errors.Wrap(err)

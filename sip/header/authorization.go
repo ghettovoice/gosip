@@ -297,7 +297,7 @@ func (crd *DigestCredentials) RenderTo(w io.Writer, opts ...RenderOptions) (num 
 		cw.Call(func(w io.Writer) (int, error) {
 			text, err := crd.renderURIText(opts...)
 			if err != nil {
-				return 0, err
+				return 0, errors.Wrap(err)
 			}
 			return errors.Wrap2(fmt.Fprint(w, text))
 		})

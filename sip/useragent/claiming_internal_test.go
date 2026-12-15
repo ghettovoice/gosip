@@ -78,7 +78,7 @@ func TestUserAgent_Claiming(t *testing.T) {
 				var err error
 				ua, err = New(opts)
 				if err != nil {
-					t.Fatalf("New() error = %v, want nil", err)
+					t.Fatalf("useragent.New() error = %v, want nil", err)
 				}
 				if tt.closed {
 					if err := ua.Close(); err != nil {
@@ -144,7 +144,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 	aor := sessAOR(t)
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
-	if err := elm.TrackTransport(&recordingTransport{meta: sip.UDPMetadata()}); err != nil {
+	if err := elm.TrackTransport(&recordingTransp{meta: sip.UDPMetadata()}); err != nil {
 		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 	ctx := sip.ContextWithElement(t.Context(), elm)
@@ -152,7 +152,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) { //nolint:paralleltest // shares the synthetic element context
 		ua, err := New(Options{AOR: aor})
 		if err != nil {
-			t.Fatalf("New() error = %v, want nil", err)
+			t.Fatalf("useragent.New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "")
@@ -185,7 +185,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("New() error = %v, want nil", err)
+			t.Fatalf("useragent.New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "")
@@ -198,7 +198,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			t.Fatalf("ua.interceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := calls.Load(); got != 1 {
-			t.Errorf("OnInvite calls = %d, want 1", got)
+			t.Errorf("opts.OnInvite calls = %d, want 1", got)
 		}
 		if got := nextCalls.Load(); got != 0 {
 			t.Errorf("next receiver calls = %d, want 0", got)
@@ -211,7 +211,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			t.Fatalf("duplicate INVITE interception error = %v, want nil", err)
 		}
 		if got := calls.Load(); got != 1 {
-			t.Errorf("OnInvite calls after duplicate = %d, want 1", got)
+			t.Errorf("opts.OnInvite calls after duplicate = %d, want 1", got)
 		}
 		if got := nextCalls.Load(); got != 0 {
 			t.Errorf("next receiver calls after duplicate = %d, want 0", got)
@@ -227,7 +227,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("New() error = %v, want nil", err)
+			t.Fatalf("useragent.New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "foreign")
@@ -240,7 +240,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			t.Fatalf("ua.interceptInboundRequest() error = %v, want %v", err, errClaimNext)
 		}
 		if got := calls.Load(); got != 0 {
-			t.Errorf("OnInvite calls = %d, want 0", got)
+			t.Errorf("opts.OnInvite calls = %d, want 0", got)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Errorf("next receiver calls = %d, want 1", got)

@@ -88,9 +88,7 @@ func New(routes []Route, opts ...Options) (*Proxy, error) {
 			return nil, errors.Wrap(err)
 		}
 		if r.ForwardMode == ForwardModeStateless && len(o.StatelessKey) == 0 {
-			return nil, errors.ErrorfWrap(
-				"stateless proxy route %q requires a configured StatelessKey", r.Name,
-			)
+			return nil, errors.ErrorfWrap("stateless proxy route %q requires a configured StatelessKey", r.Name)
 		}
 		if _, dup := names[r.Name]; dup {
 			return nil, errors.ErrorfWrap("duplicate proxy route name %q", r.Name)
@@ -198,7 +196,7 @@ func (prx *Proxy) InterceptInboundRequest(
 	// 	7. Process all responses (Section 16.7).
 
 	if err := prx.validateReq(ctx, elm, route, req); err != nil {
-		return prx.observedReqResult(ctx, elm, route, req, err)
+		return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 	}
 
 	// A CANCEL is matched against the live response contexts before any
@@ -207,7 +205,8 @@ func (prx *Proxy) InterceptInboundRequest(
 	// while an unmatched one takes the deterministic stateless forwarding
 	// of Section 16.10.
 	if req.Method().Equal(sip.RequestMethodCancel) {
-		return prx.observedReqResult(ctx, elm, route, req, prx.handleCancel(ctx, elm, route, req))
+		err := prx.handleCancel(ctx, elm, route, req)
+		return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 	}
 
 	// An ACK never gains a response context: a non-2xx ACK is dispatched
@@ -216,7 +215,8 @@ func (prx *Proxy) InterceptInboundRequest(
 	// the same prepared-target path without a transaction or a provisional
 	// generation.
 	if req.Method().Equal(sip.RequestMethodAck) {
-		return prx.observedReqResult(ctx, elm, route, req, prx.forwardAck(ctx, elm, route, req))
+		err := prx.forwardAck(ctx, elm, route, req)
+		return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 	}
 
 	// Stateful forwarding is driven by the per-request coordinator: the
@@ -226,7 +226,8 @@ func (prx *Proxy) InterceptInboundRequest(
 	// outbound copy preparation, transport finalization and the attempt
 	// send.
 	if route.ForwardMode == ForwardModeStateful {
-		return prx.observedReqResult(ctx, elm, route, req, prx.admitStatefulReq(ctx, elm, route, req))
+		err := prx.admitStatefulReq(ctx, elm, route, req)
+		return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 	}
 
 	// Stateless forwarding prepares a deterministic destination and branch.
@@ -235,10 +236,11 @@ func (prx *Proxy) InterceptInboundRequest(
 	// authorization, routing preprocessing, or target resolution.
 	wReq, plan, err := prx.prepareRouting(ctx, elm, route, req)
 	if err != nil {
-		return prx.observedReqResult(ctx, elm, route, req, err)
+		return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 	}
 
-	return prx.observedReqResult(ctx, elm, route, req, prx.forwardStatelessReq(ctx, elm, route, req, wReq, plan))
+	err = prx.forwardStatelessReq(ctx, elm, route, req, wReq, plan)
+	return errors.Wrap(prx.observedReqResult(ctx, elm, route, req, errors.Wrap(err)))
 }
 
 // stepResult maps an internal request-consumption signal to a silent nil
@@ -258,7 +260,7 @@ func stepResult(err error) error {
 // signal and wraps every other failure for the interceptor caller.
 // RFC 3261 Sections 9.2 and 16.3.
 func reqResult(req *sip.RequestEnvelope, err error) error {
-	return stepResult(adjustReqRejection(req, err))
+	return errors.Wrap(stepResult(errors.Wrap(adjustReqRejection(req, errors.Wrap(err)))))
 }
 
 func (prx *Proxy) shouldForwardReq(ctx context.Context, req *sip.RequestEnvelope) *Route {
@@ -443,9 +445,7 @@ func (prx *Proxy) forwardStatelessReq(
 ) error {
 	trgt, single := singleTarget(plan)
 	if !single && plan.hasTargets() {
-		err := prx.statelessPromoteErr(elm, req, errors.PrefixWrap(
-			errNoStatelessDest, "multiple logical targets",
-		))
+		err := prx.statelessPromoteErr(elm, req, errors.PrefixWrap(errNoStatelessDest, "multiple logical targets"))
 		if !errors.Is(err, errStatelessPromote) {
 			return errors.Wrap(err)
 		}
@@ -494,7 +494,7 @@ func (prx *Proxy) forwardStatelessReq(
 		// the proxy MUST return an error response, which SHOULD be the 480
 		// (Temporarily Unavailable) response.
 		rej := sip.NewRequestRejectedError(
-			errors.JoinPrefixWrap("stateless forward errors:", append([]error{errNoFwdTargets}, trgtErrs...)...),
+			errors.JoinPrefix("stateless forward errors:", append([]error{errNoFwdTargets}, trgtErrs...)...),
 			slog.LevelDebug,
 			sip.ResponseStatusTemporarilyUnavailable,
 		)
@@ -507,7 +507,7 @@ func (prx *Proxy) forwardStatelessReq(
 		if key, err := sip.MakeServerTransactionKey(req); err == nil {
 			prx.trackRejectedSend(elm, key, op, sip.ResponseStatusTemporarilyUnavailable)
 		}
-		return errors.JoinWrap(errObserved, errors.Wrap(rej))
+		return errors.JoinWrap(errObserved, rej)
 	}
 
 	err = bound.Transport.SendRequest(ctx, out)
@@ -515,7 +515,7 @@ func (prx *Proxy) forwardStatelessReq(
 		Kind:      EventKindForwardAttemptFinished,
 		TargetID:  trgt.ID,
 		AttemptID: trgt.ID,
-		Error:     err,
+		Error:     errors.Wrap(err),
 	})
 	if err == nil {
 		op.emit(ctx, prx, Event{
@@ -530,11 +530,11 @@ func (prx *Proxy) forwardStatelessReq(
 		return nil
 	}
 
-	err = errors.JoinPrefixWrap("stateless forward errors:", err)
+	err = errors.JoinPrefix("stateless forward errors:", err)
 	op.emit(ctx, prx, Event{
 		Kind:    EventKindRequestCompleted,
 		Outcome: OutcomeSendFailure,
-		Error:   err,
+		Error:   errors.Wrap(err),
 	})
 	// The transport answers the failure with a generated 500: the pending
 	// record lets the answering send close the operation's event stream.
@@ -549,8 +549,8 @@ func (prx *Proxy) forwardStatelessReq(
 // follow Handled, before any completion or wire send.
 func (prx *Proxy) observeStatelessPrepared(ctx context.Context, op *operation, failedAtts []Event) {
 	op.emit(ctx, prx, Event{Kind: EventKindRequestHandled})
-	for _, ev := range failedAtts {
-		op.emit(ctx, prx, ev)
+	for _, e := range failedAtts {
+		op.emit(ctx, prx, e)
 	}
 }
 
@@ -590,7 +590,7 @@ func (prx *Proxy) InterceptOutboundResponse(
 	switch {
 	case tok:
 		err := next.SendResponse(ctx, res, opts...)
-		send.settle(ctx, err)
+		send.settle(ctx, errors.Wrap(err))
 		return errors.Wrap(err)
 	default:
 		// A coordinator-less rejection answers through the transport
@@ -707,7 +707,7 @@ func (prx *Proxy) Shutdown(ctx context.Context) error {
 // [Proxy.Shutdown] and idempotent: repeated calls share the first result.
 // Close also serves as the component close hook of the owning element.
 func (prx *Proxy) Close() error {
-	return prx.Shutdown(context.Background())
+	return errors.Wrap(prx.Shutdown(context.Background()))
 }
 
 // shutdown is the shared one-shot lifecycle path of [Proxy.Shutdown] and
@@ -725,12 +725,12 @@ func (prx *Proxy) shutdown(ctx context.Context) {
 	prx.subMu.Unlock()
 
 	prx.reqsMu.Lock()
-	var rqs []*Request
+	var reqs []*Request
 	for _, es := range prx.elms {
 		es.reqsMu.Lock()
-		for key, rq := range es.srvRqs {
-			rqs = append(rqs, rq)
-			delete(es.srvRqs, key)
+		for key, req := range es.srvReqs {
+			reqs = append(reqs, req)
+			delete(es.srvReqs, key)
 		}
 		es.reqsMu.Unlock()
 
@@ -751,8 +751,8 @@ func (prx *Proxy) shutdown(ctx context.Context) {
 	for _, unbind := range subs {
 		unbind()
 	}
-	for _, rq := range rqs {
-		rq.shutdown(ctx)
+	for _, r := range reqs {
+		r.shutdown(ctx)
 	}
 }
 

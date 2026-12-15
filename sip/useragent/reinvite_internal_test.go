@@ -25,7 +25,7 @@ func TestReInviteAdmission(t *testing.T) {
 		// A live remote boundary hold blocks local admission too, even
 		// with no pending slot.
 		state.finish(slot)
-		_, release := state.holdRemoteBoundary(10)
+		_, release := state.holdRmtBoundary(10)
 		if _, err := state.beginLocal(); !errors.Is(err, ErrReInvitePending) {
 			t.Errorf("state.beginLocal() behind a remote hold error = %v, want ErrReInvitePending", err)
 		}
@@ -102,7 +102,7 @@ func TestReInviteAdmission(t *testing.T) {
 		// The boundary hold goes in before the slot finishes, so local
 		// initiation cannot slip through while the exchange waits for
 		// its ACK; a newer inbound offer still admits.
-		_, release := state.holdRemoteBoundary(10)
+		_, release := state.holdRmtBoundary(10)
 		state.finish(remote)
 		next, sts := state.beginRemote(11)
 		if sts != 0 {
@@ -119,8 +119,8 @@ func TestReInviteAdmission(t *testing.T) {
 		t.Parallel()
 
 		var state reInviteState
-		_, release20 := state.holdRemoteBoundary(20)
-		_, release21 := state.holdRemoteBoundary(21)
+		_, release20 := state.holdRmtBoundary(20)
+		_, release21 := state.holdRmtBoundary(21)
 		release20()
 		if _, err := state.beginLocal(); !errors.Is(err, ErrReInvitePending) {
 			t.Errorf("state.beginLocal() with sibling hold error = %v, want ErrReInvitePending", err)
@@ -128,7 +128,7 @@ func TestReInviteAdmission(t *testing.T) {
 
 		// A duplicate hold for the same number is a noop that cannot
 		// drop the current owner.
-		_, dupRelease := state.holdRemoteBoundary(21)
+		_, dupRelease := state.holdRmtBoundary(21)
 		dupRelease()
 		if _, err := state.beginLocal(); !errors.Is(err, ErrReInvitePending) {
 			t.Errorf("state.beginLocal() after duplicate release error = %v, want ErrReInvitePending", err)

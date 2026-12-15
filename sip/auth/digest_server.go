@@ -147,7 +147,7 @@ func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 		return zero, errors.ErrorWrap("uninitialized digest server")
 	}
 
-	reqMsg, err := serverMsg(ctx, req)
+	reqMsg, err := srvMsg(ctx, req)
 	if err != nil {
 		return zero, errors.Wrap(err)
 	}
@@ -305,6 +305,5 @@ func (s *DigestServer[P]) chal(ctx context.Context, stale, negative bool) error 
 	if negative {
 		cause = errors.Join(cause, sip.ErrInvalidCredentials)
 	}
-
-	return authRejection(s.proxy, cause, hdrs)
+	return errors.Wrap(authRejection(s.proxy, errors.Wrap(cause), hdrs))
 }

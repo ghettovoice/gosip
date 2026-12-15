@@ -67,7 +67,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocalContact(t, useragent.Options{
+		endpointB := newWireUAWithLocContact(t, useragent.Options{
 			AOR: bob,
 			OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 				bRecv.Add(1)
@@ -87,11 +87,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		// budget.
 		fx := newRedirectSender(t, &useragent.RedirectPolicy{
 			Timeout: time.Minute,
-			AllowTarget: func(
-				_ context.Context,
-				req *sip.RequestEnvelope,
-				target *sip.URI,
-			) (bool, error) {
+			AllowTarget: func(_ context.Context, req *sip.RequestEnvelope, target *sip.URI) (bool, error) {
 				hops = append(hops, shared.Render(req.URI())+" -> "+shared.Render(target))
 				return true, nil
 			},
@@ -167,7 +163,6 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		t.Parallel()
 
 		fx := newMsgSender(t)
-
 		// Every operation gets its own raw peer, so a captured request
 		// identifies its op deterministically without any Call-ID
 		// correlation.
@@ -282,10 +277,10 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 			}
 			select {
 			case comp := <-completed[i]:
-				if errclass.IsCanceled(comp.Err) != resCanceled {
-					t.Errorf("op%d OnComplete error = %v, inconsistent with Wait() %v", i, comp.Err, err)
+				if errclass.IsCanceled(comp.Error) != resCanceled {
+					t.Errorf("op%d OnComplete error = %v, inconsistent with Wait() %v", i, comp.Error, err)
 				}
-				if comp.Err == nil && err == nil &&
+				if comp.Error == nil && err == nil &&
 					(comp.Response == nil || res == nil || comp.Response.Status() != res.Status()) {
 					t.Errorf("op%d OnComplete response = %v, want %v", i, comp.Response, res)
 				}
@@ -320,7 +315,7 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	endpointB := newWireUAWithLocalContact(t, useragent.Options{
+	endpointB := newWireUAWithLocContact(t, useragent.Options{
 		AOR: bob,
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			return in.Respond(ctx, sip.ResponseStatusOK)

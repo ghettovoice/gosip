@@ -61,7 +61,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	}
 }
 
-type recordingTransport struct {
+type recordingTransp struct {
 	sip.StdMsgInterceptChain
 
 	meta   sip.TransportMetadata
@@ -70,34 +70,34 @@ type recordingTransport struct {
 	closes int
 }
 
-func (tp *recordingTransport) SendRequest(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error {
+func (tp *recordingTransp) SendRequest(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error {
 	return nil
 }
 
-func (tp *recordingTransport) SendResponse(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error {
+func (tp *recordingTransp) SendResponse(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error {
 	return nil
 }
 
-func (tp *recordingTransport) Respond(context.Context, *sip.RequestEnvelope, sip.ResponseStatus, ...sip.RespondOptions) error {
+func (tp *recordingTransp) Respond(context.Context, *sip.RequestEnvelope, sip.ResponseStatus, ...sip.RespondOptions) error {
 	return nil
 }
 
-func (tp *recordingTransport) Metadata() sip.TransportMetadata { return tp.meta }
+func (tp *recordingTransp) Metadata() sip.TransportMetadata { return tp.meta }
 
-func (tp *recordingTransport) Close() error {
+func (tp *recordingTransp) Close() error {
 	tp.closes++
 	return nil
 }
 
-func (tp *recordingTransport) Listen(context.Context, string) (sip.TransportListener, error) {
+func (tp *recordingTransp) Listen(context.Context, string) (sip.TransportListener, error) {
 	tp.binds++
 	return &recordingListener{tp: tp}, nil
 }
 
-func (tp *recordingTransport) MatchSentBy(sip.Addr) bool { return false }
+func (tp *recordingTransp) MatchSentBy(sip.Addr) bool { return false }
 
 type recordingListener struct {
-	tp *recordingTransport
+	tp *recordingTransp
 }
 
 func (lis *recordingListener) Metadata() sip.TransportMetadata { return lis.tp.meta }
@@ -146,8 +146,8 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 
 	aor := mustEndpointURI(t, "sip:alice@example.com")
 	contact := mustEndpointURI(t, "sip:alice@192.0.2.1")
-	tpA := &recordingTransport{meta: sip.UDPMetadata()}
-	tpB := &recordingTransport{meta: sip.UDPMetadata()}
+	tpA := &recordingTransp{meta: sip.UDPMetadata()}
+	tpB := &recordingTransp{meta: sip.UDPMetadata()}
 	compA := &recordingComponent{}
 	compB := &recordingComponent{}
 	listenersA := []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}}
@@ -176,7 +176,7 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 	if a.elm == nil || a.elm == b.elm {
 		t.Fatal("endpoints must have distinct Elements")
 	}
-	for name, tp := range map[string]*recordingTransport{"first": tpA, "second": tpB} {
+	for name, tp := range map[string]*recordingTransp{"first": tpA, "second": tpB} {
 		if tp.binds != 0 || tp.serves != 0 || tp.closes != 0 {
 			t.Fatalf("%s transport activity after New = binds %d, serves %d, closes %d, want zero", name, tp.binds, tp.serves, tp.closes)
 		}
@@ -188,7 +188,7 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 	}
 
 	listenersA[0].Address = "192.0.2.100:5060"
-	transportsA[0] = &recordingTransport{meta: sip.UDPMetadata()}
+	transportsA[0] = &recordingTransp{meta: sip.UDPMetadata()}
 	componentsA[0] = &recordingComponent{}
 	aor.User = sip.MakeUserInfo("eve")
 	contact.Addr = sip.MakeHostAddr("attacker.example.com")
@@ -217,20 +217,20 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 	policy := &RedirectPolicy{AllowTarget: func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error) {
 		return true, nil
 	}}
-	validTP := &recordingTransport{meta: sip.UDPMetadata()}
+	validTP := &recordingTransp{meta: sip.UDPMetadata()}
 	lowerMeta := sip.UDPMetadata()
 	lowerMeta.Proto = "udp"
-	lowerTP := &recordingTransport{meta: lowerMeta}
+	lowerTP := &recordingTransp{meta: lowerMeta}
 	invalidMeta := sip.UDPMetadata()
 	invalidMeta.Proto = "bad proto"
-	invalidTP := &recordingTransport{meta: invalidMeta}
-	var nilTP *recordingTransport
+	invalidTP := &recordingTransp{meta: invalidMeta}
+	var nilTP *recordingTransp
 	var nilComp *recordingComponent
 
 	tests := []struct {
 		name   string
 		opts   Options
-		probes []*recordingTransport
+		probes []*recordingTransp
 	}{
 		{
 			name: "typed nil transport",
@@ -254,7 +254,7 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{validTP, lowerTP},
 			},
-			probes: []*recordingTransport{validTP, lowerTP},
+			probes: []*recordingTransp{validTP, lowerTP},
 		},
 		{
 			name: "invalid transport protocol",
@@ -263,7 +263,7 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{invalidTP},
 			},
-			probes: []*recordingTransport{invalidTP},
+			probes: []*recordingTransp{invalidTP},
 		},
 		{
 			name: "empty bind address",
@@ -273,7 +273,7 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 				Transports:     []sip.Transport{validTP},
 				Listeners:      []ListenerOptions{{Protocol: "UDP"}},
 			},
-			probes: []*recordingTransport{validTP},
+			probes: []*recordingTransp{validTP},
 		},
 		{
 			name: "tcp listener with only default udp transport",

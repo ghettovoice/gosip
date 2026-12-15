@@ -36,11 +36,11 @@ func (ua *UserAgent) trackReInviteWork(work reInviteWork) (release func(), admit
 	}, true
 }
 
-// inboundReInviteWire retains the receiving transaction through replay,
+// inReInviteWire retains the receiving transaction through replay,
 // without a negotiation slot or application worker to drain. The
 // responder attaches later than the wire record, so a CANCEL that wins
 // that race is retained as canceled until attach. Both are guarded by ua.mu.
-type inboundReInviteWire struct {
+type inReInviteWire struct {
 	tx      sip.ServerTransaction
 	wireCtx context.Context //nolint:containedctx // the transaction outlives the inbound request
 	cancel  context.CancelFunc
@@ -49,14 +49,18 @@ type inboundReInviteWire struct {
 	canceled bool
 }
 
-func (r *inboundReInviteWire) endWire() {
+func (r *inReInviteWire) endWire() {
 	r.cancel()
-	_ = r.tx.Terminate(context.WithoutCancel(r.wireCtx), NewClosedError())
+	_ = r.tx.Terminate(context.WithoutCancel(r.wireCtx), errors.Wrap(NewClosedError()))
 }
 
-func (ua *UserAgent) dispatchInboundReInvite(ctx context.Context, tx sip.ServerTransaction, recv func(context.Context) error) error {
+func (ua *UserAgent) dispatchInReInvite(
+	ctx context.Context,
+	tx sip.ServerTransaction,
+	recv func(context.Context) error,
+) error {
 	wireCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &inboundReInviteWire{tx: tx, wireCtx: wireCtx, cancel: cancel}
+	r := &inReInviteWire{tx: tx, wireCtx: wireCtx, cancel: cancel}
 	elm, _ := sip.ElementFromContext(ctx)
 	k := inviteTxKey{elm: elm, key: tx.Key()}
 	ua.mu.Lock()
@@ -66,7 +70,7 @@ func (ua *UserAgent) dispatchInboundReInvite(ctx context.Context, tx sip.ServerT
 		return nil
 	}
 	if ua.inReInviteWires == nil {
-		ua.inReInviteWires = make(map[inviteTxKey]*inboundReInviteWire)
+		ua.inReInviteWires = make(map[inviteTxKey]*inReInviteWire)
 	}
 	// Element registration prevents two live matching transactions for the
 	// same key, so a replacement can only belong to a retired predecessor.
@@ -97,31 +101,31 @@ func (ua *UserAgent) dispatchInboundReInvite(ctx context.Context, tx sip.ServerT
 	return errors.Wrap(err)
 }
 
-// outboundReInviteWire retains one managed outbound re-INVITE
+// outReInviteWire retains one managed outbound re-INVITE
 // transaction for revocation at agent close. Retention is not graceful
 // work: the transaction retires itself on termination without any
 // parked goroutine.
-type outboundReInviteWire struct {
+type outReInviteWire struct {
 	tx  sip.ClientTransaction
 	ctx context.Context //nolint:containedctx // detached lifetime: termination must outlive the exchange scope
 }
 
-// retainOutboundReInvite registers the exact managed transaction of an
+// retainOutReInvite registers the exact managed transaction of an
 // outbound re-INVITE for wire revocation, or terminates it immediately
 // when the agent is already closed. The state listener unbinds itself
 // after termination, and a transaction that finished before the binding
 // still retires.
-func (ua *UserAgent) retainOutboundReInvite(ctx context.Context, tx sip.ClientTransaction) {
+func (ua *UserAgent) retainOutReInvite(ctx context.Context, tx sip.ClientTransaction) {
 	ctx = context.WithoutCancel(ctx)
-	r := &outboundReInviteWire{tx: tx, ctx: ctx}
+	r := &outReInviteWire{tx: tx, ctx: ctx}
 	ua.mu.Lock()
 	if ua.closed {
 		ua.mu.Unlock()
-		_ = tx.Terminate(ctx, NewClosedError())
+		_ = tx.Terminate(ctx, errors.Wrap(NewClosedError()))
 		return
 	}
 	if ua.outReInviteWires == nil {
-		ua.outReInviteWires = make(map[*outboundReInviteWire]struct{})
+		ua.outReInviteWires = make(map[*outReInviteWire]struct{})
 	}
 	ua.outReInviteWires[r] = struct{}{}
 	ua.mu.Unlock()
@@ -144,10 +148,10 @@ func (ua *UserAgent) retainOutboundReInvite(ctx context.Context, tx sip.ClientTr
 	}
 }
 
-// endReInviteTransactions revokes retained replay and managed outbound
+// endReInviteTxs revokes retained replay and managed outbound
 // transactions, even after the application decision or when the request
 // never reached a handler.
-func (ua *UserAgent) endReInviteTransactions() {
+func (ua *UserAgent) endReInviteTxs() {
 	ua.mu.Lock()
 	wires := ua.inReInviteWires
 	ua.inReInviteWires = nil
@@ -158,7 +162,7 @@ func (ua *UserAgent) endReInviteTransactions() {
 		r.endWire()
 	}
 	for r := range outbound {
-		_ = r.tx.Terminate(r.ctx, NewClosedError())
+		_ = r.tx.Terminate(r.ctx, errors.Wrap(NewClosedError()))
 	}
 }
 
@@ -193,7 +197,7 @@ func (s *Session) closeAfterReInvite(ctx context.Context, cause error, budget ti
 	go func() {
 		defer close(returned)
 		defer cancel()
-		_ = s.Terminate(closeCtx, cause)
+		_ = s.Terminate(closeCtx, errors.Wrap(cause))
 	}()
 	select {
 	case <-started:

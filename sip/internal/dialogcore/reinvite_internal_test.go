@@ -2,6 +2,7 @@ package dialogcore
 
 import (
 	"context"
+	"iter"
 	"testing"
 	"time"
 
@@ -13,6 +14,16 @@ import (
 // reInviteTestOffer is a minimal valid offer body with its MIME type.
 func reInviteTestOffer() ([]byte, *header.ContentType) {
 	return []byte("v=0\r\no=alice 1 1 IN IP4 127.0.0.1\r\ns=-\r\n"), &header.ContentType{Type: "application", Subtype: "sdp"}
+}
+
+// starterFails returns a re-INVITE starter that fails the test when
+// invoked: a rejected start must never reach it.
+func starterFails(tb testing.TB) func(context.Context, iter.Seq[*sip.RequestAttempt], sip.TimingConfig) (sip.ClientTransaction, error) {
+	tb.Helper()
+	return func(context.Context, iter.Seq[*sip.RequestAttempt], sip.TimingConfig) (sip.ClientTransaction, error) {
+		tb.Error("re-INVITE starter invoked on a rejected start")
+		return nil, nil
+	}
 }
 
 func TestManagedReInvite_RejectedStart(t *testing.T) {
@@ -46,7 +57,7 @@ func TestManagedReInvite_RejectedStart(t *testing.T) {
 			}
 
 			before := dlg.Snapshot().LocalCSeq
-			_, tx, err := StartReInvite(ctx, ctx, dlg, tt.opts, tt.contact)
+			_, tx, err := StartReInvite(ctx, dlg, tt.opts, tt.contact, starterFails(t))
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
 			}
@@ -54,9 +65,40 @@ func TestManagedReInvite_RejectedStart(t *testing.T) {
 				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
-				t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
+				t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 			}
 		})
+	}
+}
+
+// errorAttemptProducer is a request attempt producer whose production
+// always fails with its sentinel error.
+type errorAttemptProducer struct {
+	err error
+}
+
+func (p errorAttemptProducer) ProduceRequestAttempts(context.Context, *sip.RequestEnvelope, ...sip.LookupMessageAddrsOptions) (iter.Seq[*sip.RequestAttempt], error) {
+	return nil, p.err
+}
+
+func TestManagedReInvite_AttemptProductionError(t *testing.T) {
+	t.Parallel()
+
+	sentinel := errors.Error("production failed")
+	dlg := newReInviteUAC(t)
+	dlg.attempts = errorAttemptProducer{err: sentinel}
+
+	body, ctype := reInviteTestOffer()
+	before := dlg.Snapshot().LocalCSeq
+	_, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{Body: body, ContentType: ctype}, newReInviteTarget(), starterFails(t))
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, sentinel)
+	}
+	if tx != nil {
+		t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
+	}
+	if got := dlg.Snapshot().LocalCSeq; got != before+1 {
+		t.Errorf("snap.LocalCSeq after failed production = %d, want %d (allocated, not rolled back)", got, before+1)
 	}
 }
 
@@ -69,21 +111,11 @@ func TestManagedReInvite_Admission(t *testing.T) {
 		wantErr error             // nil means the dialog is re-INVITE ready
 	}{
 		{"confirmed UAC is ready", nil, nil},
-		{"early dialog rejects", func(dlg *Dialog) {
-			dlg.state = StateEarly
-		}, ErrInvalidState},
-		{"detached dialog rejects", func(dlg *Dialog) {
-			dlg.reg = nil
-		}, ErrInvalidState},
-		{"closing dialog rejects", func(dlg *Dialog) {
-			dlg.reg.claimed = true
-		}, ErrInvalidState},
-		{"UAC awaiting initial ACK rejects", func(dlg *Dialog) {
-			dlg.ackPending = true
-		}, ErrInvalidState},
-		{"UAS awaiting initial ACK rejects", func(dlg *Dialog) {
-			dlg.role = RoleUAS
-		}, ErrInvalidState},
+		{"early dialog rejects", func(dlg *Dialog) { dlg.state = StateEarly }, ErrInvalidState},
+		{"detached dialog rejects", func(dlg *Dialog) { dlg.reg = nil }, ErrInvalidState},
+		{"closing dialog rejects", func(dlg *Dialog) { dlg.reg.claimed = true }, ErrInvalidState},
+		{"UAC awaiting initial ACK rejects", func(dlg *Dialog) { dlg.ackPending = true }, ErrInvalidState},
+		{"UAS awaiting initial ACK rejects", func(dlg *Dialog) { dlg.role = RoleUAS }, ErrInvalidState},
 		{"acknowledged UAS is ready", func(dlg *Dialog) {
 			dlg.role = RoleUAS
 			dlg.recvAck = sip.NewRequestEnvelope(&sip.Request{Method: sip.RequestMethodAck})
@@ -109,7 +141,7 @@ func TestManagedReInvite_Admission(t *testing.T) {
 
 			// The managed start rejects before any CSeq is consumed.
 			before := dlg.Snapshot().LocalCSeq
-			_, tx, err := StartReInvite(t.Context(), t.Context(), dlg, RequestOptions{}, newReInviteTarget())
+			_, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{}, newReInviteTarget(), starterFails(t))
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
 			}
@@ -117,7 +149,7 @@ func TestManagedReInvite_Admission(t *testing.T) {
 				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
-				t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
+				t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 			}
 		})
 	}
@@ -126,19 +158,19 @@ func TestManagedReInvite_Admission(t *testing.T) {
 		t.Parallel()
 
 		dlg := newReInviteUAC(t)
-		Finish(dlg, TerminationExplicit, nil, nil)
+		Finish(dlg, TerminationReasonExplicit, nil, nil)
 
 		if err := CheckReInviteReady(dlg); !errors.Is(err, ErrTerminated) {
 			t.Fatalf("dialogcore.CheckReInviteReady() error = %v, want %v", err, ErrTerminated)
 		}
 		before := dlg.Snapshot().LocalCSeq
-		if _, tx, err := StartReInvite(t.Context(), t.Context(), dlg, RequestOptions{}, newReInviteTarget()); !errors.Is(err, ErrTerminated) {
+		if _, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{}, newReInviteTarget(), starterFails(t)); !errors.Is(err, ErrTerminated) {
 			t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, ErrTerminated)
 		} else if tx != nil {
 			t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != before {
-			t.Errorf("LocalCSeq after rejected start = %d, want unchanged %d", got, before)
+			t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
 		}
 	})
 
@@ -155,10 +187,51 @@ func TestManagedReInvite_Admission(t *testing.T) {
 				t.Errorf("dlg.Request(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
-				t.Errorf("LocalCSeq after reserved %v = %d, want unchanged %d", mtd, got, before)
+				t.Errorf("snap.LocalCSeq after reserved %v = %d, want unchanged %d", mtd, got, before)
 			}
 		}
 	})
+}
+
+// TestManagedReInvite_StarterResult covers the synchronous starter seam:
+// after admission and CSeq allocation the dialog invokes the starter
+// exactly once with the produced attempts — here an empty but non-nil
+// sequence — and the starter's own error and nil transaction are
+// returned without touching DNS.
+func TestManagedReInvite_StarterResult(t *testing.T) {
+	t.Parallel()
+
+	dlg := newReInviteUAC(t)
+	dlg.attempts = emptyAttemptProducer{}
+	body, ctype := reInviteTestOffer()
+	sentinel := errors.New("starter sentinel")
+
+	calls := 0
+	starter := func(_ context.Context, attempts iter.Seq[*sip.RequestAttempt], _ sip.TimingConfig) (sip.ClientTransaction, error) {
+		calls++
+		if attempts == nil {
+			t.Fatal("starter received a nil request attempt sequence")
+		}
+		for range attempts {
+			t.Fatal("starter received a request attempt, want none")
+		}
+		return nil, sentinel
+	}
+
+	before := dlg.Snapshot().LocalCSeq
+	_, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{Body: body, ContentType: ctype}, newReInviteTarget(), starter)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("StartReInvite() error = %v, want %v", err, sentinel)
+	}
+	if tx != nil {
+		t.Errorf("StartReInvite() tx = %v, want nil", tx)
+	}
+	if calls != 1 {
+		t.Errorf("starter calls = %d, want 1", calls)
+	}
+	if got := dlg.Snapshot().LocalCSeq; got != before+1 {
+		t.Errorf("snap.LocalCSeq after starter error = %d, want exactly one advance to %d", got, before+1)
+	}
 }
 
 func TestManagedReInviteDispatch_Binding(t *testing.T) {
@@ -179,23 +252,23 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 		// can.
 		unbindA()
 		if got := ReInviteServerTiming(dlg); got != timingB {
-			t.Errorf("ReInviteServerTiming() after stale unbind = %+v, want %+v", got, timingB)
+			t.Errorf("dialogcore.ReInviteServerTiming() after stale unbind = %+v, want %+v", got, timingB)
 		}
 		unbindB()
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("ReInviteServerTiming() after unbind = %+v, want zero", got)
+			t.Errorf("dialogcore.ReInviteServerTiming() after unbind = %+v, want zero", got)
 		}
 
 		// The terminal commit clears the binding, and nothing installs
 		// or tracks past it.
 		BindReInvite(dlg, timingA, noopRecv)
-		Finish(dlg, TerminationExplicit, nil, nil)
+		Finish(dlg, TerminationReasonExplicit, nil, nil)
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("ReInviteServerTiming() after terminal commit = %+v, want zero", got)
+			t.Errorf("dialogcore.ReInviteServerTiming() after terminal commit = %+v, want zero", got)
 		}
 		BindReInvite(dlg, timingA, noopRecv)
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("ReInviteServerTiming() on terminated dialog = %+v, want zero", got)
+			t.Errorf("dialogcore.ReInviteServerTiming() on terminated dialog = %+v, want zero", got)
 		}
 		acked, release := TrackReInviteAck(dlg, 100)
 		select {
@@ -216,7 +289,7 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 		// release drops nothing.
 		dup, dupRelease := TrackReInviteAck(dlg, 100)
 		if dup != first {
-			t.Errorf("duplicate TrackReInviteAck() channel = %v, want the current one", dup)
+			t.Errorf("duplicate dialogcore.TrackReInviteAck() channel = %v, want the current one", dup)
 		}
 		dupRelease()
 
@@ -264,7 +337,7 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 			t.Errorf("re-INVITE hook calls = %d, want 0", calls)
 		}
 		if after := dlg.Snapshot(); after.RemoteCSeq != before.RemoteCSeq {
-			t.Errorf("RemoteCSeq after tx-less ingress = %d, want unchanged %d", after.RemoteCSeq, before.RemoteCSeq)
+			t.Errorf("snap.RemoteCSeq after tx-less ingress = %d, want unchanged %d", after.RemoteCSeq, before.RemoteCSeq)
 		}
 	})
 }

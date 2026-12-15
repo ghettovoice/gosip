@@ -48,7 +48,7 @@ func newInviteReq(tb testing.TB, ruri, contact *sip.URI, opts ...func(*sip.Reque
 	callee := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("voip.test")}
 	req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, caller, callee, sip.RequestOptions{RPort: true})
 	if err != nil {
-		tb.Fatalf("useragent: sip.NewRequest(INVITE) error = %v, want nil", err)
+		tb.Fatalf("sip.NewRequest(INVITE) error = %v, want nil", err)
 	}
 	req.Headers.Set(header.Contact{{URI: contact}})
 	for _, fn := range opts {
@@ -67,7 +67,7 @@ func withOffer(tb testing.TB, offer useragent.Body) func(*sip.Request) {
 	tb.Helper()
 	ct, err := sip.ParseHeader("Content-Type: " + offer.ContentType)
 	if err != nil {
-		tb.Fatalf("useragent: sip.ParseHeader(Content-Type) error = %v, want nil", err)
+		tb.Fatalf("sip.ParseHeader(Content-Type) error = %v, want nil", err)
 	}
 	return func(req *sip.Request) {
 		req.Body = offer.Data
@@ -113,11 +113,11 @@ func resToTag(tb testing.TB, res *sip.ResponseEnvelope) string {
 
 	to, ok := res.Headers().To()
 	if !ok || to == nil {
-		tb.Fatalf("useragent: response %d has no To header", res.Message().Status)
+		tb.Fatalf("response %d has no To header", res.Message().Status)
 	}
 	tag, ok := to.Tag()
 	if !ok || tag == "" {
-		tb.Fatalf("useragent: response %d has no To tag", res.Message().Status)
+		tb.Fatalf("response %d has no To tag", res.Message().Status)
 	}
 	return tag
 }
@@ -129,7 +129,7 @@ func resCSeqMethod(tb testing.TB, res *sip.ResponseEnvelope) sip.RequestMethod {
 
 	cseq, ok := res.Headers().CSeq()
 	if !ok || cseq == nil {
-		tb.Fatalf("useragent: response %d has no CSeq header", res.Message().Status)
+		tb.Fatalf("response %d has no CSeq header", res.Message().Status)
 	}
 	return cseq.Method
 }
@@ -151,7 +151,7 @@ func newInDiagReq(tb testing.TB, ruri *sip.URI, id dialog.ID, seq uint) *sip.Req
 		RPort:     true,
 	})
 	if err != nil {
-		tb.Fatalf("useragent: sip.NewRequest(OPTIONS in-dialog) error = %v, want nil", err)
+		tb.Fatalf("sip.NewRequest(OPTIONS in-dialog) error = %v, want nil", err)
 	}
 	req.Headers.Set(header.Contact{{URI: caller}})
 	return sip.NewRequestEnvelope(req)
@@ -166,7 +166,7 @@ func waitIncoming(tb testing.TB, ch <-chan *useragent.IncomingInvite) *useragent
 	case in := <-ch:
 		return in
 	case <-time.After(wireReadTimeout):
-		tb.Fatalf("useragent: incoming invite not notified within %s", wireReadTimeout)
+		tb.Fatalf("incoming invite not notified within %s", wireReadTimeout)
 		return nil
 	}
 }
@@ -180,7 +180,7 @@ func waitDiag(tb testing.TB, ch <-chan *dialog.Dialog) *dialog.Dialog {
 	case d := <-ch:
 		return d
 	case <-time.After(wireReadTimeout):
-		tb.Fatalf("useragent: dialog setup not notified within %s", wireReadTimeout)
+		tb.Fatalf("dialog setup not notified within %s", wireReadTimeout)
 		return nil
 	}
 }
@@ -361,7 +361,12 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 		var gateOnce sync.Once
 		release := func() { gateOnce.Do(func() { close(gate) }) }
 		t.Cleanup(release)
-		fx.elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
+		fx.elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(
+			ctx context.Context,
+			next sip.ResponseSender,
+			res *sip.ResponseEnvelope,
+			opts ...sip.SendResponseOptions,
+		) error {
 			if res.Message().Status.Equal(sip.ResponseStatusRinging) {
 				select {
 				case entered <- struct{}{}:
@@ -385,7 +390,7 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 		select {
 		case <-entered:
 		case <-time.After(wireReadTimeout):
-			t.Fatalf("useragent: 180 send not admitted within %s", wireReadTimeout)
+			t.Fatalf("180 send not admitted within %s", wireReadTimeout)
 		}
 
 		decErr := make(chan error, 1)
@@ -421,7 +426,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 
 		cancel, err := sip.NewCancelRequestEnvelope(invite)
 		if err != nil {
-			tb.Fatalf("useragent: sip.NewCancelRequestEnvelope() error = %v, want nil", err)
+			tb.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 		}
 		return cancel
 	}
@@ -482,8 +487,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		// transaction and replays 200 without deciding the INVITE again.
 		sendReq(t, fx.peer, fx.addr, cancel)
 		res := readResExcluding(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusRequestTerminated)
-		if !resCSeqMethod(t, res).Equal(sip.RequestMethodCancel) ||
-			!res.Message().Status.Equal(sip.ResponseStatusOK) {
+		if !resCSeqMethod(t, res).Equal(sip.RequestMethodCancel) || !res.Message().Status.Equal(sip.ResponseStatusOK) {
 			t.Fatalf("retransmitted CANCEL response = %v CSeq method = %v, want 200 CANCEL",
 				res.Message().Status,
 				resCSeqMethod(t, res),
@@ -499,7 +503,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 				continue
 			}
 			if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
-				t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+				t.Fatalf("outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
 			}
 		}
 		if got := cancelCalls.Load(); got != 1 {
@@ -536,8 +540,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		// own 200 but produces no additional INVITE final decision.
 		sendReq(t, fx.peer, fx.addr, newCancel(t, invite))
 		res = readResExcluding(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusBusyHere)
-		if !resCSeqMethod(t, res).Equal(sip.RequestMethodCancel) ||
-			!res.Message().Status.Equal(sip.ResponseStatusOK) {
+		if !resCSeqMethod(t, res).Equal(sip.RequestMethodCancel) || !res.Message().Status.Equal(sip.ResponseStatusOK) {
 			t.Fatalf("CANCEL response = %v CSeq method = %v, want 200 CANCEL",
 				res.Message().Status,
 				resCSeqMethod(t, res),
@@ -553,7 +556,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 				continue
 			}
 			if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
-				t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+				t.Fatalf("outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
 			}
 		}
 	})
@@ -582,10 +585,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		sendReq(t, peer2, endpoint2.addr, cancel)
 		res := readRes(t, peer2)
 		if got := res.Message().Status; got != sip.ResponseStatusServiceUnavailable {
-			t.Fatalf("CANCEL on wrong element response = %v, want %v",
-				got,
-				sip.ResponseStatusServiceUnavailable,
-			)
+			t.Fatalf("CANCEL on wrong element response = %v, want %v", got, sip.ResponseStatusServiceUnavailable)
 		}
 		// Element A sent only its Trying: the wrong-element CANCEL
 		// produced nothing on it.
@@ -596,10 +596,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		sendReq(t, fx.peer, fx.addr, newCancel(t, other))
 		res = readResExcluding(t, fx.peer, sip.ResponseStatusTrying)
 		if got := res.Message().Status; got != sip.ResponseStatusServiceUnavailable {
-			t.Fatalf("unmatched CANCEL response = %v, want %v",
-				got,
-				sip.ResponseStatusServiceUnavailable,
-			)
+			t.Fatalf("unmatched CANCEL response = %v, want %v", got, sip.ResponseStatusServiceUnavailable)
 		}
 
 		// The same CANCEL on the receiving element still gets 200/487.
@@ -730,11 +727,7 @@ func TestIncomingInvite_Require100rel_Integration(t *testing.T) {
 
 		var calls atomic.Int32
 		fx := newWireFixture(t, useragent.Options{
-			OnInvite: func(context.Context, *useragent.IncomingInvite) {
-				calls.Add(
-					1,
-				)
-			},
+			OnInvite: func(context.Context, *useragent.IncomingInvite) { calls.Add(1) },
 		})
 
 		invite := newInviteReq(t,

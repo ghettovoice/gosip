@@ -5,16 +5,17 @@ import (
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
 // Manager is the registry and inbound dispatcher of live dialogs for one owner.
-// It works without a user agent: standalone consumers mount one manager on
-// every receiving element and register constructed dialogs by [ID]. It is an
-// [sip.InboundRequestInterceptor] when mounted through
-// [sip.Element.UseComponent].
+// It works without a user agent: standalone consumers mount one manager as a
+// component on every receiving SIP endpoint and register constructed dialogs
+// by [ID]. It is an [sip.InboundRequestInterceptor] when mounted as a
+// component on a SIP endpoint.
 //
 // The zero value is ready for use. A registration stores the dialog
 // object and a unique per-entry token only — never outbound data — and
@@ -24,10 +25,10 @@ import (
 // delayed retirement act only on the entry it observed.
 //
 // Inbound dispatch routes a recognized in-dialog request to its
-// registered dialog regardless of the receiving element and creates the
-// server transaction on that element; unmatched, untagged, foreign, and
+// registered dialog regardless of the receiving endpoint and creates the
+// server transaction on that endpoint; unmatched, untagged, foreign, and
 // CANCEL requests fall through to the next receiver. The manager never
-// closes or owns any element.
+// closes or owns any endpoint.
 type Manager struct {
 	mu        sync.Mutex
 	regs      map[ID]regEntry
@@ -52,6 +53,20 @@ type regEntry struct {
 	tkn uint64
 }
 
+// RegisterOptions carries the optional inputs of one
+// [Manager.RegisterDialog] call. When several options are passed, the
+// last whole option wins.
+type RegisterOptions struct {
+	// InitialServerInviteTransaction borrows the exact initial INVITE server
+	// transaction of a registered UAS dialog for ACK and normal Timer L
+	// expiry observation. It is validated against the dialog's captured
+	// initial INVITE key before registration; a mismatch reports
+	// [ErrInvalidRegistration]. Nil, including a typed nil, means no
+	// explicit transaction. The transaction value must be comparable (a
+	// pointer is sufficient). Registration neither starts nor closes it.
+	InitialServerInviteTransaction sip.ServerTransaction
+}
+
 // RegisterDialog registers a live constructed dialog under its
 // immutable identity. It reports [ErrInvalidRegistration] for a nil,
 // uninitialized, or already terminated dialog,
@@ -59,13 +74,27 @@ type regEntry struct {
 // the live instance is owned by another manager, and [ErrManagerClosed]
 // after [Manager.Shutdown] or [Manager.Close]. The existing entry is
 // never changed.
-// Registration binds the dialog's initial INVITE server transaction —
-// resolvable through its outbound element — so ACK observation and
-// normal Timer L expiry reach the close exchange, and publishes the
-// entry for ingress only after the ownership lease is installed.
-func (m *Manager) RegisterDialog(dlg *Dialog) error {
+// Registration binds the dialog's initial INVITE server transaction
+// only when explicitly supplied through [RegisterOptions]: no
+// transaction is inferred from the endpoint or any registry. Omitting
+// the option attaches no new watcher; a matching inbound ACK still
+// opens the close exchange's BYE gate. Observation is sticky to the dialog: a
+// successful [Manager.UnregisterDialog] detach does not remove a watch
+// already bound on the live dialog. The entry is published for ingress
+// only after the ownership lease is installed.
+func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 	if err := dialogcore.RegistrationError(dlg); err != nil {
-		return newInvalidRegErr(err)
+		return errors.Wrap(newInvalidRegErr(err))
+	}
+
+	tx := util.LastSliceElem(opts, RegisterOptions{}).InitialServerInviteTransaction
+	if util.IsNil(tx) {
+		tx = nil
+	}
+	if tx != nil {
+		if err := dialogcore.ValidateInitialInviteTransaction(dlg, tx); err != nil {
+			return errors.Wrap(newInvalidRegErr(err))
+		}
 	}
 
 	id := dlg.ID()
@@ -73,11 +102,11 @@ func (m *Manager) RegisterDialog(dlg *Dialog) error {
 	m.mu.Lock()
 	if m.closed || m.draining {
 		m.mu.Unlock()
-		return newMngClosedErr()
+		return errors.Wrap(newMngClosedErr())
 	}
 	if _, dup := m.regs[id]; dup {
 		m.mu.Unlock()
-		return newDupRegErr("dialog ID %v", id)
+		return errors.Wrap(newDupRegErr("dialog ID %v", id))
 	}
 
 	if m.regs == nil {
@@ -90,14 +119,14 @@ func (m *Manager) RegisterDialog(dlg *Dialog) error {
 	// The lease installs before the entry is published: a dialog already
 	// owned by another manager reports a registration conflict.
 	if !dialogcore.AcquireRegistration(dlg, m, tkn, func() { m.retireEntry(id, tkn) }) {
-		return newDupRegErr("dialog %v already registered", id)
+		return errors.Wrap(newDupRegErr("dialog %v already registered", id))
 	}
 
 	// Binding happens before ingress visibility so a request admitted
 	// right after publish already observes the bound transaction. It runs
 	// outside both locks: the transaction replays queued items
 	// synchronously, and those handlers take the dialog lock.
-	rollback := dialogcore.BindRegisteredUASInvite(dlg)
+	rollback := dialogcore.BindRegisteredUASInvite(dlg, tx)
 
 	// The final check admits exactly one outcome: a manager closed or
 	// drained between the first check and the publish, a same-ID
@@ -126,7 +155,7 @@ func (m *Manager) RegisterDialog(dlg *Dialog) error {
 			rollback()
 		}
 		dialogcore.ReleaseRegistration(dlg, m, tkn)
-		return regErr
+		return errors.Wrap(regErr)
 	}
 	return nil
 }
@@ -184,12 +213,12 @@ func (m *Manager) LookupDialog(id ID) (*Dialog, bool) {
 }
 
 // InterceptInboundRequest routes a recognized in-dialog request to its
-// registered dialog regardless of the receiving element. The
-// transaction layer runs before this interceptor in the element chain,
+// registered dialog regardless of the receiving endpoint. The
+// transaction layer runs before this interceptor in the endpoint chain,
 // so retransmissions and transaction-owned ACKs never reach it. A
 // matching 2xx ACK is delivered without transaction or CSeq mutation;
 // every other owned request gets a fresh server transaction on the
-// receiving element before the dialog processes it. Unmatched,
+// receiving endpoint before the dialog processes it. Unmatched,
 // untagged, foreign, and CANCEL requests fall through to next, as does a
 // request on a closed manager.
 func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
@@ -237,8 +266,11 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 
 	elm, ok := sip.ElementFromContext(ctx)
 	if !ok {
-		return errors.Wrap(errclass.Classify(errors.ErrorWrap("missing element in inbound request context"), ErrClass,
-			sip.ErrClassElement))
+		return errors.Wrap(errclass.Classify(
+			errors.Error("missing element in inbound request context"),
+			ErrClass,
+			sip.ErrClassElement,
+		))
 	}
 	tp, ok := elm.LookupTransportForRequest(req)
 	if !ok {
@@ -293,9 +325,9 @@ func (m *Manager) retireEntry(id ID, tkn uint64) {
 
 // Close seals registration admission and force-finishes every dialog
 // still owned by this manager with [TerminationManagerClosed]: it sends
-// no SIP and never closes or waits on any element. Entries claimed by an
+// no SIP and never closes or waits on any endpoint. Entries claimed by an
 // admitted close exchange are still finished; entries detached first are
-// skipped. The call is idempotent, and managers and elements unrelated
+// skipped. The call is idempotent, and managers and endpoints unrelated
 // to this one stay usable.
 func (m *Manager) Close() error {
 	m.closeOnce.Do(func() {
@@ -311,7 +343,7 @@ func (m *Manager) Close() error {
 			if !dialogcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
 				continue
 			}
-			dialogcore.Finish(entry.dlg, dialogcore.TerminationManagerClosed, nil, nil)
+			dialogcore.Finish(entry.dlg, dialogcore.TerminationReasonManagerClosed, nil, nil)
 		}
 	})
 	return nil
@@ -338,10 +370,7 @@ func (m *Manager) Close() error {
 // Repeated and concurrent calls share the first drain — they never send again —
 // and the call never closes an element.
 func (m *Manager) Shutdown(ctx context.Context) error {
-	if ctx == nil {
-		//nolint:contextcheck // a nil caller context gets the independent background drain
-		ctx = context.Background()
-	}
+	done := ctx.Done()
 	m.shutOnce.Do(func() {
 		m.mu.Lock()
 		m.draining = true
@@ -361,12 +390,12 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		// the context error even when the drain's forced finish already
 		// settled every dialog.
 		select {
-		case <-ctx.Done():
+		case <-done:
 			return errors.Wrap(ctx.Err())
 		default:
 			return nil
 		}
-	case <-ctx.Done():
+	case <-done:
 		return errors.Wrap(ctx.Err())
 	}
 }
@@ -401,7 +430,7 @@ func (m *Manager) drain(ctx context.Context, entries []regEntry) {
 		// already-committed terminal result.
 		for _, entry := range entries {
 			if dialogcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
-				dialogcore.Finish(entry.dlg, dialogcore.TerminationManagerClosed, nil, nil)
+				dialogcore.Finish(entry.dlg, dialogcore.TerminationReasonManagerClosed, nil, nil)
 			}
 		}
 	}

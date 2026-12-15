@@ -36,7 +36,7 @@ type reInviteHold struct {
 type reInviteState struct {
 	mu            sync.Mutex
 	pending       *reInviteSlot
-	remoteHolds   map[uint]*reInviteHold
+	rmtHolds      map[uint]*reInviteHold
 	highestRemote uint
 	sealed        bool
 	closing       <-chan struct{} // immutable once the session is published
@@ -66,7 +66,7 @@ func (s *reInviteState) beginLocal() (*reInviteSlot, error) {
 	if s.pending != nil {
 		return nil, errors.Wrap(newReInvitePendingErr())
 	}
-	for _, hold := range s.remoteHolds {
+	for _, hold := range s.rmtHolds {
 		select {
 		case <-hold.acked:
 			// ACK dispatch is the admission boundary, not the replay worker's cleanup.
@@ -124,7 +124,7 @@ func (s *reInviteState) finish(slot *reInviteSlot) {
 	s.mu.Unlock()
 }
 
-// holdRemoteBoundary installs a local-initiation barrier for one exact
+// holdRmtBoundary installs a local-initiation barrier for one exact
 // admitted inbound offer, keyed by its CSeq. The caller installs the
 // hold before finishing the inbound slot, so the ACK boundary of the
 // final response is covered without a gap. Dispatching the matching ACK
@@ -132,34 +132,34 @@ func (s *reInviteState) finish(slot *reInviteSlot) {
 // wait for release. The release deletes only its own registration: a
 // duplicate hold for a live number is a noop that can never drop the
 // current owner. After sealing every hold is a noop.
-func (s *reInviteState) holdRemoteBoundary(seq uint) (trackAck func(<-chan struct{}), release func()) {
+func (s *reInviteState) holdRmtBoundary(seq uint) (trackAck func(<-chan struct{}), release func()) {
 	s.mu.Lock()
 	if s.closedLocked() {
 		s.mu.Unlock()
 		return func(<-chan struct{}) {}, func() {}
 	}
-	if s.remoteHolds == nil {
-		s.remoteHolds = make(map[uint]*reInviteHold)
+	if s.rmtHolds == nil {
+		s.rmtHolds = make(map[uint]*reInviteHold)
 	}
-	if _, dup := s.remoteHolds[seq]; dup {
+	if _, dup := s.rmtHolds[seq]; dup {
 		s.mu.Unlock()
 		return func(<-chan struct{}) {}, func() {}
 	}
 	hold := &reInviteHold{}
-	s.remoteHolds[seq] = hold
+	s.rmtHolds[seq] = hold
 	s.mu.Unlock()
 
 	trackAck = func(acked <-chan struct{}) {
 		s.mu.Lock()
-		if s.remoteHolds[seq] == hold {
+		if s.rmtHolds[seq] == hold {
 			hold.acked = acked
 		}
 		s.mu.Unlock()
 	}
 	release = func() {
 		s.mu.Lock()
-		if s.remoteHolds[seq] == hold {
-			delete(s.remoteHolds, seq)
+		if s.rmtHolds[seq] == hold {
+			delete(s.rmtHolds, seq)
 		}
 		s.mu.Unlock()
 	}
@@ -173,7 +173,7 @@ func (s *reInviteState) seal() {
 	s.mu.Lock()
 	s.sealed = true
 	s.pending = nil
-	s.remoteHolds = nil
+	s.rmtHolds = nil
 	s.mu.Unlock()
 }
 

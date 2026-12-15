@@ -473,7 +473,7 @@ func (elm *Element) BindErrorHandler(hndlr ErrorHandler) (unbind func()) {
 // Handlers run under a callback lease and must not synchronously close the element.
 func (elm *Element) ReportError(ctx context.Context, err error) {
 	elm.ensureInit()
-	elm.reportRunErr(ctx, err)
+	elm.reportRunErr(ctx, errors.Wrap(err))
 }
 
 // reportRunErr forwards an unexpected failure from a managed Start/Serve
@@ -597,7 +597,7 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 		}
 	}
 
-	return errors.JoinPrefix("element close errors:", txmErr, tpmErr)
+	return errors.JoinPrefixWrap("element close errors:", txmErr, tpmErr)
 }
 
 // Shutdown gracefully shuts down the element.
@@ -854,7 +854,7 @@ func (elm *Element) ListenManaged(ctx context.Context, proto TransportProto, add
 	elm.lcMu.Unlock()
 
 	if lcErr != nil {
-		return errors.JoinWrap(lcErr, errors.Wrap(lis.Close()))
+		return errors.JoinWrap(lcErr, lis.Close())
 	}
 	return nil
 }

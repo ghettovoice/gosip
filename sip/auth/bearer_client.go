@@ -59,7 +59,7 @@ func NewBearerClient(opts BearerClientOptions) (*BearerClient, error) {
 	if opts.Token == nil {
 		return nil, errors.ErrorWrap("missing token callback")
 	}
-	rendered, _, err := validateAuthServer(opts.AuthzServer)
+	rendered, _, err := validateAuthzServer(opts.AuthzServer)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -79,7 +79,7 @@ func (c *BearerClient) AuthenticateRequest(ctx context.Context, req *sip.Request
 		return errors.ErrorWrap("uninitialized bearer client")
 	}
 
-	reqMsg, resMsg, err := clientMsgs(ctx, req, res)
+	reqMsg, resMsg, err := clnMsgs(ctx, req, res)
 	if err != nil {
 		return errors.Wrap(err)
 	}

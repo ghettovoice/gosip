@@ -66,17 +66,17 @@ func TestProxy_stateless_single_target(t *testing.T) {
 			t.Parallel()
 			before, err := cloneTargetPlan(tt.plan)
 			if err != nil {
-				t.Fatalf("cloneTargetPlan() error = %v, want nil", err)
+				t.Fatalf("proxy.cloneTargetPlan() error = %v, want nil", err)
 			}
 			got, ok := singleTarget(tt.plan)
 			if ok != tt.ok {
-				t.Errorf("singleTarget() ok = %v, want %v", ok, tt.ok)
+				t.Errorf("proxy.singleTarget() ok = %v, want %v", ok, tt.ok)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("singleTarget() target (-want +got): %s", diff)
+				t.Errorf("proxy.singleTarget() target (-want +got): %s", diff)
 			}
 			if diff := cmp.Diff(before, tt.plan); diff != "" {
-				t.Errorf("singleTarget() mutated plan (-want +got): %s", diff)
+				t.Errorf("proxy.singleTarget() mutated plan (-want +got): %s", diff)
 			}
 		})
 	}
@@ -428,7 +428,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			for i, id := range []string{"A", "B"} {
 				tx := finalResolverTarget(t, elm, rq, id)
 				if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), []sip.ResponseStatus{480, 486}[i])); err != nil {
-					t.Fatalf("promoted clnTx.RecvResponse() error = %v, want nil", err)
+					t.Fatalf("promoted tx.RecvResponse() error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if i == 0 {

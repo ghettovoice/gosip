@@ -15,9 +15,9 @@ import (
 	"github.com/ghettovoice/gosip/sip/useragent"
 )
 
-const registrationWireTimeout = 15 * time.Second
+const regWireTimeout = 15 * time.Second
 
-func requireRegisterContact(tb testing.TB, req *sip.RequestEnvelope, want *sip.URI, wantTTL time.Duration) {
+func requireRegContact(tb testing.TB, req *sip.RequestEnvelope, want *sip.URI, wantTTL time.Duration) {
 	tb.Helper()
 
 	count := 0
@@ -43,7 +43,7 @@ func requireRegisterContact(tb testing.TB, req *sip.RequestEnvelope, want *sip.U
 	}
 }
 
-func requireRegisterScope(tb testing.TB, req *sip.RequestEnvelope, registrar, aor *sip.URI) {
+func requireRegScope(tb testing.TB, req *sip.RequestEnvelope, registrar, aor *sip.URI) {
 	tb.Helper()
 
 	if mtd := req.Method(); !mtd.Equal(sip.RequestMethodRegister) {
@@ -68,15 +68,15 @@ func requireRegisterScope(tb testing.TB, req *sip.RequestEnvelope, registrar, ao
 	}
 }
 
-func nextRegistrationEvent(tb testing.TB, events <-chan registration.Event, want registration.EventKind) registration.Event {
+func nextRegEvt(tb testing.TB, events <-chan registration.Event, want registration.EventKind) registration.Event {
 	tb.Helper()
 
-	ctx, cancel := context.WithTimeout(tb.Context(), registrationWireTimeout)
+	ctx, cancel := context.WithTimeout(tb.Context(), regWireTimeout)
 	defer cancel()
 	for {
 		select {
 		case event := <-events:
-			if event.Kind == registration.EventReplay {
+			if event.Kind == registration.EventKindReplay {
 				continue
 			}
 			if event.Kind != want {
@@ -97,7 +97,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	readNext := func(peer *net.UDPConn) (*sip.RequestEnvelope, netip.AddrPort) {
 		t.Helper()
 
-		if err := peer.SetReadDeadline(time.Now().Add(registrationWireTimeout)); err != nil {
+		if err := peer.SetReadDeadline(time.Now().Add(regWireTimeout)); err != nil {
 			t.Fatalf("set read deadline: %v", err)
 		}
 		buf := make([]byte, 64*1024)
@@ -141,7 +141,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	registrar := uriFor(msgPeerAddr(t, peer))
 	registrar.User = sip.UserInfo{} // registration registrar Request-URIs reject userinfo
 	aor := msgAOR(t)
-	endpoint := newWireUAWithLocalContact(t, useragent.Options{
+	endpoint := newWireUAWithLocContact(t, useragent.Options{
 		AOR:           aor,
 		Authenticator: newDigestClient(t, "secret"),
 		Registrations: []useragent.RegistrationConfig{{Registrar: registrar}},
@@ -150,7 +150,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 
 	reg, ok := endpoint.ua.LookupRegistration(registrar)
 	if !ok || reg == nil {
-		t.Fatalf("LookupRegistration() = (%v, %v), want configured handle and true", reg, ok)
+		t.Fatalf("ua.LookupRegistration() = (%v, %v), want configured handle and true", reg, ok)
 	}
 	events := make(chan registration.Event, 8)
 	unbind := reg.BindEventHandler(registration.EventHandlerFunc(func(event registration.Event) {
@@ -173,8 +173,8 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}
 
 	initial, initialSrc := readNext(peer)
-	requireRegisterScope(t, initial, registrar, aor)
-	requireRegisterContact(t, initial, contact, 600*time.Second)
+	requireRegScope(t, initial, registrar, aor)
+	requireRegContact(t, initial, contact, 600*time.Second)
 	for range initial.Headers().AuthorizationCredentials() {
 		t.Fatal("initial REGISTER carries Authorization credentials, want none")
 	}
@@ -182,15 +182,15 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 		t.Fatal("initial REGISTER carries Proxy-Authorization credentials, want none")
 	}
 
-	authCtx, cancelAuth := context.WithTimeout(t.Context(), registrationWireTimeout)
+	authCtx, cancelAuth := context.WithTimeout(t.Context(), regWireTimeout)
 	_, authErr := srv.AuthenticateRequest(authCtx, initial)
 	cancelAuth()
 	if authErr == nil {
-		t.Fatal("AuthenticateRequest(initial) error = nil, want digest challenge")
+		t.Fatal("srv.AuthenticateRequest(initial) error = nil, want digest challenge")
 	}
 	rej, ok := errors.AsType[*sip.RequestRejectedError](authErr)
 	if !ok {
-		t.Fatalf("AuthenticateRequest(initial) error = %T, want *sip.RequestRejectedError", authErr)
+		t.Fatalf("srv.AuthenticateRequest(initial) error = %T, want *sip.RequestRejectedError", authErr)
 	}
 	if got := rej.ResponseStatus(); got != sip.ResponseStatusUnauthorized {
 		t.Fatalf("challenge status = %v, want %v", got, sip.ResponseStatusUnauthorized)
@@ -202,8 +202,8 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	sendPeerRes(t, peer, initialSrc, challenge)
 
 	retry, retrySrc := readNext(peer)
-	requireRegisterScope(t, retry, registrar, aor)
-	requireRegisterContact(t, retry, contact, 600*time.Second)
+	requireRegScope(t, retry, registrar, aor)
+	requireRegContact(t, retry, contact, 600*time.Second)
 	initialCSeq, ok := initial.Headers().CSeq()
 	if !ok || initialCSeq == nil {
 		t.Fatal("initial REGISTER has no CSeq")
@@ -216,14 +216,14 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 		t.Fatalf("retry CSeq = %d, want greater than initial %d", retryCSeq.SeqNum, initialCSeq.SeqNum)
 	}
 
-	authCtx, cancelAuth = context.WithTimeout(t.Context(), registrationWireTimeout)
+	authCtx, cancelAuth = context.WithTimeout(t.Context(), regWireTimeout)
 	principal, err := srv.AuthenticateRequest(authCtx, retry)
 	cancelAuth()
 	if err != nil {
-		t.Fatalf("AuthenticateRequest(retry) error = %v, want nil", err)
+		t.Fatalf("srv.AuthenticateRequest(retry) error = %v, want nil", err)
 	}
 	if principal != "alice" {
-		t.Fatalf("AuthenticateRequest(retry) principal = %q, want alice", principal)
+		t.Fatalf("srv.AuthenticateRequest(retry) principal = %q, want alice", principal)
 	}
 
 	grant, err := retry.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
@@ -237,7 +237,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}
 	sendPeerRes(t, peer, retrySrc, grant)
 
-	confirmed := nextRegistrationEvent(t, events, registration.EventConfirmed)
+	confirmed := nextRegEvt(t, events, registration.EventKindConfirmed)
 	if !confirmed.Snapshot.Active {
 		t.Fatal("confirmed snapshot Active = false, want true")
 	}
@@ -249,7 +249,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}
 
 	optionsPeer := newRawPeer(t)
-	optionsCtx, cancelOptions := context.WithTimeout(t.Context(), registrationWireTimeout)
+	optionsCtx, cancelOptions := context.WithTimeout(t.Context(), regWireTimeout)
 	t.Cleanup(cancelOptions)
 	optionsOp, err := endpoint.ua.Options(optionsCtx, uriFor(msgPeerAddr(t, optionsPeer)))
 	if err != nil {
@@ -264,10 +264,10 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	optionsRes, err := optionsOp.Wait(optionsCtx)
 	cancelOptions()
 	if err != nil {
-		t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
+		t.Fatalf("op.Wait() error = %v, want nil", err)
 	}
 	if optionsRes == nil || optionsRes.Status() != sip.ResponseStatusOK {
-		t.Fatalf("OptionsOperation.Wait() response = %+v, want 200 OK", optionsRes)
+		t.Fatalf("op.Wait() response = %+v, want 200 OK", optionsRes)
 	}
 
 	binding := confirmed.Binding
@@ -279,7 +279,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 		err error
 	}
 	unregisterDone := make(chan unregisterOutcome, 1)
-	unregisterCtx, cancelUnregister := context.WithTimeout(t.Context(), registrationWireTimeout)
+	unregisterCtx, cancelUnregister := context.WithTimeout(t.Context(), regWireTimeout)
 	t.Cleanup(cancelUnregister)
 	go func() {
 		res, err := binding.Unregister(unregisterCtx)
@@ -287,12 +287,12 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}()
 
 	unregisterReq, unregisterSrc := readNext(peer)
-	requireRegisterScope(t, unregisterReq, registrar, aor)
-	requireRegisterContact(t, unregisterReq, contact, 0)
+	requireRegScope(t, unregisterReq, registrar, aor)
+	requireRegContact(t, unregisterReq, contact, 0)
 	removedRes, err := unregisterReq.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
 		cancelUnregister()
-		t.Fatalf("unregister.NewResponse() error = %v, want nil", err)
+		t.Fatalf("req.NewResponse() error = %v, want nil", err)
 	}
 	sendPeerRes(t, peer, unregisterSrc, removedRes)
 
@@ -304,17 +304,17 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}
 	cancelUnregister()
 	if outcome.err != nil {
-		t.Fatalf("Binding.Unregister() error = %v, want nil", outcome.err)
+		t.Fatalf("bnd.Unregister() error = %v, want nil", outcome.err)
 	}
 	if outcome.res == nil || outcome.res.Status() != sip.ResponseStatusOK {
-		t.Fatalf("Binding.Unregister() response = %+v, want 200 OK", outcome.res)
+		t.Fatalf("bnd.Unregister() response = %+v, want 200 OK", outcome.res)
 	}
 
-	removed := nextRegistrationEvent(t, events, registration.EventRemoved)
+	removed := nextRegEvt(t, events, registration.EventKindRemoved)
 	if removed.Snapshot.Active {
 		t.Fatal("removed snapshot Active = true, want false")
 	}
 	if got := reg.Bindings(); len(got) != 0 {
-		t.Fatalf("Registration.Bindings() length after removal = %d, want 0", len(got))
+		t.Fatalf("reg.Bindings() length after removal = %d, want 0", len(got))
 	}
 }

@@ -51,31 +51,36 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 	}))
 
 	var sawState State
-	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, uas, func(got *Dialog) error {
-		if got != uas {
-			t.Errorf("exposeAndSend dialog = %v, want the early dialog", got)
-		}
-		uas.mu.Lock()
-		sawState = uas.state
-		// A matching ACK recorded while the send is in flight is
-		// committed but its delivery stays inside the hold.
-		uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
-			Method:  sip.RequestMethodAck,
-			Headers: make(sip.Headers),
-		}))
-		uas.mu.Unlock()
+	err := ConfirmUAS(
+		&sip.Request{Method: sip.RequestMethodInvite},
+		&sip.Response{Status: sip.ResponseStatusOK},
+		uas,
+		func(got *Dialog) error {
+			if got != uas {
+				t.Errorf("exposeAndSend dialog = %v, want the early dialog", got)
+			}
+			uas.mu.Lock()
+			sawState = uas.state
+			// A matching ACK recorded while the send is in flight is
+			// committed but its delivery stays inside the hold.
+			uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
+				Method:  sip.RequestMethodAck,
+				Headers: make(sip.Headers),
+			}))
+			uas.mu.Unlock()
 
-		// A nested setup scope must not release the outer hold's queue.
-		if err := WithBranchSetup(uas, func() error { return nil }); err != nil {
-			t.Errorf("dialogcore.WithBranchSetup() error = %v, want nil", err)
-		}
-		select {
-		case v := <-confirmed:
-			t.Errorf("confirmed delivery %v during staged scope, want buffered", v)
-		default:
-		}
-		return nil
-	})
+			// A nested setup scope must not release the outer hold's queue.
+			if err := WithBranchSetup(uas, func() error { return nil }); err != nil {
+				t.Errorf("dialogcore.WithBranchSetup() error = %v, want nil", err)
+			}
+			select {
+			case v := <-confirmed:
+				t.Errorf("confirmed delivery %v during staged scope, want buffered", v)
+			default:
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want nil", err)
 	}
@@ -103,15 +108,20 @@ func TestConfirmUAS_FailureDiscards(t *testing.T) {
 		uas.BindEventHandler(EventHandlerFunc(func(ev Event) { events = append(events, ev) }))
 
 		sendErr := errors.New("send failed")
-		err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, uas, func(*Dialog) error {
-			uas.mu.Lock()
-			uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
-				Method:  sip.RequestMethodAck,
-				Headers: make(sip.Headers),
-			}))
-			uas.mu.Unlock()
-			return sendErr
-		})
+		err := ConfirmUAS(
+			&sip.Request{Method: sip.RequestMethodInvite},
+			&sip.Response{Status: sip.ResponseStatusOK},
+			uas,
+			func(*Dialog) error {
+				uas.mu.Lock()
+				uas.recordAckLocked(sip.NewRequestEnvelope(&sip.Request{
+					Method:  sip.RequestMethodAck,
+					Headers: make(sip.Headers),
+				}))
+				uas.mu.Unlock()
+				return sendErr
+			},
+		)
 		if !errors.Is(err, sendErr) {
 			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
 		}
@@ -120,25 +130,26 @@ func TestConfirmUAS_FailureDiscards(t *testing.T) {
 		if !ok {
 			t.Fatal("dialogcore.TerminalResult() = not committed, want committed")
 		}
-		if term.Reason != TerminationExplicit {
-			t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationExplicit)
+		if term.Reason != TerminationReasonExplicit {
+			t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationReasonExplicit)
 		}
-		if !errors.Is(term.Err, sendErr) {
-			t.Fatalf("termination outcome = %v, want %v", term.Err, sendErr)
+		if !errors.Is(term.Error, sendErr) {
+			t.Fatalf("termination outcome = %v, want %v", term.Error, sendErr)
 		}
 
 		synctest.Wait()
-		checkOnlyTerminalEvent(t, events, sendErr)
+		checkOnlyTerminalEvt(t, events, sendErr)
 
 		events = nil
 		uas.BindEventHandler(EventHandlerFunc(func(ev Event) { events = append(events, ev) }))
 		synctest.Wait()
-		checkOnlyTerminalEvent(t, events, sendErr)
+		checkOnlyTerminalEvt(t, events, sendErr)
 	})
 }
 
-func checkOnlyTerminalEvent(t *testing.T, events []Event, wantErr error) {
+func checkOnlyTerminalEvt(t *testing.T, events []Event, wantErr error) {
 	t.Helper()
+
 	if len(events) != 1 {
 		t.Fatalf("events = %v, want exactly one terminal event", events)
 	}
@@ -146,8 +157,8 @@ func checkOnlyTerminalEvent(t *testing.T, events []Event, wantErr error) {
 	if !ok {
 		t.Fatalf("event = %#v, want TerminatedEvent", events[0])
 	}
-	if !errors.Is(ev.Termination.Err, wantErr) {
-		t.Fatalf("termination outcome = %v, want %v", ev.Termination.Err, wantErr)
+	if !errors.Is(ev.Termination.Error, wantErr) {
+		t.Fatalf("termination outcome = %v, want %v", ev.Termination.Error, wantErr)
 	}
 }
 
@@ -167,10 +178,15 @@ func TestConfirmUAS_FailurePreservesTermination(t *testing.T) {
 		}))
 
 		sendErr := errors.New("send failed")
-		err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(*Dialog) error {
-			Finish(dlg, TerminationManagerClosed, nil, nil)
-			return sendErr
-		})
+		err := ConfirmUAS(
+			&sip.Request{Method: sip.RequestMethodInvite},
+			&sip.Response{Status: sip.ResponseStatusOK},
+			dlg,
+			func(*Dialog) error {
+				Finish(dlg, TerminationReasonManagerClosed, nil, nil)
+				return sendErr
+			},
+		)
 		if !errors.Is(err, sendErr) {
 			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
 		}
@@ -178,8 +194,8 @@ func TestConfirmUAS_FailurePreservesTermination(t *testing.T) {
 		synctest.Wait()
 		select {
 		case term := <-termCh:
-			if term.Reason != TerminationManagerClosed {
-				t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationManagerClosed)
+			if term.Reason != TerminationReasonManagerClosed {
+				t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationReasonManagerClosed)
 			}
 		default:
 			t.Fatal("existing subscriber did not receive committed termination")
@@ -200,9 +216,12 @@ func TestConfirmUAS_DetachesConfirmationDeliveries(t *testing.T) {
 			}
 		}))
 
-		if err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(*Dialog) error {
-			return nil
-		}); err != nil {
+		if err := ConfirmUAS(
+			&sip.Request{Method: sip.RequestMethodInvite},
+			&sip.Response{Status: sip.ResponseStatusOK},
+			dlg,
+			func(*Dialog) error { return nil },
+		); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -277,15 +296,20 @@ func TestConfirmUAS_FailurePrefersSendError(t *testing.T) {
 
 	dlg := newStagedUAS()
 	sendErr := errors.New("send failed")
-	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, dlg, func(dlg *Dialog) error {
-		dlg.recordGateTimeout()
-		return sendErr
-	})
+	err := ConfirmUAS(
+		&sip.Request{Method: sip.RequestMethodInvite},
+		&sip.Response{Status: sip.ResponseStatusOK},
+		dlg,
+		func(dlg *Dialog) error {
+			dlg.recordGateTimeout()
+			return sendErr
+		},
+	)
 	if !errors.Is(err, sendErr) {
 		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
 	}
 	term, ok := TerminalResult(dlg)
-	if !ok || term.Reason != TerminationExplicit || !errors.Is(term.Cause, sendErr) || !errors.Is(term.Err, sendErr) {
+	if !ok || term.Reason != TerminationReasonExplicit || !errors.Is(term.Cause, sendErr) || !errors.Is(term.Error, sendErr) {
 		t.Fatalf("dialogcore.TerminalResult() = (%+v, %v), want explicit termination with %v", term, ok, sendErr)
 	}
 }
@@ -297,11 +321,16 @@ func TestConfirmUAS_RequiresDialog(t *testing.T) {
 	t.Parallel()
 
 	called := false
-	err := ConfirmUAS(&sip.Request{Method: sip.RequestMethodInvite}, &sip.Response{Status: sip.ResponseStatusOK}, nil, func(*Dialog) error {
-		called = true
-		return nil
-	})
+	err := ConfirmUAS(
+		&sip.Request{Method: sip.RequestMethodInvite},
+		&sip.Response{Status: sip.ResponseStatusOK},
+		nil,
+		func(*Dialog) error {
+			called = true
+			return nil
+		},
+	)
 	if !errors.Is(err, ErrInvalidMessage) || called {
-		t.Fatalf("ConfirmUAS(nil dialog) error = %v, callback called = %t; want ErrInvalidMessage and no callback", err, called)
+		t.Fatalf("dialogcore.ConfirmUAS(nil dialog) error = %v, callback called = %t; want ErrInvalidMessage and no callback", err, called)
 	}
 }

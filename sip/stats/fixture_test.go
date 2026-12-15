@@ -147,7 +147,9 @@ func drainRess(tp *stubTransp) []*sip.ResponseEnvelope {
 // obsLitPlan builds one flat fork plan of literal-IP targets.
 func obsLitPlan(ids ...string) proxy.TargetPlan {
 	hosts := map[string]string{
-		"A": "10.0.0.9", "B": "10.0.0.10", "C": "10.0.0.11",
+		"A": "10.0.0.9",
+		"B": "10.0.0.10",
+		"C": "10.0.0.11",
 	}
 	targets := make([]proxy.Target, 0, len(ids))
 	for _, id := range ids {

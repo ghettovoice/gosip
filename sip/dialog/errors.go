@@ -38,9 +38,6 @@ const (
 	// ErrInvalidState reports an operation that is not defined for the
 	// dialog's current role and lifecycle state.
 	ErrInvalidState = dialogcore.ErrInvalidState
-	// ErrMissingElement reports a dialog constructor invoked without the
-	// outbound element the dialog is bound to.
-	ErrMissingElement = dialogcore.ErrMissingElement
 )
 
 // Dialog registry errors.
@@ -50,7 +47,8 @@ const (
 	// already owned by another manager.
 	ErrDuplicateRegistration errors.Error = "duplicate dialog registration"
 	// ErrInvalidRegistration reports a registration attempt on a nil,
-	// uninitialized, or terminated dialog.
+	// uninitialized, or terminated dialog, or one whose optional initial
+	// INVITE transaction does not match the dialog.
 	ErrInvalidRegistration errors.Error = "invalid dialog registration"
 	// ErrManagerClosed reports a registration attempt on a closed manager.
 	ErrManagerClosed errors.Error = "dialog manager closed"
@@ -65,7 +63,7 @@ func IsError(err error) bool {
 // as a SIP element error, with the optional detail attached.
 func newInvalidRegErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrInvalidRegistration, args...),
+		errors.Prefix(ErrInvalidRegistration, args...),
 		ErrClass,
 		sip.ErrClassElement,
 	)
@@ -75,7 +73,7 @@ func newInvalidRegErr(args ...any) error {
 // a conflicting SIP element error, with the optional detail attached.
 func newDupRegErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrDuplicateRegistration, args...),
+		errors.Prefix(ErrDuplicateRegistration, args...),
 		ErrClass,
 		sip.ErrClassElement,
 		errclass.ClassConflict,
@@ -86,7 +84,7 @@ func newDupRegErr(args ...any) error {
 // closed SIP element error, with the optional detail attached.
 func newMngClosedErr(args ...any) error {
 	return errclass.Classify(
-		errors.GetCaller().Prefix(ErrManagerClosed, args...),
+		errors.Prefix(ErrManagerClosed, args...),
 		ErrClass,
 		sip.ErrClassElement,
 		errclass.ClassClosed,

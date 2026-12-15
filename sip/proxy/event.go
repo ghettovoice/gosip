@@ -220,8 +220,8 @@ func (r *Request) requestID() string {
 // one, so post-activation events keep their historical correlation.
 func (r *Request) emitObs(ctx context.Context, evt Event) {
 	r.mu.Lock()
-	r.evSeq++
-	evt.Sequence = r.evSeq
+	r.evtSeq++
+	evt.Sequence = r.evtSeq
 	evt.RequestID = r.id
 	r.mu.Unlock()
 
@@ -238,11 +238,11 @@ func (r *Request) emitObs(ctx context.Context, evt Event) {
 // every physical send generation of one logical target gets its own ID,
 // so a DNS retry or a size-switch replacement never aliases its
 // predecessor in an observation.
-func (r *Request) nextAttemptID(targetID string) string {
+func (r *Request) nextAttemptID(trgtID string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.attSeq++
-	return fmt.Sprintf("%s#%d", targetID, r.attSeq)
+	return fmt.Sprintf("%s#%d", trgtID, r.attSeq)
 }
 
 // savedAttemptSeq parses the numeric counter suffix of a saved attempt
@@ -404,7 +404,7 @@ func (r *Request) obsAttemptSettled(
 		Kind:      EventKindForwardAttemptFinished,
 		TargetID:  targetID,
 		AttemptID: attID,
-		Error:     err,
+		Error:     errors.Wrap(err),
 	})
 	if err != nil {
 		return
@@ -432,7 +432,7 @@ func (r *Request) obsAttemptSettled(
 // here lets a snapshot record that the completion event already belongs
 // to history, so a restore never replays it.
 func (r *Request) obsCompletionEffectLocked() effect {
-	r.evDone = true
+	r.evtDone = true
 
 	var sts sip.ResponseStatus
 	switch {
@@ -460,7 +460,7 @@ func (r *Request) obsCompletionEffectLocked() effect {
 			Kind:       EventKindRequestCompleted,
 			Outcome:    outcome,
 			StatusCode: int(sts),
-			Error:      err,
+			Error:      errors.Wrap(err),
 		})
 	}
 }
@@ -473,7 +473,7 @@ func (r *Request) attemptCorrelation(key sip.ClientTransactionKey) (targetID, at
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if att := r.attempts[key]; att != nil {
-		return att.targetID, att.attID
+		return att.trgtID, att.attID
 	}
 	return "", ""
 }
@@ -578,10 +578,10 @@ func (prx *Proxy) observedReqResult(
 ) error {
 	res := reqResult(req, err)
 	if res == nil || errors.Is(res, errObserved) {
-		return res
+		return errors.Wrap(res)
 	}
 	prx.observeRejectedOp(ctx, elm, route, req, res)
-	return res
+	return errors.Wrap(res)
 }
 
 // observeRejectedOp emits the operation-level observation of a matched
@@ -606,7 +606,7 @@ func (prx *Proxy) observeRejectedOp(
 		Kind:       EventKindRequestCompleted,
 		Outcome:    OutcomeRejected,
 		StatusCode: int(sts),
-		Error:      err,
+		Error:      errors.Wrap(err),
 	})
 	if key, keyErr := sip.MakeServerTransactionKey(req); keyErr == nil {
 		prx.trackRejectedSend(elm, key, op, sts)

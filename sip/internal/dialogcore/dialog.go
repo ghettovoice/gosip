@@ -60,15 +60,15 @@ type Snapshot struct {
 //
 // Create a Dialog only with [NewUAC] or [NewUAS]; a Dialog must not be
 // copied. Its identity, role, parties, initial INVITE CSeq number, and
-// transaction keys are immutable after construction, as is the outbound
-// element it is bound to: the dialog uses it for sends but never owns or
-// closes it. All mutable state is serialized by one mutex; observers are
-// invoked through a serialized delivery queue outside that mutex, and no
-// FSM or registry lock is held across I/O.
+// transaction keys are immutable after construction, as is the request
+// attempt producer it is bound to: the dialog uses it for sends but
+// never owns or closes it. All mutable state is serialized by one mutex;
+// observers are invoked through a serialized delivery queue outside that
+// mutex, and no FSM or registry lock is held across I/O.
 type Dialog struct {
-	id   ID
-	role Role
-	elm  *sip.Element
+	id       ID
+	role     Role
+	attempts RequestAttemptProducer
 
 	loc, rmt header.NameAddr
 	cseqNum  uint
@@ -253,7 +253,7 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 	defer d.mu.Unlock()
 
 	if d.state == StateTerminated {
-		return false, errors.Wrap(newTerminatedErr())
+		return false, errors.Wrap(newTermErr())
 	}
 	if est.early || d.state != StateEarly {
 		return false, nil
@@ -274,7 +274,7 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 // at its own point.
 func (d *Dialog) confirmLocked() {
 	d.state = StateConfirmed
-	d.commitEventLocked(ConfirmedEvent{Snapshot: d.snapLocked()})
+	d.commitEvtLocked(ConfirmedEvent{Snapshot: d.snapLocked()})
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog
@@ -283,7 +283,7 @@ func (d *Dialog) confirmLocked() {
 // only reads the identity fields; Contact, Via, and CSeq are not required.
 func IDFromRequest(req *sip.Request) (ID, error) {
 	if req == nil {
-		return ID{}, newInvalidMsgErr("nil request")
+		return ID{}, errors.Wrap(newInvalidMsgErr("nil request"))
 	}
 
 	callID, err := singleCallID(req.Headers)
@@ -306,7 +306,7 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 		return ID{}, errors.Wrap(err)
 	}
 	if !present {
-		return ID{}, newInvalidMsgErr("missing From tag")
+		return ID{}, errors.Wrap(newInvalidMsgErr("missing From tag"))
 	}
 
 	toTag, present, err := tagParam(to.Params)
@@ -314,7 +314,7 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 		return ID{}, errors.Wrap(err)
 	}
 	if !present {
-		return ID{}, newInvalidMsgErr("missing To tag")
+		return ID{}, errors.Wrap(newInvalidMsgErr("missing To tag"))
 	}
 
 	return ID{CallID: callID, LocalTag: toTag, RemoteTag: fromTag}, nil
@@ -326,7 +326,7 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 // response is not for an INVITE.
 func IDFromResponse(res *sip.Response) (ID, error) {
 	if res == nil {
-		return ID{}, newInvalidMsgErr("nil response")
+		return ID{}, errors.Wrap(newInvalidMsgErr("nil response"))
 	}
 
 	callID, err := singleCallID(res.Headers)
@@ -349,7 +349,7 @@ func IDFromResponse(res *sip.Response) (ID, error) {
 		return ID{}, errors.Wrap(err)
 	}
 	if !present {
-		return ID{}, newInvalidMsgErr("missing From tag")
+		return ID{}, errors.Wrap(newInvalidMsgErr("missing From tag"))
 	}
 
 	toTag, present, err := tagParam(to.Params)
@@ -357,7 +357,7 @@ func IDFromResponse(res *sip.Response) (ID, error) {
 		return ID{}, errors.Wrap(err)
 	}
 	if !present {
-		return ID{}, newInvalidMsgErr("missing To tag")
+		return ID{}, errors.Wrap(newInvalidMsgErr("missing To tag"))
 	}
 
 	if _, err := singleCSeq(res.Headers); err != nil {

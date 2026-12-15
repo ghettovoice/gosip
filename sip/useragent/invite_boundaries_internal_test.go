@@ -28,8 +28,11 @@ func TestInviteOperation_PreviewWithoutCallback(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-			InviteOptions{Timing: timing, Offer: memOffer})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: timing, Offer: memOffer},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}
@@ -72,11 +75,16 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 				fx := newInviteMemFixture(t, Options{})
 
 				var binds atomic.Int64
-				unbind := fx.ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) { binds.Add(1) }))
+				unbind := fx.ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
+					binds.Add(1)
+				}))
 				defer unbind()
 
-				op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-					InviteOptions{Timing: timing, Offer: memOffer})
+				op, err := fx.ua.Invite(
+					sip.ContextWithElement(t.Context(), fx.elm),
+					inviteAttemptTarget(memPeerAddr),
+					InviteOptions{Timing: timing, Offer: memOffer},
+				)
 				if err != nil {
 					t.Fatalf("ua.Invite() error = %v, want nil", err)
 				}
@@ -109,13 +117,13 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 				synctest.Wait()
 
 				if got := binds.Load(); got != 1 {
-					t.Fatalf("BindDialogHandler calls = %d, want a single registration attempt", got)
+					t.Fatalf("ua.BindDialogHandler calls = %d, want a single registration attempt", got)
 				}
 				if got := len(op.Sessions()); got != 0 {
 					t.Fatalf("op.Sessions() len = %d, want 0 for a failed registration", got)
 				}
 				if got, ok := fx.ua.dlgMng.LookupDialog(existing.ID()); !ok || got != existing {
-					t.Fatalf("LookupDialog() = %v, %t, want the pre-registered dialog", got, ok)
+					t.Fatalf("ua.dlgMng.LookupDialog() = %v, %t, want the pre-registered dialog", got, ok)
 				}
 				if got := existing.Snapshot().State; got != dialog.StateConfirmed {
 					t.Fatalf("existing dialog state = %v, want %v", got, dialog.StateConfirmed)
@@ -137,8 +145,11 @@ func TestInviteOperation_TimerMOutlivesCleanupBudget(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-			InviteOptions{Timing: timing, Offer: memOffer})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: timing, Offer: memOffer},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}
@@ -181,8 +192,11 @@ func TestInviteOperation_BoundsLateCancellation(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-			InviteOptions{Timing: timing, Offer: memOffer})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: timing, Offer: memOffer},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}
@@ -259,8 +273,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		default:
 			t.Fatal("operation still waiting after redirect policy deadline")
 		}
-		if res, err := op.Wait(t.Context()); res != nil ||
-			!errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCanceled) {
+		if res, err := op.Wait(t.Context()); res != nil || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCanceled) {
 			t.Fatalf("op.Wait() = %v, %v, want nil, wrapped %v", res, err, context.DeadlineExceeded)
 		}
 		select {
@@ -274,8 +287,11 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: policy()})
-			op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-				InviteOptions{Timing: timing, Offer: memOffer})
+			op, err := fx.ua.Invite(
+				sip.ContextWithElement(t.Context(), fx.elm),
+				inviteAttemptTarget(memPeerAddr),
+				InviteOptions{Timing: timing, Offer: memOffer},
+			)
 			if err != nil {
 				t.Fatalf("ua.Invite() error = %v, want nil", err)
 			}
@@ -297,8 +313,11 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: policy()})
-			op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-				InviteOptions{Timing: timing, Offer: memOffer})
+			op, err := fx.ua.Invite(
+				sip.ContextWithElement(t.Context(), fx.elm),
+				inviteAttemptTarget(memPeerAddr),
+				InviteOptions{Timing: timing, Offer: memOffer},
+			)
 			if err != nil {
 				t.Fatalf("ua.Invite() error = %v, want nil", err)
 			}
@@ -327,8 +346,11 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			p := policy()
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: p})
-			op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-				InviteOptions{Timing: timing, Offer: memOffer})
+			op, err := fx.ua.Invite(
+				sip.ContextWithElement(t.Context(), fx.elm),
+				inviteAttemptTarget(memPeerAddr),
+				InviteOptions{Timing: timing, Offer: memOffer},
+			)
 			if err != nil {
 				t.Fatalf("ua.Invite() error = %v, want nil", err)
 			}
@@ -401,8 +423,11 @@ func TestInviteOperation_AnswersLateOfferAfterCancel(t *testing.T) {
 			Negotiator: &lateOfferSpy{offerSpy{answer: memAnswer}},
 		})
 
-		op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-			InviteOptions{Timing: timing, Offerless: true})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: timing, Offerless: true},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}
@@ -471,8 +496,11 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 			return capture(ctx, req)
 		}
 
-		op, err := fx.ua.Invite(sip.ContextWithElement(t.Context(), fx.elm), inviteAttemptTarget(memPeerAddr),
-			InviteOptions{Timing: timing, Offer: memOffer})
+		op, err := fx.ua.Invite(
+			sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr),
+			InviteOptions{Timing: timing, Offer: memOffer},
+		)
 		if err != nil {
 			t.Fatalf("ua.Invite() error = %v, want nil", err)
 		}

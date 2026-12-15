@@ -74,7 +74,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		{
 			"teardown during send blocks the commit", newReInviteTarget,
 			func(dlg *Dialog, _ context.CancelFunc) error {
-				Finish(dlg, TerminationRemoteBye, nil, nil)
+				Finish(dlg, TerminationReasonRemoteBye, nil, nil)
 				return nil
 			}, false, ErrTerminated,
 		},

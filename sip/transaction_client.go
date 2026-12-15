@@ -312,7 +312,7 @@ func (tx *baseClnTransact) sendReq(ctx context.Context, req *RequestEnvelope) er
 		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, err); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
 			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), fe)))
 		}
-		return errors.Wrap(err)
+		return err
 	}
 	return nil
 }

@@ -2,8 +2,10 @@ package dialogcore
 
 import (
 	"context"
+	"iter"
 	"testing"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 )
 
@@ -54,5 +56,41 @@ func TestWaitInDiagRes_PrefersFinalResponse(t *testing.T) {
 		if got == nil || got.Status() != sip.ResponseStatusOK {
 			t.Fatalf("dlg.waitInDiagRes() = %v, want %v", got, sip.ResponseStatusOK)
 		}
+	}
+}
+
+// emptyAttemptProducer is a request attempt producer whose production
+// succeeds with a nil sequence, meaning no candidates.
+type emptyAttemptProducer struct{}
+
+func (emptyAttemptProducer) ProduceRequestAttempts(context.Context, *sip.RequestEnvelope, ...sip.LookupMessageAddrsOptions) (iter.Seq[*sip.RequestAttempt], error) {
+	return nil, nil
+}
+
+func TestRequest_NilAttemptSequence(t *testing.T) {
+	t.Parallel()
+
+	dlg := newReInviteUAC(t)
+	dlg.attempts = emptyAttemptProducer{}
+
+	res, err := dlg.Request(t.Context(), sip.RequestMethodInfo)
+	if res != nil {
+		t.Errorf("Dialog.Request() response = %v, want nil", res)
+	}
+	if err == nil {
+		t.Fatal("Dialog.Request() error = nil, want a no-candidates error")
+	}
+	if errors.Is(err, ErrInvalidState) {
+		t.Fatalf("Dialog.Request() error = %v, want no invalid-state error", err)
+	}
+
+	// The first send released the shared gate: a second ordinary send
+	// is admitted and reports the same outcome instead of deadlocking.
+	res2, err2 := dlg.Request(t.Context(), sip.RequestMethodInfo)
+	if res2 != nil {
+		t.Errorf("second Dialog.Request() response = %v, want nil", res2)
+	}
+	if err2 == nil {
+		t.Fatal("second Dialog.Request() error = nil, want a no-candidates error")
 	}
 }

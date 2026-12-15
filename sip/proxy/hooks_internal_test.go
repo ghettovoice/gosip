@@ -759,7 +759,7 @@ func TestProxy_FinalResponseResolver_InputIsolation(t *testing.T) {
 				t.Errorf("candidate %d opaque metadata = %v, want original pointer", i, got)
 			}
 		}
-		index, final := rq.finalResIndex, rq.final
+		index, final := rq.finResIndex, rq.final
 		rq.mu.Unlock()
 		if diff := cmp.Diff(wantCandidates, gotCandidates); diff != "" {
 			t.Errorf("stored candidates (-want +got):\n%s", diff)
@@ -806,7 +806,7 @@ func TestProxy_FinalResponseResolver_OrdinaryError(t *testing.T) {
 			synctest.Wait()
 		}
 		rq.mu.Lock()
-		done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finalResIndex, rq.final
+		done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finResIndex, rq.final
 		rq.mu.Unlock()
 		if !done || outcome != OutcomeAbandoned || final != nil || index != -1 {
 			t.Errorf("request = (done=%t, %v, final=%v, index=%d), want abandoned without selection",
@@ -909,7 +909,7 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 						}
 
 						rq.mu.Lock()
-						done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finalResIndex, rq.final
+						done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finResIndex, rq.final
 						held, heldKey := rq.srvTx, rq.srvKey
 						rq.mu.Unlock()
 						if !done || outcome != OutcomeAbandoned || index != -1 || final != nil {
@@ -918,7 +918,7 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 						}
 						wantCause := tt.cause
 						if wantCause == nil {
-							wantCause = errInvalidFinalResIndex
+							wantCause = errInvalidFinResIndex
 						}
 						if !errors.Is(lastErr, wantCause) || !errors.Is(lastErr, ErrClass) {
 							t.Errorf("recorded error = %v, want cause %v and proxy class", lastErr, wantCause)
@@ -1025,7 +1025,7 @@ func TestProxy_FinalResponseResolver_GlobalFailure(t *testing.T) {
 			t.Errorf("completions = %+v, want one response completion with status 600", completions)
 		}
 		rq.mu.Lock()
-		index := rq.finalResIndex
+		index := rq.finResIndex
 		rq.mu.Unlock()
 		if index != 1 {
 			t.Errorf("committed index = %d, want 1", index)
@@ -1076,7 +1076,7 @@ func TestProxy_FinalResponseResolver_RetainedSuccess(t *testing.T) {
 		synctest.Wait()
 
 		rq.mu.Lock()
-		done, outcome, index, final := rq.done, rq.outcome, rq.finalResIndex, rq.final
+		done, outcome, index, final := rq.done, rq.outcome, rq.finResIndex, rq.final
 		rq.mu.Unlock()
 		if !done || outcome != OutcomeResponse || index != 2 || final != success {
 			t.Errorf("committed selection = (done=%t, %v, index=%d, final=%v), want retained success at 2",

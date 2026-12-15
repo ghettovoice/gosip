@@ -20,12 +20,12 @@ type inviteAttemptCtxKey struct{}
 type inviteAttemptEventKind uint8
 
 const (
-	// inviteAttemptEvtRes carries a detached inbound response copy.
-	inviteAttemptEvtRes inviteAttemptEventKind = iota + 1
-	// inviteAttemptEvtState carries a client transaction state transition.
-	inviteAttemptEvtState
-	// inviteAttemptEvtErr carries a client transaction error report.
-	inviteAttemptEvtErr
+	// inviteAttEvtKindRes carries a detached inbound response copy.
+	inviteAttEvtKindRes inviteAttemptEventKind = iota + 1
+	// inviteAttEvtKindState carries a client transaction state transition.
+	inviteAttEvtKindState
+	// inviteAttEvtKindErr carries a client transaction error report.
+	inviteAttEvtKindErr
 )
 
 // inviteAttemptEvent is one detached observation of a real client
@@ -186,7 +186,7 @@ type inviteAttemptObserver struct {
 	closed   bool
 }
 
-func newInviteAttemptObs(ua *UserAgent, elm *sip.Element) *inviteAttemptObserver {
+func newInviteAttemptObserver(ua *UserAgent, elm *sip.Element) *inviteAttemptObserver {
 	return &inviteAttemptObserver{
 		ua:       ua,
 		elm:      elm,
@@ -223,13 +223,15 @@ func (obs *inviteAttemptObserver) admit(leg *inviteAttemptLeg, tx sip.ClientTran
 	obs.attempts[att.key] = att
 	obs.mu.Unlock()
 
-	att.addUnbind(tx.BindResponseHandler(sip.InboundResponseHandlerFunc(
-		func(_ context.Context, res *sip.ResponseEnvelope) { obs.noteRes(att, res) },
-	)))
-	att.addUnbind(tx.BindStateHandler(sip.TransactionStateHandlerFunc(
-		func(_ context.Context, from, to sip.TransactionState) { obs.noteState(att, from, to) },
-	)))
-	att.addUnbind(tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) { obs.noteErr(att, err) })))
+	att.addUnbind(tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
+		obs.noteRes(att, res)
+	})))
+	att.addUnbind(tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, from, to sip.TransactionState) {
+		obs.noteState(att, from, to)
+	})))
+	att.addUnbind(tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
+		obs.noteErr(att, errors.Wrap(err))
+	})))
 }
 
 // noteRes enqueues a detached response event. A successful status also
@@ -246,7 +248,7 @@ func (obs *inviteAttemptObserver) noteRes(att *inviteAttempt, res *sip.ResponseE
 		att.leg.noteAccepted(det)
 	}
 	obs.enqueue(inviteAttemptEvent{
-		kind: inviteAttemptEvtRes,
+		kind: inviteAttEvtKindRes,
 		att:  att,
 		req:  att.req,
 		res:  det,
@@ -258,7 +260,7 @@ func (obs *inviteAttemptObserver) noteRes(att *inviteAttempt, res *sip.ResponseE
 // transaction cannot accumulate observers.
 func (obs *inviteAttemptObserver) noteState(att *inviteAttempt, from, to sip.TransactionState) {
 	obs.enqueue(inviteAttemptEvent{
-		kind: inviteAttemptEvtState,
+		kind: inviteAttEvtKindState,
 		att:  att,
 		req:  att.req,
 		from: from,
@@ -272,7 +274,7 @@ func (obs *inviteAttemptObserver) noteState(att *inviteAttempt, from, to sip.Tra
 // noteErr enqueues a detached transaction error event.
 func (obs *inviteAttemptObserver) noteErr(att *inviteAttempt, err error) {
 	obs.enqueue(inviteAttemptEvent{
-		kind: inviteAttemptEvtErr,
+		kind: inviteAttEvtKindErr,
 		att:  att,
 		req:  att.req,
 		err:  errors.Wrap(err),
@@ -404,14 +406,14 @@ func (obs *inviteAttemptObserver) discardPending() {
 	obs.mu.Unlock()
 }
 
-// handleClientTransaction implements the pre-Start client-transaction
+// handleClnTx implements the pre-Start client-transaction
 // admission half of the private endpoint adapter. The transaction manager
 // invokes it after a client transaction is registered and before it starts, inside the send context
 // the attempt runner stamped with the owning INVITE leg. Only INVITE
 // transactions created under a stamped context on the observer's element
 // are admitted; foreign, non-INVITE, and cross-element transactions are
 // left untouched.
-func (ua *UserAgent) handleClientTransaction(ctx context.Context, tx sip.ClientTransaction) {
+func (ua *UserAgent) handleClnTx(ctx context.Context, tx sip.ClientTransaction) {
 	if util.IsNil(tx) || tx.Type() != sip.TransactionTypeClientInvite {
 		return
 	}
@@ -469,8 +471,8 @@ func (ua *UserAgent) runInviteAttempts(
 	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	timing sip.TimingConfig,
-	observer *inviteAttemptObserver,
-	cancelOperation context.CancelCauseFunc,
+	obs *inviteAttemptObserver,
+	cancelOp context.CancelCauseFunc,
 ) (*sip.ResponseEnvelope, error) {
 	// The redirect tracker shares the operation context and the send
 	// budget exactly as in runOp: the policy deadline bounds the whole
@@ -488,8 +490,8 @@ func (ua *UserAgent) runInviteAttempts(
 		// idempotent, so an earlier caller cancellation keeps its own
 		// cause.
 		onTimeout := func() {
-			if cancelOperation != nil && errors.Is(context.Cause(sendCtx), errInviteRedirectDeadline) {
-				cancelOperation(errInviteRedirectDeadline)
+			if cancelOp != nil && errors.Is(context.Cause(sendCtx), errInviteRedirectDeadline) {
+				cancelOp(errInviteRedirectDeadline)
 			}
 		}
 		stopTimeout := context.AfterFunc(sendCtx, onTimeout)
@@ -514,7 +516,7 @@ func (ua *UserAgent) runInviteAttempts(
 		// canceled by the first observed successful branch, which also
 		// unwinds a send whose confirmation missed an outcome the
 		// observer already has.
-		leg := observer.beginLeg()
+		leg := obs.beginLeg()
 		stamped := context.WithValue(ctx, inviteAttemptCtxKey{}, leg)
 		legCtx, legCancel := context.WithCancel(stamped)
 		leg.cancel = legCancel
@@ -543,7 +545,7 @@ func (ua *UserAgent) runInviteAttempts(
 
 		next, out, err := ua.nextSend(ctx, tx.Request(), res, rs, &authSends)
 		if err != nil {
-			return out, err
+			return out, errors.Wrap(err)
 		}
 		if next == nil {
 			return out, nil
@@ -579,10 +581,8 @@ func (ua *UserAgent) sendInviteLeg(
 			// Snapshot the 503 that ended this candidate and leave
 			// iteration enabled; transport and timeout failures carry no
 			// response and fabricate none.
-			if raErr, ok := errors.AsType[*sip.RequestAttemptError](attErr); ok &&
-				raErr.Transaction != nil {
-				if res := raErr.Transaction.LastResponse(); res != nil &&
-					res.Status().Equal(sip.ResponseStatusServiceUnavailable) {
+			if raErr, ok := errors.AsType[*sip.RequestAttemptError](attErr); ok && raErr.Transaction != nil {
+				if res := raErr.Transaction.LastResponse(); res != nil && res.Status().Equal(sip.ResponseStatusServiceUnavailable) {
 					unavailable = res
 				}
 			}

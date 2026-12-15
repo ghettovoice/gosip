@@ -99,7 +99,7 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocalContact(t, useragent.Options{
+		endpointB := newWireUAWithLocContact(t, useragent.Options{
 			AOR: bob,
 			OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 				return in.Respond(ctx, sip.ResponseStatusOK)

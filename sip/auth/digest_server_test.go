@@ -48,7 +48,7 @@ func newTestDigestServer(t *testing.T, proxy bool, algorithms []string) *auth.Di
 	t.Helper()
 
 	srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-		ServerOptions: testAuthServerOptsP(proxy),
+		ServerOptions: testAuthServerOptsPrx(proxy),
 		Algorithms:    algorithms,
 		LookupHA1: func(context.Context, string, string, string) (string, testAccount, error) {
 			return "", testAccount{}, sip.ErrInvalidCredentials
@@ -112,18 +112,18 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 			if !errors.Is(err, sip.ErrAuthenticationRequired) {
 				t.Fatalf("error = %v, want it to identify %v", err, sip.ErrAuthenticationRequired)
 			}
-			var rejection *sip.RequestRejectedError
-			if !errors.As(err, &rejection) {
+			var rej *sip.RequestRejectedError
+			if !errors.As(err, &rej) {
 				t.Fatalf("error = %T, want *sip.RequestRejectedError", err)
 			}
-			if rejection.ResponseStatus() != tt.status {
-				t.Fatalf("status = %d, want %d", rejection.ResponseStatus(), tt.status)
+			if rej.ResponseStatus() != tt.status {
+				t.Fatalf("status = %d, want %d", rej.ResponseStatus(), tt.status)
 			}
-			if rejection.LogLevel() != slog.LevelDebug {
-				t.Fatalf("level = %v, want Debug", rejection.LogLevel())
+			if rej.LogLevel() != slog.LevelDebug {
+				t.Fatalf("level = %v, want Debug", rej.LogLevel())
 			}
 
-			hdrs := rejection.RespondOptions().ResponseOptions.Headers
+			hdrs := rej.RespondOptions().ResponseOptions.Headers
 			chals := chalsOf(t, hdrs, tt.proxy)
 			if len(chals) != 2 {
 				t.Fatalf("challenges = %d, want one per enabled algorithm", len(chals))
@@ -164,7 +164,7 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 		t.Parallel()
 
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[*testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(context.Context, string, string, string) (string, *testAccount, error) {
 				return "", nil, sip.ErrInvalidCredentials
 			},
@@ -376,7 +376,7 @@ func newVerifyingServer(t *testing.T, opts func(*auth.DigestServerOptions[testAc
 	t.Helper()
 
 	options := auth.DigestServerOptions[testAccount]{
-		ServerOptions: testAuthServerOpts(),
+		ServerOptions: testAuthzSrvOpts(),
 		LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 			if realm != testRealm {
 				return "", testAccount{}, errors.Error("unexpected realm")
@@ -415,10 +415,11 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		srv := newVerifyingServer(t, nil)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword,
+			nonce, "cn-1", "SHA-256", 1,
+		), false)
 
 		principal, err := srv.AuthenticateRequest(t.Context(), req)
 		if err != nil {
@@ -433,7 +434,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[*testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, *testAccount, error) {
 				return refHA1(username, realm, testPassword, algorithm), &testAccount{ID: "account-1"}, nil
 			},
@@ -442,10 +443,11 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
-		req := reqWithDigest(t,
-			proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1),
-			false,
-		)
+		req := reqWithDigest(t, proofCreds(t,
+			reqMsg(), reqURI(),
+			testUser, testPassword,
+			nonce, "cn-1", "SHA-256", 1,
+		), false)
 		principal, err := srv.AuthenticateRequest(t.Context(), req)
 		if err != nil || principal == nil || principal.ID != "account-1" {
 			t.Fatalf("principal = %+v, err = %v, want account-1", principal, err)
@@ -656,7 +658,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		const outage errors.Error = "backend unreachable"
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(context.Context, string, string, string) (string, testAccount, error) {
 				return "", testAccount{}, outage
 			},
@@ -686,7 +688,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		t.Parallel()
 
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(context.Context, string, string, string) (string, testAccount, error) {
 				return "ZZZZ-not-hex", testAccount{ID: "account-1"}, nil
 			},
@@ -735,7 +737,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		const outage errors.Error = "db down"
 		lookedUp := make(map[string]int)
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, _, algorithm string) (string, testAccount, error) {
 				lookedUp[username]++
 				if username == "down" {
@@ -1103,7 +1105,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		const outage errors.Error = "backend unreachable"
 		srv, err := auth.NewDigestServer(auth.DigestServerOptions[*testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, *testAccount, error) {
 				if username == "down" {
 					return "", nil, outage
@@ -1135,7 +1137,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		var _ sip.ServerAuthenticator[testAccount] = newVerifyingServer(t, nil)
 		ptrSrv, err := auth.NewDigestServer(auth.DigestServerOptions[*testAccount]{
-			ServerOptions: testAuthServerOpts(),
+			ServerOptions: testAuthzSrvOpts(),
 			LookupHA1: func(context.Context, string, string, string) (string, *testAccount, error) {
 				return "", nil, sip.ErrInvalidCredentials
 			},
@@ -1168,7 +1170,7 @@ func TestDigestExchange(t *testing.T) {
 			t.Parallel()
 
 			srv, err := auth.NewDigestServer(auth.DigestServerOptions[testAccount]{
-				ServerOptions: testAuthServerOptsP(tt.proxy),
+				ServerOptions: testAuthServerOptsPrx(tt.proxy),
 				Algorithms:    tt.algorithms,
 				LookupHA1: func(_ context.Context, username, realm, algorithm string) (string, testAccount, error) {
 					if username != "alice" {

@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"iter"
 	"sync"
 	"time"
 
@@ -61,13 +62,13 @@ type reInviteClient struct {
 	cancelDeadline time.Time
 }
 
-func newReInviteClient(ctx context.Context, ua *UserAgent, s *Session, slot *reInviteSlot) *reInviteClient {
-	timing := dialogcore.ReInviteTiming(s.Dialog())
+func newReInviteClient(ctx context.Context, ua *UserAgent, sess *Session, slot *reInviteSlot) *reInviteClient {
+	timing := dialogcore.ReInviteTiming(sess.Dialog())
 	wireCtx, endWire := context.WithCancel(context.WithoutCancel(ctx))
 	pendingCtx, endPending := context.WithTimeout(wireCtx, timing.TimeC()+timing.TimeM())
 	cl := &reInviteClient{
 		ua:              ua,
-		sess:            s,
+		sess:            sess,
 		slot:            slot,
 		notify:          make(chan struct{}, 1),
 		done:            make(chan struct{}),
@@ -78,8 +79,8 @@ func newReInviteClient(ctx context.Context, ua *UserAgent, s *Session, slot *reI
 		endPending:      endPending,
 		timing:          timing,
 	}
-	if dlg := s.Dialog(); dlg != nil {
-		cl.elm = dialogcore.ReInviteElement(dlg)
+	if branch := sess.branch.Load(); branch != nil {
+		cl.elm = branch.elm
 	}
 	return cl
 }
@@ -102,7 +103,7 @@ func (cl *reInviteClient) bind(tx sip.ClientTransaction) {
 	cl.txKey = tx.Key()
 	cl.mu.Unlock()
 
-	cl.ua.retainOutboundReInvite(cl.wireCtx, tx)
+	cl.ua.retainOutReInvite(cl.wireCtx, tx)
 
 	unbindRes := tx.BindResponseHandler(sip.InboundResponseHandlerFunc(
 		func(_ context.Context, res *sip.ResponseEnvelope) {
@@ -127,13 +128,13 @@ func (cl *reInviteClient) bind(tx sip.ClientTransaction) {
 
 // push appends one event and wakes the worker without blocking the
 // transaction callback stack.
-func (cl *reInviteClient) push(ev reInviteClientEvent) {
+func (cl *reInviteClient) push(evt reInviteClientEvent) {
 	cl.mu.Lock()
 	if cl.closed {
 		cl.mu.Unlock()
 		return
 	}
-	cl.queue.Push(ev)
+	cl.queue.Push(evt)
 	cl.mu.Unlock()
 
 	select {
@@ -174,15 +175,17 @@ func (cl *reInviteClient) detach() {
 func (cl *reInviteClient) settle(res *sip.ResponseEnvelope, err error) (canceled bool) {
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
+
 	if cl.settled {
 		return cl.canceled
 	}
+
 	cl.settled = true
 	if res != nil {
 		res = res.Clone().(*sip.ResponseEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
 	}
 	cl.res = res
-	cl.err = err
+	cl.err = errors.Wrap(err)
 	close(cl.done)
 	return false
 }
@@ -190,12 +193,13 @@ func (cl *reInviteClient) settle(res *sip.ResponseEnvelope, err error) (canceled
 // cancel commits the cancellation outcome if no result settled yet; a
 // result already committed always wins over the caller's cancellation.
 func (cl *reInviteClient) cancel(cause error) {
-	cl.cancelBy(cause, time.Now().Add(cl.timing.TimeM()))
+	cl.cancelBy(errors.Wrap(cause), time.Now().Add(cl.timing.TimeM()))
 }
 
 func (cl *reInviteClient) cancelBy(cause error, deadline time.Time) {
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
+
 	if !cl.settled {
 		cl.canceled = true
 		cl.settled = true
@@ -217,14 +221,15 @@ func (cl *reInviteClient) cancelBy(cause error, deadline time.Time) {
 func (cl *reInviteClient) stopReInvite(ctx context.Context) {
 	if ctx == nil || ctx.Err() != nil {
 		cl.endReInviteWire()
-		cl.cancel(NewClosedError())
+		cl.cancel(errors.Wrap(NewClosedError()))
 		return
 	}
+
 	deadline := time.Now().Add(cl.timing.TimeM())
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	cl.cancelBy(NewClosedError(), deadline)
+	cl.cancelBy(errors.Wrap(NewClosedError()), deadline)
 }
 
 func (cl *reInviteClient) endReInviteWire() { cl.endWire() }
@@ -233,7 +238,7 @@ func (cl *reInviteClient) endReInviteWire() { cl.endWire() }
 func (cl *reInviteClient) result() (*sip.ResponseEnvelope, error) {
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
-	return cl.res, cl.err
+	return cl.res, errors.Wrap(cl.err)
 }
 
 // next pops the oldest event, waiting for a wake signal while the queue
@@ -247,9 +252,9 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClientEvent, bool) 
 		}
 
 		cl.mu.Lock()
-		if ev, ok := cl.queue.Pop(); ok {
+		if e, ok := cl.queue.Pop(); ok {
 			cl.mu.Unlock()
-			return ev, true
+			return e, true
 		}
 		cl.mu.Unlock()
 
@@ -286,18 +291,13 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClientEvent, bool) 
 // conflicting exchange, [dialog.ErrInvalidState] for a dialog not yet ready
 // (initial ACK pending) or already closing, and [ErrClosed] on a terminated
 // session.
-//
-//nolint:contextcheck // the API accepts a nil ctx and normalizes it to a background scope
 func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelope, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if len(offer.Data) == 0 {
 		return nil, errors.Wrap(NewInvalidRequestError("empty re-INVITE offer"))
 	}
 	opts, err := normalizeBody(offer)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
@@ -318,7 +318,7 @@ func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelo
 
 	slot, err := s.reInvite.beginLocal()
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err)
 	}
 
 	cl := newReInviteClient(ctx, ua, s, slot)
@@ -342,13 +342,13 @@ func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelo
 
 	select {
 	case <-cl.done:
-		return cl.result()
+		return errors.Wrap2(cl.result())
 	case <-ctx.Done():
-		cl.cancel(ctx.Err())
-		return cl.result()
+		cl.cancel(errors.Wrap(ctx.Err()))
+		return errors.Wrap2(cl.result())
 	case <-closing:
-		cl.cancel(NewClosedError())
-		return cl.result()
+		cl.cancel(errors.Wrap(NewClosedError()))
+		return errors.Wrap2(cl.result())
 	}
 }
 
@@ -376,7 +376,7 @@ type reInviteWire struct {
 // closeSess asks the live session to admit its shared close exchange;
 // observation does not wait for BYE completion.
 func (w *reInviteWire) closeSess(cause error) {
-	w.cl.sess.closeAfterReInvite(w.wireCtx, cause, w.timing.TimeC()+w.timing.TimeM())
+	w.cl.sess.closeAfterReInvite(w.wireCtx, errors.Wrap(cause), w.timing.TimeC()+w.timing.TimeM())
 }
 
 // openAckBudget derives the child ACK/refresh budget at the first
@@ -397,10 +397,10 @@ func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 
 	target, cErr := dialogcore.PeerContact(msg.Headers)
 	if cErr != nil {
-		w.bodyErr = errors.Join(w.bodyErr, cErr)
+		w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(cErr))
 	}
 	if _, bErr := reInviteBody(msg.Body, msg.Headers); bErr != nil {
-		w.bodyErr = errors.Join(w.bodyErr, bErr)
+		w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(bErr))
 	}
 
 	// A valid Contact commits before the ACK and overrides the ACK
@@ -416,7 +416,7 @@ func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 			!errors.Is(rErr, dialogcore.ErrTerminated) &&
 			!errors.Is(rErr, dialogcore.ErrInvalidState) &&
 			!errors.Is(rErr, context.Canceled) {
-			w.bodyErr = errors.Join(w.bodyErr, rErr)
+			w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(rErr))
 		}
 	}
 
@@ -426,7 +426,7 @@ func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 	}
 	ack, err := dialogcore.BuildReInviteAck(route, inv, ackTarget)
 	if err != nil {
-		w.ackErr = err
+		w.ackErr = errors.Wrap(err)
 		return
 	}
 	w.ack = ack
@@ -463,16 +463,16 @@ func (w *reInviteWire) sendAck() error {
 func (w *reInviteWire) settleFinal() {
 	select {
 	case <-dialogcore.CloseStarted(w.dlg):
-		w.cl.cancel(NewClosedError())
+		w.cl.cancel(errors.Wrap(NewClosedError()))
 	default:
 		if err := w.callerCtx.Err(); err != nil {
-			w.cl.cancel(err)
+			w.cl.cancel(errors.Wrap(err))
 		}
 	}
 	sts := w.final.Status()
 	switch {
 	case sts.IsSuccessful():
-		canceled := w.cl.settle(w.final, w.bodyErr)
+		canceled := w.cl.settle(w.final, errors.Wrap(w.bodyErr))
 		if w.bodyErr != nil || canceled {
 			// A malformed success, an exhausted ACK window, or a
 			// caller who already left makes the session unusable.
@@ -484,7 +484,7 @@ func (w *reInviteWire) settleFinal() {
 		}
 	case sts == sip.ResponseStatusRequestTimeout || sts == sip.ResponseStatusCallTransactionDoesNotExist:
 		if !w.cl.settle(w.final, nil) && w.callerCtx.Err() == nil {
-			w.closeSess(sip.NewTransactionTimedOutError())
+			w.closeSess(errors.Wrap(sip.NewTransactionTimedOutError()))
 		}
 	default:
 		w.cl.settle(w.final, nil)
@@ -504,28 +504,28 @@ func (w *reInviteWire) expire(startErr error, tx sip.ClientTransaction) {
 	if w.final == nil {
 		if st := tx.State(); st == sip.TransactionStateCalling || st == sip.TransactionStateProceeding {
 			cause := w.cl.pendingCtx.Err()
-			_ = tx.Terminate(context.WithoutCancel(w.wireCtx), cause)
+			_ = tx.Terminate(context.WithoutCancel(w.wireCtx), errors.Wrap(cause))
 		}
 	}
 	switch {
 	case w.wireCtx.Err() != nil:
 		w.finishSlot()
-		w.cl.cancel(NewClosedError())
+		w.cl.cancel(errors.Wrap(NewClosedError()))
 	case w.final != nil && w.ackSent:
 		return
 	case w.final != nil:
 		if w.ackErr != nil {
-			w.bodyErr = errors.Join(w.bodyErr, w.ackErr)
+			w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(w.ackErr))
 		}
 		w.finishSlot()
 		w.settleFinal()
 	case startErr != nil:
 		w.finishSlot()
-		w.cl.settle(nil, startErr)
+		w.cl.settle(nil, errors.Wrap(startErr))
 	default:
 		terr := sip.NewTransactionTimedOutError()
 		if !w.cl.settle(nil, errors.Wrap(terr)) && w.callerCtx.Err() == nil {
-			w.closeSess(terr)
+			w.closeSess(errors.Wrap(terr))
 		}
 	}
 }
@@ -542,7 +542,7 @@ func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 	}
 	wasAcked := w.ackSent
 	if err := w.sendAck(); err != nil {
-		w.ackErr = err
+		w.ackErr = errors.Wrap(err)
 		return
 	}
 	if !wasAcked {
@@ -558,7 +558,7 @@ func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) {
 	w.finishSlot()
 	if w.wireCtx.Err() != nil {
-		w.cl.cancel(NewClosedError())
+		w.cl.cancel(errors.Wrap(NewClosedError()))
 		return
 	}
 	switch {
@@ -571,11 +571,11 @@ func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) 
 		// Timer M leaves a still-active session update unusable.
 		if !w.ackSent {
 			if w.ackErr != nil {
-				w.bodyErr = errors.Join(w.bodyErr, w.ackErr)
+				w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(w.ackErr))
 			}
 			if terr := tx.LastError(); terr != nil {
-				w.bodyErr = errors.Join(w.bodyErr, terr)
-				w.cl.settle(w.final, w.bodyErr)
+				w.bodyErr = errors.Join(w.bodyErr, errors.Wrap(terr))
+				w.cl.settle(w.final, errors.Wrap(w.bodyErr))
 			} else {
 				w.settleFinal()
 			}
@@ -588,7 +588,7 @@ func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) 
 		// a genuine timeout of a dead peer, which closes the session
 		// only while the caller is still active.
 		if startErr != nil {
-			w.cl.settle(nil, startErr)
+			w.cl.settle(nil, errors.Wrap(startErr))
 			return
 		}
 		terr := tx.LastError()
@@ -597,12 +597,59 @@ func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) 
 			w.cl.settle(nil, errors.Wrap(NewNoFinalResponseError()))
 		case errors.Is(terr, sip.ErrTransactionTimedOut):
 			if !w.cl.settle(nil, errors.Wrap(terr)) && w.callerCtx.Err() == nil {
-				w.closeSess(terr)
+				w.closeSess(errors.Wrap(terr))
 			}
 		default:
 			w.cl.settle(nil, errors.Wrap(terr))
 		}
 	}
+}
+
+// startReInviteTx starts the first usable client transaction from the
+// produced attempts without any size-driven transport switch: the single
+// registration is a constraint of the user agent's pre-Start observer —
+// it binds exactly one transaction before Start and expects the send to
+// return that same transaction — not a SIP prohibition on transport
+// fallback. Retries apply only to candidates that created no
+// transaction; the first transaction is returned even when its first
+// send failed.
+func startReInviteTx(
+	ctx, wireCtx context.Context,
+	elm *sip.Element,
+	attempts iter.Seq[*sip.RequestAttempt],
+	timing sip.TimingConfig,
+) (sip.ClientTransaction, error) {
+	var last error
+	for att := range attempts {
+		if att.IsRFC2543Fallback() {
+			continue
+		}
+		tp, ok := elm.LookupTransport(att.Addr.Transport)
+		if !ok {
+			last = sip.NewNoTransportError()
+			continue
+		}
+		// ProduceRequestAttempts owns a separate envelope per candidate,
+		// and no later candidate is touched once a transaction exists.
+		att.Request.PrepareVia(tp.Metadata().Proto, sip.Addr{})
+		tx, err := elm.NewClientTransaction(ctx, att.Request, tp, sip.ClientTransactionOptions{Timing: timing})
+		if tx == nil {
+			last = err
+			continue
+		}
+		if err != nil {
+			return tx, errors.Wrap(err)
+		}
+		if err := ctx.Err(); err != nil {
+			_ = tx.Terminate(context.WithoutCancel(ctx), errors.Wrap(err))
+			return tx, errors.Wrap(err)
+		}
+		return tx, errors.Wrap(tx.Start(sip.ContextWithTransaction(wireCtx, tx)))
+	}
+	if last == nil {
+		return nil, errors.ErrorfWrap("dialog %v send produced no transaction", sip.RequestMethodInvite)
+	}
+	return nil, errors.Wrap(last)
 }
 
 // run is the re-INVITE worker: it owns the wire exchange independent of
@@ -624,15 +671,19 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 	defer stopSend()
 
 	sendCtx := context.WithValue(sendBase, reInviteClientCtxKey{}, cl)
-	route, tx, startErr := dialogcore.StartReInvite(sendCtx, cl.pendingCtx, dlg, opts, cl.ua.inviteContact())
+	route, tx, startErr := dialogcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(),
+		func(ctx context.Context, attempts iter.Seq[*sip.RequestAttempt], timing sip.TimingConfig) (sip.ClientTransaction, error) {
+			return errors.Wrap2(startReInviteTx(ctx, cl.pendingCtx, cl.elm, attempts, timing))
+		},
+	)
 	if cause := callerCtx.Err(); cause != nil && (tx == nil || errors.Is(startErr, cause)) {
-		startErr = errors.Wrap(NewCanceledError(cause))
+		startErr = NewCanceledError(cause)
 	}
 	if tx == nil {
 		// Nothing can arrive late. Release admission before publishing
 		// the start failure.
 		cl.sess.reInvite.finish(cl.slot)
-		cl.settle(nil, startErr)
+		cl.settle(nil, errors.Wrap(startErr))
 		return
 	}
 	if !tx.Key().Equal(cl.txKey) {
@@ -658,7 +709,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 		wireCtx:   cl.wireCtx,
 		timing:    cl.timing,
 	}
-	wire.observe(route, tx, startErr) //nolint:contextcheck // observe owns the pending and accepted wire scopes
+	wire.observe(route, tx, errors.Wrap(startErr)) //nolint:contextcheck // observe owns the pending and accepted wire scopes
 }
 
 func (w *reInviteWire) observe(route dialogcore.ReInviteRoute, tx sip.ClientTransaction, startErr error) {
@@ -679,14 +730,14 @@ func (w *reInviteWire) observe(route dialogcore.ReInviteRoute, tx sip.ClientTran
 		if w.ackCtx != nil {
 			drain = w.ackCtx
 		}
-		ev, ok := w.cl.next(drain)
+		evt, ok := w.cl.next(drain)
 		if !ok {
-			w.expire(startErr, tx)
+			w.expire(errors.Wrap(startErr), tx)
 			return
 		}
 
-		if ev.res != nil {
-			res := ev.res
+		if evt.res != nil {
+			res := evt.res
 			sts := res.Status()
 			if !dialogcore.MatchReInviteResponse(route, tx, res) {
 				continue
@@ -703,8 +754,8 @@ func (w *reInviteWire) observe(route dialogcore.ReInviteRoute, tx sip.ClientTran
 			continue
 		}
 
-		if ev.state == sip.TransactionStateCompleted || ev.state == sip.TransactionStateTerminated {
-			w.handleTerminal(startErr, tx)
+		if evt.state == sip.TransactionStateCompleted || evt.state == sip.TransactionStateTerminated {
+			w.handleTerminal(errors.Wrap(startErr), tx)
 			return
 		}
 	}
@@ -730,7 +781,7 @@ func (cl *reInviteClient) sendCancel(ctx context.Context, tx sip.ClientTransacti
 		err = sip.NewTransactionActionNotAllowedError()
 	}
 	if err != nil {
-		_ = cnc.Terminate(context.WithoutCancel(ctx), err)
+		_ = cnc.Terminate(context.WithoutCancel(ctx), errors.Wrap(err))
 		return
 	}
 
@@ -742,11 +793,11 @@ func (cl *reInviteClient) runCancel(cnc sip.ClientTransaction) {
 	scope, stop := context.WithTimeout(cl.wireCtx, cl.timing.TimeF())
 	defer stop()
 	if err := scope.Err(); err != nil {
-		_ = cnc.Terminate(context.WithoutCancel(scope), err)
+		_ = cnc.Terminate(context.WithoutCancel(scope), errors.Wrap(err))
 		return
 	}
 	if err := cnc.Start(sip.ContextWithTransaction(scope, cnc)); err != nil {
-		_ = cnc.Terminate(context.WithoutCancel(scope), err)
+		_ = cnc.Terminate(context.WithoutCancel(scope), errors.Wrap(err))
 		return
 	}
 	done, unbind := watchReInviteTxState(cnc, sip.TransactionStateTerminated)

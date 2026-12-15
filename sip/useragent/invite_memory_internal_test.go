@@ -53,19 +53,11 @@ type inviteMemTransp struct {
 	sendRes func(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error
 }
 
-func (tp *inviteMemTransp) SendRequest(
-	ctx context.Context,
-	req *sip.RequestEnvelope,
-	_ ...sip.SendRequestOptions,
-) error {
+func (tp *inviteMemTransp) SendRequest(ctx context.Context, req *sip.RequestEnvelope, _ ...sip.SendRequestOptions) error {
 	return tp.send(ctx, req)
 }
 
-func (tp *inviteMemTransp) SendResponse(
-	ctx context.Context,
-	res *sip.ResponseEnvelope,
-	opts ...sip.SendResponseOptions,
-) error {
+func (tp *inviteMemTransp) SendResponse(ctx context.Context, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions) error {
 	if tp.sendRes != nil {
 		return tp.sendRes(ctx, res, opts...)
 	}
@@ -105,7 +97,7 @@ func newLocatedInviteMemFixture(tb testing.TB, o Options, lctr sip.RemoteServerL
 	fx.tp = &inviteMemTransp{Transport: base}
 	fx.tp.send = fx.captureSend
 
-	o.Transports = []sip.Transport{fx.tp}
+	o.Transports = append([]sip.Transport{fx.tp}, o.Transports...)
 	if o.MatchLocalRequest == nil {
 		// The shared synthetic INVITE targets bob@bob.example.test. Treating
 		// that fixture target as an explicit alias keeps these protocol tests
@@ -197,7 +189,7 @@ func (fx *inviteMemFixture) deliverTo(tb testing.TB, req *sip.RequestEnvelope, n
 	ctx := sip.ContextWithElement(tb.Context(), fx.elm)
 	ctx = sip.ContextWithTransport(ctx, fx.tp)
 	if err := recv.RecvRequest(ctx, req); err != nil {
-		tb.Fatalf("inbound RecvRequest() error = %v, want nil", err)
+		tb.Fatalf("inbound recv.RecvRequest() error = %v, want nil", err)
 	}
 }
 

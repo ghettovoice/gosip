@@ -13,11 +13,11 @@ import (
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
-// terminateOnStartInviteTx commits the terminal transition while the
+// termOnStartInviteTx commits the terminal transition while the
 // transaction manager is listening but before the UA can bind.
-type terminateOnStartInviteTx struct{ *sip.InviteServerTransaction }
+type termOnStartInviteTx struct{ *sip.InviteServerTransaction }
 
-func (tx terminateOnStartInviteTx) Start(ctx context.Context) error {
+func (tx termOnStartInviteTx) Start(ctx context.Context) error {
 	if err := tx.InviteServerTransaction.Start(ctx); err != nil {
 		return errors.Wrap(err)
 	}
@@ -36,33 +36,37 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 		OnInvite: func(_ context.Context, got *IncomingInvite) { in = got },
 	})
 	if err != nil {
-		t.Fatalf("New() error = %v, want nil", err)
+		t.Fatalf("useragent.New() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = ua.Close() })
 
 	cancelTransactions := 0
-	elm := &sip.Element{ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-		req *sip.RequestEnvelope, tp sip.ServerTransport, opts ...sip.ServerTransactionOptions,
-	) (sip.ServerTransaction, error) {
-		if req.Method().Equal(sip.RequestMethodCancel) {
-			cancelTransactions++
-			return errors.Wrap2(sip.NewServerTransaction(req, tp, opts...))
-		}
-		tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
-		if err != nil {
-			return nil, errors.Wrap(err)
-		}
-		return terminateOnStartInviteTx{tx}, nil
-	})}
+	elm := &sip.Element{
+		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+			req *sip.RequestEnvelope,
+			tp sip.ServerTransport,
+			opts ...sip.ServerTransactionOptions,
+		) (sip.ServerTransaction, error) {
+			if req.Method().Equal(sip.RequestMethodCancel) {
+				cancelTransactions++
+				return errors.Wrap2(sip.NewServerTransaction(req, tp, opts...))
+			}
+			tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
+			if err != nil {
+				return nil, errors.Wrap(err)
+			}
+			return termOnStartInviteTx{tx}, nil
+		}),
+	}
 	t.Cleanup(func() { _ = elm.Close() })
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
 	if err != nil {
-		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("TrackTransport() error = %v, want nil", err)
+		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 
 	ctx := sip.ContextWithElement(t.Context(), elm)
@@ -128,11 +132,11 @@ func TestIncomingInvite_CancelCorrelationReplacement(t *testing.T) {
 	tp := &stubSendFailTransp{}
 	oldTx, err := sip.NewInviteServerTransaction(req, tp)
 	if err != nil {
-		t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
 	}
 	replacementTx, err := sip.NewInviteServerTransaction(req, tp)
 	if err != nil {
-		t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
 	}
 	key := oldTx.Key()
 	old, replacement := &IncomingInvite{tx: oldTx}, &IncomingInvite{tx: replacementTx}
@@ -158,13 +162,13 @@ func TestIncomingInvite_CancelCorrelationReplacement(t *testing.T) {
 	}
 }
 
-type pauseInviteErrorBindTx struct {
+type pauseInviteErrBindTx struct {
 	*sip.InviteServerTransaction
 	binding chan<- struct{}
 	resume  <-chan struct{}
 }
 
-func (tx pauseInviteErrorBindTx) BindErrorHandler(h sip.ErrorHandler) func() {
+func (tx pauseInviteErrBindTx) BindErrorHandler(h sip.ErrorHandler) func() {
 	close(tx.binding)
 	<-tx.resume
 	return tx.InviteServerTransaction.BindErrorHandler(h)
@@ -176,15 +180,19 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 	ua := newSessUA(t)
 	t.Cleanup(func() { _ = ua.Close() })
 	binding, resume := make(chan struct{}), make(chan struct{})
-	elm := &sip.Element{ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-		req *sip.RequestEnvelope, tp sip.ServerTransport, opts ...sip.ServerTransactionOptions,
-	) (sip.ServerTransaction, error) {
-		tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
-		if err != nil {
-			return nil, errors.Wrap(err)
-		}
-		return pauseInviteErrorBindTx{tx, binding, resume}, nil
-	})}
+	elm := &sip.Element{
+		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+			req *sip.RequestEnvelope,
+			tp sip.ServerTransport,
+			opts ...sip.ServerTransactionOptions,
+		) (sip.ServerTransaction, error) {
+			tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
+			if err != nil {
+				return nil, errors.Wrap(err)
+			}
+			return pauseInviteErrBindTx{tx, binding, resume}, nil
+		}),
+	}
 	t.Cleanup(func() { _ = elm.Close() })
 	openBind := sync.OnceFunc(func() { close(resume) })
 	t.Cleanup(openBind)
@@ -192,10 +200,10 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
 	if err != nil {
-		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("TrackTransport() error = %v, want nil", err)
+		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
 	}
 	req := sip.NewRequestEnvelope(sessInvite(t, "unsupported-cancel@example.test")).
 		WithMessage(func(r *sip.Request) { r.Headers.Set(header.Require{header.OptionTag("100rel")}) }).
@@ -204,7 +212,7 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 		SetRemoteAddr(netip.MustParseAddrPort("127.0.0.1:5061"))
 	key, err := sip.MakeServerTransactionKey(req)
 	if err != nil {
-		t.Fatalf("MakeServerTransactionKey() error = %v, want nil", err)
+		t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 	}
 	dispatched := make(chan error, 1)
 	go func() { dispatched <- errors.Wrap(ua.dispatchInvite(t.Context(), elm, req)) }()
@@ -215,7 +223,7 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 	}
 	openBind()
 	if err := testutil.WaitResult(t, dispatched, "INVITE dispatch"); err != nil {
-		t.Fatalf("dispatchInvite() error = %v, want nil", err)
+		t.Fatalf("ua.dispatchInvite() error = %v, want nil", err)
 	}
 	if err := in.ctx.Err(); err != nil {
 		t.Errorf("exchange context error = %v, want nil while CANCEL owns final send", err)

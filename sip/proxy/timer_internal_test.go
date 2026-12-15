@@ -30,9 +30,9 @@ func tmrCDeadline(
 	if att == nil {
 		tb.Fatalf("no attempt for client transaction key %v", key)
 	}
-	st := rq.targets[att.targetID]
+	st := rq.targets[att.trgtID]
 	if st == nil {
-		tb.Fatalf("no target state for attempt target %q", att.targetID)
+		tb.Fatalf("no target state for attempt target %q", att.trgtID)
 	}
 	return st.timeC, st.tmrC != nil
 }

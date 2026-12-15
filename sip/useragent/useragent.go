@@ -65,10 +65,10 @@ type UserAgent struct {
 	invites map[inviteTxKey]*IncomingInvite
 	// inReInviteWires retains server transactions for wire revocation and CANCEL
 	// correlation, not graceful drain.
-	inReInviteWires map[inviteTxKey]*inboundReInviteWire
+	inReInviteWires map[inviteTxKey]*inReInviteWire
 	// outReInviteWires retains managed client transactions for wire
 	// revocation at close; entries retire on transaction termination.
-	outReInviteWires map[*outboundReInviteWire]struct{}
+	outReInviteWires map[*outReInviteWire]struct{}
 
 	// regMng tracks configured and dynamic registrations.
 	regMng         *registration.Manager
@@ -101,7 +101,7 @@ func (ua *UserAgent) isClosed() bool {
 	return ua.closed
 }
 
-// capabilities advertises the methods the user agent is configured to
+// capabils advertises the methods the user agent is configured to
 // handle: MESSAGE with an [Options.OnMessage] handler, OPTIONS with
 // an [Options.OnOptions] handler or the enabled auto answer, INVITE
 // with an [Options.OnInvite] handler, and BYE for the agent's managed
@@ -113,7 +113,7 @@ func (ua *UserAgent) isClosed() bool {
 // even BYE, since it owns no dialog manager. Each call builds a fresh
 // capability value, so mutating a returned slice never leaks into the
 // next call.
-func (ua *UserAgent) capabilities() sip.ElementCapabilities {
+func (ua *UserAgent) capabils() sip.ElementCapabilities {
 	// opts is immutable after construction, so the never-initialized
 	// guard is a plain read, not a lock-sensitive check.
 	if ua.opts.AOR == nil {
@@ -152,15 +152,15 @@ func (ua *UserAgent) startOp(
 		return nil, errors.Wrap(err)
 	}
 	op := launchOper(ctx, opts, run)
-	ua.trackOperationLocked(op)
+	ua.trackOpLocked(op)
 	ua.mu.Unlock()
 
 	return op, nil
 }
 
-// trackOperationLocked registers an operation and starts its exit reaper.
+// trackOpLocked registers an operation and starts its exit reaper.
 // The caller holds ua.mu after admitting the operation.
-func (ua *UserAgent) trackOperationLocked(op *operation) {
+func (ua *UserAgent) trackOpLocked(op *operation) {
 	if ua.ops == nil {
 		ua.ops = make(map[*operation]context.CancelFunc)
 	}
@@ -289,7 +289,7 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 		work.stops = append(work.stops, exchange.stopReInvite)
 		work.wireEnds = append(work.wireEnds, exchange.endReInviteWire)
 	}
-	work.wireEnds = append(work.wireEnds, ua.endReInviteTransactions)
+	work.wireEnds = append(work.wireEnds, ua.endReInviteTxs)
 	return work
 }
 
@@ -303,10 +303,6 @@ func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 // and negotiator callbacks: doing so can wait on the caller's own callback.
 // Use a separate goroutine or return from the callback first.
 func (ua *UserAgent) Shutdown(ctx context.Context) error {
-	if ctx == nil {
-		//nolint:contextcheck // a nil caller context gets the independent background drain
-		ctx = context.Background()
-	}
 	// A caller without a deadline still bounds the whole graceful drain
 	// by the default Timer L budget — the upper bound of an unopened
 	// acknowledgment gate or a retained observation window.
@@ -336,7 +332,7 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 // the public lifecycle's responsibility.
 func (ua *UserAgent) drainUA(ctx context.Context) error {
 	work := ua.snapshotInviteWork()
-	defer ua.endReInviteTransactions() //nolint:contextcheck // wire revocation is lifecycle cleanup independent of the drain ctx
+	defer ua.endReInviteTxs() //nolint:contextcheck // wire revocation is lifecycle cleanup independent of the drain ctx
 	for _, stop := range work.stops {
 		stop(ctx)
 	}
@@ -413,7 +409,7 @@ func (ua *UserAgent) forceUA() {
 	for _, stop := range work.stops {
 		stop(nil)
 	}
-	ua.endReInviteTransactions()
+	ua.endReInviteTxs()
 	if work.mng != nil {
 		_ = work.mng.Close()
 	}

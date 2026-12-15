@@ -9,13 +9,13 @@ import (
 	"github.com/ghettovoice/gosip/uri"
 )
 
-// validateAuthServer renders the configured authorization-server URI,
+// validateAuthzServer renders the configured authorization-server URI,
 // requires an absolute HTTPS URL with a host and no userinfo or fragment,
 // and returns the original rendered text for byte-identical trust
 // comparisons plus an independent copy for retention. Error text never
 // embeds URL contents: the URI may carry credentials or tokens. No
 // normalization, aliasing, or network access happens here.
-func validateAuthServer(as uri.URI) (rendered string, cloned uri.URI, err error) {
+func validateAuthzServer(as uri.URI) (rendered string, cloned uri.URI, err error) {
 	if as == nil {
 		return "", nil, errors.ErrorWrap("missing authorization server URI")
 	}
@@ -47,12 +47,12 @@ func validateAuthServer(as uri.URI) (rendered string, cloned uri.URI, err error)
 // isBearerToken reports whether token is a syntactically acceptable Bearer
 // credential value: non-empty visible ASCII without whitespace, control
 // bytes, or non-ASCII bytes. It does not interpret token structure.
-func isBearerToken(token string) bool {
-	if token == "" {
+func isBearerToken(tkn string) bool {
+	if tkn == "" {
 		return false
 	}
-	for i := 0; i < len(token); i++ {
-		if c := token[i]; c <= 0x20 || c >= 0x7f {
+	for i := 0; i < len(tkn); i++ {
+		if c := tkn[i]; c <= 0x20 || c >= 0x7f {
 			return false
 		}
 	}

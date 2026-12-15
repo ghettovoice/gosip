@@ -69,12 +69,12 @@ type logRec struct {
 	rec  map[string]any
 }
 
-// logRecords decodes every captured line. Each must be a valid JSON
+// logRecs decodes every captured line. Each must be a valid JSON
 // record, and no proxy-owned line may carry the planted secret key or
 // value anywhere — nested leakage included. Element-internal transaction
 // records are not proxy-owned: their own request dumps render envelope
 // metadata by design and stay out of this check.
-func logRecords(tb testing.TB, sink *logSink) []logRec {
+func logRecs(tb testing.TB, sink *logSink) []logRec {
 	tb.Helper()
 
 	lines := sink.lines()
@@ -289,7 +289,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			synctest.Wait()
 
 			mustClaimMD(t, req)
-			recs := logRecords(t, sink)
+			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
 			assertRouteResolvedRec(t, resolved, "log-claim")
@@ -332,7 +332,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 				Mode:      route.ForwardMode,
 				Stage:     proxy.StageForward,
 			}
-			recs := logRecords(t, sink)
+			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
 			assertRouteResolvedRec(t, resolved, "log-selection")
@@ -414,7 +414,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			}
 			synctest.Wait()
 
-			recs := logRecords(t, sink)
+			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
 			assertRouteResolvedRec(t, resolved, "log-upstream")
@@ -476,7 +476,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			// stored claim stamp correlates the line — the drain is no
 			// stage boundary of its own.
 			want := mustClaimMD(t, req)
-			recs := logRecords(t, sink)
+			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
 			assertRouteResolvedRec(t, resolved, "log-panic")

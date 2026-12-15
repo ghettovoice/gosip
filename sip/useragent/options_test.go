@@ -54,7 +54,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocalContact(t, useragent.Options{
+		endpointB := newWireUAWithLocContact(t, useragent.Options{
 			AOR:        bob,
 			OnMessage:  noopReqHandler,
 			Components: []sip.ElementComponent{probe},

@@ -47,11 +47,11 @@ type OfferAnswerNegotiator interface {
 	// error marks the branch unusable. A late offer arriving during an
 	// outgoing cancellation may be answered under the bounded cleanup
 	// context — solely to carry on the ACK, never to publish.
-	MakeAnswer(ctx context.Context, dialogID dialog.ID, offer Body) (Body, error)
+	MakeAnswer(ctx context.Context, diagID dialog.ID, offer Body) (Body, error)
 	// OnAnswer consumes the answer a branch returned for the local
 	// offer, invoked once per branch. Its result decides whether the
 	// negotiated session may be published.
-	OnAnswer(ctx context.Context, dialogID dialog.ID, answer Body) error
+	OnAnswer(ctx context.Context, diagID dialog.ID, answer Body) error
 }
 
 // parseMediaType validates a MIME content type string and converts it
@@ -62,7 +62,7 @@ type OfferAnswerNegotiator interface {
 // extraction, and answer comparison.
 func parseMediaType(ct string) (*header.ContentType, error) {
 	if _, _, err := mime.ParseMediaType(ct); err != nil {
-		return nil, errors.Errorf("invalid MIME type %q: %w", ct, err)
+		return nil, errors.ErrorfWrap("invalid MIME type %q: %w", ct, err)
 	}
 	hdr, err := sip.ParseHeader("Content-Type: " + ct)
 	if err != nil {
@@ -70,7 +70,7 @@ func parseMediaType(ct string) (*header.ContentType, error) {
 	}
 	mt, ok := hdr.(*header.ContentType)
 	if !ok || !mt.IsValid() {
-		return nil, errors.Errorf("invalid MIME type %q", ct)
+		return nil, errors.ErrorfWrap("invalid MIME type %q", ct)
 	}
 	return mt, nil
 }

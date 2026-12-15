@@ -29,9 +29,9 @@ func newSelectCandidate(
 	return res
 }
 
-// resChallenges returns every WWW-Authenticate and Proxy-Authenticate header
+// resChals returns every WWW-Authenticate and Proxy-Authenticate header
 // the response carries, in header-name order.
-func resChallenges(res *sip.ResponseEnvelope) []sip.Header {
+func resChals(res *sip.ResponseEnvelope) []sip.Header {
 	var challenges []sip.Header
 	res.WithMessage(func(msg *sip.Response) {
 		challenges = append(challenges, msg.Headers.Get("WWW-Authenticate")...)
@@ -208,10 +208,10 @@ func TestDefaultFinalResponseResolver(t *testing.T) {
 
 			got, err := DefaultFinalResponseResolver(t.Context(), FinalResponseSelection{Candidates: candidates})
 			if (err != nil) != wantErr || got != want {
-				t.Fatalf("DefaultFinalResponseResolver() = (%d, %v), want (%d, error=%t)", got, err, want, wantErr)
+				t.Fatalf("proxy.DefaultFinalResponseResolver() = (%d, %v), want (%d, error=%t)", got, err, want, wantErr)
 			}
-			if wantErr && !errors.Is(err, errNoFinalResCandidate) {
-				t.Fatalf("DefaultFinalResponseResolver() error = %v, want %v", err, errNoFinalResCandidate)
+			if wantErr && !errors.Is(err, errNoFinResCandidate) {
+				t.Fatalf("proxy.DefaultFinalResponseResolver() error = %v, want %v", err, errNoFinResCandidate)
 			}
 			if diff := cmp.Diff(before, snapshot()); diff != "" {
 				t.Errorf("candidate mutation (-before +after):\n%s", diff)
@@ -265,19 +265,19 @@ func TestFinalizeRes(t *testing.T) {
 
 			selected, err := finalizeRes(candidates, tt.index)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("finalizeRes() error = %v, want error=%t", err, tt.wantErr)
+				t.Fatalf("proxy.finalizeRes() error = %v, want error=%t", err, tt.wantErr)
 			}
 			if tt.wantErr {
 				if selected != nil || !errors.Is(err, ErrClass) {
-					t.Fatalf("finalizeRes() = (%p, %v), want nil and proxy error", selected, err)
+					t.Fatalf("proxy.finalizeRes() = (%p, %v), want nil and proxy error", selected, err)
 				}
 				return
 			}
 			if selected == nil {
-				t.Fatal("finalizeRes() = nil, want selected response")
+				t.Fatal("proxy.finalizeRes() = nil, want selected response")
 			}
 			if got := selected.Status(); got != tt.want {
-				t.Fatalf("finalizeRes() status = %v, want %v", got, tt.want)
+				t.Fatalf("proxy.finalizeRes() status = %v, want %v", got, tt.want)
 			}
 			source := candidates[tt.index]
 			wantReason := source.Reason()
@@ -285,14 +285,14 @@ func TestFinalizeRes(t *testing.T) {
 				wantReason = tt.want.Reason()
 			}
 			if got := selected.Reason(); got != wantReason {
-				t.Errorf("finalizeRes() reason = %q, want %q", got, wantReason)
+				t.Errorf("proxy.finalizeRes() reason = %q, want %q", got, wantReason)
 			}
 			if tag := resToTag(selected); tag != resToTag(source) {
-				t.Errorf("finalizeRes() To tag = %q, want %q", tag, resToTag(source))
+				t.Errorf("proxy.finalizeRes() To tag = %q, want %q", tag, resToTag(source))
 			}
 			if tt.rewrite {
 				if selected == source {
-					t.Fatal("finalizeRes() returned source pointer, want owned response")
+					t.Fatal("proxy.finalizeRes() returned source pointer, want owned response")
 				}
 				selected.WithMessage(func(msg *sip.Response) {
 					if to, ok := msg.Headers.To(); ok {
@@ -300,7 +300,7 @@ func TestFinalizeRes(t *testing.T) {
 					}
 				})
 			} else if selected != source {
-				t.Fatalf("finalizeRes() = (%p, %v), want original %p", selected, err, source)
+				t.Fatalf("proxy.finalizeRes() = (%p, %v), want original %p", selected, err, source)
 			}
 			for i, candidate := range candidates {
 				if diff := cmp.Diff(before[i], candidate.String()); diff != "" {
@@ -350,19 +350,19 @@ func TestFinalizeRes(t *testing.T) {
 
 			selected, err := finalizeRes(candidates, 1)
 			if err != nil || selected == nil {
-				t.Fatalf("finalizeRes() = (%p, %v), want response and nil error", selected, err)
+				t.Fatalf("proxy.finalizeRes() = (%p, %v), want response and nil error", selected, err)
 			}
 			if selected == candidates[1] {
-				t.Fatal("finalizeRes() returned source pointer, want owned response")
+				t.Fatal("proxy.finalizeRes() returned source pointer, want owned response")
 			}
 			if got := selected.Status(); got != status {
-				t.Errorf("finalizeRes() status = %v, want %v", got, status)
+				t.Errorf("proxy.finalizeRes() status = %v, want %v", got, status)
 			}
 			if tag := resToTag(selected); tag != resToTag(candidates[1]) {
-				t.Errorf("finalizeRes() To tag = %q, want %q", tag, resToTag(candidates[1]))
+				t.Errorf("proxy.finalizeRes() To tag = %q, want %q", tag, resToTag(candidates[1]))
 			}
 			wantChallenges := []sip.Header{wwwB, wwwA, wwwA2, wwwC, prxB, prxA, prxC}
-			if diff := cmp.Diff(wantChallenges, resChallenges(selected)); diff != "" {
+			if diff := cmp.Diff(wantChallenges, resChals(selected)); diff != "" {
 				t.Errorf("challenges (-want +got):\n%s", diff)
 			}
 			selected.WithMessage(func(msg *sip.Response) {
@@ -390,7 +390,7 @@ func TestFinalizeRes(t *testing.T) {
 
 		selected, err := finalizeRes([]*sip.ResponseEnvelope{c302, c404}, 0)
 		if err != nil || selected == nil {
-			t.Fatalf("finalizeRes() = (%p, %v), want response and nil error", selected, err)
+			t.Fatalf("proxy.finalizeRes() = (%p, %v), want response and nil error", selected, err)
 		}
 
 		var (
@@ -462,12 +462,12 @@ func TestValidateFinalResIndex(t *testing.T) {
 				before[i] = candidates[i].String()
 			}
 
-			err := validateFinalResIndex(candidates, tt.index, tt.invite)
+			err := validateFinResIndex(candidates, tt.index, tt.invite)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("validateFinalResIndex() error = %v, want error=%t", err, tt.wantErr)
+				t.Fatalf("proxy.validateFinalResIndex() error = %v, want error=%t", err, tt.wantErr)
 			}
 			if err != nil && !errors.Is(err, ErrClass) {
-				t.Errorf("validateFinalResIndex() error = %v, want proxy error", err)
+				t.Errorf("proxy.validateFinalResIndex() error = %v, want proxy error", err)
 			}
 			for i, candidate := range candidates {
 				if diff := cmp.Diff(before[i], candidate.String()); diff != "" {
@@ -478,14 +478,15 @@ func TestValidateFinalResIndex(t *testing.T) {
 	}
 }
 
-func newSettledResponseRequest(t *testing.T, req *sip.RequestEnvelope) *Request {
+func newSettledResReq(t *testing.T, req *sip.RequestEnvelope) *Request {
 	t.Helper()
+
 	route := Route{Name: "test", ForwardMode: ForwardModeStateful}
 	elm, prx, _ := newInternalTestProxy(t, route, Options{})
-	rq := newReq(t.Context(), elm, prx, &route, req, "final-selection")
-	rq.begun = true
-	rq.targets["A"] = &targetState{started: true, done: true}
-	return rq
+	r := newReq(t.Context(), elm, prx, &route, req, "final-selection")
+	r.begun = true
+	r.targets["A"] = &targetState{started: true, done: true}
+	return r
 }
 
 // TestProxyRequest_FinalOutcomeSelection verifies how finishLocked handles
@@ -504,7 +505,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("lone 503 maps to 500 despite a sibling timeout outcome", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		rq.targets["B"] = &targetState{started: true, done: true}
 		rq.finals = []*sip.ResponseEnvelope{cand(sip.ResponseStatusServiceUnavailable)}
 		rq.outcomes = []BranchOutcome{
@@ -522,7 +523,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if got := selected.Status(); got != sip.ResponseStatusServerInternalError {
 			t.Fatalf("committed final=%v, want %v", got, sip.ResponseStatusServerInternalError)
 		}
-		if got := rq.finalResIndex; got != 0 {
+		if got := rq.finResIndex; got != 0 {
 			t.Errorf("rq.finalResIndex = %d, want 0", got)
 		}
 	})
@@ -530,7 +531,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("a racing success commits over an earlier 6xx", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		rq.targets["B"] = &targetState{started: true, done: true}
 		rq.finals = []*sip.ResponseEnvelope{
 			cand(sip.ResponseStatusBusyEverywhere),
@@ -552,7 +553,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if selected != rq.finals[1] {
 			t.Fatalf("committed final=%v, want the 200 candidate", selected)
 		}
-		if got := rq.finalResIndex; got != 1 {
+		if got := rq.finResIndex; got != 1 {
 			t.Errorf("rq.finalResIndex = %d, want 1", got)
 		}
 	})
@@ -560,7 +561,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("selection ranks the accumulated finals", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		rq.targets["B"] = &targetState{started: true, done: true}
 		rq.finals = []*sip.ResponseEnvelope{
 			cand(sip.ResponseStatusBusyHere),
@@ -582,7 +583,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if got := selected.Status(); got != sip.ResponseStatusUnauthorized {
 			t.Fatalf("committed final=%v, want %v", got, sip.ResponseStatusUnauthorized)
 		}
-		if got := rq.finalResIndex; got != 1 {
+		if got := rq.finResIndex; got != 1 {
 			t.Errorf("rq.finalResIndex = %d, want 1", got)
 		}
 	})
@@ -590,7 +591,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("a timeout outcome classifies when no response arrived", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		rq.targets["B"] = &targetState{started: true, done: true}
 		rq.outcomes = []BranchOutcome{
 			{TargetID: "A", Error: sendErr(), Completed: true},
@@ -605,7 +606,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if selected != nil {
 			t.Fatal("committed a final response for an all-error request")
 		}
-		if got := rq.finalResIndex; got != -1 {
+		if got := rq.finResIndex; got != -1 {
 			t.Errorf("rq.finalResIndex = %d, want -1", got)
 		}
 	})
@@ -613,7 +614,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("non-timeout errors classify as send failure", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		rq.outcomes = []BranchOutcome{
 			{TargetID: "A", Error: sendErr(), Completed: true},
 		}
@@ -626,7 +627,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if selected != nil {
 			t.Errorf("rq.final = %p, want nil", selected)
 		}
-		if got := rq.finalResIndex; got != -1 {
+		if got := rq.finResIndex; got != -1 {
 			t.Errorf("rq.finalResIndex = %d, want -1", got)
 		}
 	})
@@ -634,7 +635,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 	t.Run("declined-only request classifies as timeout", func(t *testing.T) {
 		t.Parallel()
 
-		rq := newSettledResponseRequest(t, req)
+		rq := newSettledResReq(t, req)
 		// A declined target is completed without starting or recording an outcome.
 		rq.targets["A"].started = false
 
@@ -646,7 +647,7 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 		if selected != nil {
 			t.Errorf("rq.final = %p, want nil", selected)
 		}
-		if got := rq.finalResIndex; got != -1 {
+		if got := rq.finResIndex; got != -1 {
 			t.Errorf("rq.finalResIndex = %d, want -1", got)
 		}
 	})

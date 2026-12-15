@@ -50,5 +50,5 @@ func srvReqCount(prx *Proxy, elm *sip.Element) int {
 	}
 	es.reqsMu.Lock()
 	defer es.reqsMu.Unlock()
-	return len(es.srvRqs)
+	return len(es.srvReqs)
 }

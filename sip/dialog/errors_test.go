@@ -41,16 +41,6 @@ func TestErrorClasses(t *testing.T) {
 		closed   bool
 	}{
 		{
-			name:     "missing element",
-			sentinel: dialog.ErrMissingElement,
-			newErr: func(tb testing.TB) error {
-				tb.Helper()
-				_, err := dialog.NewUAC(nil, invite, res200B)
-				return err
-			},
-			classes: []error{sip.ErrClassElement},
-		},
-		{
 			name:     "invalid message",
 			sentinel: dialog.ErrInvalidMessage,
 			newErr: func(tb testing.TB) error {

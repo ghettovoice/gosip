@@ -656,7 +656,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			txA1 := attemptClnTx(t, elm, sends[0])
 			if err := txA1.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("txA1.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -671,7 +671,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			txA2 := attemptClnTx(t, elm, sends[0])
 			if err := txA2.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("txA2.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -794,7 +794,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			txTCP := attemptClnTx(t, elm, tcpSends[0])
 			if err := txTCP.RecvResponse(ctx, newInRes(t, tcpSends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("txTCP.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

@@ -66,7 +66,14 @@ func callIDOf(req *sip.Request) string {
 // newBoundSess builds a confirmed caller-side dialog on elm whose
 // remote target points at the peer's socket, registers its session
 // branch in the user agent's private manager, and attaches a session.
-func newBoundSess(tb testing.TB, ua *UserAgent, elm *sip.Element, peer *sessPeer, callID string, timing sip.TimingConfig) (*Session, *dialog.Dialog) {
+func newBoundSess(
+	tb testing.TB,
+	ua *UserAgent,
+	elm *sip.Element,
+	peer *sessPeer,
+	callID string,
+	timing sip.TimingConfig,
+) (*Session, *dialog.Dialog) {
 	tb.Helper()
 
 	inv := sessInvite(tb, callID)
@@ -77,7 +84,7 @@ func newBoundSess(tb testing.TB, ua *UserAgent, elm *sip.Element, peer *sessPeer
 	if err != nil {
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
-	branch := newSessBranch(dlg)
+	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
 	}
@@ -106,7 +113,8 @@ func newBoundUASSess(
 	calleeURI := &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}
 	inv, err := sip.NewRequest(sip.RequestMethodInvite, calleeURI,
 		&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("alice.example.test")}, calleeURI,
-		sip.RequestOptions{CallID: callID, LocalTag: "alice", SeqNum: sessInviteSeq})
+		sip.RequestOptions{CallID: callID, LocalTag: "alice", SeqNum: sessInviteSeq},
+	)
 	if err != nil {
 		tb.Fatalf("sip.NewRequest(INVITE) error = %v, want nil", err)
 	}
@@ -122,7 +130,7 @@ func newBoundUASSess(
 	if err != nil {
 		tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
-	branch := newSessBranch(dlg)
+	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
 	}
@@ -189,7 +197,7 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 			if !ok {
 				return
 			}
-			subCh <- term.Err
+			subCh <- term.Error
 			close(subEntered)
 			<-subRelease
 		}))
@@ -261,14 +269,14 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 		// The committed result keeps the supplied cause on the dialog's
 		// termination event while the session outcome is nil.
 		term := testutil.WaitResult(t, dTermCh, "dialog termination event")
-		if term.Reason != dialog.TerminationLocalBye {
-			t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationLocalBye)
+		if term.Reason != dialog.TerminationReasonLocalBye {
+			t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonLocalBye)
 		}
 		if !errors.Is(term.Cause, cause) {
 			t.Fatalf("termination cause = %v, want %v", term.Cause, cause)
 		}
-		if term.Err != nil {
-			t.Fatalf("termination Err = %v, want nil", term.Err)
+		if term.Error != nil {
+			t.Fatalf("termination Err = %v, want nil", term.Error)
 		}
 		if err := <-subCh; err != nil {
 			t.Fatalf("subscriber outcome = %v, want nil", err)
@@ -329,7 +337,7 @@ func TestSession_RemoteBye(t *testing.T) {
 				return
 			}
 			termCnt.Add(1)
-			termCh <- term.Err
+			termCh <- term.Error
 		}))
 
 		// Every stateful inbound answer lands in the capture: the
@@ -389,7 +397,7 @@ func TestSession_RemoteBye(t *testing.T) {
 			if !ok {
 				return
 			}
-			lateCh <- term.Err
+			lateCh <- term.Error
 		}))
 		if err := testutil.WaitResult(t, lateCh, "late termination replay"); err != nil {
 			t.Fatalf("late subscriber outcome = %v, want nil", err)
@@ -425,7 +433,7 @@ func TestSession_CrossedBye(t *testing.T) {
 				if !ok {
 					return
 				}
-				termCh <- term.Err
+				termCh <- term.Error
 			}))
 
 			responses := make(chan *sip.ResponseEnvelope, 4)
@@ -476,7 +484,7 @@ func TestSession_CrossedBye(t *testing.T) {
 					return
 				}
 				termCnt.Add(1)
-				termCh <- term.Err
+				termCh <- term.Error
 			}))
 
 			responses := make(chan *sip.ResponseEnvelope, 4)
@@ -604,7 +612,7 @@ func TestSession_BindEventHandler(t *testing.T) {
 
 		for name, ch := range map[string]chan SessionEvent{"active": got1, "racing": got3, "late": got4} {
 			ev := testutil.WaitResult(t, ch, name+" subscriber outcome")
-			if term, ok := ev.(SessionTerminatedEvent); !ok || term.Err != nil {
+			if term, ok := ev.(SessionTerminatedEvent); !ok || term.Error != nil {
 				t.Fatalf("%s subscriber event = %#v, want clean SessionTerminatedEvent", name, ev)
 			}
 		}
@@ -628,7 +636,7 @@ func TestSession_BindEventHandler(t *testing.T) {
 		}
 		releaseHeld()
 		ev := testutil.WaitResult(t, heldCh, "held subscriber outcome")
-		if term, ok := ev.(SessionTerminatedEvent); !ok || term.Err != nil {
+		if term, ok := ev.(SessionTerminatedEvent); !ok || term.Error != nil {
 			t.Fatalf("held subscriber event = %#v, want clean termination", ev)
 		}
 
@@ -669,7 +677,7 @@ func TestSession_BindEventHandler(t *testing.T) {
 			lateFail <- ev
 		}))
 		ev = testutil.WaitResult(t, lateFail, "late failure replay")
-		if term, ok := ev.(SessionTerminatedEvent); !ok || !errors.Is(term.Err, ErrSessionByeFailed) {
+		if term, ok := ev.(SessionTerminatedEvent); !ok || !errors.Is(term.Error, ErrSessionByeFailed) {
 			t.Fatalf("late subscriber event = %#v, want outcome %v", ev, ErrSessionByeFailed)
 		}
 		drainSameTx(t, fx, got)
@@ -693,7 +701,7 @@ func TestSession_ManagerShutdownSharesBye(t *testing.T) {
 				return
 			}
 			termCnt.Add(1)
-			termCh <- term.Err
+			termCh <- term.Error
 		}))
 
 		// Session termination and manager shutdown race on one barrier:

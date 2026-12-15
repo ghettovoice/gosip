@@ -28,7 +28,7 @@ func newWireFixture(tb testing.TB, opts useragent.Options) *wireFixture {
 	tb.Helper()
 
 	opts.AOR = testAOR(tb)
-	endpoint := newWireUAWithLocalContact(tb, opts)
+	endpoint := newWireUAWithLocContact(tb, opts)
 	return &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: newRawPeer(tb)}
 }
 
@@ -56,13 +56,7 @@ func newWireReq(tb testing.TB, method sip.RequestMethod, ruri *sip.URI) *sip.Req
 	// RFC 3581: rport lets the transport's response routing learn the
 	// peer's real source port; without it the response resolves to the
 	// Via sent-by address and never reaches the raw peer.
-	req, err := sip.NewRequest(
-		method,
-		ruri,
-		caller,
-		callee,
-		sip.RequestOptions{RPort: true},
-	)
+	req, err := sip.NewRequest(method, ruri, caller, callee, sip.RequestOptions{RPort: true})
 	if err != nil {
 		tb.Fatalf("sip.NewRequest(%q) error = %v, want nil", method, err)
 	}
@@ -77,7 +71,7 @@ func waitResCh(tb testing.TB, ch <-chan error, name string) error {
 	case err := <-ch:
 		return err
 	case <-time.After(wireReadTimeout):
-		tb.Fatalf("useragent: %s not received within %s", name, wireReadTimeout)
+		tb.Fatalf("%s not received within %s", name, wireReadTimeout)
 		return nil
 	}
 }
@@ -119,7 +113,7 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 			t.Fatalf("response status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		waitChan(t, done, "handler done")
-		if err := waitResCh(t, resCh, "second Respond() result"); !errors.Is(err, useragent.ErrResponseFinal) {
+		if err := waitResCh(t, resCh, "second req.Respond() result"); !errors.Is(err, useragent.ErrResponseFinal) {
 			t.Fatalf("in.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 

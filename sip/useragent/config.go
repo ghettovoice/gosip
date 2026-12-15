@@ -204,7 +204,7 @@ func (o *Options) validate() error {
 			return errors.Wrap(err)
 		}
 	}
-	if err := o.validateComponents(); err != nil {
+	if err := o.validateComps(); err != nil {
 		return errors.Wrap(err)
 	}
 
@@ -237,9 +237,9 @@ func (o *Options) validate() error {
 	return nil
 }
 
-// validateComponents reports whether every configured component is usable by
+// validateComps reports whether every configured component is usable by
 // the endpoint without violating lifecycle ownership.
-func (o *Options) validateComponents() error {
+func (o *Options) validateComps() error {
 	for i, comp := range o.Components {
 		if util.IsNil(comp) {
 			return errors.Wrap(NewInvalidConfigError("nil component at index %d", i))

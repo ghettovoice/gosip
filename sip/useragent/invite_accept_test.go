@@ -131,7 +131,7 @@ func newTCPPeer(tb testing.TB, addr netip.AddrPort) *tcpPeer {
 
 	conn, err := net.Dial("tcp", addr.String())
 	if err != nil {
-		tb.Fatalf("useragent: net.Dial(tcp) error = %v, want nil", err)
+		tb.Fatalf("net.Dial(tcp) error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { conn.Close() })
 	p := &tcpPeer{conn: conn, rdr: siptest.NewStreamReader(tb, conn)}
@@ -144,7 +144,7 @@ func (p *tcpPeer) send(tb testing.TB, req *sip.RequestEnvelope) {
 	tb.Helper()
 
 	if _, err := p.conn.Write([]byte(shared.Render(req.Message()))); err != nil {
-		tb.Fatalf("useragent: tcp peer send %v error = %v, want nil", req.Message().Method, err)
+		tb.Fatalf("tcp peer send %v error = %v, want nil", req.Message().Method, err)
 	}
 }
 
@@ -193,7 +193,7 @@ func (p *tcpPeer) respond(tb testing.TB, res *sip.Response) {
 
 	res.Headers.Set(header.ContentLength(len(res.Body)))
 	if _, err := p.conn.Write([]byte(shared.Render(res))); err != nil {
-		tb.Fatalf("useragent: tcp peer respond error = %v, want nil", err)
+		tb.Fatalf("tcp peer respond error = %v, want nil", err)
 	}
 }
 
@@ -220,7 +220,7 @@ func newDiagReq(tb testing.TB, ruri *sip.URI, id dialog.ID, method sip.RequestMe
 		},
 	)
 	if err != nil {
-		tb.Fatalf("useragent: sip.NewRequest(%v in-dialog) error = %v, want nil", method, err)
+		tb.Fatalf("sip.NewRequest(%v in-dialog) error = %v, want nil", method, err)
 	}
 	for _, fn := range opts {
 		fn(req)
@@ -247,7 +247,7 @@ func inviteSeq(tb testing.TB, invite *sip.RequestEnvelope) uint {
 
 	cseq, ok := invite.Message().Headers.CSeq()
 	if !ok || cseq == nil {
-		tb.Fatal("useragent: INVITE has no CSeq header")
+		tb.Fatal("INVITE has no CSeq header")
 	}
 	return cseq.SeqNum
 }
@@ -258,7 +258,7 @@ func resCallID(tb testing.TB, res *sip.ResponseEnvelope) string {
 
 	cid, ok := res.Headers().CallID()
 	if !ok {
-		tb.Fatalf("useragent: response %d has no Call-ID header", res.Message().Status)
+		tb.Fatalf("response %d has no Call-ID header", res.Message().Status)
 	}
 	return string(cid)
 }
@@ -269,11 +269,11 @@ func reqFromTag(tb testing.TB, req *sip.RequestEnvelope) string {
 
 	from, ok := req.Message().Headers.From()
 	if !ok || from == nil {
-		tb.Fatal("useragent: request has no From header")
+		tb.Fatal("request has no From header")
 	}
 	tag, ok := from.Tag()
 	if !ok || tag == "" {
-		tb.Fatal("useragent: request From has no tag")
+		tb.Fatal("request From has no tag")
 	}
 	return tag
 }
@@ -295,10 +295,10 @@ func respondUDP(tb testing.TB, pc *net.UDPConn, req *sip.Request, src netip.Addr
 
 	res, err := req.NewResponse(sts)
 	if err != nil {
-		tb.Fatalf("useragent: NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	if _, err := pc.WriteTo([]byte(shared.Render(res)), net.UDPAddrFromAddrPort(src)); err != nil {
-		tb.Fatalf("useragent: respond %v error = %v, want nil", sts, err)
+		tb.Fatalf("respond %v error = %v, want nil", sts, err)
 	}
 }
 
@@ -312,8 +312,8 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 			name  string
 			early bool
 		}{
-			{name: "EarlyDialog", early: true},
-			{name: "First2xx", early: false},
+			{name: "early dialog", early: true},
+			{name: "first 2xx", early: false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -336,11 +336,11 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 
 				if tc.early {
 					if err := in.Ringing(t.Context()); err != nil {
-						t.Fatalf("useragent: Ringing() error = %v, want nil", err)
+						t.Fatalf("in.Ringing() error = %v, want nil", err)
 					}
 					res := readNonTrying(t, fx.peer)
 					if res.Message().Status != sip.ResponseStatusRinging {
-						t.Fatalf("useragent: provisional status = %v, want %v",
+						t.Fatalf("provisional status = %v, want %v",
 							res.Message().Status, sip.ResponseStatusRinging)
 					}
 				}
@@ -354,40 +354,40 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				// The accepting 200 goes out without waiting for ACK.
 				res := readNonTrying(t, fx.peer)
 				if res.Message().Status != sip.ResponseStatusOK {
-					t.Fatalf("useragent: final status = %v, want %v",
+					t.Fatalf("final status = %v, want %v",
 						res.Message().Status, sip.ResponseStatusOK)
 				}
 				got := testutil.WaitResult(t, acceptCh, "Accept result")
 				if got.err != nil {
-					t.Fatalf("useragent: Accept() error = %v, want nil", got.err)
+					t.Fatalf("in.Accept() error = %v, want nil", got.err)
 				}
 				if got.sess == nil || got.sess.Dialog() == nil {
-					t.Fatal("useragent: Accept() session = nil, want a routable session")
+					t.Fatal("in.Accept() session = nil, want a routable session")
 				}
 				sess := got.sess
-				d := sess.Dialog()
-				if v := d.Snapshot(); v.State != dialog.StateConfirmed {
-					t.Fatalf("useragent: dialog state = %v, want %v", v.State, dialog.StateConfirmed)
+				dlg := sess.Dialog()
+				if v := dlg.Snapshot(); v.State != dialog.StateConfirmed {
+					t.Fatalf("dialog state = %v, want %v", v.State, dialog.StateConfirmed)
 				}
-				id := d.ID()
+				id := dlg.ID()
 
 				// An early promotion reuses the registered branch: the
 				// setup handler ran exactly once, at the early
 				// registration.
 				if got := setups.Load(); got != 1 {
-					t.Fatalf("useragent: dialog setups = %d, want 1", got)
+					t.Fatalf("dialog setups = %d, want 1", got)
 				}
 
 				// The matching ACK opens the BYE gate; retransmission
 				// timing is tested in TestIncomingInvite_AcceptRetxSchedule.
 				sendReq(t, fx.peer, fx.addr, newDiagReq(t, uriFor(fx.addr), id, sip.RequestMethodAck, seq))
-				waitChan(t, d.Acknowledged(), "d.Acknowledged()")
+				waitChan(t, dlg.Acknowledged(), "dlg.Acknowledged()")
 
 				// A matching CANCEL after the accepted final is answered
 				// 200 on its own transaction; the session stays open.
 				cancel, err := sip.NewCancelRequestEnvelope(invite)
 				if err != nil {
-					t.Fatalf("useragent: sip.NewCancelRequestEnvelope() error = %v, want nil", err)
+					t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 				}
 				sendReq(t, fx.peer, fx.addr, cancel)
 				// A 200 retransmission already in flight shares the
@@ -401,16 +401,16 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 					break
 				}
 				if mtd := resCSeqMethod(t, res); mtd != sip.RequestMethodCancel {
-					t.Fatalf("useragent: post-accept response CSeq method = %v, want %v",
+					t.Fatalf("post-accept response CSeq method = %v, want %v",
 						mtd, sip.RequestMethodCancel)
 				}
 				if res.Message().Status != sip.ResponseStatusOK {
-					t.Fatalf("useragent: CANCEL status = %v, want %v",
+					t.Fatalf("CANCEL status = %v, want %v",
 						res.Message().Status, sip.ResponseStatusOK)
 				}
 				select {
 				case <-sess.Done():
-					t.Fatal("useragent: session Done() closed after post-accept CANCEL, want open")
+					t.Fatal("session Done() closed after post-accept CANCEL, want open")
 				default:
 				}
 
@@ -425,11 +425,11 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				go func() { termErr <- sess.Terminate(t.Context(), nil) }()
 				gotBye := testutil.WaitResult(t, byeCh, "session BYE")
 				if mtd := gotBye.req.Message().Method; mtd != sip.RequestMethodBye {
-					t.Fatalf("useragent: session close request = %v, want %v", mtd, sip.RequestMethodBye)
+					t.Fatalf("session close request = %v, want %v", mtd, sip.RequestMethodBye)
 				}
 				respondUDP(t, fx.peer, gotBye.req.Message(), gotBye.src, sip.ResponseStatusOK)
 				if err := <-termErr; err != nil {
-					t.Fatalf("useragent: sess.Terminate() error = %v, want nil", err)
+					t.Fatalf("sess.Terminate() error = %v, want nil", err)
 				}
 				waitChan(t, sess.Done(), "sess.Done()")
 			})
@@ -440,28 +440,25 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 		t.Parallel()
 
 		for _, early := range []bool{true, false} {
-			name := "First2xx"
+			name := "first 2xx"
 			if early {
-				name = "EarlyDialog"
+				name = "early dialog"
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
 				var setups atomic.Int32
 				invCh := make(chan *useragent.IncomingInvite, 1)
-				base, err := transport.NewConnOrientedTransport(
-					sip.TCPMetadata(),
-					transport.TransportOptions{PublicAddr: sip.MakeHostAddr("127.0.0.1")},
-				)
+				base, err := transport.NewConnOrientedTransport(sip.TCPMetadata(), transport.TransportOptions{
+					PublicAddr: sip.MakeHostAddr("127.0.0.1"),
+				})
 				if err != nil {
-					t.Fatalf("useragent: transport.NewConnOrientedTransport() error = %v, want nil", err)
+					t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
 				}
 				w := newWireUAWithTransport(t, useragent.Options{
-					AOR: testAOR(t),
-					MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool {
-						return true
-					},
-					OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
+					AOR:               testAOR(t),
+					MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool { return true },
+					OnInvite:          func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 				}, base, sip.TCPMetadata().Proto)
 				ua := w.ua
 				ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) {
@@ -469,20 +466,22 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}))
 				peer := newTCPPeer(t, w.addr)
 
-				invite := newInviteReq(t, uriFor(w.addr), uriFor(peer.addr),
-					withOffer(t, inviteOffer), withViaProto(sip.TCPMetadata().Proto))
+				invite := newInviteReq(t,
+					uriFor(w.addr), uriFor(peer.addr),
+					withOffer(t, inviteOffer),
+					withViaProto(sip.TCPMetadata().Proto),
+				)
 				seq := inviteSeq(t, invite)
 				peer.send(t, invite)
 				in := waitIncoming(t, invCh)
 
 				if early {
 					if err := in.Ringing(t.Context()); err != nil {
-						t.Fatalf("useragent: Ringing() error = %v, want nil", err)
+						t.Fatalf("in.Ringing() error = %v, want nil", err)
 					}
 					res := peer.readNonTrying(t)
 					if res.Status != sip.ResponseStatusRinging {
-						t.Fatalf("useragent: provisional status = %v, want %v",
-							res.Status, sip.ResponseStatusRinging)
+						t.Fatalf("provisional status = %v, want %v", res.Status, sip.ResponseStatusRinging)
 					}
 				}
 
@@ -496,33 +495,36 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				// is replayed on the reliable transport too.
 				res := peer.readNonTrying(t)
 				if res.Status != sip.ResponseStatusOK {
-					t.Fatalf("useragent: final status = %v, want %v", res.Status, sip.ResponseStatusOK)
+					t.Fatalf("final status = %v, want %v", res.Status, sip.ResponseStatusOK)
 				}
 				got := testutil.WaitResult(t, acceptCh, "Accept result")
 				if got.err != nil {
-					t.Fatalf("useragent: Accept() error = %v, want nil", got.err)
+					t.Fatalf("in.Accept() error = %v, want nil", got.err)
 				}
 				if got.sess == nil || got.sess.Dialog() == nil {
-					t.Fatal("useragent: Accept() session = nil, want a routable session")
+					t.Fatal("in.Accept() session = nil, want a routable session")
 				}
 				sess := got.sess
-				d := sess.Dialog()
-				id := d.ID()
+				dlg := sess.Dialog()
+				id := dlg.ID()
 				if got := setups.Load(); got != 1 {
-					t.Fatalf("useragent: dialog setups = %d, want 1", got)
+					t.Fatalf("dialog setups = %d, want 1", got)
 				}
 
 				// The matching ACK opens the BYE gate; retransmission
 				// timing is tested in TestIncomingInvite_AcceptRetxSchedule.
-				peer.send(t, newDiagReq(t, uriFor(w.addr), id, sip.RequestMethodAck, seq,
-					withViaProto(sip.TCPMetadata().Proto)))
-				waitChan(t, d.Acknowledged(), "d.Acknowledged()")
+				peer.send(t, newDiagReq(t,
+					uriFor(w.addr), id,
+					sip.RequestMethodAck, seq,
+					withViaProto(sip.TCPMetadata().Proto),
+				))
+				waitChan(t, dlg.Acknowledged(), "dlg.Acknowledged()")
 
 				// A matching CANCEL after the accepted final is answered
 				// 200; the session stays open.
 				cancel, err := sip.NewCancelRequestEnvelope(invite)
 				if err != nil {
-					t.Fatalf("useragent: sip.NewCancelRequestEnvelope() error = %v, want nil", err)
+					t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 				}
 				cancel.WithMessage(func(r *sip.Request) {
 					withViaProto(sip.TCPMetadata().Proto)(r)
@@ -537,12 +539,11 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 					break
 				}
 				if res.Status != sip.ResponseStatusOK {
-					t.Fatalf("useragent: CANCEL status = %v, want %v",
-						res.Status, sip.ResponseStatusOK)
+					t.Fatalf("CANCEL status = %v, want %v", res.Status, sip.ResponseStatusOK)
 				}
 				select {
 				case <-sess.Done():
-					t.Fatal("useragent: session Done() closed after post-accept CANCEL, want open")
+					t.Fatal("session Done() closed after post-accept CANCEL, want open")
 				default:
 				}
 
@@ -553,15 +554,15 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				go func() { termErr <- sess.Terminate(t.Context(), nil) }()
 				bye := testutil.WaitResult(t, byeCh, "session BYE")
 				if bye.Method != sip.RequestMethodBye {
-					t.Fatalf("useragent: session close request = %v, want %v", bye.Method, sip.RequestMethodBye)
+					t.Fatalf("session close request = %v, want %v", bye.Method, sip.RequestMethodBye)
 				}
 				byeRes, err := bye.NewResponse(sip.ResponseStatusOK)
 				if err != nil {
-					t.Fatalf("useragent: BYE NewResponse() error = %v, want nil", err)
+					t.Fatalf("BYE NewResponse() error = %v, want nil", err)
 				}
 				peer.respond(t, byeRes)
 				if err := <-termErr; err != nil {
-					t.Fatalf("useragent: sess.Terminate() error = %v, want nil", err)
+					t.Fatalf("sess.Terminate() error = %v, want nil", err)
 				}
 				waitChan(t, sess.Done(), "sess.Done()")
 			})
@@ -587,7 +588,7 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	t.Parallel()
 
 	invCh := make(chan *useragent.IncomingInvite, 1)
-	endpoint := newWireUAWithLocalContact(t, useragent.Options{
+	endpoint := newWireUAWithLocContact(t, useragent.Options{
 		AOR:      testAOR(t),
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 	})
@@ -599,7 +600,7 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	// The claimed ACK never reaches component interceptors, so the
 	// ingress observer binds at the transport edge.
 	cid, _ := invite.Message().Headers.CallID()
-	ackSeen := observeWireRequest(t, endpoint.elm, sip.RequestMethodAck, string(cid))
+	ackSeen := observeWireReq(t, endpoint.elm, sip.RequestMethodAck, string(cid))
 	fx := &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: peer}
 	var setups atomic.Int32
 	fx.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(context.Context, *dialog.Dialog) { setups.Add(1) }))
@@ -613,11 +614,11 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	acceptCh := make(chan acceptResult, 1)
 	go func() {
 		sess, err := in.Accept(t.Context())
-		acceptCh <- acceptResult{sess: sess, err: errors.Wrap(err)}
+		acceptCh <- acceptResult{sess: sess, err: err}
 	}()
 	res := readNonTrying(t, fx.peer)
 	if res.Message().Status != sip.ResponseStatusOK {
-		t.Fatalf("useragent: final status = %v, want 200", res.Message().Status)
+		t.Fatalf("final status = %v, want 200", res.Message().Status)
 	}
 	waitChan(t, gate.held, "held accepting send")
 	// The staged 200 is already captured; from here only its
@@ -627,27 +628,29 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	provisionalCh := make(chan [2]error, 1)
 	go func() {
 		provisionalCh <- [2]error{
-			errors.Wrap(in.Ringing(t.Context())),
-			errors.Wrap(in.Progress(t.Context())),
+			in.Ringing(t.Context()),
+			in.Progress(t.Context()),
 		}
 	}()
 	got := testutil.WaitResult(t, provisionalCh, "provisional results")
 	if !errors.Is(got[0], useragent.ErrResponseFinal) || !errors.Is(got[1], useragent.ErrResponseFinal) {
-		t.Fatalf("useragent: Ringing()/Progress() errors = %v, want ErrResponseFinal for both", got)
+		t.Fatalf("in.Ringing()/in.Progress() errors = %v, want useragent.ErrResponseFinal for both", got)
 	}
 
 	openSend()
 	acc := testutil.WaitResult(t, acceptCh, "Accept result")
 	if acc.err != nil || acc.sess == nil {
-		t.Fatalf("useragent: Accept() session = %p, error = %v; want non-nil, nil", acc.sess, acc.err)
+		t.Fatalf("in.Accept() session = %p, error = %v; want non-nil, nil", acc.sess, acc.err)
 	}
 	if got := setups.Load(); got != 1 {
-		t.Fatalf("useragent: dialog setups = %d, want 1", got)
+		t.Fatalf("dialog setups = %d, want 1", got)
 	}
-	sendReq(t, fx.peer, fx.addr,
-		newDiagReq(t, uriFor(fx.addr), resDialogID(t, invite, res), sip.RequestMethodAck, inviteSeq(t, invite)))
+	sendReq(t, fx.peer, fx.addr, newDiagReq(t,
+		uriFor(fx.addr), resDialogID(t, invite, res),
+		sip.RequestMethodAck, inviteSeq(t, invite),
+	))
 	if err := testutil.WaitResult(t, ackSeen, "ACK ingress"); err != nil {
-		t.Fatalf("useragent: ACK ingress error = %v, want nil", err)
+		t.Fatalf("ACK ingress error = %v, want nil", err)
 	}
 	tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusOK)
 }
@@ -691,7 +694,7 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 	// decision go out; no INVITE 2xx may follow.
 	cancel, err := sip.NewCancelRequestEnvelope(invite)
 	if err != nil {
-		t.Fatalf("useragent: sip.NewCancelRequestEnvelope() error = %v, want nil", err)
+		t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 	}
 	sendReq(t, fx.peer, fx.addr, cancel)
 
@@ -705,27 +708,25 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 		}
 	}
 	if cancelOK.Message().Status != sip.ResponseStatusOK {
-		t.Fatalf("useragent: CANCEL status = %v, want %v",
-			cancelOK.Message().Status, sip.ResponseStatusOK)
+		t.Fatalf("CANCEL status = %v, want %v", cancelOK.Message().Status, sip.ResponseStatusOK)
 	}
 	if term487.Message().Status != sip.ResponseStatusRequestTerminated {
-		t.Fatalf("useragent: INVITE final status = %v, want %v",
-			term487.Message().Status, sip.ResponseStatusRequestTerminated)
+		t.Fatalf("INVITE final status = %v, want %v", term487.Message().Status, sip.ResponseStatusRequestTerminated)
 	}
 
 	openAnswer()
 	got := testutil.WaitResult(t, acceptCh, "Accept result")
 	if got.err == nil {
-		t.Fatal("useragent: Accept() error = nil after lost CANCEL race, want an error")
+		t.Fatal("in.Accept() error = nil after lost CANCEL race, want an error")
 	}
 	if got.sess != nil {
-		t.Fatal("useragent: Accept() session = non-nil after lost CANCEL race, want nil")
+		t.Fatal("in.Accept() session = non-nil after lost CANCEL race, want nil")
 	}
 	if got := cancels.Load(); got != 1 {
-		t.Fatalf("useragent: OnCancel notifications = %d, want 1", got)
+		t.Fatalf("opts.OnCancel notifications = %d, want 1", got)
 	}
 	if got := setups.Load(); got != 0 {
-		t.Fatalf("useragent: dialog setups = %d, want 0", got)
+		t.Fatalf("dialog setups = %d, want 0", got)
 	}
 
 	// From the start: Trying, the INVITE's 487 decision, and 200s that
@@ -739,7 +740,7 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 			continue
 		}
 		if m := resCSeqMethod(t, sip.NewResponseEnvelope(r)); !m.Equal(sip.RequestMethodCancel) {
-			t.Fatalf("useragent: outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
+			t.Fatalf("outbound 200 CSeq method = %v, want %v", m, sip.RequestMethodCancel)
 		}
 	}
 
@@ -752,15 +753,14 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 	// Timer G; only the INFO probe answer proves route retirement.
 	res := readResExcluding(t, fx.peer, sip.ResponseStatusTrying, sip.ResponseStatusRequestTerminated)
 	if res.Message().Status != sip.ResponseStatusServiceUnavailable {
-		t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
-			res.Message().Status, sip.ResponseStatusServiceUnavailable)
+		t.Fatalf("in-dialog probe status = %v, want %v (no route)", res.Message().Status, sip.ResponseStatusServiceUnavailable)
 	}
 }
 
 func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("CommittedPreview", func(t *testing.T) {
+	t.Run("committed preview", func(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
@@ -776,12 +776,11 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 		in := waitIncoming(t, invCh)
 
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err != nil {
-			t.Fatalf("useragent: Progress() error = %v, want nil", err)
+			t.Fatalf("in.Progress() error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusSessionProgress {
-			t.Fatalf("useragent: provisional status = %v, want %v",
-				res.Message().Status, sip.ResponseStatusSessionProgress)
+			t.Fatalf("provisional status = %v, want %v", res.Message().Status, sip.ResponseStatusSessionProgress)
 		}
 		toTag := resToTag(t, res)
 
@@ -790,36 +789,34 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 			Body:       inviteAnswerAlt,
 			Negotiator: neg,
 		}); err == nil {
-			t.Fatal("useragent: Accept() conflicting body error = nil, want an error")
+			t.Fatal("in.Accept() conflicting body error = nil, want an error")
 		}
 
 		// An accepting body omission reuses the committed preview and
 		// never calls MakeAnswer.
 		sess, err := in.Accept(t.Context(), useragent.AcceptOptions{Negotiator: neg})
 		if err != nil {
-			t.Fatalf("useragent: Accept() error = %v, want nil", err)
+			t.Fatalf("in.Accept() error = %v, want nil", err)
 		}
 		if sess == nil {
-			t.Fatal("useragent: Accept() session = nil, want a session")
+			t.Fatal("in.Accept() session = nil, want a session")
 		}
 		res = readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
-			t.Fatalf("useragent: final status = %v, want %v",
-				res.Message().Status, sip.ResponseStatusOK)
+			t.Fatalf("final status = %v, want %v", res.Message().Status, sip.ResponseStatusOK)
 		}
 		if tag := resToTag(t, res); tag != toTag {
-			t.Fatalf("useragent: final To tag = %q, want the preview tag %q", tag, toTag)
+			t.Fatalf("final To tag = %q, want the preview tag %q", tag, toTag)
 		}
 		if body := res.Message().Body; !bytes.Equal(body, inviteAnswer.Data) {
-			t.Fatalf("useragent: final body = %q, want the committed preview %q",
-				body, inviteAnswer.Data)
+			t.Fatalf("final body = %q, want the committed preview %q", body, inviteAnswer.Data)
 		}
 		if got := neg.answerCalls.Load(); got != 0 {
-			t.Fatalf("useragent: MakeAnswer calls = %d, want 0", got)
+			t.Fatalf("MakeAnswer calls = %d, want 0", got)
 		}
 	})
 
-	t.Run("PreviewRacingSlot", func(t *testing.T) {
+	t.Run("preview racing slot", func(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
@@ -858,8 +855,7 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 		// The 183 is on the wire while its send result is still held.
 		res := readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusSessionProgress {
-			t.Fatalf("useragent: provisional status = %v, want %v",
-				res.Message().Status, sip.ResponseStatusSessionProgress)
+			t.Fatalf("provisional status = %v, want %v", res.Message().Status, sip.ResponseStatusSessionProgress)
 		}
 		waitChan(t, gate.held, "held 183 send")
 		// The 183 is visibly on the wire and its send result still held;
@@ -874,20 +870,18 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 
 		openSend()
 		if err := <-progCh; err != nil {
-			t.Fatalf("useragent: Progress() error = %v, want nil", err)
+			t.Fatalf("in.Progress() error = %v, want nil", err)
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("useragent: Accept() error = %v, want nil", got.err)
+			t.Fatalf("in.Accept() error = %v, want nil", got.err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
-			t.Fatalf("useragent: final status = %v, want %v",
-				res.Message().Status, sip.ResponseStatusOK)
+			t.Fatalf("final status = %v, want %v", res.Message().Status, sip.ResponseStatusOK)
 		}
 		if body := res.Message().Body; !bytes.Equal(body, inviteAnswer.Data) {
-			t.Fatalf("useragent: final body = %q, want the committed preview %q",
-				body, inviteAnswer.Data)
+			t.Fatalf("final body = %q, want the committed preview %q", body, inviteAnswer.Data)
 		}
 		// No provisional may reach the peer after the final: only 200
 		// retransmissions remain lawful.
@@ -902,8 +896,8 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 		name  string
 		early bool
 	}{
-		{name: "First2xx"},
-		{name: "EarlyDialog", early: true},
+		{name: "first 2xx"},
+		{name: "early dialog", early: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -953,15 +947,15 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			sendReq(t, fx.peer, fx.addr, invite)
 			in := waitIncoming(t, invCh)
 
-			var d *dialog.Dialog
+			var dlg *dialog.Dialog
 			if tc.early {
 				if err := in.Ringing(t.Context()); err != nil {
-					t.Fatalf("useragent: Ringing() error = %v, want nil", err)
+					t.Fatalf("in.Ringing() error = %v, want nil", err)
 				}
 				if res := readNonTrying(t, fx.peer); res.Message().Status != sip.ResponseStatusRinging {
-					t.Fatalf("useragent: provisional status = %v, want 180", res.Message().Status)
+					t.Fatalf("provisional status = %v, want 180", res.Message().Status)
 				}
-				d = waitDiag(t, dlgCh)
+				dlg = waitDiag(t, dlgCh)
 			}
 
 			acceptCh := make(chan acceptResult, 1)
@@ -970,12 +964,12 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 				acceptCh <- acceptResult{sess: sess, err: err}
 			}()
 			if !tc.early {
-				d = waitDiag(t, dlgCh)
+				dlg = waitDiag(t, dlgCh)
 			}
 			waitChan(t, gate.held, "held accepting send")
 
 			terminated := make(chan struct{})
-			d.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
+			dlg.BindEventHandler(dialog.EventHandlerFunc(func(ev dialog.Event) {
 				if _, ok := ev.(dialog.TerminatedEvent); ok {
 					close(terminated)
 				}
@@ -985,26 +979,26 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			// the commit: no BYE may leave before or after the failure.
 			mark := len(tap.getOutRess())
 			termCh := make(chan error, 1)
-			go func() { termCh <- d.Terminate(t.Context(), nil) }()
+			go func() { termCh <- dlg.Terminate(t.Context(), nil) }()
 
 			openSend()
 			got := testutil.WaitResult(t, acceptCh, "Accept result")
 			if !errors.Is(got.err, sendErr) {
-				t.Fatalf("useragent: Accept() error = %v, want %v", got.err, sendErr)
+				t.Fatalf("in.Accept() error = %v, want %v", got.err, sendErr)
 			}
 			if got.sess != nil {
-				t.Fatal("useragent: Accept() session = non-nil on send failure, want nil")
+				t.Fatal("in.Accept() session = non-nil on send failure, want nil")
 			}
 			if err := testutil.WaitResult(t, termCh, "staged Terminate result"); !errors.Is(err, sendErr) {
-				t.Fatalf("useragent: staged Terminate() error = %v, want %v", err, sendErr)
+				t.Fatalf("staged Terminate() error = %v, want %v", err, sendErr)
 			}
 			if got := setups.Load(); got != 1 {
-				t.Fatalf("useragent: dialog setups = %d, want 1", got)
+				t.Fatalf("dialog setups = %d, want 1", got)
 			}
 			// Terminal delivery follows any staged confirmation on the same queue.
 			waitChan(t, terminated, "dialog termination delivery")
 			if got := confirmed.Load(); got != 0 {
-				t.Fatalf("useragent: confirmed deliveries = %d, want 0 after failed send", got)
+				t.Fatalf("confirmed deliveries = %d, want 0 after failed send", got)
 			}
 			// The automatic 100 Trying may still land; the settled
 			// Terminate proves no BYE was emitted before or after the
@@ -1013,11 +1007,10 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 
 			// The route was retired: an in-dialog probe misses the dialog
 			// manager and reaches the stateless fallback.
-			sendReq(t, fx.peer, fx.addr, newDiagReq(t, uriFor(fx.addr), d.ID(), "INFO", inviteSeq(t, invite)+1))
+			sendReq(t, fx.peer, fx.addr, newDiagReq(t, uriFor(fx.addr), dlg.ID(), "INFO", inviteSeq(t, invite)+1))
 			res := readNonTrying(t, fx.peer)
 			if res.Message().Status != sip.ResponseStatusServiceUnavailable {
-				t.Fatalf("useragent: in-dialog probe status = %v, want %v (no route)",
-					res.Message().Status, sip.ResponseStatusServiceUnavailable)
+				t.Fatalf("in-dialog probe status = %v, want %v (no route)", res.Message().Status, sip.ResponseStatusServiceUnavailable)
 			}
 		})
 	}
@@ -1026,11 +1019,11 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("LateOfferAnswer", func(t *testing.T) {
+	t.Run("late offer answer", func(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
-		endpoint := newWireUAWithLocalContact(t, useragent.Options{
+		endpoint := newWireUAWithLocContact(t, useragent.Options{
 			AOR: testAOR(t),
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 				invCh <- in
@@ -1047,7 +1040,7 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		// The claimed ACK never reaches component interceptors, so the
 		// ingress observer binds at the transport edge.
 		cid, _ := invite.Message().Headers.CallID()
-		ackSeen := observeWireRequest(t, endpoint.elm, sip.RequestMethodAck, string(cid))
+		ackSeen := observeWireReq(t, endpoint.elm, sip.RequestMethodAck, string(cid))
 		fx := &wireFixture{wireEndpoint: endpoint, peer: peer}
 		sendReq(t, fx.peer, fx.addr, invite)
 		in := waitIncoming(t, invCh)
@@ -1062,15 +1055,14 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		}()
 		res := readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
-			t.Fatalf("useragent: final status = %v, want %v",
-				res.Message().Status, sip.ResponseStatusOK)
+			t.Fatalf("final status = %v, want %v", res.Message().Status, sip.ResponseStatusOK)
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("useragent: Accept() error = %v, want nil", got.err)
+			t.Fatalf("in.Accept() error = %v, want nil", got.err)
 		}
-		d := got.sess.Dialog()
-		id := d.ID()
+		dlg := got.sess.Dialog()
+		id := dlg.ID()
 
 		// The matching ACK carries the answer; it is consumed once even
 		// when the ACK repeats.
@@ -1078,31 +1070,31 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 			withOffer(t, inviteAnswer))
 		sendReq(t, fx.peer, fx.addr, ack)
 		if err := testutil.WaitResult(t, ackSeen, "first ACK ingress"); err != nil {
-			t.Fatalf("useragent: first ACK ingress error = %v, want nil", err)
+			t.Fatalf("first ACK ingress error = %v, want nil", err)
 		}
-		waitChan(t, d.Acknowledged(), "d.Acknowledged()")
+		waitChan(t, dlg.Acknowledged(), "dlg.Acknowledged()")
 
 		ans := testutil.WaitResult(t, neg.answers, "OnAnswer delivery")
 		if ans.id != id {
-			t.Fatalf("useragent: OnAnswer dialog ID = %+v, want %+v", ans.id, id)
+			t.Fatalf("OnAnswer dialog ID = %+v, want %+v", ans.id, id)
 		}
 		if !bytes.Equal(ans.answer.Data, inviteAnswer.Data) {
-			t.Fatalf("useragent: OnAnswer body = %q, want %q", ans.answer.Data, inviteAnswer.Data)
+			t.Fatalf("OnAnswer body = %q, want %q", ans.answer.Data, inviteAnswer.Data)
 		}
 
 		// A repeated ACK must not re-deliver the answer.
 		sendReq(t, fx.peer, fx.addr, ack)
 		if err := testutil.WaitResult(t, ackSeen, "repeated ACK ingress"); err != nil {
-			t.Fatalf("useragent: repeated ACK ingress error = %v, want nil", err)
+			t.Fatalf("repeated ACK ingress error = %v, want nil", err)
 		}
 		select {
 		case <-neg.answers:
-			t.Fatal("useragent: OnAnswer called twice on repeated ACK, want once")
+			t.Fatal("OnAnswer called twice on repeated ACK, want once")
 		default:
 		}
 	})
 
-	t.Run("InvalidAnswer", func(t *testing.T) {
+	t.Run("invalid answer", func(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
@@ -1128,12 +1120,12 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		}()
 		res := readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
-			t.Fatalf("useragent: final status = %v, want %v",
+			t.Fatalf("final status = %v, want %v",
 				res.Message().Status, sip.ResponseStatusOK)
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("useragent: Accept() error = %v, want nil", got.err)
+			t.Fatalf("in.Accept() error = %v, want nil", got.err)
 		}
 		d := got.sess.Dialog()
 		id := d.ID()
@@ -1148,7 +1140,7 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		}()
 		gotBye := testutil.WaitResult(t, byeCh, "cleanup BYE")
 		if mtd := gotBye.req.Message().Method; mtd != sip.RequestMethodBye {
-			t.Fatalf("useragent: cleanup request = %v, want %v", mtd, sip.RequestMethodBye)
+			t.Fatalf("cleanup request = %v, want %v", mtd, sip.RequestMethodBye)
 		}
 		respondUDP(t, fx.peer, gotBye.req.Message(), gotBye.src, sip.ResponseStatusOK)
 		waitChan(t, got.sess.Done(), "sess.Done()")

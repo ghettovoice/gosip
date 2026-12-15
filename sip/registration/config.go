@@ -94,7 +94,7 @@ func validateURI(name string, u *sip.URI) error {
 	return nil
 }
 
-func validateBindingContact(contact *sip.URI) error {
+func validateBindContact(contact *sip.URI) error {
 	if err := validateURI("Contact", contact); err != nil {
 		return errors.Wrap(err)
 	}
@@ -104,7 +104,7 @@ func validateBindingContact(contact *sip.URI) error {
 	return nil
 }
 
-func validateBindingOpts(o BindingOptions) error {
+func validateBindOpts(o BindingOptions) error {
 	if o.TTL < 0 || o.TTL%time.Second != 0 {
 		return errors.Wrap(newInvalidRegErr("TTL must be a nonnegative whole number of seconds"))
 	}
@@ -115,7 +115,7 @@ func validateBindingOpts(o BindingOptions) error {
 	return nil
 }
 
-func normalizeBindingOpts(o *BindingOptions) {
+func normalizeBindOpts(o *BindingOptions) {
 	if o.TTL == 0 {
 		o.TTL = defTTL
 	}
@@ -128,7 +128,7 @@ func validateOpts(o Options) error {
 	if err := validateURI("AOR", o.AOR); err != nil {
 		return errors.Wrap(err)
 	}
-	if err := validateBindingContact(o.Contact); err != nil {
+	if err := validateBindContact(o.Contact); err != nil {
 		return errors.Wrap(err)
 	}
 	if err := validateURI("registrar", o.Registrar); err != nil {
@@ -138,7 +138,7 @@ func validateOpts(o Options) error {
 		return errors.Wrap(newInvalidRegErr("registrar URI carries userinfo"))
 	}
 
-	if err := validateBindingOpts(o.Binding); err != nil {
+	if err := validateBindOpts(o.Binding); err != nil {
 		return errors.Wrap(err)
 	}
 	if o.MaxAuthAttempts < 0 {
@@ -157,7 +157,7 @@ func validateOpts(o Options) error {
 }
 
 func normalizeOpts(o *Options) {
-	normalizeBindingOpts(&o.Binding)
+	normalizeBindOpts(&o.Binding)
 	if o.MaxAuthAttempts == 0 {
 		o.MaxAuthAttempts = defMaxAuthAttempts
 	}

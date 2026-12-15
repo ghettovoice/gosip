@@ -174,10 +174,10 @@ func newTestReg(tb testing.TB, fx *wireFixture, opts ...Options) *Registration {
 
 	reg, err := New(fx.elm, opts...)
 	if err != nil {
-		tb.Fatalf("New() error = %v, want nil", err)
+		tb.Fatalf("registration.New() error = %v, want nil", err)
 	}
 	if reg == nil {
-		tb.Fatal("New() = nil registration, want non-nil")
+		tb.Fatal("registration.New() = nil registration, want non-nil")
 	}
 	return reg
 }
@@ -203,7 +203,7 @@ func awaitStart(tb testing.TB, done <-chan startResult) startResult {
 	case got := <-done:
 		return got
 	case <-time.After(wireAttemptTimeout):
-		tb.Fatal("Registration.Start did not return")
+		tb.Fatal("reg.Start() did not return")
 		return startResult{}
 	}
 }

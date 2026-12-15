@@ -57,7 +57,7 @@ func newRoutedBoundSess(
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 
-	branch := newSessBranch(dlg)
+	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
 	}
@@ -296,7 +296,7 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 		t.Fatalf("BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
 	}
 	testutil.WaitClosed(t, sess.Done(), "sess.Done()")
-	if term := testutil.WaitResult(t, termCh, "termination event"); term.Reason != dialog.TerminationRemoteBye {
-		t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationRemoteBye)
+	if term := testutil.WaitResult(t, termCh, "termination event"); term.Reason != dialog.TerminationReasonRemoteBye {
+		t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonRemoteBye)
 	}
 }

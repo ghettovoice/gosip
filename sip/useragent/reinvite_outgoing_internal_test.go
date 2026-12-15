@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/transport"
 )
 
 // reInviteSess establishes a confirmed caller-side session through the
@@ -249,6 +251,83 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 	})
 }
 
+// TestSession_ReInviteFirstSendError covers a managed re-INVITE whose
+// first UDP send fails with a size error while a reliable sibling
+// transport exists: the exchange returns the exact registered first
+// transaction's error, no fallback ever creates a second transaction or
+// sends on TCP, and exactly one local CSeq is consumed.
+func TestSession_ReInviteFirstSendError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
+
+		// A reliable memory sibling makes the oversized fallback
+		// physically possible; counting its sends proves the managed
+		// re-INVITE never uses it.
+		tcpBase, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
+		if err != nil {
+			t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		}
+		tcpTp := &inviteMemTransp{Transport: tcpBase}
+		var tcpSends atomic.Int32
+		tcpTp.send = func(context.Context, *sip.RequestEnvelope) error {
+			tcpSends.Add(1)
+			return nil
+		}
+
+		fx := newInviteMemFixture(t, Options{Transports: []sip.Transport{tcpTp}})
+		sess := reInviteSess(t, fx, timing)
+		dlg := sess.Dialog()
+		beforeSeq := dlg.Snapshot().LocalCSeq
+
+		// Count client transactions registered after the initial
+		// exchange and pin the exact registered key.
+		var ntx atomic.Int32
+		var regKey sip.ClientTransactionKey
+		unbind := fx.elm.UseComponent(sip.ClientTransactionHandlerFunc(func(_ context.Context, htx sip.ClientTransaction) {
+			ntx.Add(1)
+			regKey = htx.Key()
+		}))
+		defer unbind()
+
+		// Fail the tagged re-INVITE's UDP send with a size error and
+		// capture the attempted transaction from its send context.
+		var attKey sip.ClientTransactionKey
+		capture := fx.tp.send
+		fx.tp.send = func(ctx context.Context, req *sip.RequestEnvelope) error {
+			if req.Method().Equal(sip.RequestMethodInvite) && memToTag(req.Message()) == "tagB" {
+				if tx, _ := sip.ClientTransactionFromContext(ctx); tx != nil {
+					attKey = tx.Key()
+				}
+				return sip.NewMessageTooLargeError(4096)
+			}
+			return capture(ctx, req)
+		}
+
+		call := callReInvite(t.Context(), sess, memOffer)
+		got := testutil.WaitResult(t, call, "sess.ReInvite")
+		if !errors.Is(got.err, sip.ErrMessageTooLarge) {
+			t.Fatalf("sess.ReInvite() error = %v, want %v", got.err, sip.ErrMessageTooLarge)
+		}
+		if got.res != nil {
+			t.Errorf("sess.ReInvite() response = %v, want nil", got.res)
+		}
+
+		if got := ntx.Load(); got != 1 {
+			t.Errorf("registered client transactions = %d, want exactly 1", got)
+		}
+		if !regKey.Equal(attKey) {
+			t.Errorf("registered tx key = %v, want exact attempted key %v", regKey, attKey)
+		}
+		if got := tcpSends.Load(); got != 0 {
+			t.Errorf("TCP sends = %d, want zero fallback sends", got)
+		}
+		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
+			t.Errorf("LocalCSeq after failed first send = %d, want exactly one consumed %d", got, beforeSeq+1)
+		}
+	})
+}
+
 // TestSession_ReInviteFailure covers the rejecting and broken
 // exchanges: non-2xx finals return once with no retry and no BYE
 // (except 408/481, which close), a malformed answer still receives its
@@ -373,11 +452,11 @@ func TestSession_ReInviteFailure(t *testing.T) {
 		})
 	}
 
-	t.Run("timeout closes", testSessionReInviteTimeout)
-	t.Run("forced termination returns error without bye", testSessionReInviteForcedTerm)
-	t.Run("late canceled success acks and closes", testSessionReInviteLateCancel)
-	t.Run("ack failure bounded then closes", testSessionReInviteAckFailure)
-	t.Run("ack failure with forced termination no bye", testSessionReInviteAckFailureForced)
+	t.Run("timeout closes", testSessReInviteTimeout)
+	t.Run("forced termination returns error without bye", testSessReInviteForcedTerm)
+	t.Run("late canceled success acks and closes", testSessReInviteLateCancel)
+	t.Run("ack failure bounded then closes", testSessReInviteAckFailure)
+	t.Run("ack failure with forced termination no bye", testSessReInviteAckFailureForced)
 }
 
 // failInviteAcks parks the fixture transport so every end-to-end ACK of
@@ -393,12 +472,12 @@ func failInviteAcks(fx *inviteMemFixture) {
 	}
 }
 
-// testSessionReInviteAckFailure covers an accepting exchange whose
+// testSessReInviteAckFailure covers an accepting exchange whose
 // end-to-end ACK never leaves: duplicate 2xx retransmissions retry and
 // fail again, the result publishes only when the child ACK budget ends
 // — not earlier — and the unusable session closes through the shared
 // BYE exchange.
-func testSessionReInviteAckFailure(t *testing.T) {
+func testSessReInviteAckFailure(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
@@ -447,11 +526,11 @@ func testSessionReInviteAckFailure(t *testing.T) {
 	})
 }
 
-// testSessionReInviteAckFailureForced covers a failed-ACK exchange cut
+// testSessReInviteAckFailureForced covers a failed-ACK exchange cut
 // short by a forced transaction termination carrying cause evidence:
 // the caller observes the final joined with the failure evidence, and
 // no new BYE exchange opens for a teardown already running elsewhere.
-func testSessionReInviteAckFailureForced(t *testing.T) {
+func testSessReInviteAckFailureForced(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
@@ -486,11 +565,11 @@ func testSessionReInviteAckFailureForced(t *testing.T) {
 	})
 }
 
-// testSessionReInviteForcedTerm covers a transaction terminated
+// testSessReInviteForcedTerm covers a transaction terminated
 // externally — element teardown or forced close — before any final: the
 // caller observes the termination evidence as an error, and no new BYE
 // exchange opens for an already dead session.
-func testSessionReInviteForcedTerm(t *testing.T) {
+func testSessReInviteForcedTerm(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
@@ -516,11 +595,11 @@ func testSessionReInviteForcedTerm(t *testing.T) {
 	})
 }
 
-// testSessionReInviteLateCancel covers caller cancellation while the
+// testSessReInviteLateCancel covers caller cancellation while the
 // exchange is in flight: the caller commits its cancellation, but the
 // wire work continues — the late 2xx still receives its mandatory ACK,
 // and the unusable session closes through the shared BYE exchange.
-func testSessionReInviteLateCancel(t *testing.T) {
+func testSessReInviteLateCancel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
@@ -554,11 +633,11 @@ func testSessionReInviteLateCancel(t *testing.T) {
 	})
 }
 
-// testSessionReInviteTimeout covers a peer that never answers: the
+// testSessReInviteTimeout covers a peer that never answers: the
 // transaction lifetime expires without a final, the caller observes the
 // timeout, and the dead session closes with exactly one BYE. It runs as
 // the "timeout closes" subtest of [TestSession_ReInviteFailure].
-func testSessionReInviteTimeout(t *testing.T) {
+func testSessReInviteTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
@@ -776,7 +855,7 @@ func TestSession_ReInviteAckWhileRequestSending(t *testing.T) {
 		opt := fx.next(t, sip.RequestMethodOptions, "tagB")
 		feed(t, opt, resOK(t, opt))
 		if err := testutil.WaitResult(t, reqDone, "OPTIONS request"); err != nil {
-			t.Fatalf("Dialog().Request(OPTIONS) error = %v, want nil", err)
+			t.Fatalf("sess.Dialog().Request(OPTIONS) error = %v, want nil", err)
 		}
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err != nil {

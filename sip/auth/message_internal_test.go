@@ -18,8 +18,8 @@ func TestClientMessages(t *testing.T) {
 			URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 		}
 	}
-	newRes := func(status sip.ResponseStatus) *sip.Response {
-		return &sip.Response{Status: status, Reason: status.Reason()}
+	newRes := func(sts sip.ResponseStatus) *sip.Response {
+		return &sip.Response{Status: sts, Reason: sts.Reason()}
 	}
 
 	t.Run("detached snapshots", func(t *testing.T) {
@@ -28,12 +28,12 @@ func TestClientMessages(t *testing.T) {
 		req := sip.NewRequestEnvelope(newReq())
 		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized))
 
-		reqMsg, resMsg, err := clientMsgs(t.Context(), req, res)
+		reqMsg, resMsg, err := clnMsgs(t.Context(), req, res)
 		if err != nil {
-			t.Fatalf("auth.clientMessages() error = %v, want nil", err)
+			t.Fatalf("auth.clnMsgs() error = %v, want nil", err)
 		}
 		if reqMsg == nil || resMsg == nil {
-			t.Fatal("auth.clientMessages() returned nil snapshot")
+			t.Fatal("auth.clnMsgs() returned nil snapshot")
 		}
 
 		// Snapshots are clones: mutating them must not affect envelopes.
@@ -52,8 +52,8 @@ func TestClientMessages(t *testing.T) {
 
 		req := sip.NewRequestEnvelope(newReq())
 		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusProxyAuthenticationRequired))
-		if _, _, err := clientMsgs(t.Context(), req, res); err != nil {
-			t.Fatalf("auth.clientMessages() error = %v, want nil for bare request", err)
+		if _, _, err := clnMsgs(t.Context(), req, res); err != nil {
+			t.Fatalf("auth.clnMsgs() error = %v, want nil for bare request", err)
 		}
 	})
 
@@ -86,8 +86,8 @@ func TestClientMessages(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
-				if _, _, err := clientMsgs(t.Context(), tc.req, tc.res); err == nil {
-					t.Fatal("auth.clientMessages() error = nil, want non-nil")
+				if _, _, err := clnMsgs(t.Context(), tc.req, tc.res); err == nil {
+					t.Fatal("auth.clnMsgs() error = nil, want non-nil")
 				}
 			})
 		}
@@ -100,9 +100,9 @@ func TestClientMessages(t *testing.T) {
 		for _, method := range []sip.RequestMethod{sip.RequestMethodAck, sip.RequestMethodCancel} {
 			req := newReq()
 			req.Method = method
-			_, _, err := clientMsgs(t.Context(), sip.NewRequestEnvelope(req), res)
+			_, _, err := clnMsgs(t.Context(), sip.NewRequestEnvelope(req), res)
 			if err == nil {
-				t.Fatalf("auth.clientMessages(%s) error = nil, want method rejection", method)
+				t.Fatalf("auth.clnMsgs(%s) error = nil, want method rejection", method)
 			}
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 				t.Fatalf("error = %v, want it to identify %v", err, sip.ErrRequestMethodNotAllowed)
@@ -115,12 +115,12 @@ func TestClientMessages(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, _, err := clientMsgs(ctx,
+		_, _, err := clnMsgs(ctx,
 			sip.NewRequestEnvelope(newReq()),
 			sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized)),
 		)
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.clientMessages() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("auth.clnMsgs() error = %v, want %v", err, context.Canceled)
 		}
 	})
 }
@@ -145,7 +145,7 @@ func TestWithRequestCommit(t *testing.T) {
 			msg.Body = []byte("committed")
 		})
 		if err != nil {
-			t.Fatalf("auth.withRequestCommit() error = %v, want nil", err)
+			t.Fatalf("auth.withReqCommit() error = %v, want nil", err)
 		}
 		if !ran {
 			t.Fatal("commit function did not run")
@@ -164,7 +164,7 @@ func TestWithRequestCommit(t *testing.T) {
 		var ran bool
 		err := withReqCommit(ctx, req, func(*sip.Request) { ran = true })
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.withRequestCommit() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("auth.withReqCommit() error = %v, want %v", err, context.Canceled)
 		}
 		if ran {
 			t.Fatal("commit function ran for canceled context")
@@ -202,7 +202,7 @@ func TestWithRequestCommit(t *testing.T) {
 
 		err := <-errCh
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.withRequestCommit() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("auth.withReqCommit() error = %v, want %v", err, context.Canceled)
 		}
 		if ran {
 			t.Fatal("commit function ran after cancellation")
@@ -220,9 +220,9 @@ func TestServerMessage(t *testing.T) {
 			Method: "REGISTER",
 			URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 		})
-		msg, err := serverMsg(t.Context(), req)
+		msg, err := srvMsg(t.Context(), req)
 		if err != nil {
-			t.Fatalf("auth.serverMessage() error = %v, want nil", err)
+			t.Fatalf("auth.srvMsg() error = %v, want nil", err)
 		}
 		msg.Method = "INVITE"
 		if got := req.Message(); got.Method != "REGISTER" {
@@ -233,11 +233,11 @@ func TestServerMessage(t *testing.T) {
 	t.Run("invalid inputs", func(t *testing.T) {
 		t.Parallel()
 
-		if _, err := serverMsg(t.Context(), nil); err == nil {
-			t.Fatal("auth.serverMessage(nil) error = nil, want non-nil")
+		if _, err := srvMsg(t.Context(), nil); err == nil {
+			t.Fatal("auth.srvMsg(nil) error = nil, want non-nil")
 		}
-		if _, err := serverMsg(t.Context(), &sip.RequestEnvelope{}); err == nil {
-			t.Fatal("auth.serverMessage(empty) error = nil, want non-nil")
+		if _, err := srvMsg(t.Context(), &sip.RequestEnvelope{}); err == nil {
+			t.Fatal("auth.srvMsg(empty) error = nil, want non-nil")
 		}
 	})
 
@@ -248,8 +248,8 @@ func TestServerMessage(t *testing.T) {
 			Method: sip.RequestMethodAck,
 			URI:    &uri.SIP{Addr: uri.MakeHostAddr("example.com")},
 		})
-		if _, err := serverMsg(t.Context(), req); !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
-			t.Fatalf("auth.serverMessage(ACK) error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
+		if _, err := srvMsg(t.Context(), req); !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
+			t.Fatalf("auth.srvMsg(ACK) error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
 		}
 	})
 }

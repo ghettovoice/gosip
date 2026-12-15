@@ -507,7 +507,7 @@ func (in *IncomingInvite) ensureEarly(res *sip.ResponseEnvelope) (*sessBranch, e
 		return nil, errors.Wrap(err)
 	}
 
-	branch := newSessBranch(dlg)
+	branch := newSessBranch(dlg, in.elm)
 	if err := in.ua.registerBranch(in.ctx, branch, true); err != nil {
 		// A failed registration already sealed the branch and finished
 		// the dialog locally; nothing was published.
@@ -531,7 +531,7 @@ func (in *IncomingInvite) retireEarlyLocked() {
 	// a replacement with the same dialog ID.
 	in.branch = nil
 	if branch.sealUnattached() {
-		dialogcore.Finish(branch.dlg, dialogcore.TerminationExplicit, nil, nil)
+		dialogcore.Finish(branch.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
 	}
 }
 
@@ -550,7 +550,7 @@ func (in *IncomingInvite) abandonBranch() {
 	in.estMu.Unlock()
 
 	if b != nil && b.sealUnattached() {
-		dialogcore.Finish(b.dlg, dialogcore.TerminationExplicit, nil, nil)
+		dialogcore.Finish(b.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
 	}
 }
 
@@ -766,12 +766,13 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 		slot := in.sendSlot.Load()
 		sendErr := next.SendResponse(ctx, res, opts...)
 		if slot != nil && slot.res == res {
-			slot.commit(sendErr)
+			slot.commit(errors.Wrap(sendErr))
 		}
 		return errors.Wrap(sendErr)
 	}))
 	unbindErr := tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
-		in.sendErr.Store(&err)
+		wrapped := errors.Wrap(err)
+		in.sendErr.Store(&wrapped)
 	}))
 	in.setUnbind(func() {
 		unbindErr()
@@ -794,8 +795,11 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 		if !in.commitFinal() {
 			return nil
 		}
-		res, err := in.newRes(sip.ResponseStatusBadExtension, dialog.RequestOptions{},
-			make(sip.Headers).Set(header.Unsupported{header.OptionTag("100rel")}))
+		res, err := in.newRes(
+			sip.ResponseStatusBadExtension,
+			dialog.RequestOptions{},
+			make(sip.Headers).Set(header.Unsupported{header.OptionTag("100rel")}),
+		)
 		if err == nil {
 			in.sendMu.Lock()
 			_ = in.sendInviteRes(in.ctx, res) //nolint:contextcheck // the rejection send belongs to the exchange scope, not the dispatch ctx
@@ -816,7 +820,11 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 // server transaction and a stateful 200 in either final-decision order;
 // the 487 decision belongs to the retained responder. A miss — or a
 // CANCEL on another element — passes unchanged to the next receiver.
-func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope) (claimed bool, err error) {
+func (ua *UserAgent) dispatchInviteCancel(
+	ctx context.Context,
+	elm *sip.Element,
+	req *sip.RequestEnvelope,
+) (claimed bool, err error) {
 	key, err := sip.MakeServerTransactionKey(req)
 	if err != nil {
 		// A CANCEL that cannot even derive a key is not one of ours.
@@ -825,7 +833,7 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 
 	key.Method = string(sip.RequestMethodInvite)
 	in := ua.lookupInvite(elm, key)
-	var rein *inboundReInviteWire
+	var rein *inReInviteWire
 	if in == nil {
 		rein = ua.lookupReInviteCancel(elm, key)
 		if rein == nil {
@@ -861,7 +869,7 @@ func (ua *UserAgent) dispatchInviteCancel(ctx context.Context, elm *sip.Element,
 
 // cancelInboundReInvite records the CANCEL on the retained wire even
 // when no responder has attached yet, and decides a live responder.
-func (ua *UserAgent) cancelInboundReInvite(ctx context.Context, r *inboundReInviteWire) {
+func (ua *UserAgent) cancelInboundReInvite(ctx context.Context, r *inReInviteWire) {
 	ua.mu.Lock()
 	r.canceled = true
 	in := r.in
@@ -901,6 +909,7 @@ func (ua *UserAgent) trackInvite(elm *sip.Element, key sip.ServerTransactionKey,
 func (ua *UserAgent) untrackInvite(elm *sip.Element, key sip.ServerTransactionKey, in *IncomingInvite) {
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
+
 	k := inviteTxKey{elm: elm, key: key}
 	if ua.invites[k] == in {
 		delete(ua.invites, k)

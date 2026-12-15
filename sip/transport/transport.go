@@ -489,7 +489,7 @@ func (tb *transpBase[L]) Listen(ctx context.Context, addr string) (ls sip.Transp
 
 		netLis = ls
 	default:
-		return nil, errors.Errorf("unsupported network: %s", tb.meta.Network)
+		return nil, errors.ErrorfWrap("unsupported network: %s", tb.meta.Network)
 	}
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -627,8 +627,7 @@ func (tb *transpBase[L]) untrackLis(ctx context.Context, ls *trackedListener) {
 		return
 	}
 	if err := ls.Close(); err != nil {
-		tb.log.WarnContext(
-			ctx, "failed to close listener",
+		tb.log.WarnContext(ctx, "failed to close listener",
 			slog.Any("listener", ls),
 			slog.Any("error", err),
 		)
@@ -708,8 +707,7 @@ func (tb *transpBase[L]) serveConn(
 		}
 
 		if err := conn.Close(); err != nil {
-			tb.log.WarnContext(
-				ctx, "failed to close connection",
+			tb.log.WarnContext(ctx, "failed to close connection",
 				slog.Any("connection", conn),
 				slog.Any("error", err),
 			)
@@ -801,8 +799,7 @@ func (tb *transpBase[L]) untrackConn(ctx context.Context, conn *trackedConn) {
 		return
 	}
 	if err := conn.Close(); err != nil {
-		tb.log.WarnContext(
-			ctx, "failed to close connection",
+		tb.log.WarnContext(ctx, "failed to close connection",
 			slog.Any("connection", conn),
 			slog.Any("error", err),
 		)
@@ -890,7 +887,7 @@ func (tb *transpBase[L]) readMsgs(ctx context.Context, msgs iter.Seq2[sip.Messag
 			msg = perr.Msg
 		}
 
-		if err := tb.dispatchMsg(ctx, msg, err); err != nil && stopOnPanic {
+		if err := tb.dispatchMsg(ctx, msg, errors.Wrap(err)); err != nil && stopOnPanic {
 			// stop on panics only if not listener connection
 			return errors.Wrap(err)
 		}
@@ -918,10 +915,7 @@ func (tb *transpBase[L]) dispatchMsg(ctx context.Context, msg sip.Message, err e
 		if tb.handleCustomMsg != nil {
 			tb.handleCustomMsg(msg)
 		} else {
-			tb.log.WarnContext(ctx,
-				"unsupported inbound message received",
-				slog.Any("message", msg),
-			)
+			tb.log.WarnContext(ctx, "unsupported inbound message received", slog.Any("message", msg))
 		}
 		return nil
 	}
@@ -935,8 +929,7 @@ func (tb *transpBase[L]) recvReqSafe(ctx context.Context, req *sip.RequestEnvelo
 
 	defer func() {
 		if pe := recover(); pe != nil {
-			tb.log.ErrorContext(
-				ctx, "panic occurred while processing the inbound request",
+			tb.log.ErrorContext(ctx, "panic occurred while processing the inbound request",
 				slog.Any("request", req),
 				slog.Any("error", pe),
 				slog.Any("stack", log.StringValue(debug.Stack())),
@@ -951,8 +944,7 @@ func (tb *transpBase[L]) recvReqSafe(ctx context.Context, req *sip.RequestEnvelo
 			func() {
 				defer func() {
 					if pe := recover(); pe != nil {
-						tb.log.ErrorContext(
-							ctx, "panic occurred while processing of the previous panic error",
+						tb.log.ErrorContext(ctx, "panic occurred while processing of the previous panic error",
 							slog.Any("request", req),
 							slog.Any("error", pe),
 							slog.Any("stack", log.StringValue(debug.Stack())),
@@ -978,8 +970,7 @@ func (tb *transpBase[L]) recvReqSafe(ctx context.Context, req *sip.RequestEnvelo
 			}
 		}
 
-		tb.log.LogAttrs(
-			ctx, lvl, "rejecting the inbound request due to error",
+		tb.log.LogAttrs(ctx, lvl, "rejecting the inbound request due to error",
 			slog.Any("request", req),
 			slog.Any("error", err),
 		)
@@ -1070,8 +1061,7 @@ func (tb *transpBase[L]) respondOrDiscard(
 			lvl = slog.LevelDebug
 		}
 
-		tb.log.LogAttrs(
-			ctx, lvl, "silently discard the inbound request due to respond failure",
+		tb.log.LogAttrs(ctx, lvl, "silently discard the inbound request due to respond failure",
 			slog.Any("request", req),
 			slog.Any("error", err),
 		)
@@ -1086,8 +1076,7 @@ func (tb *transpBase[L]) recvResSafe(ctx context.Context, res *sip.ResponseEnvel
 
 	defer func() {
 		if pe := recover(); pe != nil {
-			tb.log.ErrorContext(
-				ctx, "panic occurred while processing the inbound response",
+			tb.log.ErrorContext(ctx, "panic occurred while processing the inbound response",
 				slog.Any("response", res),
 				slog.Any("error", pe),
 				slog.Any("stack", log.StringValue(debug.Stack())),
@@ -1107,8 +1096,7 @@ func (tb *transpBase[L]) recvResSafe(ctx context.Context, res *sip.ResponseEnvel
 			lvl = e.LogLevel()
 		}
 
-		tb.log.LogAttrs(
-			ctx, lvl, "silently discard the inbound response due to error",
+		tb.log.LogAttrs(ctx, lvl, "silently discard the inbound response due to error",
 			slog.Any("response", res),
 			slog.Any("error", err),
 		)

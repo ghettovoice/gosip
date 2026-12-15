@@ -18,10 +18,10 @@ func recRouteSet(hdrs sip.Headers, reverse bool) ([]header.RouteHop, error) {
 	for _, h := range hdrs.Get("Record-Route") {
 		rr, ok := h.(header.RecordRoute)
 		if !ok {
-			return nil, newInvalidMsgErr("invalid Record-Route header type %T", h)
+			return nil, errors.Wrap(newInvalidMsgErr("invalid Record-Route header type %T", h))
 		}
 		if len(rr) == 0 {
-			return nil, newInvalidMsgErr("empty Record-Route header")
+			return nil, errors.Wrap(newInvalidMsgErr("empty Record-Route header"))
 		}
 	}
 
@@ -29,7 +29,7 @@ func recRouteSet(hdrs sip.Headers, reverse bool) ([]header.RouteHop, error) {
 	for hop := range hdrs.RecordRoutes() {
 		u, ok := hop.URI.(*sip.URI)
 		if !ok || u == nil || !u.IsValid() || !hop.IsValid() {
-			return nil, newInvalidMsgErr("unusable Record-Route hop")
+			return nil, errors.Wrap(newInvalidMsgErr("unusable Record-Route hop"))
 		}
 		hops = append(hops, hop.Clone())
 	}
@@ -104,7 +104,7 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 	defer d.mu.Unlock()
 
 	if err := d.reInviteAdmitLocked(); err != nil {
-		return false, err
+		return false, errors.Wrap(err)
 	}
 	if err := ctx.Err(); err != nil {
 		return false, errors.Wrap(err)
@@ -123,15 +123,10 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 // sent here, so the commit never waits for the dialog's send gate: a
 // response observed while another managed send is in flight still
 // commits. It reports whether the stored target changed.
-//
-//nolint:contextcheck // a nil caller context normalizes to a background wait
 func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, target *sip.URI) (bool, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	target, err := cloneReInviteTarget(target)
 	if err != nil {
-		return false, err
+		return false, errors.Wrap(err)
 	}
 	return errors.Wrap2(dlg.commitReInviteTarget(ctx, target))
 }
@@ -146,26 +141,21 @@ func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, target *sip.URI) (b
 // exact form, so a new extension param still reports changed. It returns
 // [ErrInvalidMessage] for an invalid target, [ErrInvalidState] on a
 // non-sendable dialog, and [ErrTerminated] after the terminal commit.
-//
-//nolint:contextcheck // a nil caller context normalizes to a background wait
 func SendReInviteSuccess(
 	ctx context.Context,
 	dlg *Dialog,
 	target *sip.URI,
 	send func(context.Context) error,
 ) (bool, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	target, err := cloneReInviteTarget(target)
 	if err != nil {
-		return false, err
+		return false, errors.Wrap(err)
 	}
 
 	select {
 	case dlg.sendGate <- struct{}{}:
 	case <-dlg.done:
-		return false, errors.Wrap(newTerminatedErr())
+		return false, errors.Wrap(newTermErr())
 	case <-ctx.Done():
 		return false, errors.Wrap(ctx.Err())
 	}
@@ -175,7 +165,7 @@ func SendReInviteSuccess(
 	serr := dlg.reInviteAdmitLocked()
 	dlg.mu.Unlock()
 	if serr != nil {
-		return false, serr
+		return false, errors.Wrap(serr)
 	}
 	if err := ctx.Err(); err != nil {
 		return false, errors.Wrap(err)
@@ -198,7 +188,7 @@ func SendReInviteSuccess(
 func (d *Dialog) reInviteAdmitLocked() error {
 	switch {
 	case d.termSet:
-		return errors.Wrap(newTerminatedErr())
+		return errors.Wrap(newTermErr())
 	case d.reg == nil || !d.reg.active:
 		return errors.Wrap(newInvalidStateErr("dialog is not registered"))
 	case d.state != StateConfirmed:

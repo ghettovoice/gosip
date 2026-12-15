@@ -16,7 +16,7 @@ func TestDialog_NewRequest_CSeqExhausted(t *testing.T) {
 	t.Parallel()
 
 	uri := &sip.URI{Addr: sip.MakeHostAddr("example.test")}
-	d := &Dialog{
+	dlg := &Dialog{
 		id:      ID{CallID: "cseq-overflow@example.test", LocalTag: "a", RemoteTag: "b"},
 		loc:     header.NameAddr{URI: uri},
 		rmt:     header.NameAddr{URI: uri},
@@ -24,17 +24,17 @@ func TestDialog_NewRequest_CSeqExhausted(t *testing.T) {
 		locCSeq: math.MaxUint32 - 1,
 	}
 
-	out, err := d.NewRequest(sip.RequestMethodBye)
+	out, err := dlg.NewRequest(sip.RequestMethodBye)
 	if err != nil {
-		t.Fatalf("d.NewRequest() error = %v, want nil", err)
+		t.Fatalf("dlg.NewRequest() error = %v, want nil", err)
 	}
 	if cseq, ok := out.Headers().CSeq(); !ok || cseq.SeqNum != math.MaxUint32 {
 		t.Fatalf("request CSeq = %v, want %d", cseq, uint(math.MaxUint32))
 	}
-	if _, err := d.NewRequest(sip.RequestMethodBye); !errors.Is(err, ErrCSeqExhausted) {
-		t.Fatalf("d.NewRequest() at boundary error = %v, want %v", err, ErrCSeqExhausted)
+	if _, err := dlg.NewRequest(sip.RequestMethodBye); !errors.Is(err, ErrCSeqExhausted) {
+		t.Fatalf("dlg.NewRequest() at boundary error = %v, want %v", err, ErrCSeqExhausted)
 	}
-	if got, want := d.Snapshot().LocalCSeq, uint(math.MaxUint32); got != want {
-		t.Fatalf("d.Snapshot().LocalCSeq = %d, want %d (no mutation on exhaustion)", got, want)
+	if got, want := dlg.Snapshot().LocalCSeq, uint(math.MaxUint32); got != want {
+		t.Fatalf("dlg.Snapshot().LocalCSeq = %d, want %d (no mutation on exhaustion)", got, want)
 	}
 }
