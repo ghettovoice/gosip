@@ -303,8 +303,7 @@ func (res *Response) Validate() error {
 		}
 	}
 	if cseq, ok := res.Headers.CSeq(); ok && cseq.Method.Equal(RequestMethodAck) {
-		errs = append(
-			errs,
+		errs = append(errs,
 			errors.Errorf("invalid header %q: %w", cseq.CanonicName(), NewRequestMethodNotAllowedError()),
 		)
 	}
@@ -363,21 +362,19 @@ func (req *Request) NewResponse(sts ResponseStatus, opts ...ResponseOptions) (*R
 		return nil, errors.Wrap(NewRequestMethodNotAllowedError())
 	}
 
-	o := util.LastSliceElem(opts, ResponseOptions{})
-
+	resOpts := util.LastSliceElem(opts, ResponseOptions{})
 	res := &Response{
 		Status:  sts,
-		Reason:  o.Reason,
+		Reason:  resOpts.Reason,
 		Proto:   req.Proto,
 		Headers: make(Headers, 6).CopyFrom(req.Headers, reqCopyHdrsSlice[0], reqCopyHdrsSlice[1:]...),
-		Body:    o.Body,
+		Body:    resOpts.Body,
 	}
-	EnsureResponseToTag(res, o.LocalTag)
-	for n, hs := range o.Headers {
+	EnsureResponseToTag(res, resOpts.LocalTag)
+	for n, hs := range resOpts.Headers {
 		if _, ok := reqCopyHdrsMap[n]; ok || len(hs) == 0 {
 			continue
 		}
-
 		res.Headers.Append(hs[0], hs[1:]...)
 	}
 	return res, nil
@@ -469,14 +466,12 @@ func (r *ResponseEnvelope) RequestTime() (time.Time, bool) {
 func (r *ResponseEnvelope) Status() ResponseStatus {
 	r.msgMu.RLock()
 	defer r.msgMu.RUnlock()
-
 	return r.msg.Status
 }
 
 func (r *ResponseEnvelope) Reason() ResponseReason {
 	r.msgMu.RLock()
 	defer r.msgMu.RUnlock()
-
 	return r.msg.Reason
 }
 

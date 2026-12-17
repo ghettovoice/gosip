@@ -12,7 +12,7 @@ import (
 // sends through the embedded client transport, runs the outbound response
 // interceptor chain like a real transport, and records response sends.
 type prxStubTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	*stubClnTransp
 	md sip.TransportMetadata

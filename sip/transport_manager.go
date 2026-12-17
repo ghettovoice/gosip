@@ -106,7 +106,7 @@ func (tpm *TransportManager) close() error {
 	for _, tp := range tpm.tps.All() {
 		run(func() {
 			if err := tp.Close(); err != nil {
-				collectErr(errors.ErrorfWrap("close transport %q: %w", tp.Metadata().Proto, err))
+				collectErr(errors.Errorf("close transport %q: %w", tp.Metadata().Proto, err))
 			}
 			tpm.untrackTp(tp)
 		})
@@ -420,11 +420,9 @@ func (*TransportManager) bindInReqIncept(
 	tp Transport,
 	entry *tpInceptBinding[InboundRequestInterceptor],
 ) {
-	wrapped := InboundRequestInterceptorFunc(
-		func(ctx context.Context, next RequestReceiver, req *RequestEnvelope) error {
-			return errors.Wrap(entry.incept.InterceptInboundRequest(ctx, next, req))
-		},
-	)
+	wrapped := InboundRequestInterceptorFunc(func(ctx context.Context, next RequestReceiver, req *RequestEnvelope) error {
+		return errors.Wrap(entry.incept.InterceptInboundRequest(ctx, next, req))
+	})
 
 	entry.Lock()
 	if _, ok := entry.unbinds[tp]; ok {
@@ -448,11 +446,9 @@ func (*TransportManager) bindInResIncept(
 	tp Transport,
 	entry *tpInceptBinding[InboundResponseInterceptor],
 ) {
-	wrapped := InboundResponseInterceptorFunc(
-		func(ctx context.Context, next ResponseReceiver, res *ResponseEnvelope) error {
-			return errors.Wrap(entry.incept.InterceptInboundResponse(ctx, next, res))
-		},
-	)
+	wrapped := InboundResponseInterceptorFunc(func(ctx context.Context, next ResponseReceiver, res *ResponseEnvelope) error {
+		return errors.Wrap(entry.incept.InterceptInboundResponse(ctx, next, res))
+	})
 
 	entry.Lock()
 	if _, ok := entry.unbinds[tp]; ok {
@@ -476,11 +472,9 @@ func (*TransportManager) bindOutReqIncept(
 	tp Transport,
 	entry *tpInceptBinding[OutboundRequestInterceptor],
 ) {
-	wrapped := OutboundRequestInterceptorFunc(
-		func(ctx context.Context, next RequestSender, req *RequestEnvelope, opts ...SendRequestOptions) error {
-			return errors.Wrap(entry.incept.InterceptOutboundRequest(ctx, next, req, opts...))
-		},
-	)
+	wrapped := OutboundRequestInterceptorFunc(func(ctx context.Context, next RequestSender, req *RequestEnvelope, opts ...SendRequestOptions) error {
+		return errors.Wrap(entry.incept.InterceptOutboundRequest(ctx, next, req, opts...))
+	})
 
 	entry.Lock()
 	if _, ok := entry.unbinds[tp]; ok {
@@ -504,11 +498,9 @@ func (*TransportManager) bindOutResIncept(
 	tp Transport,
 	entry *tpInceptBinding[OutboundResponseInterceptor],
 ) {
-	wrapped := OutboundResponseInterceptorFunc(
-		func(ctx context.Context, next ResponseSender, res *ResponseEnvelope, opts ...SendResponseOptions) error {
-			return errors.Wrap(entry.incept.InterceptOutboundResponse(ctx, next, res, opts...))
-		},
-	)
+	wrapped := OutboundResponseInterceptorFunc(func(ctx context.Context, next ResponseSender, res *ResponseEnvelope, opts ...SendResponseOptions) error {
+		return errors.Wrap(entry.incept.InterceptOutboundResponse(ctx, next, res, opts...))
+	})
 
 	entry.Lock()
 	if _, ok := entry.unbinds[tp]; ok {

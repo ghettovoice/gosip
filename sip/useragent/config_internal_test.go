@@ -62,7 +62,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 }
 
 type recordingTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	meta   sip.TransportMetadata
 	binds  int

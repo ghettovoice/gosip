@@ -13,7 +13,7 @@ import (
 )
 
 type blockingMngTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 	meta           sip.TransportMetadata
 	closeStarted   chan struct{}
 	releaseClose   chan struct{}

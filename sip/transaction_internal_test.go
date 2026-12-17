@@ -59,7 +59,7 @@ func TestTransaction_State_SetterClosesTerminalMarker(t *testing.T) {
 		t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 	}
 
-	if err := tx.fsm.FireCtx(t.Context(), txEvtTerminate, errors.ErrorWrap("test")); err != nil {
+	if err := tx.fsm.FireCtx(t.Context(), txEvtTerm, errors.ErrorWrap("test")); err != nil {
 		t.Fatalf("tx.fsm.FireCtx(terminate) error = %v, want nil", err)
 	}
 

@@ -51,7 +51,6 @@ func NewInviteClientTransaction(
 	}
 
 	txOpts := util.LastSliceElem(opts, ClientTransactionOptions{})
-
 	tx := new(InviteClientTransaction)
 	base, err := newBaseClnTransact(TransactionTypeClientInvite, tx, req, tp, txOpts)
 	if err != nil {
@@ -75,7 +74,6 @@ func (tx *InviteClientTransaction) Start(ctx context.Context) error {
 	if !tx.admitStart(ctx) {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	defer tx.finishStart(ctx)
 
 	if tx.isTerminated() {
@@ -90,10 +88,9 @@ func (tx *InviteClientTransaction) Start(ctx context.Context) error {
 		if tx.isActive() {
 			err = tx.actCalling(ctx)
 		} else {
-			err = errors.Wrap(NewTransactionActionNotAllowedError())
+			err = NewTransactionActionNotAllowedError()
 		}
 	}
-
 	return errors.Wrap(err)
 }
 
@@ -180,7 +177,7 @@ func (tx *InviteClientTransaction) initFSM(start TransactionState) error {
 		Permit(txEvtRecv300699, TransactionStateCompleted).
 		Permit(txEvtTmrB, TransactionStateTerminated).
 		Permit(txEvtTpErr, TransactionStateTerminated).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateProceeding).
 		OnEntry(tx.actProceeding).
@@ -188,7 +185,7 @@ func (tx *InviteClientTransaction) initFSM(start TransactionState) error {
 		InternalTransition(txEvtRecv1xx, tx.actPassRes).
 		Permit(txEvtRecv2xx, TransactionStateAccepted).
 		Permit(txEvtRecv300699, TransactionStateCompleted).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateCompleted).
 		OnEntry(tx.actCompleted).
@@ -196,21 +193,21 @@ func (tx *InviteClientTransaction) initFSM(start TransactionState) error {
 		InternalTransition(txEvtRecv300699, tx.actSendAck).
 		Permit(txEvtTmrD, TransactionStateTerminated).
 		Permit(txEvtTpErr, TransactionStateTerminated).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateAccepted).
 		OnEntry(tx.actAccepted).
 		OnEntryFrom(txEvtRecv2xx, tx.actPassRes).
 		InternalTransition(txEvtRecv2xx, tx.actPassRes).
 		Permit(txEvtTmrM, TransactionStateTerminated).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateTerminated).
 		OnEntry(tx.actTerminated).
 		OnEntryFrom(txEvtTmrB, tx.actTimedOut).
 		OnEntryFrom(txEvtTpErr, tx.actTranspErr).
-		OnEntryFrom(txEvtTerminate, tx.actTermErr).
-		InternalTransition(txEvtTerminate, tx.actNoop)
+		OnEntryFrom(txEvtTerm, tx.actTermErr).
+		InternalTransition(txEvtTerm, tx.actNoop)
 
 	return nil
 }
@@ -224,8 +221,7 @@ func (tx *InviteClientTransaction) actPassResSendAck(ctx context.Context, args .
 func (tx *InviteClientTransaction) actSendAck(ctx context.Context, _ ...any) error {
 	ack := tx.getAck()
 
-	tx.log.DebugContext(
-		ctx, "send request",
+	tx.log.DebugContext(ctx, "send request",
 		slog.Any("transaction", tx.impl),
 		slog.Any("request", ack),
 	)
@@ -292,8 +288,9 @@ func (tx *InviteClientTransaction) actCalling(ctx context.Context, _ ...any) err
 
 	if !tx.tp.Metadata().Reliable() {
 		tmr := timeutil.NewTimer(tx.timing.TimeA())
-		if tx.armTmr(&tx.tmrA, tmr, []TransactionState{TransactionStateCalling},
-			func(tmr *timeutil.Timer) { tx.onTmrA(ctx, tmr) }) {
+		if tx.armTmr(&tx.tmrA, tmr, []TransactionState{TransactionStateCalling}, func(tmr *timeutil.Timer) {
+			tx.onTmrA(ctx, tmr)
+		}) {
 			tx.log.DebugContext(ctx, "timer A started",
 				slog.Any("transaction", tx),
 				slog.Time("expires_at", time.Now().Add(tmr.Left())),
@@ -302,11 +299,9 @@ func (tx *InviteClientTransaction) actCalling(ctx context.Context, _ ...any) err
 	}
 
 	tmr := timeutil.NewTimer(tx.timing.TimeB())
-	if tx.armTmr(
-		&tx.tmrB, tmr,
-		[]TransactionState{TransactionStateCalling},
-		func(tmr *timeutil.Timer) { tx.onTmrB(ctx, tmr) },
-	) {
+	if tx.armTmr(&tx.tmrB, tmr, []TransactionState{TransactionStateCalling}, func(tmr *timeutil.Timer) {
+		tx.onTmrB(ctx, tmr)
+	}) {
 		tx.log.DebugContext(ctx, "timer B started",
 			slog.Any("transaction", tx),
 			slog.Time("expires_at", time.Now().Add(tmr.Left())),
@@ -369,11 +364,9 @@ func (tx *InviteClientTransaction) actCompleted(ctx context.Context, args ...any
 		timeD = tx.timing.timeD()
 	}
 	tmr := timeutil.NewTimer(timeD)
-	if tx.armTmr(
-		&tx.tmrD, tmr,
-		[]TransactionState{TransactionStateCompleted},
-		func(tmr *timeutil.Timer) { tx.onTmrD(ctx, tmr) },
-	) {
+	if tx.armTmr(&tx.tmrD, tmr, []TransactionState{TransactionStateCompleted}, func(tmr *timeutil.Timer) {
+		tx.onTmrD(ctx, tmr)
+	}) {
 		tx.log.DebugContext(ctx, "timer D started",
 			slog.Any("transaction", tx),
 			slog.Time("expires_at", time.Now().Add(tmr.Left())),
@@ -403,11 +396,9 @@ func (tx *InviteClientTransaction) actAccepted(ctx context.Context, _ ...any) er
 	}
 
 	tmr := timeutil.NewTimer(tx.timing.TimeM())
-	if tx.armTmr(
-		&tx.tmrM, tmr,
-		[]TransactionState{TransactionStateAccepted},
-		func(tmr *timeutil.Timer) { tx.onTmrM(ctx, tmr) },
-	) {
+	if tx.armTmr(&tx.tmrM, tmr, []TransactionState{TransactionStateAccepted}, func(tmr *timeutil.Timer) {
+		tx.onTmrM(ctx, tmr)
+	}) {
 		tx.log.DebugContext(ctx, "timer M started",
 			slog.Any("transaction", tx),
 			slog.Time("expires_at", time.Now().Add(tmr.Left())),

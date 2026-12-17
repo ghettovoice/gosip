@@ -34,14 +34,14 @@ func (elm *Element) LookupRequestAddrs(
 		if !ok {
 			return
 		}
-		locator := elm.srvLctr
+		lctr := elm.srvLctr
 		lookupCtx := ContextWithElement(ctx, elm)
 		// DNS can block independently of element shutdown, just as in SendRequest.
 		release()
 		if lookupCtx.Err() != nil || elm.state.Load() >= elmStateClosing {
 			return
 		}
-		for addr := range locator.LookupRequestAddrs(lookupCtx, uri, opts...) {
+		for addr := range lctr.LookupRequestAddrs(lookupCtx, uri, opts...) {
 			if lookupCtx.Err() != nil || elm.state.Load() >= elmStateClosing || !yield(addr) {
 				return
 			}

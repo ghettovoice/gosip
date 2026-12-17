@@ -482,7 +482,7 @@ func (txm *TransactionManager) close() error {
 		run(func() {
 			ctx := ContextWithTransaction(context.Background(), rec.tx)
 			if err := rec.tx.Terminate(ctx, errors.Wrap(NewTransactionManagerClosedError())); err != nil {
-				collectErr(errors.ErrorfWrap("terminate client transaction %q: %w", rec.txKey, err))
+				collectErr(errors.Errorf("terminate client transaction %q: %w", rec.txKey, err))
 			}
 		})
 	}
@@ -492,7 +492,7 @@ func (txm *TransactionManager) close() error {
 		run(func() {
 			ctx := ContextWithTransaction(context.Background(), rec.tx)
 			if err := rec.tx.Terminate(ctx, errors.Wrap(NewTransactionManagerClosedError())); err != nil {
-				collectErr(errors.ErrorfWrap("terminate server transaction %q: %w", rec.txKey, err))
+				collectErr(errors.Errorf("terminate server transaction %q: %w", rec.txKey, err))
 			}
 		})
 	}
@@ -583,13 +583,13 @@ func (txm *TransactionManager) RegisterClientTransaction(ctx context.Context, tx
 		defer rec.mu.Unlock()
 
 		if txm.state >= txmStateClosing {
-			return errors.Wrap(NewTransactionManagerClosedError())
+			return NewTransactionManagerClosedError()
 		}
 		if _, loaded := txm.clnTxs.Load(txKey); loaded {
-			return errors.Wrap(NewTransactionDuplicateError())
+			return NewTransactionDuplicateError()
 		}
 		if rec.closed || rec.rejected || !candidate {
-			return errors.Wrap(NewTransactionActionNotAllowedError())
+			return NewTransactionActionNotAllowedError()
 		}
 		rec.admitted = true
 		txm.clnTxs.Store(txKey, rec)
@@ -628,7 +628,6 @@ func (txm *TransactionManager) clnTxStateHdlr(rec *clnTxRegistration) Transactio
 			rec.drop()
 			return
 		}
-
 		rec.watchStale(ctx, txm.staleTxTimeout(), txm.handleTxTimeout)
 	}
 }
@@ -748,15 +747,13 @@ func (txm *TransactionManager) NewCancelClientTransaction(
 	}
 
 	firstOf := syncutil.NewFirstOf[error]()
-	firstOf.AddCancel(invTx.BindStateHandler(TransactionStateHandlerFunc(
-		func(_ context.Context, _, to TransactionState) {
-			if to == TransactionStateProceeding {
-				firstOf.Resolve(nil)
-			} else {
-				firstOf.Resolve(errors.Wrap(NewTransactionActionNotAllowedError()))
-			}
-		},
-	)))
+	firstOf.AddCancel(invTx.BindStateHandler(TransactionStateHandlerFunc(func(_ context.Context, _, to TransactionState) {
+		if to == TransactionStateProceeding {
+			firstOf.Resolve(nil)
+		} else {
+			firstOf.Resolve(errors.Wrap(NewTransactionActionNotAllowedError()))
+		}
+	})))
 
 	switch invTx.State() {
 	case TransactionStateCalling:
@@ -844,13 +841,13 @@ func (txm *TransactionManager) RegisterServerTransaction(ctx context.Context, tx
 		defer rec.mu.Unlock()
 
 		if txm.state >= txmStateClosing {
-			return errors.Wrap(NewTransactionManagerClosedError())
+			return NewTransactionManagerClosedError()
 		}
 		if _, loaded := txm.srvTxs.Load(txKey); loaded {
-			return errors.Wrap(NewTransactionDuplicateError())
+			return NewTransactionDuplicateError()
 		}
 		if rec.closed || rec.rejected || !candidate {
-			return errors.Wrap(NewTransactionActionNotAllowedError())
+			return NewTransactionActionNotAllowedError()
 		}
 		rec.admitted = true
 		txm.srvTxs.Store(txKey, rec)
@@ -1010,15 +1007,14 @@ func (f ClientTransactionHandlerFunc) HandleClientTransaction(ctx context.Contex
 	f(ctx, tx)
 }
 
-func (txm *TransactionManager) BindClientTransactionHandler(handler ClientTransactionHandler) (unbind func()) {
+func (txm *TransactionManager) BindClientTransactionHandler(h ClientTransactionHandler) (unbind func()) {
 	txm.lcMu.Lock()
 	defer txm.lcMu.Unlock()
 
-	if handler == nil || txm.state >= txmStateClosing {
+	if h == nil || txm.state >= txmStateClosing {
 		return noop
 	}
-
-	return txm.clnTxHdlrs.Add(handler)
+	return txm.clnTxHdlrs.Add(h)
 }
 
 // ServerTransactionHandler is notified when a server transaction is admitted
@@ -1042,15 +1038,14 @@ func (f ServerTransactionHandlerFunc) HandleServerTransaction(ctx context.Contex
 	f(ctx, tx)
 }
 
-func (txm *TransactionManager) BindServerTransactionHandler(handler ServerTransactionHandler) (unbind func()) {
+func (txm *TransactionManager) BindServerTransactionHandler(h ServerTransactionHandler) (unbind func()) {
 	txm.lcMu.Lock()
 	defer txm.lcMu.Unlock()
 
-	if handler == nil || txm.state >= txmStateClosing {
+	if h == nil || txm.state >= txmStateClosing {
 		return noop
 	}
-
-	return txm.srvTxHdlrs.Add(handler)
+	return txm.srvTxHdlrs.Add(h)
 }
 
 type TransactionHandler interface {
@@ -1058,17 +1053,17 @@ type TransactionHandler interface {
 	ServerTransactionHandler
 }
 
-func (txm *TransactionManager) BindTransactionHandler(handler TransactionHandler) (unbind func()) {
+func (txm *TransactionManager) BindTransactionHandler(h TransactionHandler) (unbind func()) {
 	txm.lcMu.Lock()
 	defer txm.lcMu.Unlock()
 
-	if handler == nil || txm.state >= txmStateClosing {
+	if h == nil || txm.state >= txmStateClosing {
 		return noop
 	}
 
 	unbinds := []func(){
-		txm.clnTxHdlrs.Add(handler),
-		txm.srvTxHdlrs.Add(handler),
+		txm.clnTxHdlrs.Add(h),
+		txm.srvTxHdlrs.Add(h),
 	}
 
 	return func() {

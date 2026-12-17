@@ -256,7 +256,6 @@ func EnsureMessageContentLength(msg Message) {
 	if !ok {
 		return
 	}
-
 	if _, ok := hdrs.ContentLength(); ok {
 		return
 	}
@@ -265,7 +264,6 @@ func EnsureMessageContentLength(msg Message) {
 	if !ok || len(body) == 0 {
 		return
 	}
-
 	hdrs.Set(header.ContentLength(len(body)))
 }
 
@@ -330,7 +328,6 @@ func (d *MessageMetadata) Clear() *MessageMetadata {
 	if d == nil {
 		return d
 	}
-
 	d.data.Clear()
 	return d
 }
@@ -340,7 +337,6 @@ func (d *MessageMetadata) All() iter.Seq2[string, any] {
 		if d == nil {
 			return
 		}
-
 		for k, v := range d.data.All() {
 			if !yield(k, v) {
 				break
@@ -402,7 +398,6 @@ func NewMessageEnvelope[T Message](msg T) *MessageEnvelope[T] {
 func (m *MessageEnvelope[T]) Message() T {
 	m.msgMu.RLock()
 	defer m.msgMu.RUnlock()
-
 	return m.cloneMsg()
 }
 
@@ -507,7 +502,6 @@ func (m *MessageEnvelope[T]) renderTo(w io.Writer, opts ...RenderOptions) (int, 
 			return n, errors.Wrap(err)
 		}
 	}
-
 	return errors.Wrap2(w.Write(m.rendCache.Bytes()))
 }
 
@@ -684,8 +678,13 @@ func (m *MessageEnvelope[T]) LogValue() slog.Value {
 	m.msgMu.RLock()
 	defer m.msgMu.RUnlock()
 
-	return slog.GroupValue(slog.Any("message", m.cloneMsg()), slog.Time("message_time", m.msgTime),
-		slog.Any("transport", m.transp()), slog.Any("local_addr", m.locAddr()), slog.Any("remote_addr", m.rmtAddr()))
+	return slog.GroupValue(
+		slog.Any("message", m.cloneMsg()),
+		slog.Time("message_time", m.msgTime),
+		slog.Any("transport", m.transp()),
+		slog.Any("local_addr", m.locAddr()),
+		slog.Any("remote_addr", m.rmtAddr()),
+	)
 }
 
 func (m *MessageEnvelope[T]) UpdateFrom(other *MessageEnvelope[T]) *MessageEnvelope[T] {

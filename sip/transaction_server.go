@@ -75,18 +75,18 @@ type ServerTransport interface {
 // atomicity between network and persistence. Keeping asynchronous snapshot
 // writes in FIFO order is the application's responsibility.
 type ServerTransactionSnapshotHandler interface {
-	HandleServerTransactionSnapshot(ctx context.Context, snapshot *ServerTransactionSnapshot)
+	HandleServerTransactionSnapshot(ctx context.Context, snap *ServerTransactionSnapshot)
 }
 
 // ServerTransactionSnapshotHandlerFunc is a function adapter that implements
 // [ServerTransactionSnapshotHandler].
-type ServerTransactionSnapshotHandlerFunc func(ctx context.Context, snapshot *ServerTransactionSnapshot)
+type ServerTransactionSnapshotHandlerFunc func(ctx context.Context, snap *ServerTransactionSnapshot)
 
 func (f ServerTransactionSnapshotHandlerFunc) HandleServerTransactionSnapshot(
 	ctx context.Context,
-	snapshot *ServerTransactionSnapshot,
+	snap *ServerTransactionSnapshot,
 ) {
-	f(ctx, snapshot)
+	f(ctx, snap)
 }
 
 // ServerTransactionSnapshotter is an optional interface implemented by the
@@ -105,7 +105,7 @@ type ServerTransactionSnapshotter interface {
 	Snapshot() (*ServerTransactionSnapshot, error)
 	// BindSnapshotHandler binds a callback invoked on each new stable
 	// snapshot publication.
-	BindSnapshotHandler(handler ServerTransactionSnapshotHandler) (unbind func())
+	BindSnapshotHandler(h ServerTransactionSnapshotHandler) (unbind func())
 }
 
 // ServerTransactionFactory creates initialized server transactions.
@@ -178,8 +178,8 @@ type baseSrvTransact struct {
 	lastRes  atomic.Pointer[ResponseEnvelope]
 	sendOpts atomic.Value // SendResponseOptions
 
-	onSnap   shared.CallbackManager[ServerTransactionSnapshotHandler]
-	snapshot atomic.Pointer[ServerTransactionSnapshot]
+	onSnap shared.CallbackManager[ServerTransactionSnapshotHandler]
+	snap   atomic.Pointer[ServerTransactionSnapshot]
 }
 
 func newBaseSrvTransact(
@@ -402,8 +402,7 @@ func (tx *baseSrvTransact) recvReq(ctx context.Context, req *RequestEnvelope) er
 // Respond sends a response to the remote address with specified options.
 // Response will be passed to the transport layer by the transaction's FSM.
 func (tx *baseSrvTransact) Respond(ctx context.Context, sts ResponseStatus, opts ...RespondOptions) error {
-	ctx = ContextWithTransaction(ctx, tx.impl)
-	return errors.Wrap(Respond(ctx, tx.req, sts, tx, opts...))
+	return errors.Wrap(Respond(ContextWithTransaction(ctx, tx.impl), tx.req, sts, tx, opts...))
 }
 
 // SendResponse sends a response to the remote address with specified options.
@@ -443,11 +442,11 @@ func (tx *baseSrvTransact) SendResponse(
 
 func (tx *baseSrvTransact) sendRes(ctx context.Context, res *ResponseEnvelope, opts ...SendResponseOptions) error {
 	if err := tx.tp.SendResponse(ctx, res, opts...); err != nil {
-		err = errors.ErrorfWrap("send %q response: %w", res.Status(), err)
-		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, err); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
+		err = errors.Errorf("send %q response: %w", res.Status(), err)
+		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, errors.Wrap(err)); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
 			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), fe)))
 		}
-		return err
+		return errors.Wrap(err)
 	}
 	return nil
 }
@@ -545,24 +544,21 @@ func (tx *baseSrvTransact) actCompleted(ctx context.Context, _ ...any) error {
 // not replayed. The callback can be unbound by calling the returned function,
 // unbind is idempotent. A nil handler returns a noop unbind.
 func (tx *baseSrvTransact) BindSnapshotHandler(fn ServerTransactionSnapshotHandler) (unbind func()) {
-	if fn == nil {
-		return noop
-	}
 	return tx.onSnap.Add(fn)
 }
 
 func (tx *baseSrvTransact) saveSnapLocked() {
-	tx.snapshot.Store(tx.srvTransactImpl().takeSnap())
+	tx.snap.Store(tx.srvTransactImpl().takeSnap())
 }
 
 func (tx *baseSrvTransact) snapNotificationLocked(ctx context.Context) func() {
-	snap := tx.snapshot.Load()
-	handlers := slices.Collect(tx.onSnap.All())
-	if snap == nil || len(handlers) == 0 {
+	snap := tx.snap.Load()
+	hds := slices.Collect(tx.onSnap.All())
+	if snap == nil || len(hds) == 0 {
 		return nil
 	}
 	return func() {
-		for _, h := range handlers {
+		for _, h := range hds {
 			h.HandleServerTransactionSnapshot(ctx, snap.Clone())
 		}
 	}
@@ -576,12 +572,12 @@ func (tx *baseSrvTransact) Snapshot() (*ServerTransactionSnapshot, error) {
 	defer tx.lcMu.Unlock()
 
 	state := tx.State()
-	terminalRestore := tx.restored && state == TransactionStateTerminated
-	if tx.starting || (!tx.started && !terminalRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
+	termRestore := tx.restored && state == TransactionStateTerminated
+	if tx.starting || (!tx.started && !termRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
 
-	snap := tx.snapshot.Load()
+	snap := tx.snap.Load()
 	if snap == nil {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}

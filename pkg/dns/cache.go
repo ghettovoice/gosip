@@ -110,7 +110,7 @@ func (r *CachedResolver) LookupIP(ctx context.Context, network, host string) ([]
 		return errors.Wrap2(r.next.LookupIP(ctx, network, host))
 	}
 
-	key := cacheKey{op: cacheOpIP, network: network, host: host}
+	key := cacheKey{op: cacheOperIP, network: network, host: host}
 	if item := r.cache.Get(key); item != nil {
 		return cloneIPs(item.Value().ips), nil
 	}
@@ -141,7 +141,7 @@ func (r *CachedResolver) LookupSRV(ctx context.Context, service, proto, host str
 		return errors.Wrap2(r.next.LookupSRV(ctx, service, proto, host))
 	}
 
-	key := cacheKey{op: cacheOpSRV, service: service, proto: proto, host: host}
+	key := cacheKey{op: cacheOperSRV, service: service, proto: proto, host: host}
 	if item := r.cache.Get(key); item != nil {
 		return weightedSRVOrder(cloneSRVs(item.Value().srvs), rand.Int64N), nil
 	}
@@ -172,7 +172,7 @@ func (r *CachedResolver) LookupNAPTR(ctx context.Context, host string) ([]*NAPTR
 		return errors.Wrap2(r.next.LookupNAPTR(ctx, host))
 	}
 
-	key := cacheKey{op: cacheOpNAPTR, host: host}
+	key := cacheKey{op: cacheOperNAPTR, host: host}
 	if item := r.cache.Get(key); item != nil {
 		return cloneNAPTRs(item.Value().naptrs), nil
 	}
@@ -203,13 +203,13 @@ func isNilLookup(l Lookup) bool {
 	}
 }
 
-// cacheOp identifies the lookup operation a cacheKey belongs to.
-type cacheOp uint8
+// cacheOper identifies the lookup operation a cacheKey belongs to.
+type cacheOper uint8
 
 const (
-	cacheOpIP cacheOp = iota
-	cacheOpSRV
-	cacheOpNAPTR
+	cacheOperIP cacheOper = iota
+	cacheOperSRV
+	cacheOperNAPTR
 )
 
 // cacheKey identifies a single lookup by its operation and raw arguments.
@@ -217,7 +217,7 @@ const (
 // without a trailing dot) are intentionally distinct cache entries so the
 // backend's own query semantics are preserved.
 type cacheKey struct {
-	op      cacheOp
+	op      cacheOper
 	network string
 	service string
 	proto   string

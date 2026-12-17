@@ -4,6 +4,8 @@ import (
 	"iter"
 	"slices"
 	"sync"
+
+	"github.com/ghettovoice/gosip/internal/util"
 )
 
 type callbackItem[T any] struct {
@@ -30,7 +32,13 @@ func (cm *CallbackManager[T]) Len() int {
 	return len(cm.items)
 }
 
+var noop = func() {}
+
 func (cm *CallbackManager[T]) Add(cb T) (remove func()) {
+	if util.IsNil(cb) {
+		return noop
+	}
+
 	cm.mu.Lock()
 	if cm.items == nil {
 		cm.items = make([]callbackItem[T], 0, 1)

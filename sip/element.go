@@ -93,12 +93,12 @@ type Element struct {
 	// managers, transports or user-provided component code.
 	lcMu  sync.Mutex
 	state atomic.Uint32
-	// opsWg counts operations admitted before closing starts; Close waits for
+	// opsWG counts operations admitted before closing starts; Close waits for
 	// them before shutting down owned components.
-	opsWg sync.WaitGroup
-	// cbWg counts in-flight Element-wired component callbacks; Close waits for
+	opsWG sync.WaitGroup
+	// cbWG counts in-flight Element-wired component callbacks; Close waits for
 	// them after sealing callback admission and before closing components.
-	cbWg     sync.WaitGroup
+	cbWG     sync.WaitGroup
 	cbSealed bool
 
 	// liss are the transport-owned liss prepared through
@@ -109,15 +109,15 @@ type Element struct {
 	// lisRev is a lazily allocated per-protocol record that
 	// [Element.UntrackTransport] updates under lcMu; a listener bind that
 	// races a detachment is rejected or discarded at commit time.
-	lisRev map[TransportProto]elemLisRev
+	lisRev map[TransportProto]elemListenerRev
 	// cancelRun cancels the detached runtime context shared by the
 	// background transaction starts and listener serves launched by
 	// [Element.Start].
 	cancelRun context.CancelFunc
-	// runWg counts the background Start/Serve goroutines launched by
+	// runWG counts the background Start/Serve goroutines launched by
 	// [Element.Start]. Entries are added only while an operation lease is
 	// held, and Close waits opsWG first, so Add never races Wait.
-	runWg sync.WaitGroup
+	runWG sync.WaitGroup
 	// errHdlrs holds the element error handlers bound through
 	// [Element.BindErrorHandler].
 	errHdlrs shared.CallbackManager[ErrorHandler]
@@ -147,10 +147,10 @@ type elemListener struct {
 	lis   TransportListener
 }
 
-// elemLisRev tracks a protocol's untrack generation and the number
+// elemListenerRev tracks a protocol's untrack generation and the number
 // of untrack calls still in flight for it, so a racing bind can neither
 // start nor commit during a detachment.
-type elemLisRev struct {
+type elemListenerRev struct {
 	gen     uint64
 	untrack uint32
 }
@@ -201,8 +201,9 @@ func (elm *Element) init() {
 	elm.baseCapabils = ElementCapabilities{
 		Methods: slices.Clone(elm.BaseCapabilities.Methods),
 		Options: slices.Clone(elm.BaseCapabilities.Options),
-		MIMETypes: util.CloneSliceFunc(elm.BaseCapabilities.MIMETypes,
-			func(m header.MIMERange) header.MIMERange { return m.Clone() }),
+		MIMETypes: util.CloneSliceFunc(elm.BaseCapabilities.MIMETypes, func(m header.MIMERange) header.MIMERange {
+			return m.Clone()
+		}),
 	}
 	elm.currCapabils.Store(elm.baseCapabils)
 
@@ -309,15 +310,15 @@ func (elm *Element) admitOp() (release func(), ok bool) {
 		return nil, false
 	}
 
-	elm.opsWg.Add(1)
-	return elm.opsWg.Done, true
+	elm.opsWG.Add(1)
+	return elm.opsWG.Done, true
 }
 
-// admitCallback records an in-flight Element-wired component callback.
+// admitCb records an in-flight Element-wired component callback.
 // Callback admission stays open while the element is closing so final
 // transaction termination and transport activity can still reach components;
 // it is sealed by Close after managers close and admitted operations drain.
-func (elm *Element) admitCallback() (release func(), ok bool) {
+func (elm *Element) admitCb() (release func(), ok bool) {
 	elm.lcMu.Lock()
 	defer elm.lcMu.Unlock()
 
@@ -325,8 +326,8 @@ func (elm *Element) admitCallback() (release func(), ok bool) {
 		return nil, false
 	}
 
-	elm.cbWg.Add(1)
-	return elm.cbWg.Done, true
+	elm.cbWG.Add(1)
+	return elm.cbWG.Done, true
 }
 
 // Start asynchronously starts the element's managed runtime.
@@ -388,8 +389,8 @@ func (elm *Element) Start(ctx context.Context) error {
 	// The operation lease is taken in the same critical section as the
 	// lifecycle check and the one-shot commitment: Close drains admitted
 	// operations before it waits for the runtime group launched below.
-	elm.opsWg.Add(1)
-	defer elm.opsWg.Done()
+	elm.opsWG.Add(1)
+	defer elm.opsWG.Done()
 
 	elm.state.Store(elmStateRunning)
 
@@ -410,7 +411,7 @@ func (elm *Element) Start(ctx context.Context) error {
 	startTx := func(tx Transaction) {
 		// Group entries are added while the operation lease above is held, so
 		// Close drains admitted operations before it waits on the group.
-		elm.runWg.Go(func() {
+		elm.runWG.Go(func() {
 			if tx.Started() {
 				return
 			}
@@ -430,7 +431,7 @@ func (elm *Element) Start(ctx context.Context) error {
 
 	for _, entry := range liss {
 		lis := entry.lis
-		elm.runWg.Go(func() {
+		elm.runWG.Go(func() {
 			if err := lis.Serve(runCtx); err != nil {
 				elm.reportRunErr(runCtx, errors.Wrap(NewListenerServeError(lis.LocalAddr(), lis.Metadata(), err)))
 			}
@@ -486,7 +487,7 @@ func (elm *Element) reportRunErr(ctx context.Context, err error) {
 		return
 	}
 
-	release, ok := elm.admitCallback()
+	release, ok := elm.admitCb()
 	if !ok {
 		return
 	}
@@ -494,10 +495,8 @@ func (elm *Element) reportRunErr(ctx context.Context, err error) {
 
 	ctx = ContextWithElement(ctx, elm)
 
-	// elm.log.DebugContext(ctx, "element runtime failure", slog.Any("error", err))
-
-	for hndlr := range elm.errHdlrs.All() {
-		hndlr.HandleError(ctx, errors.Wrap(err))
+	for h := range elm.errHdlrs.All() {
+		h.HandleError(ctx, errors.Wrap(err))
 	}
 }
 
@@ -572,14 +571,14 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 	// entries are added only under an operation lease, so this Wait cannot
 	// race an Add. Afterwards seal callback admission so no new Element-wired
 	// callback can begin, and drain the ones already in flight.
-	elm.opsWg.Wait()
-	elm.runWg.Wait()
+	elm.opsWG.Wait()
+	elm.runWG.Wait()
 
 	elm.lcMu.Lock()
 	elm.cbSealed = true
 	elm.lcMu.Unlock()
 
-	elm.cbWg.Wait()
+	elm.cbWG.Wait()
 
 	// Detach the bindings Element installed for each component, then close the
 	// components in registration order.
@@ -695,7 +694,7 @@ func (elm *Element) UntrackTransport(tp Transport) error {
 		return errors.Wrap(NewElementClosedError())
 	}
 	if elm.lisRev == nil {
-		elm.lisRev = make(map[TransportProto]elemLisRev)
+		elm.lisRev = make(map[TransportProto]elemListenerRev)
 	}
 	rev := elm.lisRev[proto]
 	rev.gen++
@@ -823,8 +822,8 @@ func (elm *Element) ListenManaged(ctx context.Context, proto TransportProto, add
 		return errors.Wrap(NewNoTransportError("transport untracked during bind"))
 	}
 
-	elm.opsWg.Add(1)
-	defer elm.opsWg.Done()
+	elm.opsWG.Add(1)
+	defer elm.opsWG.Done()
 
 	gen := rev.gen
 	elm.lcMu.Unlock()
@@ -1123,8 +1122,7 @@ func (ra *RequestAttempt) DoStateful(ctx context.Context, opts ...ClientTransact
 	}
 	defer release()
 
-	tx, err := ra.doStateful(ctx, opts...)
-	return tx, errors.Wrap(err)
+	return errors.Wrap2(ra.doStateful(ctx, opts...))
 }
 
 // doStateful is the lease-free core of [RequestAttempt.DoStateful].
@@ -1331,7 +1329,11 @@ func (elm *Element) resolveMsgTarget(ctx context.Context, req *Request) (*URI, e
 // that candidate is appended only after all primary candidates have been consumed.
 // Consequently callers should execute attempts as they iterate them rather than
 // collect the sequence before sending.
-func (elm *Element) ProduceRequestAttempts(ctx context.Context, req *RequestEnvelope, opts ...LookupMessageAddrsOptions) (iter.Seq[*RequestAttempt], error) {
+func (elm *Element) ProduceRequestAttempts(
+	ctx context.Context,
+	req *RequestEnvelope,
+	opts ...LookupMessageAddrsOptions,
+) (iter.Seq[*RequestAttempt], error) {
 	elm.ensureInit()
 	ctx = ContextWithElement(ctx, elm)
 
@@ -1403,16 +1405,16 @@ func (elm *Element) runReqAttempts(
 	}
 
 	var errs []error
-	for attempt := range attempts {
-		if !useFallback && attempt.forceUnrel {
+	for att := range attempts {
+		if !useFallback && att.forceUnrel {
 			continue
 		}
 
-		if beforeSend != nil && !beforeSend(ctx, attempt) {
+		if beforeSend != nil && !beforeSend(ctx, att) {
 			continue
 		}
 
-		err := send(ctx, attempt)
+		err := send(ctx, att)
 		if err == nil {
 			return nil
 		}
@@ -1433,7 +1435,7 @@ func (elm *Element) runReqAttempts(
 			break
 		}
 
-		if onError != nil && !onError(ctx, attempt, errors.Wrap(err)) {
+		if onError != nil && !onError(ctx, att, errors.Wrap(err)) {
 			break
 		}
 	}
@@ -1454,8 +1456,7 @@ func (elm *Element) SendRequest(ctx context.Context, req *RequestEnvelope, opts 
 	if elm.state.Load() >= elmStateClosing {
 		return errors.Wrap(NewElementClosedError())
 	}
-	ctx = ContextWithElement(ctx, elm)
-	return errors.Wrap(elm.sendReq(ctx, req, false, opts...))
+	return errors.Wrap(elm.sendReq(ContextWithElement(ctx, elm), req, false, opts...))
 }
 
 // sendReq is the lease-free core of [Element.SendRequest]. Target
@@ -1470,26 +1471,26 @@ func (elm *Element) sendReq(ctx context.Context, req *RequestEnvelope, allowClos
 	sendOpts := util.LastSliceElem(opts, SendRequestOptions{})
 	sendOpts.LookupOptions.StableDNSRecordsOrder = true
 
-	attempts, err := elm.ProduceRequestAttempts(ctx, req, sendOpts.LookupOptions)
+	atts, err := elm.ProduceRequestAttempts(ctx, req, sendOpts.LookupOptions)
 	if err != nil {
 		return errors.Wrap(err)
 	}
 
-	attempt, ok := util.SeqFirst(attempts)
+	att, ok := util.SeqFirst(atts)
 	if !ok {
 		return errors.Wrap(NewNoAddressError())
 	}
 
 	if allowClosing {
-		err = attempt.doStateless(ctx, sendOpts)
+		err = att.doStateless(ctx, sendOpts)
 	} else {
-		err = attempt.DoStateless(ctx, sendOpts)
+		err = att.DoStateless(ctx, sendOpts)
 	}
 	if err != nil {
 		return errors.Wrap(err)
 	}
 
-	req.UpdateFrom(attempt.Request)
+	req.UpdateFrom(att.Request)
 
 	return nil
 }
@@ -1497,7 +1498,6 @@ func (elm *Element) sendReq(ctx context.Context, req *RequestEnvelope, allowClos
 // SendResponse sends a SIP response statelessly using the element's transport manager.
 func (elm *Element) SendResponse(ctx context.Context, res *ResponseEnvelope, opts ...SendResponseOptions) error {
 	elm.ensureInit()
-	ctx = ContextWithElement(ctx, elm)
 
 	release, ok := elm.admitOp()
 	if !ok {
@@ -1508,7 +1508,7 @@ func (elm *Element) SendResponse(ctx context.Context, res *ResponseEnvelope, opt
 	sendOpts := util.LastSliceElem(opts, SendResponseOptions{})
 	sendOpts.LookupOptions.StableDNSRecordsOrder = true
 
-	return errors.Wrap(elm.tpm.SendResponse(ctx, res, sendOpts))
+	return errors.Wrap(elm.tpm.SendResponse(ContextWithElement(ctx, elm), res, sendOpts))
 }
 
 // Respond sends a SIP response statelessly using the element's transport manager.
@@ -1517,7 +1517,6 @@ func (elm *Element) Respond(ctx context.Context, req *RequestEnvelope, sts Respo
 	if elm.state.Load() >= elmStateClosing {
 		return errors.Wrap(NewElementClosedError())
 	}
-	ctx = ContextWithElement(ctx, elm)
 
 	resOpts := util.LastSliceElem(opts, RespondOptions{})
 	if resOpts.ResponseOptions.LocalTag == "" {
@@ -1526,7 +1525,7 @@ func (elm *Element) Respond(ctx context.Context, req *RequestEnvelope, sts Respo
 		})
 	}
 
-	return errors.Wrap(Respond(ctx, req, sts, elm, resOpts))
+	return errors.Wrap(Respond(ContextWithElement(ctx, elm), req, sts, elm, resOpts))
 }
 
 type SendRequestStatelessOptions struct {
@@ -1554,31 +1553,36 @@ func (elm *Element) SendRequestStateless(ctx context.Context, req *RequestEnvelo
 	if elm.state.Load() >= elmStateClosing {
 		return errors.Wrap(NewElementClosedError())
 	}
-	ctx = ContextWithElement(ctx, elm)
 
 	sendOpts := util.LastSliceElem(opts, SendRequestStatelessOptions{})
 	sendOpts.SendOptions.LookupOptions.StableDNSRecordsOrder = true
 
-	var successAttempt *RequestAttempt
-	err := elm.runReqAttempts(ctx, req, sendOpts.SendOptions.LookupOptions, sendOpts.BeforeAttempt,
-		func(ctx context.Context, attempt *RequestAttempt) error {
-			if err := attempt.DoStateless(ctx, sendOpts.SendOptions); err != nil {
+	var success *RequestAttempt
+	err := elm.runReqAttempts(
+		ContextWithElement(ctx, elm),
+		req,
+		sendOpts.SendOptions.LookupOptions,
+		sendOpts.BeforeAttempt,
+		func(ctx context.Context, att *RequestAttempt) error {
+			if err := att.DoStateless(ctx, sendOpts.SendOptions); err != nil {
 				return errors.Wrap(&RequestAttemptError{
 					Cause:   err,
-					Addr:    attempt.Addr,
-					Request: attempt.Request.Clone().(*RequestEnvelope), //nolint:forcetypeassert // Clone preserves the concrete envelope type
+					Addr:    att.Addr,
+					Request: att.Request.Clone().(*RequestEnvelope), //nolint:forcetypeassert // Clone preserves the concrete envelope type
 				})
 			}
 
-			successAttempt = attempt
+			success = att
 			return nil
-		}, sendOpts.OnAttemptError, sendOpts.UseRFC2543Fallback)
+		},
+		sendOpts.OnAttemptError,
+		sendOpts.UseRFC2543Fallback,
+	)
 	if err != nil {
 		return errors.Wrap(err)
 	}
 
-	req.UpdateFrom(successAttempt.Request)
-
+	req.UpdateFrom(success.Request)
 	return nil
 }
 
@@ -1629,14 +1633,17 @@ func (elm *Element) SendRequestStateful(ctx context.Context, req *RequestEnvelop
 	if elm.state.Load() >= elmStateClosing {
 		return nil, errors.Wrap(NewElementClosedError())
 	}
-	ctx = ContextWithElement(ctx, elm)
 
 	sendOpts := util.LastSliceElem(opts, SendRequestStatefulOptions{})
 
-	var successTx ClientTransaction
-	err := elm.runReqAttempts(ctx, req, sendOpts.SendOptions.LookupOptions, sendOpts.BeforeAttempt,
-		func(ctx context.Context, attempt *RequestAttempt) error {
-			tx, err := attempt.DoStateful(ctx, ClientTransactionOptions{
+	var success ClientTransaction
+	err := elm.runReqAttempts(
+		ContextWithElement(ctx, elm),
+		req,
+		sendOpts.SendOptions.LookupOptions,
+		sendOpts.BeforeAttempt,
+		func(ctx context.Context, att *RequestAttempt) error {
+			tx, err := att.DoStateful(ctx, ClientTransactionOptions{
 				SendOptions: sendOpts.SendOptions,
 				Timing:      sendOpts.Timing,
 				Logger:      sendOpts.Logger,
@@ -1644,23 +1651,26 @@ func (elm *Element) SendRequestStateful(ctx context.Context, req *RequestEnvelop
 			if err != nil {
 				return errors.Wrap(&RequestAttemptError{
 					Cause:       err,
-					Addr:        attempt.Addr,
-					Request:     attempt.Request.Clone().(*RequestEnvelope), //nolint:forcetypeassert // Clone preserves the concrete envelope type
+					Addr:        att.Addr,
+					Request:     att.Request.Clone().(*RequestEnvelope), //nolint:forcetypeassert // Clone preserves the concrete envelope type
 					Transaction: tx,
 				})
 			}
 
-			if err := elm.confirmClnTx(ctx, attempt, tx, sendOpts.OnAttemptProgress, sendOpts.CancelContext); err != nil {
+			if err := elm.confirmClnTx(ctx, att, tx, sendOpts.OnAttemptProgress, sendOpts.CancelContext); err != nil {
 				return errors.Wrap(err)
 			}
 
-			successTx = tx
+			success = tx
 			return nil
-		}, sendOpts.OnAttemptError, sendOpts.UseRFC2543Fallback)
+		},
+		sendOpts.OnAttemptError,
+		sendOpts.UseRFC2543Fallback,
+	)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	return successTx, nil
+	return success, nil
 }
 
 const errServiceUnavail errors.Error = "service unavailable"
@@ -1678,7 +1688,7 @@ const errServiceUnavail errors.Error = "service unavailable"
 // application-specific response handling is left to the caller.
 func (elm *Element) confirmClnTx(
 	ctx context.Context,
-	attempt *RequestAttempt,
+	att *RequestAttempt,
 	tx ClientTransaction,
 	onProgress func(context.Context, *RequestAttempt, *ResponseEnvelope),
 	cancelCtx context.Context, //nolint:revive // the cleanup ctx bounds CANCEL only; the send ctx stays the primary scope
@@ -1686,7 +1696,7 @@ func (elm *Element) confirmClnTx(
 	unbindResHndlr := tx.BindResponseHandler(InboundResponseHandlerFunc(func(ctx context.Context, res *ResponseEnvelope) {
 		if onProgress != nil {
 			if sts := res.Status(); ResponseStatusTrying < sts && sts < shared.ResponseStatusOK {
-				onProgress(ContextWithElement(ctx, elm), attempt, res)
+				onProgress(ContextWithElement(ctx, elm), att, res)
 			}
 		}
 	}))
@@ -1725,7 +1735,7 @@ func (elm *Element) confirmClnTx(
 		if err != nil {
 			return errors.Wrap(&RequestAttemptError{
 				Cause:       err,
-				Addr:        attempt.Addr,
+				Addr:        att.Addr,
 				Request:     tx.Request(),
 				Transaction: tx,
 				Sent:        true,
@@ -1742,7 +1752,7 @@ func (elm *Element) confirmClnTx(
 
 			return errors.Wrap(&RequestAttemptError{
 				Cause:             err,
-				Addr:              attempt.Addr,
+				Addr:              att.Addr,
 				Request:           tx.Request(),
 				Transaction:       tx,
 				CancelTransaction: cncTx,
@@ -1756,7 +1766,7 @@ func (elm *Element) confirmClnTx(
 	case ResponseStatusServiceUnavailable:
 		return errors.Wrap(&RequestAttemptError{
 			Cause:       errServiceUnavail,
-			Addr:        attempt.Addr,
+			Addr:        att.Addr,
 			Request:     tx.Request(),
 			Transaction: tx,
 			Sent:        true,
@@ -1938,13 +1948,11 @@ func (elm *Element) RespondStateful(
 		return nil, errors.Wrap(NewElementClosedError())
 	}
 
-	ctx = ContextWithElement(ctx, elm)
 	resOpts := util.LastSliceElem(opts, RespondStatefulOptions{})
-
 	res, err := req.NewResponse(sts, resOpts.ResponseOptions)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	return errors.Wrap2(elm.SendResponseStateful(ctx, req, res, resOpts.SendOptions))
+	return errors.Wrap2(elm.SendResponseStateful(ContextWithElement(ctx, elm), req, res, resOpts.SendOptions))
 }

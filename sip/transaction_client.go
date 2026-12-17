@@ -35,7 +35,7 @@ type ClientTransaction interface {
 	Transport() ClientTransport
 	// BindResponseHandler binds the callback to be called when the transaction receives a response.
 	// The callback can be unbound by calling the returned unbind function.
-	BindResponseHandler(fn InboundResponseHandler) (unbind func())
+	BindResponseHandler(h InboundResponseHandler) (unbind func())
 }
 
 type InboundResponseHandler interface {
@@ -78,18 +78,18 @@ func (f InboundResponseHandlerFunc) HandleInboundResponse(ctx context.Context, r
 // atomicity between network and persistence. Keeping asynchronous snapshot
 // writes in FIFO order is the application's responsibility.
 type ClientTransactionSnapshotHandler interface {
-	HandleClientTransactionSnapshot(ctx context.Context, snapshot *ClientTransactionSnapshot)
+	HandleClientTransactionSnapshot(ctx context.Context, snap *ClientTransactionSnapshot)
 }
 
 // ClientTransactionSnapshotHandlerFunc is a function adapter that implements
 // [ClientTransactionSnapshotHandler].
-type ClientTransactionSnapshotHandlerFunc func(ctx context.Context, snapshot *ClientTransactionSnapshot)
+type ClientTransactionSnapshotHandlerFunc func(ctx context.Context, snap *ClientTransactionSnapshot)
 
 func (f ClientTransactionSnapshotHandlerFunc) HandleClientTransactionSnapshot(
 	ctx context.Context,
-	snapshot *ClientTransactionSnapshot,
+	snap *ClientTransactionSnapshot,
 ) {
-	f(ctx, snapshot)
+	f(ctx, snap)
 }
 
 // ClientTransactionSnapshotter is an optional interface implemented by the
@@ -108,7 +108,7 @@ type ClientTransactionSnapshotter interface {
 	Snapshot() (*ClientTransactionSnapshot, error)
 	// BindSnapshotHandler binds a callback invoked on each new stable
 	// snapshot publication.
-	BindSnapshotHandler(handler ClientTransactionSnapshotHandler) (unbind func())
+	BindSnapshotHandler(h ClientTransactionSnapshotHandler) (unbind func())
 }
 
 // ClientTransport represents a SIP client transport used in the client transaction.
@@ -308,11 +308,11 @@ func (tx *baseClnTransact) RecvResponse(ctx context.Context, res *ResponseEnvelo
 
 func (tx *baseClnTransact) sendReq(ctx context.Context, req *RequestEnvelope) error {
 	if err := tx.tp.SendRequest(ctx, req, tx.sendOpts); err != nil {
-		err = errors.ErrorfWrap("send %q request: %w", req.Method(), err)
-		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, err); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
+		err = errors.Errorf("send %q request: %w", req.Method(), err)
+		if fe := tx.fsm.FireCtx(ctx, txEvtTpErr, errors.Wrap(err)); fe != nil && !errors.Is(fe, ErrTransactionActionNotAllowed) {
 			panic(errors.Wrap(newTxTriggerErr(txEvtTpErr, tx.State(), fe)))
 		}
-		return err
+		return errors.Wrap(err)
 	}
 	return nil
 }
@@ -365,14 +365,14 @@ func (tx *baseClnTransact) actPassRes(ctx context.Context, args ...any) error {
 }
 
 func (tx *baseClnTransact) deliverPendingRess() {
-	resps := tx.pendingRess.Drain()
-	if len(resps) == 0 {
+	ress := tx.pendingRess.Drain()
+	if len(ress) == 0 {
 		return
 	}
 
-	for _, v := range resps {
-		for fn := range tx.onRes.All() {
-			fn.HandleInboundResponse(v.ctx, v.res)
+	for _, v := range ress {
+		for h := range tx.onRes.All() {
+			h.HandleInboundResponse(v.ctx, v.res)
 		}
 	}
 }
@@ -394,9 +394,12 @@ func (tx *baseClnTransact) actCompleted(ctx context.Context, _ ...any) error {
 // Multiple callbacks can be registered, they will be called in the order they were registered.
 // The callback receives the context passed to the transaction's [ResponseReceiver.RecvResponse],
 // with the transaction attached.
-func (tx *baseClnTransact) BindResponseHandler(fn InboundResponseHandler) (unbind func()) {
+func (tx *baseClnTransact) BindResponseHandler(h InboundResponseHandler) (unbind func()) {
+	if h == nil {
+		return noop
+	}
 	defer tx.deliverPendingRess()
-	return tx.onRes.Add(fn)
+	return tx.onRes.Add(h)
 }
 
 // BindSnapshotHandler binds the callback to be called when the transaction
@@ -406,11 +409,8 @@ func (tx *baseClnTransact) BindResponseHandler(fn InboundResponseHandler) (unbin
 // Binding observes future publications only, the last published snapshot is
 // not replayed. The callback can be unbound by calling the returned function,
 // unbind is idempotent. A nil handler returns a noop unbind.
-func (tx *baseClnTransact) BindSnapshotHandler(fn ClientTransactionSnapshotHandler) (unbind func()) {
-	if fn == nil {
-		return noop
-	}
-	return tx.onSnap.Add(fn)
+func (tx *baseClnTransact) BindSnapshotHandler(h ClientTransactionSnapshotHandler) (unbind func()) {
+	return tx.onSnap.Add(h)
 }
 
 func (tx *baseClnTransact) saveSnapLocked() {
@@ -419,12 +419,12 @@ func (tx *baseClnTransact) saveSnapLocked() {
 
 func (tx *baseClnTransact) snapNotificationLocked(ctx context.Context) func() {
 	snap := tx.snap.Load()
-	handlers := slices.Collect(tx.onSnap.All())
-	if snap == nil || len(handlers) == 0 {
+	hds := slices.Collect(tx.onSnap.All())
+	if snap == nil || len(hds) == 0 {
 		return nil
 	}
 	return func() {
-		for _, h := range handlers {
+		for _, h := range hds {
 			h.HandleClientTransactionSnapshot(ctx, snap.Clone())
 		}
 	}
@@ -438,8 +438,8 @@ func (tx *baseClnTransact) Snapshot() (*ClientTransactionSnapshot, error) {
 	defer tx.lcMu.Unlock()
 
 	state := tx.State()
-	terminalRestore := tx.restored && state == TransactionStateTerminated
-	if tx.starting || (!tx.started && !terminalRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
+	termRestore := tx.restored && state == TransactionStateTerminated
+	if tx.starting || (!tx.started && !termRestore) || (!tx.isActive() && state != TransactionStateTerminated) {
 		return nil, errors.Wrap(NewTransactionActionNotAllowedError())
 	}
 

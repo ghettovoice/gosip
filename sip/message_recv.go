@@ -37,11 +37,7 @@ type InboundRequestInterceptor interface {
 	InterceptInboundRequest(ctx context.Context, next RequestReceiver, req *RequestEnvelope) error
 }
 
-type InboundRequestInterceptorFunc func(
-	ctx context.Context,
-	next RequestReceiver,
-	req *RequestEnvelope,
-) error
+type InboundRequestInterceptorFunc func(ctx context.Context, next RequestReceiver, req *RequestEnvelope) error
 
 func (fn InboundRequestInterceptorFunc) InterceptInboundRequest(
 	ctx context.Context,
@@ -56,11 +52,7 @@ type InboundResponseInterceptor interface {
 	InterceptInboundResponse(ctx context.Context, next ResponseReceiver, res *ResponseEnvelope) error
 }
 
-type InboundResponseInterceptorFunc func(
-	ctx context.Context,
-	next ResponseReceiver,
-	res *ResponseEnvelope,
-) error
+type InboundResponseInterceptorFunc func(ctx context.Context, next ResponseReceiver, res *ResponseEnvelope) error
 
 func (fn InboundResponseInterceptorFunc) InterceptInboundResponse(
 	ctx context.Context,
@@ -137,50 +129,50 @@ type StdMessageInterceptor struct {
 	OutboundResponseInterceptor
 }
 
-func (intcptr StdMessageInterceptor) InterceptInboundRequest(
+func (i StdMessageInterceptor) InterceptInboundRequest(
 	ctx context.Context,
 	next RequestReceiver,
 	req *RequestEnvelope,
 ) error {
-	if intcptr.InboundRequestInterceptor == nil {
+	if i.InboundRequestInterceptor == nil {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
-	return errors.Wrap(intcptr.InboundRequestInterceptor.InterceptInboundRequest(ctx, next, req))
+	return errors.Wrap(i.InboundRequestInterceptor.InterceptInboundRequest(ctx, next, req))
 }
 
-func (intcptr StdMessageInterceptor) InterceptInboundResponse(
+func (i StdMessageInterceptor) InterceptInboundResponse(
 	ctx context.Context,
 	next ResponseReceiver,
 	res *ResponseEnvelope,
 ) error {
-	if intcptr.InboundResponseInterceptor == nil {
+	if i.InboundResponseInterceptor == nil {
 		return errors.Wrap(next.RecvResponse(ctx, res))
 	}
-	return errors.Wrap(intcptr.InboundResponseInterceptor.InterceptInboundResponse(ctx, next, res))
+	return errors.Wrap(i.InboundResponseInterceptor.InterceptInboundResponse(ctx, next, res))
 }
 
-func (intcptr StdMessageInterceptor) InterceptOutboundRequest(
+func (i StdMessageInterceptor) InterceptOutboundRequest(
 	ctx context.Context,
 	next RequestSender,
 	req *RequestEnvelope,
 	opts ...SendRequestOptions,
 ) error {
-	if intcptr.OutboundRequestInterceptor == nil {
+	if i.OutboundRequestInterceptor == nil {
 		return errors.Wrap(next.SendRequest(ctx, req, opts...))
 	}
-	return errors.Wrap(intcptr.OutboundRequestInterceptor.InterceptOutboundRequest(ctx, next, req, opts...))
+	return errors.Wrap(i.OutboundRequestInterceptor.InterceptOutboundRequest(ctx, next, req, opts...))
 }
 
-func (intcptr StdMessageInterceptor) InterceptOutboundResponse(
+func (i StdMessageInterceptor) InterceptOutboundResponse(
 	ctx context.Context,
 	next ResponseSender,
 	res *ResponseEnvelope,
 	opts ...SendResponseOptions,
 ) error {
-	if intcptr.OutboundResponseInterceptor == nil {
+	if i.OutboundResponseInterceptor == nil {
 		return errors.Wrap(next.SendResponse(ctx, res, opts...))
 	}
-	return errors.Wrap(intcptr.OutboundResponseInterceptor.InterceptOutboundResponse(ctx, next, res, opts...))
+	return errors.Wrap(i.OutboundResponseInterceptor.InterceptOutboundResponse(ctx, next, res, opts...))
 }
 
 // NoopMessageInterceptor is a passthrough MessageInterceptor that delegates all calls to next.
@@ -221,89 +213,85 @@ func (NoopMessageInterceptor) InterceptOutboundResponse(
 }
 
 // InterceptInboundRequest builds a request receiver pipeline in FIFO order.
-func InterceptInboundRequest(interceptors []InboundRequestInterceptor, final RequestReceiver) RequestReceiver {
+func InterceptInboundRequest(ints []InboundRequestInterceptor, final RequestReceiver) RequestReceiver {
 	if final == nil {
 		return nil
 	}
 
-	receiver := final
-	for _, interceptor := range slices.Backward(interceptors) {
-		if interceptor == nil {
+	rcv := final
+	for _, i := range slices.Backward(ints) {
+		if i == nil {
 			continue
 		}
 
-		next := receiver
-		receiver = RequestReceiverFunc(func(ctx context.Context, req *RequestEnvelope) error {
-			return errors.Wrap(interceptor.InterceptInboundRequest(ctx, next, req))
+		next := rcv
+		rcv = RequestReceiverFunc(func(ctx context.Context, req *RequestEnvelope) error {
+			return errors.Wrap(i.InterceptInboundRequest(ctx, next, req))
 		})
 	}
-	return receiver
+	return rcv
 }
 
 // InterceptInboundResponse builds a response receiver pipeline in FIFO order.
-func InterceptInboundResponse(interceptors []InboundResponseInterceptor, final ResponseReceiver) ResponseReceiver {
+func InterceptInboundResponse(ints []InboundResponseInterceptor, final ResponseReceiver) ResponseReceiver {
 	if final == nil {
 		return nil
 	}
 
-	receiver := final
-	for _, interceptor := range slices.Backward(interceptors) {
-		if interceptor == nil {
+	rcv := final
+	for _, i := range slices.Backward(ints) {
+		if i == nil {
 			continue
 		}
 
-		next := receiver
-		receiver = ResponseReceiverFunc(func(ctx context.Context, res *ResponseEnvelope) error {
-			return errors.Wrap(interceptor.InterceptInboundResponse(ctx, next, res))
+		next := rcv
+		rcv = ResponseReceiverFunc(func(ctx context.Context, res *ResponseEnvelope) error {
+			return errors.Wrap(i.InterceptInboundResponse(ctx, next, res))
 		})
 	}
-	return receiver
+	return rcv
 }
 
 // InterceptOutboundRequest builds a request sender pipeline in LIFO order.
-func InterceptOutboundRequest(interceptors []OutboundRequestInterceptor, final RequestSender) RequestSender {
+func InterceptOutboundRequest(ints []OutboundRequestInterceptor, final RequestSender) RequestSender {
 	if final == nil {
 		return nil
 	}
 
-	sender := final
-	for i := range interceptors {
-		interceptor := interceptors[i]
-		if interceptor == nil {
+	snd := final
+	for n := range ints {
+		i := ints[n]
+		if i == nil {
 			continue
 		}
 
-		next := sender
-		sender = RequestSenderFunc(
-			func(ctx context.Context, req *RequestEnvelope, opts ...SendRequestOptions) error {
-				return errors.Wrap(interceptor.InterceptOutboundRequest(ctx, next, req, opts...))
-			},
-		)
+		next := snd
+		snd = RequestSenderFunc(func(ctx context.Context, req *RequestEnvelope, opts ...SendRequestOptions) error {
+			return errors.Wrap(i.InterceptOutboundRequest(ctx, next, req, opts...))
+		})
 	}
-	return sender
+	return snd
 }
 
 // InterceptOutboundResponse builds a response sender pipeline in LIFO order.
-func InterceptOutboundResponse(interceptors []OutboundResponseInterceptor, final ResponseSender) ResponseSender {
+func InterceptOutboundResponse(ints []OutboundResponseInterceptor, final ResponseSender) ResponseSender {
 	if final == nil {
 		return nil
 	}
 
-	sender := final
-	for i := range interceptors {
-		interceptor := interceptors[i]
-		if interceptor == nil {
+	snd := final
+	for n := range ints {
+		i := ints[n]
+		if i == nil {
 			continue
 		}
 
-		next := sender
-		sender = ResponseSenderFunc(
-			func(ctx context.Context, res *ResponseEnvelope, opts ...SendResponseOptions) error {
-				return errors.Wrap(interceptor.InterceptOutboundResponse(ctx, next, res, opts...))
-			},
-		)
+		next := snd
+		snd = ResponseSenderFunc(func(ctx context.Context, res *ResponseEnvelope, opts ...SendResponseOptions) error {
+			return errors.Wrap(i.InterceptOutboundResponse(ctx, next, res, opts...))
+		})
 	}
-	return sender
+	return snd
 }
 
 type InboundRequestInterceptorChain interface {
@@ -340,39 +328,39 @@ type MessageInterceptorChain interface {
 	UseMessageInterceptor(interceptor MessageInterceptor) (unbind func())
 }
 
-type StdMsgInterceptChain struct {
+type StdMessageInterceptorChain struct {
 	InboundRequestInterceptors   shared.CallbackManager[InboundRequestInterceptor]
 	InboundResponseInterceptors  shared.CallbackManager[InboundResponseInterceptor]
 	OutboundRequestInterceptors  shared.CallbackManager[OutboundRequestInterceptor]
 	OutboundResponseInterceptors shared.CallbackManager[OutboundResponseInterceptor]
 }
 
-func (ch *StdMsgInterceptChain) UseInboundRequestInterceptor(interceptor InboundRequestInterceptor) (unbind func()) {
-	return ch.InboundRequestInterceptors.Add(interceptor)
+func (ch *StdMessageInterceptorChain) UseInboundRequestInterceptor(intc InboundRequestInterceptor) (unbind func()) {
+	return ch.InboundRequestInterceptors.Add(intc)
 }
 
-func (ch *StdMsgInterceptChain) UseInboundResponseInterceptor(interceptor InboundResponseInterceptor) (unbind func()) {
-	return ch.InboundResponseInterceptors.Add(interceptor)
+func (ch *StdMessageInterceptorChain) UseInboundResponseInterceptor(intc InboundResponseInterceptor) (unbind func()) {
+	return ch.InboundResponseInterceptors.Add(intc)
 }
 
-func (ch *StdMsgInterceptChain) UseOutboundRequestInterceptor(interceptor OutboundRequestInterceptor) (unbind func()) {
-	return ch.OutboundRequestInterceptors.Add(interceptor)
+func (ch *StdMessageInterceptorChain) UseOutboundRequestInterceptor(intc OutboundRequestInterceptor) (unbind func()) {
+	return ch.OutboundRequestInterceptors.Add(intc)
 }
 
-func (ch *StdMsgInterceptChain) UseOutboundResponseInterceptor(interceptor OutboundResponseInterceptor) (unbind func()) {
-	return ch.OutboundResponseInterceptors.Add(interceptor)
+func (ch *StdMessageInterceptorChain) UseOutboundResponseInterceptor(intc OutboundResponseInterceptor) (unbind func()) {
+	return ch.OutboundResponseInterceptors.Add(intc)
 }
 
-func (ch *StdMsgInterceptChain) UseMessageInterceptor(interceptor MessageInterceptor) (unbind func()) {
-	if interceptor == nil {
+func (ch *StdMessageInterceptorChain) UseMessageInterceptor(intc MessageInterceptor) (unbind func()) {
+	if intc == nil {
 		return noop
 	}
 
 	unbinds := []func(){
-		ch.UseInboundRequestInterceptor(interceptor),
-		ch.UseInboundResponseInterceptor(interceptor),
-		ch.UseOutboundRequestInterceptor(interceptor),
-		ch.UseOutboundResponseInterceptor(interceptor),
+		ch.UseInboundRequestInterceptor(intc),
+		ch.UseInboundResponseInterceptor(intc),
+		ch.UseOutboundRequestInterceptor(intc),
+		ch.UseOutboundResponseInterceptor(intc),
 	}
 
 	return func() {

@@ -220,7 +220,7 @@ type transpBase[L any] struct {
 
 	handleCustomMsg func(sip.Message)
 
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 }
 
 type transpImpl[L any] interface {

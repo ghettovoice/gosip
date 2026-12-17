@@ -22,7 +22,7 @@ type sendResCall struct {
 // sends through the embedded client transport, runs the outbound response
 // interceptor chain like a real transport, and records response sends.
 type stubTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	*siptest.RecordingClientTransport
 	md sip.TransportMetadata

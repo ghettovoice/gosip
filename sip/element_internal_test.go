@@ -199,7 +199,7 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 		elm := &Element{}
 		elm.ensureInit()
 
-		release, ok := elm.admitCallback()
+		release, ok := elm.admitCb()
 		if !ok {
 			t.Fatal("elm.admitCallback() rejected on a running element")
 		}
@@ -257,7 +257,7 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 			t.Fatal("timed out waiting for elm.Close()")
 		}
 
-		if _, ok := elm.admitCallback(); ok {
+		if _, ok := elm.admitCb(); ok {
 			t.Error("elm.admitCallback() admitted after close, want sealed")
 		}
 		if _, ok := elm.admitOp(); ok {
@@ -274,7 +274,7 @@ func TestElement_CallbackAdmissionSealed(t *testing.T) {
 
 	elm := &Element{}
 
-	release, ok := elm.admitCallback()
+	release, ok := elm.admitCb()
 	if !ok {
 		t.Fatal("elm.admitCallback() rejected on a running element")
 	}
@@ -290,7 +290,7 @@ func TestElement_CallbackAdmissionSealed(t *testing.T) {
 		t.Fatalf("elm.Close() error = %v, want nil", err)
 	}
 
-	if _, ok := elm.admitCallback(); ok {
+	if _, ok := elm.admitCb(); ok {
 		t.Error("elm.admitCallback() admitted after close, want sealed")
 	}
 	if _, ok := elm.admitOp(); ok {
@@ -312,7 +312,7 @@ func TestElement_AdaptersAfterSeal(t *testing.T) {
 	wrappedCln := elemClnTxHandler{elm: elm, hdlr: clnHdlr}
 
 	outReq := &countingOutReqInceptor{}
-	wrappedOutReq := elemOutReqInceptor{elm: elm, intcptr: outReq}
+	wrappedOutReq := elemOutReqInceptor{elm: elm, intc: outReq}
 
 	if err := elm.Close(); err != nil {
 		t.Fatalf("elm.Close() error = %v, want nil", err)

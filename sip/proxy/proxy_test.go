@@ -22,7 +22,7 @@ import (
 )
 
 type stubTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	*siptest.RecordingClientTransport
 	md sip.TransportMetadata

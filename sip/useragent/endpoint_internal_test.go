@@ -14,7 +14,7 @@ import (
 )
 
 type endpointTransport struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	meta            sip.TransportMetadata
 	mu              sync.Mutex

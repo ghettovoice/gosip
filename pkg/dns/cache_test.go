@@ -157,10 +157,10 @@ func mustCachedResolver(t *testing.T, backend dns.Lookup, opts dns.CacheOptions)
 	return rslvr
 }
 
-// lookupOp describes one Lookup operation for table-driven tests: how to
+// lookupOper describes one Lookup operation for table-driven tests: how to
 // install a generic result callback on the stub backend, how to invoke the
 // resolver method, and how many times the backend was called.
-type lookupOp struct {
+type lookupOper struct {
 	name   string
 	sample any // a non-empty backend result for this operation
 	apply  func(b *stubLookup, fn func(ctx context.Context) (any, error))
@@ -168,7 +168,7 @@ type lookupOp struct {
 	calls  func(b *stubLookup) int
 }
 
-var lookupOps = []lookupOp{
+var lookupOps = []lookupOper{
 	{
 		"LookupIP",
 		[]net.IP{net.ParseIP("192.0.2.1")},

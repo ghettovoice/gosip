@@ -17,11 +17,7 @@ type RequestSender interface {
 
 type RequestSenderFunc func(ctx context.Context, req *RequestEnvelope, opts ...SendRequestOptions) error
 
-func (fn RequestSenderFunc) SendRequest(
-	ctx context.Context,
-	req *RequestEnvelope,
-	opts ...SendRequestOptions,
-) error {
+func (fn RequestSenderFunc) SendRequest(ctx context.Context, req *RequestEnvelope, opts ...SendRequestOptions) error {
 	return errors.Wrap(fn(ctx, req, opts...))
 }
 
@@ -91,11 +87,9 @@ func Respond(
 	opts ...RespondOptions,
 ) error {
 	resOpts := util.LastSliceElem(opts, RespondOptions{})
-
 	res, err := req.NewResponse(sts, resOpts.ResponseOptions)
 	if err != nil {
 		return errors.Wrap(err)
 	}
-
 	return errors.Wrap(sndr.SendResponse(ctx, res, resOpts.SendOptions))
 }

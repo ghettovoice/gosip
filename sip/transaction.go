@@ -147,13 +147,13 @@ type Transaction interface {
 	// to the [TransactionStateTerminated] state.
 	Terminate(ctx context.Context, cause error) error
 	// BindStartHandler binds a callback invoked when the transaction starts.
-	BindStartHandler(fn TransactionStartHandler) (unbind func())
+	BindStartHandler(h TransactionStartHandler) (unbind func())
 	// BindStateHandler binds a callback to be called when the transaction state changes.
 	// The callback can be unbound by calling the returned cancel function.
-	BindStateHandler(fn TransactionStateHandler) (unbind func())
+	BindStateHandler(h TransactionStateHandler) (unbind func())
 	// BindErrorHandler binds a callback to be called when the transaction encounters an transport or timeout error.
 	// The callback can be unbound by calling the returned cancel function.
-	BindErrorHandler(fn ErrorHandler) (unbind func())
+	BindErrorHandler(h ErrorHandler) (unbind func())
 }
 
 type TransactionStateHandler interface {
@@ -248,8 +248,8 @@ func (tx *baseTransact) Started() bool {
 	return tx.started
 }
 
-func (tx *baseTransact) BindStartHandler(fn TransactionStartHandler) (unbind func()) {
-	return tx.onStart.Add(fn)
+func (tx *baseTransact) BindStartHandler(h TransactionStartHandler) (unbind func()) {
+	return tx.onStart.Add(h)
 }
 
 func (tx *baseTransact) admitStart(ctx context.Context) bool {
@@ -260,12 +260,12 @@ func (tx *baseTransact) admitStart(ctx context.Context) bool {
 		tx.starting = true
 		tx.snapUpdating++
 	}
-	callbacks := slices.Collect(tx.onStart.All())
+	hds := slices.Collect(tx.onStart.All())
 	tx.lcMu.Unlock()
 
 	if ok {
-		for _, fn := range callbacks {
-			fn.HandleTransactionStart(ctx)
+		for _, h := range hds {
+			h.HandleTransactionStart(ctx)
 		}
 	}
 	return ok
@@ -469,9 +469,12 @@ func (tx *baseTransact) fireTmrTrigger(ctx context.Context, trigger stateless.Tr
 // The callback can be unbound by calling the returned cancel function.
 // Multiple callbacks are allowed, they will be called in the order they were registered.
 // Context passed to the callback is canceled when the transaction is terminated.
-func (tx *baseTransact) BindStateHandler(fn TransactionStateHandler) (unbind func()) {
+func (tx *baseTransact) BindStateHandler(h TransactionStateHandler) (unbind func()) {
+	if h == nil {
+		return noop
+	}
 	defer tx.deliverPendingStates()
-	return tx.onStateChanged.Add(fn)
+	return tx.onStateChanged.Add(h)
 }
 
 func (tx *baseTransact) deliverPendingStates() {
@@ -481,13 +484,9 @@ func (tx *baseTransact) deliverPendingStates() {
 	}
 
 	for _, v := range states {
-		for fn := range tx.onStateChanged.All() {
+		for h := range tx.onStateChanged.All() {
 			//nolint:forcetypeassert // the concrete type is fixed by construction
-			fn.HandleTransactionState(
-				v.ctx,
-				v.transition.Source.(TransactionState),
-				v.transition.Destination.(TransactionState),
-			)
+			h.HandleTransactionState(v.ctx, v.transition.Source.(TransactionState), v.transition.Destination.(TransactionState))
 		}
 	}
 }
@@ -516,14 +515,14 @@ func (tx *baseTransact) deliverPendingErrs() {
 	}
 
 	for _, v := range errs {
-		for fn := range tx.onErr.All() {
-			fn.HandleError(v.ctx, errors.Wrap(v.err))
+		for h := range tx.onErr.All() {
+			h.HandleError(v.ctx, errors.Wrap(v.err))
 		}
 	}
 }
 
 func (tx *baseTransact) passErr(ctx context.Context, err error) {
-	tx.lastErr.Store(err)
+	tx.lastErr.Store(errors.Wrap(err))
 
 	tx.pendingErrs.Push(pendingTxError{ctx, errors.Wrap(err)})
 	if tx.onErr.Len() > 0 {
@@ -539,8 +538,8 @@ func (tx *baseTransact) LastError() error {
 }
 
 const (
-	txEvtTpErr     = "transp_err"
-	txEvtTerminate = "terminate"
+	txEvtTpErr = "transp_err"
+	txEvtTerm  = "terminate"
 )
 
 //nolint:unparam // kept uniform with the FSM lifecycle helpers
@@ -563,16 +562,16 @@ func (tx *baseTransact) initFSM(start TransactionState) error {
 	)
 
 	tx.fsm.SetTriggerParameters(txEvtTpErr, reflect.TypeFor[error]())
-	tx.fsm.SetTriggerParameters(txEvtTerminate, reflect.TypeFor[error]())
+	tx.fsm.SetTriggerParameters(txEvtTerm, reflect.TypeFor[error]())
 
-	tx.fsm.OnTransitioned(func(ctx context.Context, transition stateless.Transition) {
+	tx.fsm.OnTransitioned(func(ctx context.Context, tr stateless.Transition) {
 		tx.log.DebugContext(ctx, "transaction state changed",
 			slog.Any("transaction", tx.impl),
-			slog.Any("from", transition.Source),
-			slog.Any("to", transition.Destination),
+			slog.Any("from", tr.Source),
+			slog.Any("to", tr.Destination),
 		)
 
-		tx.passStateTransition(ctx, transition)
+		tx.passStateTransition(ctx, tr)
 	})
 
 	tx.fsm.OnUnhandledTrigger(func(_ context.Context, state stateless.State, trigger stateless.Trigger, _ []string) error {
@@ -587,6 +586,7 @@ func (tx *baseTransact) initFSM(start TransactionState) error {
 }
 
 func (*baseTransact) actNoop(context.Context, ...any) error { return nil }
+
 func (tx *baseTransact) actTranspErr(ctx context.Context, args ...any) error {
 	err := args[0].(error) //nolint:forcetypeassert // the concrete type is fixed by construction
 
@@ -661,7 +661,7 @@ func (tx *baseTransact) Terminate(ctx context.Context, cause error) error {
 	if cause == nil {
 		cause = errors.New("undefined termination cause")
 	}
-	return errors.Wrap(tx.fsm.FireCtx(ctx, txEvtTerminate, errors.Wrap(cause)))
+	return errors.Wrap(tx.fsm.FireCtx(ctx, txEvtTerm, errors.Wrap(cause)))
 }
 
 const (

@@ -92,7 +92,6 @@ func (tx *NonInviteServerTransaction) Start(ctx context.Context) error {
 	if !tx.admitStart(ctx) {
 		return errors.Wrap(NewTransactionActionNotAllowedError())
 	}
-
 	defer tx.finishStart(ctx)
 
 	if tx.isTerminated() {
@@ -124,27 +123,24 @@ func (tx *NonInviteServerTransaction) Start(ctx context.Context) error {
 		// is active.
 		tx.armTmrTrying(ctx)
 	}
-
 	return errors.Wrap(err)
 }
 
 func (tx *NonInviteServerTransaction) activateRestored(ctx context.Context) {
 	tx.lcMu.Lock()
 
-	if tmr := tx.tmrJ.Load(); tmr != nil && tmr.Expired() &&
-		tx.State() == TransactionStateCompleted && !tx.isTerminated() {
+	if tmr := tx.tmrJ.Load(); tmr != nil && tmr.Expired() && tx.State() == TransactionStateCompleted && !tx.isTerminated() {
 		tx.lcMu.Unlock()
+
 		tx.onTmrJ(ctx, tmr)
 		tx.activate(ctx)
 		return
 	}
 
 	if !tx.isTerminated() {
-		tx.armTmrLocked(
-			&tx.tmrJ, tx.tmrJ.Load(),
-			[]TransactionState{TransactionStateCompleted},
-			func(tmr *timeutil.Timer) { tx.onTmrJ(ctx, tmr) },
-		)
+		tx.armTmrLocked(&tx.tmrJ, tx.tmrJ.Load(), []TransactionState{TransactionStateCompleted}, func(tmr *timeutil.Timer) {
+			tx.onTmrJ(ctx, tmr)
+		})
 	}
 	tx.activateLocked()
 
@@ -181,7 +177,7 @@ func (tx *NonInviteServerTransaction) initFSM(start TransactionState) error {
 		Permit(txEvtSend1xx, TransactionStateProceeding).
 		Permit(txEvtSend2xx, TransactionStateCompleted).
 		Permit(txEvtSend300699, TransactionStateCompleted).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateProceeding).
 		OnEntry(tx.actProceeding).
@@ -191,7 +187,7 @@ func (tx *NonInviteServerTransaction) initFSM(start TransactionState) error {
 		InternalTransition(txEvtTpErr, tx.actTranspErr).
 		Permit(txEvtSend2xx, TransactionStateCompleted).
 		Permit(txEvtSend300699, TransactionStateCompleted).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateCompleted).
 		OnEntry(tx.actCompleted).
@@ -202,12 +198,12 @@ func (tx *NonInviteServerTransaction) initFSM(start TransactionState) error {
 		InternalTransition(txEvtSend300699, tx.actNoop).
 		InternalTransition(txEvtTpErr, tx.actTranspErr).
 		Permit(txEvtTmrJ, TransactionStateTerminated).
-		Permit(txEvtTerminate, TransactionStateTerminated)
+		Permit(txEvtTerm, TransactionStateTerminated)
 
 	tx.fsm.Configure(TransactionStateTerminated).
 		OnEntry(tx.actTerminated).
-		OnEntryFrom(txEvtTerminate, tx.actTermErr).
-		InternalTransition(txEvtTerminate, tx.actNoop)
+		OnEntryFrom(txEvtTerm, tx.actTermErr).
+		InternalTransition(txEvtTerm, tx.actNoop)
 
 	return nil
 }
@@ -226,11 +222,9 @@ func (tx *NonInviteServerTransaction) actCompleted(ctx context.Context, args ...
 		timeJ = tx.timing.TimeJ()
 	}
 	tmr := timeutil.NewTimer(timeJ)
-	if tx.armTmr(
-		&tx.tmrJ, tmr,
-		[]TransactionState{TransactionStateCompleted},
-		func(tmr *timeutil.Timer) { tx.onTmrJ(ctx, tmr) },
-	) {
+	if tx.armTmr(&tx.tmrJ, tmr, []TransactionState{TransactionStateCompleted}, func(tmr *timeutil.Timer) {
+		tx.onTmrJ(ctx, tmr)
+	}) {
 		tx.log.DebugContext(ctx, "timer J started",
 			slog.Any("transaction", tx),
 			slog.Time("expires_at", time.Now().Add(tmr.Left())),
@@ -418,11 +412,9 @@ func (tx *NonInviteServerTransaction) armTmrTrying(ctx context.Context) {
 	if tmr == nil {
 		tmr = timeutil.NewTimer(time.Until(tx.tryingDeadline))
 	}
-	if tx.armTmr(
-		&tx.tmrTrying, tmr,
-		[]TransactionState{TransactionStateTrying},
-		func(tmr *timeutil.Timer) { tx.onTmrTrying(ctx, tmr) },
-	) {
+	if tx.armTmr(&tx.tmrTrying, tmr, []TransactionState{TransactionStateTrying}, func(tmr *timeutil.Timer) {
+		tx.onTmrTrying(ctx, tmr)
+	}) {
 		tx.log.DebugContext(ctx, "delayed trying timer started",
 			slog.Any("transaction", tx),
 			slog.Time("expires_at", time.Now().Add(tmr.Left())),

@@ -153,8 +153,8 @@ func (elm *Element) updateCapabils() {
 	for {
 		elm.lcMu.Lock()
 		var comps []ElementComponent
-		for entry := range elm.comps.All() {
-			comps = append(comps, entry.comp)
+		for e := range elm.comps.All() {
+			comps = append(comps, e.comp)
 		}
 		rev := elm.capabilsRev
 		elm.lcMu.Unlock()
@@ -164,30 +164,18 @@ func (elm *Element) updateCapabils() {
 			Options:   slices.Clone(elm.baseCapabils.Options),
 			MIMETypes: slices.Clone(elm.baseCapabils.MIMETypes),
 		}
-		for _, comp := range comps {
-			if cpbPrvdr, ok := comp.(elemCapabilsProvider); ok {
-				componentCapabilities := cpbPrvdr.Capabilities()
-				cpb.Methods = util.AppendSliceUniqFunc(
-					cpb.Methods,
-					componentCapabilities.Methods,
-					func(e RequestMethod) string {
-						return string(e)
-					},
-				)
-				cpb.Options = util.AppendSliceUniqFunc(
-					cpb.Options,
-					componentCapabilities.Options,
-					func(e header.OptionTag) string {
-						return string(e)
-					},
-				)
-				cpb.MIMETypes = util.AppendSliceUniqFunc(
-					cpb.MIMETypes,
-					componentCapabilities.MIMETypes,
-					func(e header.MIMERange) string {
-						return e.String()
-					},
-				)
+		for _, cmp := range comps {
+			if cpbPrvdr, ok := cmp.(elemCapabilsProvider); ok {
+				cmpCapabils := cpbPrvdr.Capabilities()
+				cpb.Methods = util.AppendSliceUniqFunc(cpb.Methods, cmpCapabils.Methods, func(e RequestMethod) string {
+					return string(e)
+				})
+				cpb.Options = util.AppendSliceUniqFunc(cpb.Options, cmpCapabils.Options, func(e header.OptionTag) string {
+					return string(e)
+				})
+				cpb.MIMETypes = util.AppendSliceUniqFunc(cpb.MIMETypes, cmpCapabils.MIMETypes, func(e header.MIMERange) string {
+					return e.String()
+				})
 			}
 		}
 
@@ -216,13 +204,13 @@ func (elm *Element) shutdownComps(ctx context.Context) error {
 
 	ctx = ContextWithElement(ctx, elm)
 	var errs []error
-	for entry := range elm.comps.All() {
-		sh, ok := entry.comp.(elemShutdowner)
+	for e := range elm.comps.All() {
+		sh, ok := e.comp.(elemShutdowner)
 		if !ok {
 			continue
 		}
 		if err := sh.Shutdown(ctx); err != nil {
-			errs = append(errs, err)
+			errs = append(errs, errors.Errorf("shutdown component %T: %w", e.comp, err))
 		}
 	}
 	return errors.JoinWrap(errs...)
@@ -232,8 +220,8 @@ func (elm *Element) shutdownComps(ctx context.Context) error {
 // element callback lease: the component is invoked only while callbacks are
 // admitted, and a call after shutdown reports the element as closed.
 type elemInReqInceptor struct {
-	elm     *Element
-	intcptr InboundRequestInterceptor
+	elm  *Element
+	intc InboundRequestInterceptor
 }
 
 func (i elemInReqInceptor) InterceptInboundRequest(
@@ -241,20 +229,20 @@ func (i elemInReqInceptor) InterceptInboundRequest(
 	next RequestReceiver,
 	req *RequestEnvelope,
 ) error {
-	release, ok := i.elm.admitCallback()
+	release, ok := i.elm.admitCb()
 	if !ok {
 		return errors.Wrap(NewElementClosedError())
 	}
 	defer release()
 
-	return errors.Wrap(i.intcptr.InterceptInboundRequest(ContextWithElement(ctx, i.elm), next, req))
+	return errors.Wrap(i.intc.InterceptInboundRequest(ContextWithElement(ctx, i.elm), next, req))
 }
 
 // elemInResInceptor adapts a component's inbound response interceptor to the
 // element callback lease.
 type elemInResInceptor struct {
-	elm     *Element
-	intcptr InboundResponseInterceptor
+	elm  *Element
+	intc InboundResponseInterceptor
 }
 
 func (i elemInResInceptor) InterceptInboundResponse(
@@ -262,20 +250,20 @@ func (i elemInResInceptor) InterceptInboundResponse(
 	next ResponseReceiver,
 	res *ResponseEnvelope,
 ) error {
-	release, ok := i.elm.admitCallback()
+	release, ok := i.elm.admitCb()
 	if !ok {
 		return errors.Wrap(NewElementClosedError())
 	}
 	defer release()
 
-	return errors.Wrap(i.intcptr.InterceptInboundResponse(ContextWithElement(ctx, i.elm), next, res))
+	return errors.Wrap(i.intc.InterceptInboundResponse(ContextWithElement(ctx, i.elm), next, res))
 }
 
 // elemOutReqInceptor adapts a component's outbound request interceptor to the
 // element callback lease.
 type elemOutReqInceptor struct {
-	elm     *Element
-	intcptr OutboundRequestInterceptor
+	elm  *Element
+	intc OutboundRequestInterceptor
 }
 
 func (i elemOutReqInceptor) InterceptOutboundRequest(
@@ -284,20 +272,20 @@ func (i elemOutReqInceptor) InterceptOutboundRequest(
 	req *RequestEnvelope,
 	opts ...SendRequestOptions,
 ) error {
-	release, ok := i.elm.admitCallback()
+	release, ok := i.elm.admitCb()
 	if !ok {
 		return errors.Wrap(NewElementClosedError())
 	}
 	defer release()
 
-	return errors.Wrap(i.intcptr.InterceptOutboundRequest(ContextWithElement(ctx, i.elm), next, req, opts...))
+	return errors.Wrap(i.intc.InterceptOutboundRequest(ContextWithElement(ctx, i.elm), next, req, opts...))
 }
 
 // elemOutResInceptor adapts a component's outbound response interceptor to the
 // element callback lease.
 type elemOutResInceptor struct {
-	elm     *Element
-	intcptr OutboundResponseInterceptor
+	elm  *Element
+	intc OutboundResponseInterceptor
 }
 
 func (i elemOutResInceptor) InterceptOutboundResponse(
@@ -306,13 +294,13 @@ func (i elemOutResInceptor) InterceptOutboundResponse(
 	res *ResponseEnvelope,
 	opts ...SendResponseOptions,
 ) error {
-	release, ok := i.elm.admitCallback()
+	release, ok := i.elm.admitCb()
 	if !ok {
 		return errors.Wrap(NewElementClosedError())
 	}
 	defer release()
 
-	return errors.Wrap(i.intcptr.InterceptOutboundResponse(ContextWithElement(ctx, i.elm), next, res, opts...))
+	return errors.Wrap(i.intc.InterceptOutboundResponse(ContextWithElement(ctx, i.elm), next, res, opts...))
 }
 
 // elemMsgInceptor adapts a component's [MessageInterceptor] to the element
@@ -341,7 +329,7 @@ type elemClnTxHandler struct {
 }
 
 func (h elemClnTxHandler) HandleClientTransaction(ctx context.Context, tx ClientTransaction) {
-	release, ok := h.elm.admitCallback()
+	release, ok := h.elm.admitCb()
 	if !ok {
 		return
 	}
@@ -358,7 +346,7 @@ type elemSrvTxHandler struct {
 }
 
 func (h elemSrvTxHandler) HandleServerTransaction(ctx context.Context, tx ServerTransaction) {
-	release, ok := h.elm.admitCallback()
+	release, ok := h.elm.admitCb()
 	if !ok {
 		return
 	}

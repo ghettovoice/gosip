@@ -608,14 +608,12 @@ func (r *RequestEnvelope) UpdateFrom(other *RequestEnvelope) *RequestEnvelope {
 func (r *RequestEnvelope) Method() RequestMethod {
 	r.msgMu.RLock()
 	defer r.msgMu.RUnlock()
-
 	return r.msg.Method
 }
 
 func (r *RequestEnvelope) URI() AnyURI {
 	r.msgMu.RLock()
 	defer r.msgMu.RUnlock()
-
 	return r.msg.URI.Clone()
 }
 

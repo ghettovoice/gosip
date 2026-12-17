@@ -23,7 +23,7 @@ import (
 // internalTransp is a minimal client/server transport stub for
 // white-box coordinator tests.
 type internalTransp struct {
-	sip.StdMsgInterceptChain
+	sip.StdMessageInterceptorChain
 
 	sendReqCalls chan *sip.RequestEnvelope
 	sendResCalls chan *sip.ResponseEnvelope
