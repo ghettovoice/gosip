@@ -575,23 +575,22 @@ func (tx *clientTx) passUp() {
 
 func (tx *clientTx) transportErr() {
 	tx.mu.RLock()
-	lastErr := tx.lastErr
-	tx.mu.RUnlock()
+	defer tx.mu.RUnlock()
 
-	if tx.errsClosed || lastErr == nil {
+	// Same discipline as passUp: the closed-flag check, the lastErr read and
+	// the send all happen under one RLock, mutually exclusive with the close
+	// in delete(). (An earlier draft re-checked the flag outside the lock as
+	// a fast path - an unsynchronized read; keep every access under the lock
+	// so -race stays clean.)
+	if tx.errsClosed || tx.lastErr == nil {
 		return
 	}
 	err := &TxTransportError{
-		fmt.Errorf("transaction failed to send %s: %w", tx.origin.Short(), lastErr),
+		fmt.Errorf("transaction failed to send %s: %w", tx.origin.Short(), tx.lastErr),
 		tx.Key(),
 		fmt.Sprintf("%p", tx),
 	}
 
-	tx.mu.RLock()
-	defer tx.mu.RUnlock()
-	if tx.errsClosed {
-		return
-	}
 	select {
 	case tx.errs <- err:
 	default:
