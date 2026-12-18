@@ -18,46 +18,32 @@ func NewInboundInvite(
 	tb testing.TB,
 	tp sip.TransportProto,
 	branch string,
-	local, remote netip.AddrPort,
+	loc, rmt netip.AddrPort,
 ) *sip.RequestEnvelope {
 	tb.Helper()
 
-	req := sip.NewRequestEnvelope(newInviteReq(tb, tp, branch, remote)).
-		SetTransport(transportMeta(tp)).
-		SetLocalAddr(local).
-		SetRemoteAddr(remote)
-
-	return req
+	return sip.NewRequestEnvelope(newInviteReq(tb, tp, branch, rmt)).
+		SetTransport(tpMeta(tp)).
+		SetLocalAddr(loc).
+		SetRemoteAddr(rmt)
 }
 
 // NewInboundResponse builds an inbound response envelope for req with the
 // given status, sharing the request's transport and addresses.
-func NewInboundResponse(
-	tb testing.TB,
-	req *sip.RequestEnvelope,
-	status sip.ResponseStatus,
-) *sip.ResponseEnvelope {
+func NewInboundResponse(tb testing.TB, req *sip.RequestEnvelope, sts sip.ResponseStatus) *sip.ResponseEnvelope {
 	tb.Helper()
 
-	msg, err := req.Message().NewResponse(status)
+	msg, err := req.Message().NewResponse(sts)
 	if err != nil {
 		tb.Fatalf("failed to create response: %v", err)
 	}
-
-	res := sip.NewResponseEnvelope(msg).
+	return sip.NewResponseEnvelope(msg).
 		SetTransport(req.Transport()).
 		SetRemoteAddr(req.RemoteAddr()).
 		SetLocalAddr(req.LocalAddr())
-
-	return res
 }
 
-func newInviteReq(
-	tb testing.TB,
-	tp sip.TransportProto,
-	branch string,
-	viaAddr netip.AddrPort,
-) *sip.Request {
+func newInviteReq(tb testing.TB, tp sip.TransportProto, branch string, viaAddr netip.AddrPort) *sip.Request {
 	tb.Helper()
 
 	if branch == "" {
@@ -96,7 +82,7 @@ func newInviteReq(
 	return req
 }
 
-func transportMeta(tp sip.TransportProto) sip.TransportMetadata {
+func tpMeta(tp sip.TransportProto) sip.TransportMetadata {
 	switch tp.Canonic() {
 	case "UDP":
 		return sip.UDPMetadata()

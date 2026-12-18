@@ -69,9 +69,9 @@ func newMismatchErr(args ...any) error {
 	)
 }
 
-// newUnsupportedMethodErr returns an [ErrUnsupportedMethod] error
+// newUnsupportMethodErr returns an [ErrUnsupportedMethod] error
 // classified as a SIP message error, with the optional detail attached.
-func newUnsupportedMethodErr(args ...any) error {
+func newUnsupportMethodErr(args ...any) error {
 	return errclass.Classify(
 		errors.Prefix(ErrUnsupportedMethod, args...),
 		ErrClass,

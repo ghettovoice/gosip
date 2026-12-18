@@ -2,6 +2,7 @@ package dialogcore
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -19,6 +20,10 @@ type ID struct {
 	RemoteTag string `json:"remote_tag"`
 }
 
+func (id ID) String() string {
+	return strings.Join([]string{id.CallID, id.LocalTag, id.RemoteTag}, "__")
+}
+
 // Role is the endpoint role of the local party in a dialog.
 type Role uint8
 
@@ -28,6 +33,17 @@ const (
 	// RoleUAS is the callee side that received the initial INVITE.
 	RoleUAS
 )
+
+func (r Role) String() string {
+	switch r {
+	case RoleUAC:
+		return "uac"
+	case RoleUAS:
+		return "uas"
+	default:
+		return "unknown"
+	}
+}
 
 // State is the lifecycle state of a [Dialog].
 type State uint8
@@ -40,6 +56,19 @@ const (
 	// StateTerminated is a dialog explicitly ended by its consumer.
 	StateTerminated
 )
+
+func (s State) String() string {
+	switch s {
+	case StateEarly:
+		return "early"
+	case StateConfirmed:
+		return "confirmed"
+	case StateTerminated:
+		return "terminated"
+	default:
+		return "unknown"
+	}
+}
 
 // Snapshot is a detached copy of a [Dialog]'s state, not a checkpoint for
 // restoring it. Mutating a snapshot does not affect the dialog it was taken
@@ -66,9 +95,9 @@ type Snapshot struct {
 // observers are invoked through a serialized delivery queue outside that
 // mutex, and no FSM or registry lock is held across I/O.
 type Dialog struct {
-	id       ID
-	role     Role
-	attempts RequestAttemptProducer
+	id      ID
+	role    Role
+	attProd RequestAttemptProducer
 
 	loc, rmt header.NameAddr
 	cseqNum  uint
@@ -77,7 +106,7 @@ type Dialog struct {
 
 	mu      sync.Mutex
 	state   State
-	target  *sip.URI
+	trgt    *sip.URI
 	routes  []header.RouteHop
 	locCSeq uint
 	rmtCSeq uint
@@ -109,7 +138,7 @@ type Dialog struct {
 
 	// Lifecycle event history and subscribers; deliveries serialize through pending.
 	evts    []Event
-	evtSubs shared.CallbackManager[*eventSubscript]
+	evtSubs shared.CallbackManager[*evtSubscription]
 
 	// Delivery queue: holds pauses draining during branch setup, pending
 	// keeps commit order, draining marks the running worker. holdCh is a
@@ -203,7 +232,7 @@ func (d *Dialog) snapLocked() Snapshot {
 		Remote:       d.rmt,
 		LocalCSeq:    d.locCSeq,
 		RemoteCSeq:   d.rmtCSeq,
-		RemoteTarget: d.target,
+		RemoteTarget: d.trgt,
 		RouteSet:     d.routes,
 	}.clone()
 }
@@ -231,11 +260,8 @@ func (d *Dialog) Confirm(res *sip.Response) (bool, error) {
 	if d.role == RoleUAS {
 		locTag, rmtTag = est.toTag, est.fromTag
 	}
-	if est.callID != d.id.CallID ||
-		locTag != d.id.LocalTag ||
-		rmtTag != d.id.RemoteTag ||
-		est.cseqNum != d.cseqNum ||
-		!est.key.Equal(d.key) {
+	if est.callID != d.id.CallID || locTag != d.id.LocalTag || rmtTag != d.id.RemoteTag ||
+		est.cseqNum != d.cseqNum || !est.key.Equal(d.key) {
 		return false, errors.Wrap(newMismatchErr("response does not match the dialog"))
 	}
 

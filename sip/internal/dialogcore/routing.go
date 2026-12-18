@@ -61,14 +61,14 @@ func cloneRouteSet(routes []header.RouteHop) []header.RouteHop {
 type ReInviteRoute struct {
 	id       ID
 	loc, rmt header.NameAddr
-	target   *sip.URI
+	trgt     *sip.URI
 	routes   []header.RouteHop
 }
 
 // routeLocked captures the dialog's current routing snapshot and must be
 // called with d.mu held.
 func (d *Dialog) routeLocked() ReInviteRoute {
-	return ReInviteRoute{id: d.id, loc: d.loc, rmt: d.rmt, target: d.target, routes: d.routes}
+	return ReInviteRoute{id: d.id, loc: d.loc, rmt: d.rmt, trgt: d.trgt, routes: d.routes}
 }
 
 // PeerContact returns a detached copy of the message's sole usable SIP or
@@ -83,23 +83,23 @@ func PeerContact(hdrs sip.Headers) (*sip.URI, error) {
 
 // cloneReInviteTarget validates and detaches a refresh candidate. A nil
 // target stays nil — the "leave routing unchanged" signal.
-func cloneReInviteTarget(target *sip.URI) (*sip.URI, error) {
-	if target == nil {
+func cloneReInviteTarget(trgt *sip.URI) (*sip.URI, error) {
+	if trgt == nil {
 		return nil, nil //nolint:nilnil // a nil target is the "no refresh" signal
 	}
-	if !target.IsValid() {
+	if !trgt.IsValid() {
 		return nil, errors.Wrap(newInvalidMsgErr("invalid remote target URI"))
 	}
-	if u, ok := target.Clone().(*sip.URI); ok {
-		target = u
+	if u, ok := trgt.Clone().(*sip.URI); ok {
+		trgt = u
 	}
-	return target, nil
+	return trgt, nil
 }
 
 // commitReInviteTarget is the shared locked commit of a detached target:
 // a live dialog and a live caller scope are required, a nil target is a
 // no-op, and the stored form is republished and compared exactly.
-func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (bool, error) {
+func (d *Dialog) commitReInviteTarget(ctx context.Context, trgt *sip.URI) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -109,12 +109,12 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 	if err := ctx.Err(); err != nil {
 		return false, errors.Wrap(err)
 	}
-	if target == nil {
+	if trgt == nil {
 		return false, nil
 	}
 
-	changed := d.target == nil || d.target.String() != target.String()
-	d.target = target
+	changed := d.trgt == nil || d.trgt.String() != trgt.String()
+	d.trgt = trgt
 	return changed, nil
 }
 
@@ -123,12 +123,12 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, target *sip.URI) (boo
 // sent here, so the commit never waits for the dialog's send gate: a
 // response observed while another managed send is in flight still
 // commits. It reports whether the stored target changed.
-func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, target *sip.URI) (bool, error) {
-	target, err := cloneReInviteTarget(target)
+func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, trgt *sip.URI) (bool, error) {
+	trgt, err := cloneReInviteTarget(trgt)
 	if err != nil {
 		return false, errors.Wrap(err)
 	}
-	return errors.Wrap2(dlg.commitReInviteTarget(ctx, target))
+	return errors.Wrap2(dlg.commitReInviteTarget(ctx, trgt))
 }
 
 // SendReInviteSuccess orders an accepting send and its target commit with
@@ -141,13 +141,8 @@ func RefreshReInviteTarget(ctx context.Context, dlg *Dialog, target *sip.URI) (b
 // exact form, so a new extension param still reports changed. It returns
 // [ErrInvalidMessage] for an invalid target, [ErrInvalidState] on a
 // non-sendable dialog, and [ErrTerminated] after the terminal commit.
-func SendReInviteSuccess(
-	ctx context.Context,
-	dlg *Dialog,
-	target *sip.URI,
-	send func(context.Context) error,
-) (bool, error) {
-	target, err := cloneReInviteTarget(target)
+func SendReInviteSuccess(ctx context.Context, dlg *Dialog, trgt *sip.URI, send func(context.Context) error) (bool, error) {
+	trgt, err := cloneReInviteTarget(trgt)
 	if err != nil {
 		return false, errors.Wrap(err)
 	}
@@ -179,7 +174,7 @@ func SendReInviteSuccess(
 
 	// The send succeeded: only the dialog's own state may still gate the
 	// commit — a ctx canceled in the meantime does not undo wire success.
-	return errors.Wrap2(dlg.commitReInviteTarget(context.WithoutCancel(ctx), target))
+	return errors.Wrap2(dlg.commitReInviteTarget(context.WithoutCancel(ctx), trgt))
 }
 
 // reInviteAdmitLocked requires a live, confirmed, actively registered

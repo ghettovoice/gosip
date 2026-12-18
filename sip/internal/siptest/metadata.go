@@ -25,9 +25,9 @@ func (p MetadataProvider) LookupTransportMetadata(proto sip.TransportProto) (sip
 }
 
 // LookupTransportMetadataByNAPTRService returns the first case-insensitive service match.
-func (p MetadataProvider) LookupTransportMetadataByNAPTRService(service string) (sip.TransportMetadata, bool) {
+func (p MetadataProvider) LookupTransportMetadataByNAPTRService(svc string) (sip.TransportMetadata, bool) {
 	for _, meta := range p.Metas {
-		if util.EqualFold(meta.NAPTRService, service) {
+		if util.EqualFold(meta.NAPTRService, svc) {
 			return meta, true
 		}
 	}

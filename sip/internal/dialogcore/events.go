@@ -63,6 +63,23 @@ const (
 	TerminationReasonManagerClosed
 )
 
+func (r TerminationReason) String() string {
+	switch r {
+	case TerminationReasonExplicit:
+		return "explicit"
+	case TerminationReasonRemoteBye:
+		return "remote_bye"
+	case TerminationReasonLocalBye:
+		return "local_bye"
+	case TerminationReasonTimeout:
+		return "timeout"
+	case TerminationReasonManagerClosed:
+		return "manager_closed"
+	default:
+		return "unknown"
+	}
+}
+
 // Termination is the committed terminal result of a [Dialog]. Reason
 // classifies how the dialog ended, Cause carries the application-supplied
 // cause recorded separately from the outcome, and Err is the outcome
@@ -73,19 +90,19 @@ type Termination struct {
 	Error  error
 }
 
-type eventSubscript struct {
-	handler  EventHandler
+type evtSubscription struct {
+	hnd      EventHandler
 	canceled atomic.Bool
 }
 
-func (s *eventSubscript) deliver(evt Event) {
+func (s *evtSubscription) deliver(evt Event) {
 	if !s.canceled.Load() {
-		s.handler.HandleEvent(evt.clone())
+		s.hnd.HandleEvent(evt.clone())
 	}
 }
 
-// isTerminalEvt identifies notifications that must survive staging rollback.
-func isTerminalEvt(evt Event) bool {
+// isTermEvt identifies notifications that must survive staging rollback.
+func isTermEvt(evt Event) bool {
 	_, ok := evt.(TerminatedEvent)
 	return ok
 }
@@ -114,7 +131,7 @@ func (d *Dialog) commitEvtLocked(evt Event) {
 		for _, sub := range subs {
 			sub.deliver(evt)
 		}
-	}, isTerminalEvt(evt))
+	}, isTermEvt(evt))
 }
 
 // queueLocked appends one delivery to the dialog queue and must be called
@@ -172,7 +189,8 @@ func (d *Dialog) BindEventHandler(hnd EventHandler) (unbind func()) {
 		return func() {}
 	}
 
-	sub := &eventSubscript{handler: hnd}
+	sub := &evtSubscription{hnd: hnd}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -181,7 +199,7 @@ func (d *Dialog) BindEventHandler(hnd EventHandler) (unbind func()) {
 		remove = d.evtSubs.Add(sub)
 	}
 	for _, ev := range d.evts {
-		d.queueLocked(func() { sub.deliver(ev) }, isTerminalEvt(ev))
+		d.queueLocked(func() { sub.deliver(ev) }, isTermEvt(ev))
 	}
 	d.maybeDrainLocked()
 	return func() {
@@ -316,7 +334,7 @@ func (d *Dialog) discardPendingLocked(mark int) {
 // must be called with d.mu held.
 func (d *Dialog) discardStagedLocked() {
 	d.discardPendingLocked(0)
-	d.evts = slices.DeleteFunc(d.evts, func(ev Event) bool { return !isTerminalEvt(ev) })
+	d.evts = slices.DeleteFunc(d.evts, func(ev Event) bool { return !isTermEvt(ev) })
 	d.recvAck = nil
 }
 

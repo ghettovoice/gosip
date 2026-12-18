@@ -27,8 +27,8 @@ type RecordingClientTransport struct {
 }
 
 // NewRecordingClientTransport creates a transport with the given reliability.
-func NewRecordingClientTransport(reliable bool) *RecordingClientTransport {
-	return &RecordingClientTransport{reliable: reliable, calls: make(chan SendRequestCall, 64)}
+func NewRecordingClientTransport(rel bool) *RecordingClientTransport {
+	return &RecordingClientTransport{reliable: rel, calls: make(chan SendRequestCall, 64)}
 }
 
 // Metadata reports the configured transport reliability.

@@ -71,7 +71,7 @@ func TestRequest_NilAttemptSequence(t *testing.T) {
 	t.Parallel()
 
 	dlg := newReInviteUAC(t)
-	dlg.attempts = emptyAttemptProducer{}
+	dlg.attProd = emptyAttemptProducer{}
 
 	res, err := dlg.Request(t.Context(), sip.RequestMethodInfo)
 	if res != nil {

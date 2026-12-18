@@ -44,11 +44,7 @@ func (ServerTransactionDefaults) RecvRequest(context.Context, *sip.RequestEnvelo
 	return nil
 }
 
-func (ServerTransactionDefaults) SendResponse(
-	context.Context,
-	*sip.ResponseEnvelope,
-	...sip.SendResponseOptions,
-) error {
+func (ServerTransactionDefaults) SendResponse(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error {
 	return nil
 }
 

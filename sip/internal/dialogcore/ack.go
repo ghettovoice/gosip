@@ -31,12 +31,12 @@ func (d *Dialog) NewAck(invite *sip.Request, res *sip.Response, opts ...RequestO
 		return nil, errors.Wrap(newNotEstablishingErr("response status %v", res.Status))
 	}
 
-	inv, err := validInvite(invite)
+	inv, err := validateInvite(invite)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	est, err := validEstablishing(inv, res)
+	est, err := validateEstablishing(inv, res)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -46,8 +46,7 @@ func (d *Dialog) NewAck(invite *sip.Request, res *sip.Response, opts ...RequestO
 		locTag, rmtTag = est.toTag, est.fromTag
 	}
 
-	if est.callID != d.id.CallID ||
-		locTag != d.id.LocalTag || rmtTag != d.id.RemoteTag ||
+	if est.callID != d.id.CallID || locTag != d.id.LocalTag || rmtTag != d.id.RemoteTag ||
 		est.cseqNum != d.cseqNum || !est.key.Equal(d.key) {
 		return nil, errors.Wrap(newMismatchErr("response of another dialog"))
 	}

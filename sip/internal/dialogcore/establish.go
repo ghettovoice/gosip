@@ -26,15 +26,15 @@ import (
 // (100 Trying, an untagged provisional, or an unsuccessful final
 // response), and [ErrMismatch] for a well-formed response that does not
 // correlate to the INVITE attempt.
-func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	if util.IsNil(attempts) {
+func NewUAC(attProd RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	if util.IsNil(attProd) {
 		return nil, errors.ErrorWrap("nil request attempt producer")
 	}
-	inv, err := validInvite(invite)
+	inv, err := validateInvite(invite)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	est, err := validEstablishing(inv, res)
+	est, err := validateEstablishing(inv, res)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -46,10 +46,10 @@ func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 	d := &Dialog{
 		id:       ID{CallID: inv.callID, LocalTag: inv.fromTag, RemoteTag: est.toTag},
 		role:     RoleUAC,
-		attempts: attempts,
+		attProd:  attProd,
 		loc:      est.from.Clone(),
 		rmt:      est.to.Clone(),
-		target:   est.target,
+		trgt:     est.trgt,
 		routes:   est.routes,
 		cseqNum:  inv.cseqNum,
 		key:      inv.key,
@@ -74,15 +74,15 @@ func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 // the parties taken from the request To and From, with the response's To
 // tag installed on the local party, and the remote sequence is seeded
 // with the INVITE's CSeq number. Error semantics match [NewUAC].
-func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	if util.IsNil(attempts) {
+func NewUAS(attProd RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
+	if util.IsNil(attProd) {
 		return nil, errors.ErrorWrap("nil request attempt producer")
 	}
-	inv, err := validInvite(invite)
+	inv, err := validateInvite(invite)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	est, err := validEstablishing(inv, res)
+	est, err := validateEstablishing(inv, res)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -103,10 +103,10 @@ func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 	d := &Dialog{
 		id:       ID{CallID: inv.callID, LocalTag: est.toTag, RemoteTag: inv.fromTag},
 		role:     RoleUAS,
-		attempts: attempts,
+		attProd:  attProd,
 		loc:      loc,
 		rmt:      inv.from,
-		target:   inv.target,
+		trgt:     inv.trgt,
 		routes:   inv.routes,
 		cseqNum:  inv.cseqNum,
 		key:      inv.key,
@@ -206,15 +206,15 @@ type invitePeer struct {
 	key     sip.ClientTransactionKey
 	from    header.NameAddr
 	to      header.NameAddr
-	target  *sip.URI
+	trgt    *sip.URI
 	routes  []header.RouteHop
 }
 
-// validInvite validates the initial INVITE and returns owned copies of the
+// validateInvite validates the initial INVITE and returns owned copies of the
 // fields a dialog needs. The request must be an exact INVITE that opens a
 // new dialog: a single well-typed From, To, Call-ID, CSeq, and Contact,
 // a tagged From, an untagged To, and one usable SIP or SIPS Contact URI.
-func validInvite(invite *sip.Request) (invitePeer, error) {
+func validateInvite(invite *sip.Request) (invitePeer, error) {
 	var peer invitePeer
 	if invite == nil {
 		return peer, errors.Wrap(newInvalidMsgErr("nil request"))
@@ -268,7 +268,7 @@ func validInvite(invite *sip.Request) (invitePeer, error) {
 		return peer, errors.Wrap(newInvalidMsgErr(err))
 	}
 
-	target, err := singleContact(invite.Headers)
+	trgt, err := singleContact(invite.Headers)
 	if err != nil {
 		return peer, errors.Wrap(err)
 	}
@@ -285,7 +285,7 @@ func validInvite(invite *sip.Request) (invitePeer, error) {
 		key:     key,
 		from:    header.NameAddr(*from).Clone(),
 		to:      header.NameAddr(*to).Clone(),
-		target:  target,
+		trgt:    trgt,
 		routes:  routes,
 	}, nil
 }
@@ -301,25 +301,22 @@ type establishing struct {
 	key     sip.ClientTransactionKey
 	from    header.NameAddr // response From: UAC local party.
 	to      header.NameAddr // response To: UAC remote party.
-	target  *sip.URI        // response Contact: UAC remote target.
+	trgt    *sip.URI        // response Contact: UAC remote target.
 	routes  []header.RouteHop
 	early   bool
 }
 
-// validEstablishing validates that res is a dialog-establishing response
+// validateEstablishing validates that res is a dialog-establishing response
 // to the INVITE described by inv: the response is fully validated, then
 // its Call-ID, origin tag, CSeq number, and transaction attempt must
 // equal the INVITE's. The To tag stays free because it defines the new
 // fork's identity.
-func validEstablishing(inv invitePeer, res *sip.Response) (establishing, error) {
+func validateEstablishing(inv invitePeer, res *sip.Response) (establishing, error) {
 	est, err := validRes(res)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
-	if est.callID != inv.callID ||
-		est.fromTag != inv.fromTag ||
-		est.cseqNum != inv.cseqNum ||
-		!est.key.Equal(inv.key) {
+	if est.callID != inv.callID || est.fromTag != inv.fromTag || est.cseqNum != inv.cseqNum || !est.key.Equal(inv.key) {
 		return est, errors.Wrap(newMismatchErr("response does not match the initial INVITE"))
 	}
 	est.routes, err = recRouteSet(res.Headers, true)
@@ -397,7 +394,7 @@ func validRes(res *sip.Response) (establishing, error) {
 		return est, errors.Wrap(newInvalidMsgErr(err))
 	}
 
-	target, err := singleContact(res.Headers)
+	trgt, err := singleContact(res.Headers)
 	if err != nil {
 		return est, errors.Wrap(err)
 	}
@@ -410,7 +407,7 @@ func validRes(res *sip.Response) (establishing, error) {
 		key:     key,
 		from:    header.NameAddr(*from),
 		to:      header.NameAddr(*to),
-		target:  target,
+		trgt:    trgt,
 		early:   res.Status.IsProvisional(),
 	}, nil
 }
@@ -529,7 +526,7 @@ func toTagged(hdrs sip.Headers) bool {
 // singleContact returns an owned clone of the message's sole usable SIP or
 // SIPS Contact URI, counted across every typed Contact header entry.
 func singleContact(hdrs sip.Headers) (*sip.URI, error) {
-	var target *sip.URI
+	var tgt *sip.URI
 	for _, h := range hdrs.Get("Contact") {
 		var addrs []header.ContactAddr
 		switch contact := h.(type) {
@@ -551,16 +548,16 @@ func singleContact(hdrs sip.Headers) (*sip.URI, error) {
 			if !ok || u == nil || !u.IsValid() {
 				return nil, errors.Wrap(newInvalidMsgErr("unusable Contact URI"))
 			}
-			if target != nil {
+			if tgt != nil {
 				return nil, errors.Wrap(newInvalidMsgErr("multiple Contact URIs"))
 			}
-			target = u
+			tgt = u
 		}
 	}
-	if target == nil {
+	if tgt == nil {
 		return nil, errors.Wrap(newInvalidMsgErr("missing Contact header"))
 	}
 
-	cloned, _ := target.Clone().(*sip.URI)
+	cloned, _ := tgt.Clone().(*sip.URI)
 	return cloned, nil
 }

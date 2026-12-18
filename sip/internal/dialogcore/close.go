@@ -106,7 +106,7 @@ func bindUASInvite(dlg *Dialog, tx sip.ServerTransaction, ackTimeoutCause error)
 		}
 	}
 	if ackTimeoutCause != nil && !dlg.termSet {
-		dlg.ackCause = ackTimeoutCause
+		dlg.ackCause = errors.Wrap(ackTimeoutCause)
 	}
 	dlg.mu.Unlock()
 	if watch == nil {
@@ -223,7 +223,7 @@ func (d *Dialog) terminate(ctx context.Context, cause error, owner any, token ui
 	confirmed := d.state == StateConfirmed
 	registered := d.reg != nil && d.reg.active
 
-	if owner != nil && (!registered || d.reg.owner != owner || d.reg.token != token) {
+	if owner != nil && (!registered || d.reg.owner != owner || d.reg.tkn != token) {
 		// The manager's entry was detached or replaced after the drain
 		// snapshot; the dialog is no longer this owner's to finish.
 		d.mu.Unlock()

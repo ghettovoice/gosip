@@ -86,7 +86,7 @@ func TestManagedReInvite_AttemptProductionError(t *testing.T) {
 
 	sentinel := errors.Error("production failed")
 	dlg := newReInviteUAC(t)
-	dlg.attempts = errorAttemptProducer{err: sentinel}
+	dlg.attProd = errorAttemptProducer{err: sentinel}
 
 	body, ctype := reInviteTestOffer()
 	before := dlg.Snapshot().LocalCSeq
@@ -202,7 +202,7 @@ func TestManagedReInvite_StarterResult(t *testing.T) {
 	t.Parallel()
 
 	dlg := newReInviteUAC(t)
-	dlg.attempts = emptyAttemptProducer{}
+	dlg.attProd = emptyAttemptProducer{}
 	body, ctype := reInviteTestOffer()
 	sentinel := errors.New("starter sentinel")
 

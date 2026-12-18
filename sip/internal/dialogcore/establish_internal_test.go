@@ -20,7 +20,7 @@ func newStagedUAS() *Dialog {
 		role:     RoleUAS,
 		loc:      header.NameAddr{URI: uri},
 		rmt:      header.NameAddr{URI: uri},
-		target:   uri,
+		trgt:     uri,
 		cseqNum:  1,
 		state:    StateEarly,
 		rmtCSeq:  1,

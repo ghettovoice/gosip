@@ -26,7 +26,7 @@ func CheckReInviteReady(dlg *Dialog) error {
 // called with d.mu held.
 func (d *Dialog) reInviteReadyLocked() error {
 	if err := d.reInviteAdmitLocked(); err != nil {
-		return err
+		return errors.Wrap(err)
 	}
 	if (d.role == RoleUAS && d.recvAck == nil) || (d.ackPending && !d.ackDone) {
 		return errors.Wrap(newInvalidStateErr("dialog is awaiting its initial ACK"))
@@ -152,6 +152,7 @@ func BindReInvite(
 func ReInviteServerTiming(dlg *Dialog) sip.TimingConfig {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
+
 	if dlg.reInvite == nil {
 		return sip.TimingConfig{}
 	}
@@ -212,6 +213,7 @@ func DispatchDialogAck(dlg *Dialog, req *sip.RequestEnvelope) bool {
 	if err != nil {
 		return false
 	}
+
 	id, err := IDFromRequest(msg)
 	if err != nil || id != dlg.id {
 		return false
@@ -219,6 +221,7 @@ func DispatchDialogAck(dlg *Dialog, req *sip.RequestEnvelope) bool {
 
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
+
 	if dlg.state != StateConfirmed {
 		return false
 	}
@@ -268,6 +271,7 @@ func MatchReInviteResponse(route ReInviteRoute, tx sip.ClientTransaction, res *s
 	if err != nil || callID != route.id.CallID {
 		return false
 	}
+
 	from, err := singleFrom(msg.Headers)
 	if err != nil {
 		return false
@@ -276,6 +280,7 @@ func MatchReInviteResponse(route ReInviteRoute, tx sip.ClientTransaction, res *s
 	if err != nil || !ok || fromTag != route.id.LocalTag {
 		return false
 	}
+
 	to, err := singleTo(msg.Headers)
 	if err != nil {
 		return false
@@ -306,6 +311,7 @@ func MatchReInviteResponse(route ReInviteRoute, tx sip.ClientTransaction, res *s
 	if !sip.IsRFC3261Branch(branch) {
 		return false
 	}
+
 	return tx.Key().Equal(sip.ClientTransactionKey{Branch: branch, Method: string(sip.RequestMethodInvite)})
 }
 
@@ -316,7 +322,7 @@ func MatchReInviteResponse(route ReInviteRoute, tx sip.ClientTransaction, res *s
 // target when given. Building never touches the dialog, so a terminated
 // or busy dialog cannot block the mandatory ACK. The caller must not log
 // the copied credential values.
-func BuildReInviteAck(route ReInviteRoute, inv *sip.Request, target *sip.URI) (*sip.RequestEnvelope, error) {
+func BuildReInviteAck(route ReInviteRoute, inv *sip.Request, trgt *sip.URI) (*sip.RequestEnvelope, error) {
 	if inv == nil {
 		return nil, errors.Wrap(newInvalidMsgErr("nil re-INVITE request"))
 	}
@@ -328,8 +334,8 @@ func BuildReInviteAck(route ReInviteRoute, inv *sip.Request, target *sip.URI) (*
 		return nil, errors.Wrap(newInvalidMsgErr("method %q, want INVITE", inv.Method))
 	}
 
-	if target != nil {
-		route.target = target
+	if trgt != nil {
+		route.trgt = trgt
 	}
 	req, err := route.prepareReq(sip.RequestMethodAck, RequestOptions{})
 	if err != nil {
@@ -340,8 +346,8 @@ func BuildReInviteAck(route ReInviteRoute, inv *sip.Request, target *sip.URI) (*
 }
 
 type (
-	inboundReInviteDispatchKey struct{}
-	inboundReInviteDispatch    func(context.Context, sip.ServerTransaction, func(context.Context) error) error
+	inReInviteDispatchKey struct{}
+	inReInviteDispatch    func(context.Context, sip.ServerTransaction, func(context.Context) error) error
 )
 
 // WithInboundReInviteDispatch gives the owning UA control over the wire
@@ -350,13 +356,13 @@ func WithInboundReInviteDispatch(
 	ctx context.Context,
 	dispatch func(context.Context, sip.ServerTransaction, func(context.Context) error) error,
 ) context.Context {
-	return context.WithValue(ctx, inboundReInviteDispatchKey{}, inboundReInviteDispatch(dispatch))
+	return context.WithValue(ctx, inReInviteDispatchKey{}, inReInviteDispatch(dispatch))
 }
 
 // DispatchInboundReInvite runs the manager's first dispatch in the
 // owner's wire scope, if this request came through an owning UA.
 func DispatchInboundReInvite(ctx context.Context, tx sip.ServerTransaction, recv func(context.Context) error) error {
-	if dispatch, ok := ctx.Value(inboundReInviteDispatchKey{}).(inboundReInviteDispatch); ok {
+	if dispatch, ok := ctx.Value(inReInviteDispatchKey{}).(inReInviteDispatch); ok {
 		return errors.Wrap(dispatch(ctx, tx, recv))
 	}
 	return errors.Wrap(recv(ctx))

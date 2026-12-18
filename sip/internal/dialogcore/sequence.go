@@ -39,7 +39,7 @@ func (d *Dialog) ValidateRequest(req *sip.Request) error {
 // ordinary path is unchanged, including its accepted equal number. Both
 // paths only ever advance the remote baseline; nothing rolls it back.
 // It returns the validated CSeq number on success.
-func (d *Dialog) validateReq(req *sip.Request, binding *reInviteBinding) (uint, error) {
+func (d *Dialog) validateReq(req *sip.Request, bnd *reInviteBinding) (uint, error) {
 	if req == nil {
 		return 0, errors.Wrap(newInvalidMsgErr("nil request"))
 	}
@@ -77,13 +77,12 @@ func (d *Dialog) validateReq(req *sip.Request, binding *reInviteBinding) (uint, 
 	// An inbound request in this dialog carries the remote party's tag
 	// in From and the local tag in To; absent or foreign tags mean it is
 	// well formed but belongs elsewhere.
-	if callID != d.id.CallID || !fromTagged || !toTagged ||
-		fromTag != d.id.RemoteTag || toTag != d.id.LocalTag {
+	if callID != d.id.CallID || !fromTagged || !toTagged || fromTag != d.id.RemoteTag || toTag != d.id.LocalTag {
 		return 0, errors.Wrap(newMismatchErr("request of another dialog"))
 	}
 
 	if mtd := req.Method.Canonic(); mtd == sip.RequestMethodAck || mtd == sip.RequestMethodCancel {
-		return 0, errors.Wrap(newUnsupportedMethodErr("method %q", req.Method))
+		return 0, errors.Wrap(newUnsupportMethodErr("method %q", req.Method))
 	}
 
 	d.mu.Lock()
@@ -93,8 +92,8 @@ func (d *Dialog) validateReq(req *sip.Request, binding *reInviteBinding) (uint, 
 		return 0, errors.Wrap(newTermErr())
 	}
 
-	if binding != nil {
-		if binding != d.reInvite {
+	if bnd != nil {
+		if bnd != d.reInvite {
 			return 0, errors.Wrap(newInvalidStateErr("re-INVITE binding is no longer installed"))
 		}
 		// Only local initiation waits for initial acknowledgment.
@@ -121,8 +120,7 @@ func (d *Dialog) validateReq(req *sip.Request, binding *reInviteBinding) (uint, 
 
 // nextLocCSeqLocked allocates the next local CSeq number and must be
 // called with d.mu held. The counter is written only when a number is
-// available and never wraps past math.MaxUint32 (RFC 3261 Section
-// 12.2.1.1).
+// available and never wraps past math.MaxUint32 (RFC 3261 Section 12.2.1.1).
 func (d *Dialog) nextLocCSeqLocked() (uint, error) {
 	if d.locCSeq >= math.MaxUint32 {
 		return 0, errors.Wrap(newCSeqExhaustedErr())

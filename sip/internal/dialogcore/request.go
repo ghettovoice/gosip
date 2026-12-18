@@ -51,20 +51,17 @@ type RequestOptions struct {
 // [ErrTerminated] after the terminal commit.
 func (d *Dialog) Request(
 	ctx context.Context,
-	method sip.RequestMethod,
+	mtd sip.RequestMethod,
 	opts ...RequestOptions,
 ) (*sip.ResponseEnvelope, error) {
-	if !method.IsValid() {
-		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", method))
+	if !mtd.IsValid() {
+		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", mtd))
 	}
-	if mtd := method.Canonic(); mtd == sip.RequestMethodAck ||
-		mtd == sip.RequestMethodCancel ||
-		mtd == sip.RequestMethodBye ||
-		mtd == sip.RequestMethodInvite ||
-		mtd == sip.RequestMethodUpdate {
-		return nil, errors.Wrap(newUnsupportedMethodErr("method %q", method))
+	if m := mtd.Canonic(); m == sip.RequestMethodAck || m == sip.RequestMethodCancel ||
+		m == sip.RequestMethodBye || m == sip.RequestMethodInvite || m == sip.RequestMethodUpdate {
+		return nil, errors.Wrap(newUnsupportMethodErr("method %q", mtd))
 	}
-	return errors.Wrap2(d.sendInDiag(ctx, method, opts...))
+	return errors.Wrap2(d.sendInDiag(ctx, mtd, opts...))
 }
 
 // NewRequest builds an ordinary in-dialog request and wraps it in a fresh
@@ -82,20 +79,18 @@ func (d *Dialog) Request(
 // [ErrUnsupportedMethod] for ACK, CANCEL, INVITE, or UPDATE in any case,
 // [ErrTerminated] on a terminated dialog, and [ErrCSeqExhausted] when the
 // local sequence counter cannot advance.
-func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*sip.RequestEnvelope, error) {
-	if !method.IsValid() {
-		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", method))
+func (d *Dialog) NewRequest(mtd sip.RequestMethod, opts ...RequestOptions) (*sip.RequestEnvelope, error) {
+	if !mtd.IsValid() {
+		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", mtd))
 	}
-	if mtd := method.Canonic(); mtd == sip.RequestMethodAck ||
-		mtd == sip.RequestMethodCancel ||
-		mtd == sip.RequestMethodInvite ||
-		mtd == sip.RequestMethodUpdate {
-		return nil, errors.Wrap(newUnsupportedMethodErr("method %q", method))
+	if m := mtd.Canonic(); m == sip.RequestMethodAck || m == sip.RequestMethodCancel ||
+		m == sip.RequestMethodInvite || m == sip.RequestMethodUpdate {
+		return nil, errors.Wrap(newUnsupportMethodErr("method %q", mtd))
 	}
 
 	d.mu.Lock()
 	route := d.routeLocked()
-	req, err := route.prepareReq(method, util.LastSliceElem(opts, RequestOptions{}))
+	req, err := route.prepareReq(mtd, util.LastSliceElem(opts, RequestOptions{}))
 	if err != nil {
 		d.mu.Unlock()
 		return nil, errors.Wrap(err)
@@ -121,9 +116,9 @@ func (d *Dialog) NewRequest(method sip.RequestMethod, opts ...RequestOptions) (*
 // copy), exact cloned parties as From/To, and a fresh Via branch. It is
 // pure — nothing is committed when it fails — so callers may run it
 // inside the state lock at their coherent build and sequence boundary.
-func (route ReInviteRoute) prepareReq(method sip.RequestMethod, opts RequestOptions) (*sip.Request, error) {
-	if !method.IsValid() {
-		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", method))
+func (route ReInviteRoute) prepareReq(mtd sip.RequestMethod, opts RequestOptions) (*sip.Request, error) {
+	if !mtd.IsValid() {
+		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", mtd))
 	}
 	if opts.ContentType != nil && !opts.ContentType.IsValid() {
 		return nil, errors.Wrap(newInvalidMsgErr("invalid Content-Type"))
@@ -131,11 +126,11 @@ func (route ReInviteRoute) prepareReq(method sip.RequestMethod, opts RequestOpti
 	if len(opts.Body) > 0 && opts.ContentType == nil {
 		return nil, errors.Wrap(newInvalidMsgErr("body without Content-Type"))
 	}
-	if route.target == nil {
+	if route.trgt == nil {
 		return nil, errors.Wrap(newInvalidMsgErr("missing remote target"))
 	}
 
-	req, err := sip.NewRequest(method, route.target, route.loc.URI, route.rmt.URI, sip.RequestOptions{
+	req, err := sip.NewRequest(mtd, route.trgt, route.loc.URI, route.rmt.URI, sip.RequestOptions{
 		CallID: route.id.CallID,
 		SeqNum: 1,
 		Body:   bytes.Clone(opts.Body),
@@ -179,15 +174,15 @@ func finishReq(req *sip.Request, seq uint, routes []header.RouteHop) *sip.Reques
 //
 // It reports ErrInvalidState on a detached or non-sendable dialog and
 // ErrTerminated after the terminal commit.
-func (d *Dialog) sendInDiag(ctx context.Context, method sip.RequestMethod, opts ...RequestOptions) (*sip.ResponseEnvelope, error) {
-	return errors.Wrap2(d.dispatchInDiag(ctx, method, true, opts...))
+func (d *Dialog) sendInDiag(ctx context.Context, mtd sip.RequestMethod, opts ...RequestOptions) (*sip.ResponseEnvelope, error) {
+	return errors.Wrap2(d.dispatchInDiag(ctx, mtd, true, opts...))
 }
 
 // sendClose sends the admitted close exchange's own request — the one
 // send allowed while the dialog is closing. It still requires a live
 // registration and shares the first-send gate with ordinary sends.
-func (d *Dialog) sendClose(ctx context.Context, method sip.RequestMethod) (*sip.ResponseEnvelope, error) {
-	return errors.Wrap2(d.dispatchInDiag(ctx, method, false))
+func (d *Dialog) sendClose(ctx context.Context, mtd sip.RequestMethod) (*sip.ResponseEnvelope, error) {
+	return errors.Wrap2(d.dispatchInDiag(ctx, mtd, false))
 }
 
 // dispatchInDiag sends one in-dialog request through the dialog's
@@ -204,7 +199,7 @@ func (d *Dialog) sendClose(ctx context.Context, method sip.RequestMethod) (*sip.
 // ErrTerminated after the terminal commit.
 func (d *Dialog) dispatchInDiag(
 	ctx context.Context,
-	method sip.RequestMethod,
+	mtd sip.RequestMethod,
 	ordinary bool,
 	opts ...RequestOptions,
 ) (*sip.ResponseEnvelope, error) {
@@ -245,7 +240,7 @@ func (d *Dialog) dispatchInDiag(
 		return nil, errors.Wrap(serr)
 	}
 
-	req, err := d.NewRequest(method, opts...)
+	req, err := d.NewRequest(mtd, opts...)
 	if err != nil {
 		releaseGate()
 		return nil, errors.Wrap(err)
@@ -263,11 +258,11 @@ func (d *Dialog) dispatchInDiag(
 // nil sequence with a nil error means no candidates and is replaced
 // with an empty one so the consumer loop never iterates a nil sequence.
 func (d *Dialog) produceReqAttempts(ctx context.Context, req *sip.RequestEnvelope) (iter.Seq[*sip.RequestAttempt], error) {
-	attempts, err := d.attempts.ProduceRequestAttempts(ctx, req)
-	if err == nil && attempts == nil {
-		attempts = func(func(*sip.RequestAttempt) bool) {}
+	atts, err := d.attProd.ProduceRequestAttempts(ctx, req)
+	if err == nil && atts == nil {
+		atts = func(func(*sip.RequestAttempt) bool) {}
 	}
-	return attempts, errors.Wrap(err)
+	return atts, errors.Wrap(err)
 }
 
 // startInDiagTx produces the request attempts and starts the first
@@ -275,13 +270,13 @@ func (d *Dialog) produceReqAttempts(ctx context.Context, req *sip.RequestEnvelop
 // no transaction; once a transaction exists, an ambiguous send is never
 // retried and no 503-driven resend happens.
 func (d *Dialog) startInDiagTx(ctx context.Context, req *sip.RequestEnvelope, timing sip.TimingConfig) (sip.ClientTransaction, error) {
-	attempts, err := d.produceReqAttempts(ctx, req)
+	atts, err := d.produceReqAttempts(ctx, req)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
 	var tx sip.ClientTransaction
-	for att := range attempts {
+	for att := range atts {
 		if att.IsRFC2543Fallback() {
 			continue
 		}

@@ -13,7 +13,7 @@ import (
 // serializes a pending close or force-finish against an explicit
 // detach.
 type regLease struct {
-	token   uint64
+	tkn     uint64
 	owner   any
 	active  bool
 	claimed bool
@@ -26,7 +26,7 @@ func RegistrationError(dlg *Dialog) error {
 	if dlg == nil {
 		return errors.ErrorWrap("nil dialog")
 	}
-	if dlg.attempts == nil {
+	if dlg.attProd == nil {
 		return errors.ErrorWrap("uninitialized dialog")
 	}
 
@@ -45,7 +45,7 @@ func RegistrationError(dlg *Dialog) error {
 // was terminated between the caller's pre-checks and the lease install.
 // The lease stays tentative until ActivateRegistration publishes it and
 // grants no managed state before that.
-func AcquireRegistration(dlg *Dialog, owner any, token uint64, retire func()) bool {
+func AcquireRegistration(dlg *Dialog, owner any, tkn uint64, retire func()) bool {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
@@ -53,7 +53,7 @@ func AcquireRegistration(dlg *Dialog, owner any, token uint64, retire func()) bo
 		return false
 	}
 
-	dlg.reg = &regLease{token: token, owner: owner}
+	dlg.reg = &regLease{tkn: tkn, owner: owner}
 	dlg.retireHook = retire
 	return true
 }
@@ -62,11 +62,11 @@ func AcquireRegistration(dlg *Dialog, owner any, token uint64, retire func()) bo
 // owner/token; only an active lease grants managed state. It reports
 // false when the dialog already terminated — the terminal commit clears
 // the lease — or the lease no longer matches.
-func ActivateRegistration(dlg *Dialog, owner any, token uint64) bool {
+func ActivateRegistration(dlg *Dialog, owner any, tkn uint64) bool {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
-	if dlg.termSet || dlg.reg == nil || dlg.reg.owner != owner || dlg.reg.token != token {
+	if dlg.termSet || dlg.reg == nil || dlg.reg.owner != owner || dlg.reg.tkn != tkn {
 		return false
 	}
 
@@ -79,11 +79,11 @@ func ActivateRegistration(dlg *Dialog, owner any, token uint64) bool {
 // this owner/token: a dialog detached first — or one still holding only
 // a tentative lease — is no longer the manager's to finish, while an
 // already claimed lease stays owned.
-func ClaimRegistration(dlg *Dialog, owner any, token uint64) bool {
+func ClaimRegistration(dlg *Dialog, owner any, tkn uint64) bool {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
-	if dlg.reg == nil || dlg.reg.token != token || dlg.reg.owner != owner || !dlg.reg.active {
+	if dlg.reg == nil || dlg.reg.tkn != tkn || dlg.reg.owner != owner || !dlg.reg.active {
 		return false
 	}
 
@@ -96,11 +96,11 @@ func ClaimRegistration(dlg *Dialog, owner any, token uint64) bool {
 // reports false when the registration does not match or a pending close
 // or force-finish claimed it first — that registration stays routable
 // until the terminal commit retires it.
-func ReleaseRegistration(dlg *Dialog, owner any, token uint64) bool {
+func ReleaseRegistration(dlg *Dialog, owner any, tkn uint64) bool {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
-	if dlg.reg == nil || dlg.reg.token != token || dlg.reg.owner != owner || dlg.reg.claimed {
+	if dlg.reg == nil || dlg.reg.tkn != tkn || dlg.reg.owner != owner || dlg.reg.claimed {
 		return false
 	}
 
@@ -115,10 +115,8 @@ func ReleaseRegistration(dlg *Dialog, owner any, token uint64) bool {
 // INVITE key. It performs no locking, lookup, or I/O; callers pass
 // non-nil inputs.
 func ValidateInitialInviteTransaction(dlg *Dialog, tx sip.ServerTransaction) error {
-	if dlg.role != RoleUAS ||
-		tx.Type() != sip.TransactionTypeServerInvite ||
-		!dlg.srvKey.IsValid() ||
-		!dlg.srvKey.Equal(tx.Key()) {
+	if dlg.role != RoleUAS || tx.Type() != sip.TransactionTypeServerInvite ||
+		!dlg.srvKey.IsValid() || !dlg.srvKey.Equal(tx.Key()) {
 		return errors.ErrorWrap("initial INVITE transaction does not match dialog")
 	}
 	if !reflect.ValueOf(tx).Comparable() {

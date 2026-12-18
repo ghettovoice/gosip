@@ -20,7 +20,7 @@ func TestDialog_NewRequest_CSeqExhausted(t *testing.T) {
 		id:      ID{CallID: "cseq-overflow@example.test", LocalTag: "a", RemoteTag: "b"},
 		loc:     header.NameAddr{URI: uri},
 		rmt:     header.NameAddr{URI: uri},
-		target:  uri,
+		trgt:    uri,
 		locCSeq: math.MaxUint32 - 1,
 	}
 
