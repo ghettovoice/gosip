@@ -500,7 +500,7 @@ func (prx *Proxy) forwardStatelessReq(
 		)
 		op.emit(ctx, prx, Event{
 			Kind:       EventKindRequestCompleted,
-			Outcome:    OutcomeRejected,
+			Outcome:    RequestOutcomeRejected,
 			StatusCode: int(sip.ResponseStatusTemporarilyUnavailable),
 			Error:      rej,
 		})
@@ -525,14 +525,14 @@ func (prx *Proxy) forwardStatelessReq(
 		})
 		op.emit(ctx, prx, Event{
 			Kind:    EventKindRequestCompleted,
-			Outcome: OutcomeSent,
+			Outcome: RequestOutcomeSent,
 		})
 		return nil
 	}
 
 	op.emit(ctx, prx, Event{
 		Kind:    EventKindRequestCompleted,
-		Outcome: OutcomeSendFailure,
+		Outcome: RequestOutcomeSendFailure,
 		Error:   err,
 	})
 	// The transport answers the failure with a generated 500: the pending

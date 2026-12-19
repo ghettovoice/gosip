@@ -666,13 +666,13 @@ func TestRecorder_Proxy(t *testing.T) {
 			outcome proxy.RequestOutcome
 			want    stats.Proxy
 		}{
-			{"response", proxy.OutcomeResponse, stats.Proxy{RequestsCompleted: 1}},
-			{"rejected", proxy.OutcomeRejected, stats.Proxy{RequestsCompleted: 1, RequestsRejected: 1}},
-			{"timeout", proxy.OutcomeTimeout, stats.Proxy{RequestsCompleted: 1, RequestsTimedOut: 1}},
-			{"cancelled", proxy.OutcomeCancelled, stats.Proxy{RequestsCompleted: 1, RequestsCancelled: 1}},
-			{"send failure", proxy.OutcomeSendFailure, stats.Proxy{RequestsCompleted: 1}},
-			{"abandoned", proxy.OutcomeAbandoned, stats.Proxy{RequestsCompleted: 1}},
-			{"sent", proxy.OutcomeSent, stats.Proxy{RequestsCompleted: 1}},
+			{"response", proxy.RequestOutcomeResponse, stats.Proxy{RequestsCompleted: 1}},
+			{"rejected", proxy.RequestOutcomeRejected, stats.Proxy{RequestsCompleted: 1, RequestsRejected: 1}},
+			{"timeout", proxy.RequestOutcomeTimeout, stats.Proxy{RequestsCompleted: 1, RequestsTimedOut: 1}},
+			{"cancelled", proxy.RequestOutcomeCancelled, stats.Proxy{RequestsCompleted: 1, RequestsCancelled: 1}},
+			{"send failure", proxy.RequestOutcomeSendFailure, stats.Proxy{RequestsCompleted: 1}},
+			{"abandoned", proxy.RequestOutcomeAbandoned, stats.Proxy{RequestsCompleted: 1}},
+			{"sent", proxy.RequestOutcomeSent, stats.Proxy{RequestsCompleted: 1}},
 		}
 
 		for _, tt := range tests {
@@ -745,7 +745,7 @@ func TestRecorder_ProxyCountsAndJSON(t *testing.T) {
 		{Kind: proxy.EventKindForwardAttemptFinished, RequestID: reqID, TargetID: "C"},
 		{Kind: proxy.EventKindRequestForwarded, RequestID: reqID},
 		{Kind: proxy.EventKindResponseForwarded, RequestID: reqID},
-		{Kind: proxy.EventKindRequestCompleted, RequestID: reqID, Outcome: proxy.OutcomeResponse},
+		{Kind: proxy.EventKindRequestCompleted, RequestID: reqID, Outcome: proxy.RequestOutcomeResponse},
 	} {
 		rcdr.HandleEvent(ctx, event)
 	}
@@ -827,7 +827,7 @@ func TestRecorder_ConcurrentReport(t *testing.T) {
 				})
 				rcdr.HandleEvent(ctx, proxy.Event{
 					Kind:    proxy.EventKindRequestCompleted,
-					Outcome: proxy.OutcomeTimeout,
+					Outcome: proxy.RequestOutcomeTimeout,
 				})
 			}
 		})

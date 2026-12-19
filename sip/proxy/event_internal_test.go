@@ -100,7 +100,7 @@ func TestProxy_Observers(t *testing.T) {
 			RouteName: "route-a",
 			Mode:      ForwardModeStateful,
 			Method:    sip.RequestMethodInvite,
-			Outcome:   OutcomeResponse,
+			Outcome:   RequestOutcomeResponse,
 		}
 		// The previous synchronous dispatch already returned, so no
 		// in-flight captured delivery can still reach the unbound observer.

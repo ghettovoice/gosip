@@ -799,7 +799,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			f := newRestoreInviteFixture(t)
 			snap := f.snap.Clone()
 			snap.Completed = true
-			snap.Outcome = proxy.OutcomeResponse
+			snap.Outcome = proxy.RequestOutcomeResponse
 			snap.FinalStatus = sip.ResponseStatusNotFound
 			index := 0
 			snap.FinalCandidateIndex = &index
@@ -848,7 +848,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
-			if !rsnap.Completed || rsnap.Outcome != proxy.OutcomeResponse {
+			if !rsnap.Completed || rsnap.Outcome != proxy.RequestOutcomeResponse {
 				t.Fatalf("restored terminal state=(completed=%t, %v), want (true, response)", rsnap.Completed, rsnap.Outcome)
 			}
 		})

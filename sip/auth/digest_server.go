@@ -169,16 +169,16 @@ func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 		}
 
 		switch outcome {
-		case nonceAccepted:
+		case nonceOutcomeAccepted:
 			if err := ctx.Err(); err != nil {
 				return zero, errors.Wrap(err)
 			}
 			return principal, nil
-		case nonceInvalid:
+		case nonceOutcomeInvalid:
 			// fresh challenge without a negative-credential cause
-		case nonceExpired:
+		case nonceOutcomeExpired:
 			stale = true
-		case outcomeInvalidCreds:
+		case nonceOutcomeInvalidCreds:
 			negative = true
 		}
 	}
@@ -186,10 +186,10 @@ func (s *DigestServer[P]) AuthenticateRequest(ctx context.Context, req *sip.Requ
 	return zero, errors.Wrap(s.chal(ctx, stale, negative))
 }
 
-// outcomeInvalidCreds marks a candidate rejected by an explicit
+// nonceOutcomeInvalidCreds marks a candidate rejected by an explicit
 // ErrInvalidCredentials callback answer, so the challenge cause keeps the
 // negative discoverable.
-const outcomeInvalidCreds nonceOutcome = -1
+const nonceOutcomeInvalidCreds nonceOutcome = -1
 
 // verify runs one matching-realm candidate through the verification
 // pipeline. It never mutates the request or the nonce store except
@@ -197,27 +197,27 @@ const outcomeInvalidCreds nonceOutcome = -1
 func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *header.DigestCredentials) (P, nonceOutcome, error) {
 	var zero P
 	if !dc.IsValid() {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 
 	algo, _ := normalizeDigestAlgo(dc.Algorithm)
 	if algo == "" || !slices.Contains(s.algos, algo) {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 	if dc.Username == "" || dc.Nonce == "" || dc.CNonce == "" || dc.QOP != digestQOPAuth {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 	if dc.NonceCount == 0 || dc.NonceCount > math.MaxUint32 {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 
 	rec, ok := s.store.snap(dc.Nonce)
 	if !ok || rec.realm != s.realm || rec.algo != algo {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 
 	if err := ctx.Err(); err != nil {
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	if s.validateURI != nil {
@@ -227,43 +227,43 @@ func (s *DigestServer[P]) verify(ctx context.Context, req *sip.Request, dc *head
 		switch {
 		case err == nil:
 		case errors.Is(err, sip.ErrInvalidCredentials):
-			return zero, outcomeInvalidCreds, nil
+			return zero, nonceOutcomeInvalidCreds, nil
 		default:
-			return zero, nonceInvalid, errors.Wrap(err)
+			return zero, nonceOutcomeInvalid, errors.Wrap(err)
 		}
 	} else if !shared.IsValid(dc.URI) || !dc.URI.Equal(req.URI) {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	ha1, principal, err := s.lookupHA1(ctx, dc.Username, s.realm, algo)
 	switch {
 	case err == nil:
 	case errors.Is(err, sip.ErrInvalidCredentials):
-		return zero, outcomeInvalidCreds, nil
+		return zero, nonceOutcomeInvalidCreds, nil
 	default:
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	if err := ctx.Err(); err != nil {
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	want, err := digestRes(ha1, string(req.Method), dc.URIText(), dc.Nonce, dc.CNonce, uint32(dc.NonceCount), algo)
 	if err != nil {
 		// A malformed backend HA1 is an operational failure, not a bad
 		// password challenge.
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 	if !matchDigestRes(dc.Response, want, algo) {
-		return zero, nonceInvalid, nil
+		return zero, nonceOutcomeInvalid, nil
 	}
 
 	outcome, err := s.store.commit(ctx, dc.Nonce, s.realm, algo, dc.Username, uint32(dc.NonceCount))
 	if err != nil {
-		return zero, nonceInvalid, errors.Wrap(err)
+		return zero, nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	return principal, outcome, nil

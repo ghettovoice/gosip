@@ -138,13 +138,13 @@ func (r *Request) markResForwarding(res *sip.ResponseEnvelope) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.outcome == OutcomeAbandoned {
+	if r.outcome == RequestOutcomeAbandoned {
 		return false
 	}
 
 	invite := r.req.Method().Equal(sip.RequestMethodInvite)
 	eligible := invite && (sts.IsProvisional() || sts.IsSuccessful())
-	if !eligible && r.outcome == OutcomeResponse && r.final == res {
+	if !eligible && r.outcome == RequestOutcomeResponse && r.final == res {
 		eligible = true
 	}
 	if !eligible {
@@ -228,7 +228,7 @@ func (r *Request) commitFinSelectionLocked(index int) []effect {
 	r.final = final
 	r.finResIndex = index
 	r.done = true
-	r.outcome = OutcomeResponse
+	r.outcome = RequestOutcomeResponse
 	r.finResolving = false
 	r.finResGen++
 	r.queueLocked(workEvent{kind: workEvtKindFinRes})

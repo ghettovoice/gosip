@@ -233,7 +233,7 @@ func TestProxy_FinalResponseResolutionRecovery(t *testing.T) {
 						if got := calls.Load(); got != 0 {
 							t.Fatalf("resolver calls during restore = %d, want 0", got)
 						}
-						if !restored.done || restored.outcome != OutcomeResponse || restored.final.Status() != tt.wantStatus {
+						if !restored.done || restored.outcome != RequestOutcomeResponse || restored.final.Status() != tt.wantStatus {
 							t.Fatalf("restored decision = (done=%t, %v, %v), want completed response %v",
 								restored.done, restored.outcome, restored.final.Status(), tt.wantStatus)
 						}
@@ -461,9 +461,9 @@ func newFinalRestoreFixture(tb testing.TB, spec finalRestoreSpec) *finalRestoreF
 			}
 		}
 	}
-	wantOutcome := OutcomeResponse
+	wantOutcome := RequestOutcomeResponse
 	if spec.abandoned {
-		wantOutcome = OutcomeAbandoned
+		wantOutcome = RequestOutcomeAbandoned
 	}
 	if snap.Completed != !spec.unfinished || snap.CompletionCommitted != !spec.unfinished ||
 		snap.Outcome != wantOutcome || snap.FinalStatus != spec.status {
@@ -706,7 +706,7 @@ func TestRequestSnapshot_FinalCandidateIndexAbsent(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
-			if !snap.Completed || snap.Outcome != OutcomeTimeout || len(snap.Candidates) != 0 {
+			if !snap.Completed || snap.Outcome != RequestOutcomeTimeout || len(snap.Candidates) != 0 {
 				t.Fatalf("timeout checkpoint = %+v, want completed timeout without candidates", snap)
 			}
 			if diff := cmp.Diff([]int{408}, resStatusList(drainInternalRess(tp))); diff != "" {
@@ -884,7 +884,7 @@ func TestProxy_RestoreLiveCancellationFinalCandidateIndex(t *testing.T) {
 			t.Fatalf("Request.Snapshot() on restored error = %v, want nil", err)
 		}
 		if !completed.Completed || !completed.CompletionCommitted || !completed.Cancelled ||
-			completed.Outcome != OutcomeCancelled || len(completed.Candidates) != 0 {
+			completed.Outcome != RequestOutcomeCancelled || len(completed.Candidates) != 0 {
 			t.Fatalf("completed cancellation = %+v, want no-candidate cancellation", completed)
 		}
 		assertNoFinalCandidateIndex(t, completed)
@@ -1017,7 +1017,7 @@ func TestProxy_FinalResponseResolutionResume(t *testing.T) {
 					t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 				}
 				if !committed.Completed || !committed.CompletionCommitted ||
-					committed.Outcome != OutcomeResponse || committed.FinalStatus != wantStatus ||
+					committed.Outcome != RequestOutcomeResponse || committed.FinalStatus != wantStatus ||
 					committed.FinalCandidateIndex == nil || *committed.FinalCandidateIndex != wantIndex {
 					t.Fatalf("resumed decision = %+v, want committed %d/index %d", committed, wantStatus, wantIndex)
 				}
@@ -1106,7 +1106,7 @@ func TestProxy_FinalResponseResolutionLateSuccessRecovery(t *testing.T) {
 			t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 		}
 		if !snap.Completed || !snap.CompletionCommitted ||
-			snap.Outcome != OutcomeResponse || snap.FinalStatus != 200 ||
+			snap.Outcome != RequestOutcomeResponse || snap.FinalStatus != 200 ||
 			snap.FinalCandidateIndex == nil || *snap.FinalCandidateIndex != 2 {
 			t.Fatalf("late success capture = %+v, want committed 200/index 2", snap)
 		}
@@ -1159,7 +1159,7 @@ func TestProxy_FinalResponseResolutionLateSuccessRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Request.Snapshot() on restored error = %v, want nil", err)
 			}
-			if !got.Completed || got.Outcome != OutcomeResponse || got.FinalStatus != 200 ||
+			if !got.Completed || got.Outcome != RequestOutcomeResponse || got.FinalStatus != 200 ||
 				got.FinalCandidateIndex == nil || *got.FinalCandidateIndex != 2 ||
 				resToTag(got.Candidates[2]) != "late" {
 				t.Fatalf("%s recovered decision = %+v, want late 200/index 2", phase, got)
@@ -1553,7 +1553,7 @@ func TestProxyRequestSnapshot_UnstableTransition(t *testing.T) {
 			}
 			committed := published[len(published)-1]
 			if committed.Revision <= beforeRevision || !committed.Completed || !committed.CompletionCommitted ||
-				committed.Outcome != OutcomeResponse ||
+				committed.Outcome != RequestOutcomeResponse ||
 				committed.FinalCandidateIndex == nil || *committed.FinalCandidateIndex != 1 {
 				t.Fatalf("published decision = %+v, want later committed response at index 1", committed)
 			}

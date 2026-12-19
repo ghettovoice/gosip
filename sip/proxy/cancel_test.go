@@ -174,7 +174,7 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
-		if !snap.Completed || !snap.Cancelled || snap.Outcome != proxy.OutcomeCancelled || !snap.FinalForwarded {
+		if !snap.Completed || !snap.Cancelled || snap.Outcome != proxy.RequestOutcomeCancelled || !snap.FinalForwarded {
 			t.Errorf("proxy cancelled completed/cancelled/outcome/forwarded = %t/%t/%v/%t, want true/true/cancelled/true",
 				snap.Completed,
 				snap.Cancelled,

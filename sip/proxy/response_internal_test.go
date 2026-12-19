@@ -514,8 +514,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeResponse {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeResponse)
+		if got := rq.outcome; got != RequestOutcomeResponse {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeResponse)
 		}
 		if selected == nil {
 			t.Fatal("rq.final = nil, want selected response")
@@ -544,8 +544,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeResponse {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeResponse)
+		if got := rq.outcome; got != RequestOutcomeResponse {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeResponse)
 		}
 		// The committed final is the 2xx itself, by pointer identity: the
 		// send dedup then makes the committed send a no-op for an
@@ -574,8 +574,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeResponse {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeResponse)
+		if got := rq.outcome; got != RequestOutcomeResponse {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeResponse)
 		}
 		if selected == nil {
 			t.Fatal("rq.final = nil, want selected response")
@@ -600,8 +600,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeTimeout {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeTimeout)
+		if got := rq.outcome; got != RequestOutcomeTimeout {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeTimeout)
 		}
 		if selected != nil {
 			t.Fatal("committed a final response for an all-error request")
@@ -621,8 +621,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeSendFailure {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeSendFailure)
+		if got := rq.outcome; got != RequestOutcomeSendFailure {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeSendFailure)
 		}
 		if selected != nil {
 			t.Errorf("rq.final = %p, want nil", selected)
@@ -641,8 +641,8 @@ func TestProxyRequest_FinalOutcomeSelection(t *testing.T) {
 
 		rq.finishLocked()
 		selected := rq.final
-		if got := rq.outcome; got != OutcomeTimeout {
-			t.Fatalf("rq.outcome = %v, want %v", got, OutcomeTimeout)
+		if got := rq.outcome; got != RequestOutcomeTimeout {
+			t.Fatalf("rq.outcome = %v, want %v", got, RequestOutcomeTimeout)
 		}
 		if selected != nil {
 			t.Errorf("rq.final = %p, want nil", selected)

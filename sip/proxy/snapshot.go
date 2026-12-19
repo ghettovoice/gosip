@@ -82,7 +82,7 @@ type RequestSnapshot struct {
 	FinalStatus sip.ResponseStatus `json:"final_status,omitempty"`
 	// FinalCandidateIndex indexes the full Candidates slice in original
 	// arrival order, identifying the committed response source. It is required
-	// exactly when Completed is true and Outcome is OutcomeResponse, including
+	// exactly when Completed is true and Outcome is RequestOutcomeResponse, including
 	// core-selected success. A non-nil zero selects the first candidate and is
 	// serialized; nil means absence and is omitted for every other state.
 	FinalCandidateIndex *int `json:"final_candidate_index,omitempty"`
@@ -330,7 +330,7 @@ func (r *Request) buildSnapLocked() (*RequestSnapshot, error) {
 	if r.final != nil {
 		snap.FinalStatus = r.final.Status()
 	}
-	if r.done && r.outcome == OutcomeResponse {
+	if r.done && r.outcome == RequestOutcomeResponse {
 		if r.final == nil {
 			return nil, errors.Wrap(NewInvalidSnapshotError("completed response outcome without a final response"))
 		}
@@ -1017,17 +1017,17 @@ func validateRestoreOutcome(invite bool, snap *RequestSnapshot) error {
 func validateRestoreOutcomeState(snap *RequestSnapshot) error {
 	if snap.Completed {
 		switch snap.Outcome {
-		case OutcomeResponse, OutcomeRejected, OutcomeTimeout,
-			OutcomeCancelled, OutcomeSendFailure, OutcomeAbandoned:
+		case RequestOutcomeResponse, RequestOutcomeRejected, RequestOutcomeTimeout,
+			RequestOutcomeCancelled, RequestOutcomeSendFailure, RequestOutcomeAbandoned:
 		default:
 			return errors.Wrap(NewInvalidSnapshotError("unexpected outcome %v", snap.Outcome))
 		}
-		if snap.Outcome == OutcomeCancelled && !snap.Cancelled {
+		if snap.Outcome == RequestOutcomeCancelled && !snap.Cancelled {
 			return errors.Wrap(NewInvalidSnapshotError("cancelled outcome without cancellation intent"))
 		}
 		return nil
 	}
-	if snap.Outcome != OutcomeResponse {
+	if snap.Outcome != RequestOutcomeResponse {
 		return errors.Wrap(NewInvalidSnapshotError("uncommitted outcome %v", snap.Outcome))
 	}
 	return nil
@@ -1038,7 +1038,7 @@ func validateRestoreOutcomeState(snap *RequestSnapshot) error {
 // committed response outcome, and that a forwarded final names a final
 // candidate or a committed request decision.
 func validateRestoreFinStatus(invite bool, snap *RequestSnapshot) error {
-	response := snap.Completed && snap.Outcome == OutcomeResponse
+	response := snap.Completed && snap.Outcome == RequestOutcomeResponse
 	if response != (snap.FinalCandidateIndex != nil) {
 		return errors.Wrap(NewInvalidSnapshotError("final candidate index must be present exactly for a completed response outcome"))
 	}
@@ -1340,7 +1340,7 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 			req.schedClosed = true
 		}
 	}
-	if snap.Completed && snap.Outcome == OutcomeResponse {
+	if snap.Completed && snap.Outcome == RequestOutcomeResponse {
 		// Validation already proved the selection commits.
 		req.finResIndex = *snap.FinalCandidateIndex
 		req.final, _ = finalizeRes(req.finals, req.finResIndex)

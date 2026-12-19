@@ -337,13 +337,13 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 						t.Errorf("retired callback return (-before +after):\n%s", diff)
 					}
 				} else {
-					wantOutcome, wantIndex, wantStatus := OutcomeResponse, 1, 486
+					wantOutcome, wantIndex, wantStatus := RequestOutcomeResponse, 1, 486
 					wantFinals := pending.Finals
 					if tt.success {
 						wantIndex, wantStatus = 2, 200
 						wantFinals = append(slices.Clone(wantFinals), success)
 					} else if tt.err != nil {
-						wantOutcome, wantIndex, wantStatus = OutcomeAbandoned, -1, 500
+						wantOutcome, wantIndex, wantStatus = RequestOutcomeAbandoned, -1, 500
 					}
 					if !committed.Done || committed.Closed || committed.Resolving ||
 						!committed.EvDone || committed.Generation != pending.Generation+1 ||
@@ -894,7 +894,7 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		if oc.Response == nil || oc.Response.Status() != sip.ResponseStatusOK {
 			t.Fatalf("outcome response=%v, want 200 OK", oc.Response)
 		}
-		if !rq.done || rq.outcome != OutcomeResponse {
+		if !rq.done || rq.outcome != RequestOutcomeResponse {
 			t.Fatalf("request outcome=(done=%t, %v), want (true, response)", rq.done, rq.outcome)
 		}
 	})
@@ -1055,8 +1055,8 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 					if !rq.done {
 						t.Fatal("invalid selection did not fail the request")
 					}
-					if rq.outcome != OutcomeAbandoned {
-						t.Fatalf("request outcome=%v, want %v", rq.outcome, OutcomeAbandoned)
+					if rq.outcome != RequestOutcomeAbandoned {
+						t.Fatalf("request outcome=%v, want %v", rq.outcome, RequestOutcomeAbandoned)
 					}
 					if !errors.Is(rq.lastErr, tt.want) {
 						t.Fatalf("request lastErr=%v, want %v", rq.lastErr, tt.want)
@@ -1135,7 +1135,7 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 			synctest.Wait()
 			rq.mu.Lock()
 			defer rq.mu.Unlock()
-			if !rq.done || rq.outcome != OutcomeResponse {
+			if !rq.done || rq.outcome != RequestOutcomeResponse {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, response)", rq.done, rq.outcome)
 			}
 		})
@@ -1166,7 +1166,7 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 			if !rq.schedClosed {
 				t.Fatal("received 2xx did not close target selection")
 			}
-			if !rq.done || rq.outcome != OutcomeResponse {
+			if !rq.done || rq.outcome != RequestOutcomeResponse {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, response)", rq.done, rq.outcome)
 			}
 		})

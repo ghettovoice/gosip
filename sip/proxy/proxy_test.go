@@ -1022,8 +1022,8 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			rejectedID := func(elm *sip.Element) string {
 				t.Helper()
 				ev, ok := find(elm, proxy.EventKindRequestCompleted, "")
-				if !ok || ev.Outcome != proxy.OutcomeRejected {
-					t.Fatalf("rejected completion on element %p = (%+v, %t), want an OutcomeRejected event", elm, ev, ok)
+				if !ok || ev.Outcome != proxy.RequestOutcomeRejected {
+					t.Fatalf("rejected completion on element %p = (%+v, %t), want an RequestOutcomeRejected event", elm, ev, ok)
 				}
 				return ev.RequestID
 			}

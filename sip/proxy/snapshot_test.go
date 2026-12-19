@@ -175,7 +175,7 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 				assertChoice(decoded.Candidates[0], "first", "A")
 				assertChoice(decoded.Candidates[1], "second", "B")
 				if !decoded.Completed || !decoded.FinalForwarded || !decoded.CompletionCommitted ||
-					decoded.Outcome != proxy.OutcomeResponse || decoded.FinalStatus != 486 {
+					decoded.Outcome != proxy.RequestOutcomeResponse || decoded.FinalStatus != 486 {
 					t.Fatalf("proxy decoded decision = %+v, want committed forwarded response 486", decoded)
 				}
 
@@ -260,7 +260,7 @@ func TestRequestSnapshot_FinalCandidateIndexJSON(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
-		if snap.Version != 1 || !snap.Completed || snap.Outcome != proxy.OutcomeResponse ||
+		if snap.Version != 1 || !snap.Completed || snap.Outcome != proxy.RequestOutcomeResponse ||
 			snap.FinalStatus != 200 || len(snap.Candidates) != 1 {
 			t.Fatalf("proxy captured decision = %+v, want version-1 completed response 200 with one candidate", snap)
 		}
@@ -324,7 +324,7 @@ func TestRequestSnapshot_FinalCandidateIndexIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
-		if !snap.Completed || snap.Outcome != proxy.OutcomeResponse || snap.FinalCandidateIndex == nil ||
+		if !snap.Completed || snap.Outcome != proxy.RequestOutcomeResponse || snap.FinalCandidateIndex == nil ||
 			*snap.FinalCandidateIndex != 1 || len(snap.Candidates) != 2 ||
 			snap.Candidates[0].Status() != 486 || snap.Candidates[1].Status() != 486 {
 			t.Fatalf("proxy captured decision = %+v, want actual [486,486]/index 1", snap)
@@ -1445,7 +1445,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 					snap: func() *proxy.RequestSnapshot {
 						s := f.snap.Clone()
 						s.Completed = true
-						s.Outcome = proxy.OutcomeCancelled
+						s.Outcome = proxy.RequestOutcomeCancelled
 						return s
 					},
 				},
@@ -1463,7 +1463,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 					snap: func() *proxy.RequestSnapshot {
 						s := f.snap.Clone()
 						s.Completed = true
-						s.Outcome = proxy.OutcomeResponse
+						s.Outcome = proxy.RequestOutcomeResponse
 						s.FinalStatus = sip.ResponseStatusOK
 						index := 0
 						s.FinalCandidateIndex = &index

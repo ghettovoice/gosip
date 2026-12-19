@@ -1255,11 +1255,11 @@ func (r *Request) applyFinResLocked(context.Context) []effect {
 
 	var genSts sip.ResponseStatus
 	switch {
-	case r.outcome == OutcomeCancelled:
+	case r.outcome == RequestOutcomeCancelled:
 		// Cancellation intent only ever lands on an INVITE coordinator, so
 		// the generated response is always the 487 termination response.
 		genSts = sip.ResponseStatusRequestTerminated
-	case r.outcome == OutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == RequestOutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
 		genSts = sip.ResponseStatusRequestTimeout
 	default:
 		return nil
@@ -1373,7 +1373,7 @@ func (r *Request) failLocked(err error) []effect {
 	r.finResolving = false
 	r.finResGen++
 	r.lastErr = err
-	r.outcome = OutcomeAbandoned
+	r.outcome = RequestOutcomeAbandoned
 
 	var effects []effect
 	for _, st := range r.trgts {
@@ -1450,11 +1450,11 @@ func (r *Request) finishLocked() []effect {
 	r.outcome = r.outcomeWithoutResLocked()
 
 	switch {
-	case r.outcome == OutcomeCancelled:
+	case r.outcome == RequestOutcomeCancelled:
 		// Cancellation intent only ever lands on the INVITE coordinator a
 		// CANCEL matched, so no method check is needed here.
 		r.queueLocked(workEvent{kind: workEvtKindFinRes})
-	case r.outcome == OutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == RequestOutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
 		r.queueLocked(workEvent{kind: workEvtKindFinRes})
 	default:
 		if tx := r.srvTx; tx != nil {
@@ -1484,20 +1484,20 @@ func (r *Request) outcomeWithoutResLocked() RequestOutcome {
 	// original INVITE is answered by a generated 487 rather than the
 	// local-timeout 408.
 	if r.cancelIntent {
-		return OutcomeCancelled
+		return RequestOutcomeCancelled
 	}
 	invite := r.req.Method().Equal(sip.RequestMethodInvite)
 	for i := range r.outcomes {
 		oc := &r.outcomes[i]
 		if errors.Is(oc.Error, sip.ErrTransactionTimedOut) ||
 			(!invite && oc.Response != nil && oc.Response.Status().Equal(sip.ResponseStatusRequestTimeout)) {
-			return OutcomeTimeout
+			return RequestOutcomeTimeout
 		}
 	}
 	if len(r.outcomes) > 0 {
-		return OutcomeSendFailure
+		return RequestOutcomeSendFailure
 	}
-	return OutcomeTimeout
+	return RequestOutcomeTimeout
 }
 
 // attachSrvTx claims the admitted upstream server transaction and installs

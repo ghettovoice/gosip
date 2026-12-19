@@ -235,7 +235,7 @@ func ExampleRequestSnapshot_finalCandidateIndex() {
 	completed := make(chan *proxy.RequestSnapshot, 1)
 	unbind := prx.BindSnapshotHandler(proxy.RequestSnapshotHandlerFunc(
 		func(_ context.Context, snap *proxy.RequestSnapshot) {
-			if !snap.Completed || snap.Outcome != proxy.OutcomeResponse {
+			if !snap.Completed || snap.Outcome != proxy.RequestOutcomeResponse {
 				return
 			}
 			// Later completed revisions must not block the coordinator.

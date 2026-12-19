@@ -137,7 +137,7 @@ type Route struct {
 	// not requirements; delegate explicitly to [DefaultFinalResponseResolver]
 	// to retain them.
 	//
-	// An error or invalid selection produces [OutcomeAbandoned], classified with
+	// An error or invalid selection produces [RequestOutcomeAbandoned], classified with
 	// [ErrClass], and a generated outer 500 through the usable original upstream
 	// transaction. Even a [sip.RequestRejectedError] cannot override that status
 	// or supply response options; its cause remains inspectable in the error
@@ -370,38 +370,38 @@ type FinalResponseSelection struct {
 type RequestOutcome int
 
 const (
-	// OutcomeResponse indicates a final response decision was committed.
-	OutcomeResponse RequestOutcome = iota
-	// OutcomeRejected indicates a local rejection.
-	OutcomeRejected
-	// OutcomeTimeout indicates the request timed out without a usable response.
-	OutcomeTimeout
-	// OutcomeCancelled indicates the request was cancelled.
-	OutcomeCancelled
-	// OutcomeSendFailure indicates every attempt failed to send.
-	OutcomeSendFailure
-	// OutcomeAbandoned indicates the request was abandoned before completion.
-	OutcomeAbandoned
-	// OutcomeSent indicates a successful stateless send without knowledge
+	// RequestOutcomeResponse indicates a final response decision was committed.
+	RequestOutcomeResponse RequestOutcome = iota
+	// RequestOutcomeRejected indicates a local rejection.
+	RequestOutcomeRejected
+	// RequestOutcomeTimeout indicates the request timed out without a usable response.
+	RequestOutcomeTimeout
+	// RequestOutcomeCancelled indicates the request was cancelled.
+	RequestOutcomeCancelled
+	// RequestOutcomeSendFailure indicates every attempt failed to send.
+	RequestOutcomeSendFailure
+	// RequestOutcomeAbandoned indicates the request was abandoned before completion.
+	RequestOutcomeAbandoned
+	// RequestOutcomeSent indicates a successful stateless send without knowledge
 	// of the downstream SIP outcome.
-	OutcomeSent
+	RequestOutcomeSent
 )
 
 func (o RequestOutcome) String() string {
 	switch o {
-	case OutcomeResponse:
+	case RequestOutcomeResponse:
 		return "response"
-	case OutcomeRejected:
+	case RequestOutcomeRejected:
 		return "rejected"
-	case OutcomeTimeout:
+	case RequestOutcomeTimeout:
 		return "timeout"
-	case OutcomeCancelled:
+	case RequestOutcomeCancelled:
 		return "cancelled"
-	case OutcomeSendFailure:
+	case RequestOutcomeSendFailure:
 		return "send_failure"
-	case OutcomeAbandoned:
+	case RequestOutcomeAbandoned:
 		return "abandoned"
-	case OutcomeSent:
+	case RequestOutcomeSent:
 		return "sent"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(o))

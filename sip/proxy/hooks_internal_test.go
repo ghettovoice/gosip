@@ -808,14 +808,14 @@ func TestProxy_FinalResponseResolver_OrdinaryError(t *testing.T) {
 		rq.mu.Lock()
 		done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finResIndex, rq.final
 		rq.mu.Unlock()
-		if !done || outcome != OutcomeAbandoned || final != nil || index != -1 {
+		if !done || outcome != RequestOutcomeAbandoned || final != nil || index != -1 {
 			t.Errorf("request = (done=%t, %v, final=%v, index=%d), want abandoned without selection",
 				done, outcome, final, index)
 		}
 		if !errors.Is(lastErr, cause) || !errors.Is(lastErr, ErrClass) {
 			t.Errorf("last error = %v, want preserved cause and proxy class", lastErr)
 		}
-		if len(completions) != 1 || completions[0].Outcome != OutcomeAbandoned {
+		if len(completions) != 1 || completions[0].Outcome != RequestOutcomeAbandoned {
 			t.Errorf("completions = %+v, want one abandoned completion", completions)
 		}
 		if got := resStatusList(drainInternalRess(tp)); cmp.Diff([]int{500}, got) != "" {
@@ -912,7 +912,7 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 						done, outcome, lastErr, index, final := rq.done, rq.outcome, rq.lastErr, rq.finResIndex, rq.final
 						held, heldKey := rq.srvTx, rq.srvKey
 						rq.mu.Unlock()
-						if !done || outcome != OutcomeAbandoned || index != -1 || final != nil {
+						if !done || outcome != RequestOutcomeAbandoned || index != -1 || final != nil {
 							t.Errorf("request = (done=%t, %v, index=%d, final=%v), want abandoned without selection",
 								done, outcome, index, final)
 						}
@@ -945,7 +945,7 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 						if len(completions) != 1 {
 							t.Fatalf("completions = %+v, want one abandoned completion", completions)
 						}
-						if completions[0].Outcome != OutcomeAbandoned || !errors.Is(completions[0].Error, wantCause) {
+						if completions[0].Outcome != RequestOutcomeAbandoned || !errors.Is(completions[0].Error, wantCause) {
 							t.Errorf("completion = %+v, want abandoned with cause %v", completions[0], wantCause)
 						}
 						if heldKey != key || upstream != "nil" && held != original || upstream == "nil" && held != nil {
@@ -1021,7 +1021,7 @@ func TestProxy_FinalResponseResolver_GlobalFailure(t *testing.T) {
 		if calls != 1 {
 			t.Errorf("resolver calls = %d, want 1", calls)
 		}
-		if len(completions) != 1 || completions[0].Outcome != OutcomeResponse || completions[0].StatusCode != 600 {
+		if len(completions) != 1 || completions[0].Outcome != RequestOutcomeResponse || completions[0].StatusCode != 600 {
 			t.Errorf("completions = %+v, want one response completion with status 600", completions)
 		}
 		rq.mu.Lock()
@@ -1078,7 +1078,7 @@ func TestProxy_FinalResponseResolver_RetainedSuccess(t *testing.T) {
 		rq.mu.Lock()
 		done, outcome, index, final := rq.done, rq.outcome, rq.finResIndex, rq.final
 		rq.mu.Unlock()
-		if !done || outcome != OutcomeResponse || index != 2 || final != success {
+		if !done || outcome != RequestOutcomeResponse || index != 2 || final != success {
 			t.Errorf("committed selection = (done=%t, %v, index=%d, final=%v), want retained success at 2",
 				done, outcome, index, final)
 		}

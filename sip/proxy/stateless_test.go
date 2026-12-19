@@ -757,7 +757,7 @@ func testCardinalityRelated(t *testing.T, mode proxy.ForwardMode, method sip.Req
 		}
 	} else {
 		complete := rec.kindSeqs(proxy.EventKindRequestCompleted)
-		if len(complete) != 1 || complete[0].Outcome != proxy.OutcomeRejected || complete[0].Error == nil {
+		if len(complete) != 1 || complete[0].Outcome != proxy.RequestOutcomeRejected || complete[0].Error == nil {
 			t.Errorf("routing result = %v, completions = %+v, want inspectable rejection", err, complete)
 		}
 		if got := rec.counts(); got[proxy.EventKindRequestHandled] != 1 ||

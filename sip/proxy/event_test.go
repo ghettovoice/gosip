@@ -236,7 +236,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				t.Fatalf("rejection events=%v, want handled=1 completed=1", counts)
 			}
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)[0]
-			if compl.Outcome != proxy.OutcomeRejected || compl.StatusCode != http.StatusForbidden {
+			if compl.Outcome != proxy.RequestOutcomeRejected || compl.StatusCode != http.StatusForbidden {
 				t.Fatalf("completion=%+v, want rejected 403", compl)
 			}
 			if counts[proxy.EventKindResponseForwarded] != 0 {
@@ -289,7 +289,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				t.Fatalf("forwarded events=%d, want 0", counts[proxy.EventKindRequestForwarded])
 			}
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-			if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeSendFailure {
+			if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeSendFailure {
 				t.Fatalf("completion=%+v, want one send_failure", compl)
 			}
 		})
@@ -368,7 +368,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			}
 			synctest.Wait()
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-			if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeResponse ||
+			if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeResponse ||
 				compl[0].StatusCode != http.StatusOK {
 				t.Fatalf("completion=%+v, want one response 200", compl)
 			}
@@ -520,7 +520,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				synctest.Wait()
 
 				compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-				if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeTimeout {
+				if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeTimeout {
 					t.Fatalf("completion=%+v, want timeout", compl)
 				}
 				if compl[0].StatusCode != http.StatusRequestTimeout {
@@ -565,7 +565,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				}
 				synctest.Wait()
 				compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-				if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeResponse {
+				if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeResponse {
 					t.Fatalf("completion=%+v, want response (not cancelled)", compl)
 				}
 			})
@@ -653,7 +653,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 			}
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
 			for _, ev := range compl {
-				if ev.Outcome != proxy.OutcomeSent {
+				if ev.Outcome != proxy.RequestOutcomeSent {
 					t.Fatalf("stateless completion=%+v, want sent", ev)
 				}
 			}
@@ -712,7 +712,7 @@ func TestProxy_ObservationBoundaries(t *testing.T) {
 				t.Fatalf("forwarded events=%d, want 0", counts[proxy.EventKindRequestForwarded])
 			}
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-			if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeRejected ||
+			if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeRejected ||
 				compl[0].StatusCode != 480 {
 				t.Fatalf("completion=%+v, want rejected 480", compl)
 			}
@@ -1172,7 +1172,7 @@ func TestProxy_RestoreObservations(t *testing.T) {
 			}
 			synctest.Wait()
 			compl := rec.kindSeqs(proxy.EventKindRequestCompleted)
-			if len(compl) != 1 || compl[0].Outcome != proxy.OutcomeResponse ||
+			if len(compl) != 1 || compl[0].Outcome != proxy.RequestOutcomeResponse ||
 				compl[0].RequestID != snap.RequestID || compl[0].Sequence <= snap.Sequence {
 				t.Fatalf("completion=%+v, want one new correlated response completion", compl)
 			}

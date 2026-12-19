@@ -496,14 +496,14 @@ func (rcdr *Recorder) HandleEvent(_ context.Context, event proxy.Event) {
 	case proxy.EventKindRequestCompleted:
 		rcdr.reqsCompl.Add(1)
 		switch event.Outcome {
-		case proxy.OutcomeRejected:
+		case proxy.RequestOutcomeRejected:
 			rcdr.reqsRej.Add(1)
-		case proxy.OutcomeTimeout:
+		case proxy.RequestOutcomeTimeout:
 			rcdr.reqsTmo.Add(1)
-		case proxy.OutcomeCancelled:
+		case proxy.RequestOutcomeCancelled:
 			rcdr.reqsCnc.Add(1)
-		case proxy.OutcomeResponse, proxy.OutcomeSendFailure,
-			proxy.OutcomeAbandoned, proxy.OutcomeSent:
+		case proxy.RequestOutcomeResponse, proxy.RequestOutcomeSendFailure,
+			proxy.RequestOutcomeAbandoned, proxy.RequestOutcomeSent:
 			// Counted only in the completion total.
 		}
 	}

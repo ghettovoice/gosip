@@ -432,21 +432,21 @@ func (r *Request) obsCompletionEffectLocked() effect {
 
 	var sts sip.ResponseStatus
 	switch {
-	case r.outcome == OutcomeResponse && r.final != nil:
+	case r.outcome == RequestOutcomeResponse && r.final != nil:
 		sts = r.final.Status()
-	case r.outcome == OutcomeCancelled:
+	case r.outcome == RequestOutcomeCancelled:
 		// Cancellation intent only ever lands on an INVITE coordinator,
 		// whose terminal answer is the generated 487 termination response.
 		sts = sip.ResponseStatusRequestTerminated
-	case r.outcome == OutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == RequestOutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
 		sts = sip.ResponseStatusRequestTimeout
 	}
 	outcome := r.outcome
 	var err error
 	switch outcome {
-	case OutcomeRejected, OutcomeTimeout, OutcomeSendFailure, OutcomeAbandoned:
+	case RequestOutcomeRejected, RequestOutcomeTimeout, RequestOutcomeSendFailure, RequestOutcomeAbandoned:
 		err = r.lastErr
-	case OutcomeResponse, OutcomeCancelled, OutcomeSent:
+	case RequestOutcomeResponse, RequestOutcomeCancelled, RequestOutcomeSent:
 		// Non-error outcomes carry no error detail.
 	}
 	return func(ctx context.Context) {
@@ -602,7 +602,7 @@ func (prx *Proxy) observeRejectedOp(
 	}
 	op.emit(ctx, prx, Event{
 		Kind:       EventKindRequestCompleted,
-		Outcome:    OutcomeRejected,
+		Outcome:    RequestOutcomeRejected,
 		StatusCode: int(sts),
 		Error:      err,
 	})

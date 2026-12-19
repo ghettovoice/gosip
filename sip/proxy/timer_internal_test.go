@@ -261,7 +261,7 @@ func TestProxy_TimerC(t *testing.T) {
 			}
 			rq.mu.Lock()
 			defer rq.mu.Unlock()
-			if !rq.done || rq.outcome != OutcomeResponse {
+			if !rq.done || rq.outcome != RequestOutcomeResponse {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, response)", rq.done, rq.outcome)
 			}
 		})
@@ -325,7 +325,7 @@ func TestProxy_TimerC(t *testing.T) {
 
 			rq.mu.Lock()
 			defer rq.mu.Unlock()
-			if !rq.done || rq.outcome != OutcomeCancelled {
+			if !rq.done || rq.outcome != RequestOutcomeCancelled {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, cancelled)", rq.done, rq.outcome)
 			}
 			if len(rq.outcomes) != 1 {
@@ -378,7 +378,7 @@ func TestProxy_TimerC(t *testing.T) {
 
 			rq.mu.Lock()
 			defer rq.mu.Unlock()
-			if !rq.done || rq.outcome != OutcomeTimeout {
+			if !rq.done || rq.outcome != RequestOutcomeTimeout {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, timeout)", rq.done, rq.outcome)
 			}
 			if len(rq.outcomes) != 1 {
@@ -429,7 +429,7 @@ func TestProxy_TimerC(t *testing.T) {
 
 			rq.mu.Lock()
 			defer rq.mu.Unlock()
-			if !rq.done || rq.outcome != OutcomeTimeout {
+			if !rq.done || rq.outcome != RequestOutcomeTimeout {
 				t.Fatalf("request outcome=(done=%t, %v), want (true, timeout)", rq.done, rq.outcome)
 			}
 			if len(rq.outcomes) != 1 {

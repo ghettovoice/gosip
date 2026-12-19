@@ -230,7 +230,7 @@ custom policies can explicitly
 `return proxy.DefaultFinalResponseResolver(ctx, selection)` for default ranking.
 
 A returned error or invalid selection has no silent fallback to the default.
-It commits `proxy.OutcomeAbandoned` with a `proxy.ErrClass` error and, when the
+It commits `proxy.RequestOutcomeAbandoned` with a `proxy.ErrClass` error and, when the
 original upstream transaction remains usable, a generated outer 500. Even a
 returned `sip.RequestRejectedError` cannot replace that 500 or supply response
 options; underlying causes remain inspectable through the error chain.
@@ -473,7 +473,7 @@ delivered context through `sip.ElementFromContext`.
 `Candidates` retains the full response context in original arrival order.
 `FinalCandidateIndex` (`final_candidate_index` in JSON) indexes that stored
 slice, not a filtered or re-ranked candidate list. It is required exactly
-when `Completed` is true and `Outcome` is `proxy.OutcomeResponse`, including
+when `Completed` is true and `Outcome` is `proxy.RequestOutcomeResponse`, including
 a success selected by the core rather than a route policy. A non-nil
 pointer to zero records the first candidate and survives JSON `omitempty`;
 a nil pointer means no committed response selection and omits the field.

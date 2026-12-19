@@ -39,16 +39,16 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 			name: "non-INVITE success", nonInvite: true, statuses: []sip.ResponseStatus{200},
 			wantWire: []int{200}, wantFinal: 200,
 		},
-		{name: "INVITE no-final timeout", wantWire: []int{408}, wantResult: proxy.OutcomeTimeout},
-		{name: "non-INVITE no-final timeout", nonInvite: true, wantWire: []int{}, wantResult: proxy.OutcomeTimeout},
+		{name: "INVITE no-final timeout", wantWire: []int{408}, wantResult: proxy.RequestOutcomeTimeout},
+		{name: "non-INVITE no-final timeout", nonInvite: true, wantWire: []int{}, wantResult: proxy.RequestOutcomeTimeout},
 		{
 			name: "non-INVITE all 408 legacy", nonInvite: true,
-			statuses: []sip.ResponseStatus{408, 408}, wantWire: []int{}, wantResult: proxy.OutcomeTimeout,
+			statuses: []sip.ResponseStatus{408, 408}, wantWire: []int{}, wantResult: proxy.RequestOutcomeTimeout,
 		},
 		{
 			name: "non-INVITE all 408 RFC4320", nonInvite: true,
 			behavior: sip.NonInviteServerTransactionBehaviorRFC4320,
-			statuses: []sip.ResponseStatus{408, 408}, wantWire: []int{}, wantResult: proxy.OutcomeTimeout,
+			statuses: []sip.ResponseStatus{408, 408}, wantWire: []int{}, wantResult: proxy.RequestOutcomeTimeout,
 		},
 	}
 	for _, tt := range tests {
@@ -149,7 +149,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 					}
 					gotMessages = append(gotMessages, res.Render())
 				}
-				if tt.wantResult == proxy.OutcomeResponse {
+				if tt.wantResult == proxy.RequestOutcomeResponse {
 					if diff := cmp.Diff(wantMsgs, gotMessages); diff != "" {
 						t.Errorf("proxy unchanged success messages (-want +got):\n%s", diff)
 					}
@@ -162,7 +162,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 					t.Errorf("proxy bypass completed/outcome/final = %t/%v/%d, want true/%v/%d",
 						snap.Completed, snap.Outcome, snap.FinalStatus, tt.wantResult, tt.wantFinal)
 				}
-				if tt.wantResult == proxy.OutcomeTimeout && len(snap.Candidates) != 0 {
+				if tt.wantResult == proxy.RequestOutcomeTimeout && len(snap.Candidates) != 0 {
 					t.Errorf("proxy timeout candidates = %d, want 0", len(snap.Candidates))
 				}
 				if snap.FinalForwarded != (len(tt.wantWire) > 0) {

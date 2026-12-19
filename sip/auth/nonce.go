@@ -13,9 +13,9 @@ import (
 type nonceOutcome int
 
 const (
-	nonceAccepted nonceOutcome = iota
-	nonceExpired
-	nonceInvalid
+	nonceOutcomeAccepted nonceOutcome = iota
+	nonceOutcomeExpired
+	nonceOutcomeInvalid
 )
 
 // nonceRecord is an immutable snapshot of one issued nonce's state.
@@ -114,33 +114,33 @@ func (s *nonceStore) snap(nonce string) (nonceRecord, bool) {
 // invalid regardless of proof validity.
 func (s *nonceStore) commit(ctx context.Context, nonce, realm, algo, user string, count uint32) (nonceOutcome, error) {
 	if err := ctx.Err(); err != nil {
-		return nonceInvalid, errors.Wrap(err)
+		return nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
-		return nonceInvalid, errors.Wrap(err)
+		return nonceOutcomeInvalid, errors.Wrap(err)
 	}
 
 	rec, ok := s.recs[nonce]
 	if !ok {
-		return nonceInvalid, nil
+		return nonceOutcomeInvalid, nil
 	}
 	if rec.realm != realm || rec.algo != algo {
-		return nonceInvalid, nil
+		return nonceOutcomeInvalid, nil
 	}
 	if rec.user != "" && rec.user != user {
-		return nonceInvalid, nil
+		return nonceOutcomeInvalid, nil
 	}
 	if !time.Now().Before(rec.expires) {
-		return nonceExpired, nil
+		return nonceOutcomeExpired, nil
 	}
 	if count == 0 || count <= rec.count {
-		return nonceInvalid, nil
+		return nonceOutcomeInvalid, nil
 	}
 	rec.user = user
 	rec.count = count
-	return nonceAccepted, nil
+	return nonceOutcomeAccepted, nil
 }

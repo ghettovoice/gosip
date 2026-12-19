@@ -30,6 +30,14 @@ including the standard-library examples in [go_error_guide.md](go_error_guide.md
   the created transport from a listener or connection
 - Prefer short private names when clear locally, and descriptive names for fields and helpers with broader scope
 
+### Constant Names
+
+- Prefix domain enum values with their type name, for example `RequestOutcomeResponse` or `nonceOutcomeAccepted`.
+- Individual bit flags may use the singular form of a plural mask type, for example
+  `TransportFlagReliable` for `TransportFlags`.
+- This convention does not apply to sentinel errors (`Err...`), error classes (`ErrClass...`),
+  defaults (`DefaultMaxForwards`), protocol timers (`T1`, `TimerA`), or ordinary numeric and string constants.
+
 ## Handler APIs
 
 - Public `Bind*Handler` subscription methods accept a handler interface with one method

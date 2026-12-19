@@ -49,24 +49,24 @@ func TestNonceStore(t *testing.T) {
 		}
 
 		outcome, err := store.commit(t.Context(), nonce, realm, "SHA-256", user, 1)
-		if err != nil || outcome != nonceAccepted {
+		if err != nil || outcome != nonceOutcomeAccepted {
 			t.Fatalf("nonceStore.commit() = %v, %v, want accepted", outcome, err)
 		}
 		for _, count := range []uint32{0, 1} {
-			if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, count); outcome != nonceInvalid {
+			if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, count); outcome != nonceOutcomeInvalid {
 				t.Fatalf("nonceStore.commit(count=%d) = %v, want invalid", count, outcome)
 			}
 		}
-		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, 2); outcome != nonceAccepted {
+		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, 2); outcome != nonceOutcomeAccepted {
 			t.Fatalf("nonceStore.commit(count=2) = %v, want accepted", outcome)
 		}
-		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", "mallory", 3); outcome != nonceInvalid {
+		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", "mallory", 3); outcome != nonceOutcomeInvalid {
 			t.Fatalf("nonceStore.commit(foreign username) = %v, want invalid", outcome)
 		}
-		if outcome, _ := store.commit(t.Context(), nonce, "other.com", "SHA-256", user, 3); outcome != nonceInvalid {
+		if outcome, _ := store.commit(t.Context(), nonce, "other.com", "SHA-256", user, 3); outcome != nonceOutcomeInvalid {
 			t.Fatalf("nonceStore.commit(foreign realm) = %v, want invalid", outcome)
 		}
-		if outcome, _ := store.commit(t.Context(), nonce, realm, "MD5", user, 3); outcome != nonceInvalid {
+		if outcome, _ := store.commit(t.Context(), nonce, realm, "MD5", user, 3); outcome != nonceOutcomeInvalid {
 			t.Fatalf("nonceStore.commit(foreign algorithm) = %v, want invalid", outcome)
 		}
 	})
@@ -81,7 +81,7 @@ func TestNonceStore(t *testing.T) {
 				t.Fatal("nonceStore.snap() = false for issued nonce")
 			}
 		}
-		if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceAccepted {
+		if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceOutcomeAccepted {
 			t.Fatalf("nonceStore.commit() after snapshots = %v, want accepted", outcome)
 		}
 	})
@@ -93,7 +93,7 @@ func TestNonceStore(t *testing.T) {
 		if _, ok := store.snap("invented"); ok {
 			t.Fatal("nonceStore.snap() = true for unissued nonce")
 		}
-		if outcome, _ := store.commit(t.Context(), "invented", realm, "SHA-256", user, 1); outcome != nonceInvalid {
+		if outcome, _ := store.commit(t.Context(), "invented", realm, "SHA-256", user, 1); outcome != nonceOutcomeInvalid {
 			t.Fatalf("nonceStore.commit(invented) = %v, want invalid", outcome)
 		}
 		if _, ok := store.snap("invented"); ok {
@@ -164,7 +164,7 @@ func TestNonceStore(t *testing.T) {
 			if time.Now().Before(rec.expires) {
 				t.Fatal("record still within ttl")
 			}
-			if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceExpired {
+			if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceOutcomeExpired {
 				t.Fatalf("nonceStore.commit(expired) = %v, want expired", outcome)
 			}
 		})
@@ -180,7 +180,7 @@ func TestNonceStore(t *testing.T) {
 			t.Fatalf("nonceStore.issue() error = %v, want %v", err, context.Canceled)
 		}
 		nonces, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
-		if outcome, err := store.commit(ctx, nonces[0], realm, "SHA-256", user, 1); !errors.Is(err, context.Canceled) || outcome == nonceAccepted {
+		if outcome, err := store.commit(ctx, nonces[0], realm, "SHA-256", user, 1); !errors.Is(err, context.Canceled) || outcome == nonceOutcomeAccepted {
 			t.Fatalf("nonceStore.commit() = %v, %v, want canceled", outcome, err)
 		}
 	})
@@ -209,7 +209,7 @@ func TestNonceStore(t *testing.T) {
 
 		accepted := 0
 		for outcome := range outcomes {
-			if outcome == nonceAccepted {
+			if outcome == nonceOutcomeAccepted {
 				accepted++
 			}
 		}

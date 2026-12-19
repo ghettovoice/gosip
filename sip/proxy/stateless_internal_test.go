@@ -373,7 +373,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			if diff := cmp.Diff([]int{480}, resStatusList(drainInternalRess(tp))); diff != "" {
 				t.Errorf("stateless wire statuses (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff([]RequestOutcome{OutcomeSent}, completions); diff != "" {
+			if diff := cmp.Diff([]RequestOutcome{RequestOutcomeSent}, completions); diff != "" {
 				t.Errorf("stateless completion outcomes (-want +got):\n%s", diff)
 			}
 			if got := lcLiveTxCount(elm); got != 0 {
@@ -456,7 +456,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
-			if !snap.Completed || snap.Mode != ForwardModeStateful || snap.Outcome != OutcomeResponse || snap.FinalStatus != 486 {
+			if !snap.Completed || snap.Mode != ForwardModeStateful || snap.Outcome != RequestOutcomeResponse || snap.FinalStatus != 486 {
 				t.Errorf("promoted completed/mode/outcome/final = %t/%v/%v/%d, want true/stateful/response/486",
 					snap.Completed, snap.Mode, snap.Outcome, snap.FinalStatus)
 			}
