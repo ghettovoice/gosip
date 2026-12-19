@@ -37,17 +37,17 @@ func TestInviteServerTransaction_AcceptedExpired(t *testing.T) {
 			t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 		}
 		if err := tx.Start(t.Context()); err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteServerTransaction.Start() error = %v, want nil", err)
 		}
 		res, err := req.NewResponse(ResponseStatusOK)
 		if err != nil {
-			t.Fatalf("req.NewResponse() error = %v, want nil", err)
+			t.Fatalf("RequestEnvelope.NewResponse() error = %v, want nil", err)
 		}
 		if err := tx.SendResponse(t.Context(), res); err != nil {
-			t.Fatalf("tx.SendResponse(200) error = %v, want nil", err)
+			t.Fatalf("InviteServerTransaction.SendResponse(200) error = %v, want nil", err)
 		}
 		if got := tx.State(); got != TransactionStateAccepted {
-			t.Fatalf("tx.State() = %v, want %v", got, TransactionStateAccepted)
+			t.Fatalf("InviteServerTransaction.State() = %v, want %v", got, TransactionStateAccepted)
 		}
 		return tx
 	}
@@ -67,11 +67,11 @@ func TestInviteServerTransaction_AcceptedExpired(t *testing.T) {
 
 		tx := newAcceptedTx(t, MagicCookie+".accept-expired-timer")
 		if tx.AcceptedExpired() {
-			t.Fatal("tx.AcceptedExpired() = true before Timer L, want false")
+			t.Fatal("InviteServerTransaction.AcceptedExpired() = true before Timer L, want false")
 		}
 		waitTerminated(t, tx)
 		if !tx.AcceptedExpired() {
-			t.Fatal("tx.AcceptedExpired() = false after Timer L, want true")
+			t.Fatal("InviteServerTransaction.AcceptedExpired() = false after Timer L, want true")
 		}
 	})
 
@@ -80,11 +80,11 @@ func TestInviteServerTransaction_AcceptedExpired(t *testing.T) {
 
 		tx := newAcceptedTx(t, MagicCookie+".accept-expired-explicit")
 		if err := tx.Terminate(t.Context(), errors.ErrorWrap("test cause")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 		waitTerminated(t, tx)
 		if tx.AcceptedExpired() {
-			t.Fatal("tx.AcceptedExpired() = true after explicit termination, want false")
+			t.Fatal("InviteServerTransaction.AcceptedExpired() = true after explicit termination, want false")
 		}
 	})
 
@@ -97,14 +97,14 @@ func TestInviteServerTransaction_AcceptedExpired(t *testing.T) {
 			t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 		}
 		if err := tx.Start(t.Context()); err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteServerTransaction.Start() error = %v, want nil", err)
 		}
 		if err := tx.Terminate(t.Context(), errors.ErrorWrap("test cause")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 		waitTerminated(t, tx)
 		if tx.AcceptedExpired() {
-			t.Fatal("tx.AcceptedExpired() = true for a never-accepted transaction, want false")
+			t.Fatal("InviteServerTransaction.AcceptedExpired() = true for a never-accepted transaction, want false")
 		}
 	})
 }

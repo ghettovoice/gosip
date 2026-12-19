@@ -107,7 +107,7 @@ func startSrvTx(tb testing.TB, tx sip.ServerTransaction) {
 	tb.Helper()
 
 	if err := tx.Start(tb.Context()); err != nil {
-		tb.Fatalf("tx.Start() error = %v, want nil", err)
+		tb.Fatalf("ServerTransaction.Start() error = %v, want nil", err)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestRestoreServerTransaction_Dispatch(t *testing.T) {
 					req := newInInviteReq(t, "UDP", sip.MagicCookie+".dispatch-inv", local, remote)
 					tx, err := sip.NewInviteServerTransaction(req, newStubSrvTransp(false))
 					if err != nil {
-						t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+						t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 					}
 					registerTxCleanup(t, tx)
 					startSrvTx(t, tx)
@@ -164,7 +164,7 @@ func TestRestoreServerTransaction_Dispatch(t *testing.T) {
 					req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".dispatch-ni", local, remote)
 					tx, err := sip.NewNonInviteServerTransaction(req, newStubSrvTransp(false))
 					if err != nil {
-						t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+						t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 					}
 					registerTxCleanup(t, tx)
 					startSrvTx(t, tx)
@@ -178,19 +178,19 @@ func TestRestoreServerTransaction_Dispatch(t *testing.T) {
 				got, err := sip.RestoreServerTransaction(snap, newStubSrvTransp(false))
 				if tt.wantErr {
 					if !errors.Is(err, sip.ErrInvalidTransactionSnapshot) {
-						t.Fatalf("sip.RestoreServerTransaction() error = %v, want %v", err, sip.ErrInvalidTransactionSnapshot)
+						t.Fatalf("RestoreServerTransaction() error = %v, want %v", err, sip.ErrInvalidTransactionSnapshot)
 					}
 					if got != nil {
-						t.Fatalf("sip.RestoreServerTransaction() = %T, want nil", got)
+						t.Fatalf("RestoreServerTransaction() = %T, want nil", got)
 					}
 					return
 				}
 				if err != nil {
-					t.Fatalf("sip.RestoreServerTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreServerTransaction() error = %v, want nil", err)
 				}
 				registerTxCleanup(t, got)
 				if reflect.TypeOf(got) != reflect.TypeOf(tt.want) {
-					t.Fatalf("sip.RestoreServerTransaction() = %T, want %T", got, tt.want)
+					t.Fatalf("RestoreServerTransaction() = %T, want %T", got, tt.want)
 				}
 			})
 		})
@@ -233,17 +233,17 @@ func TestServerTransactionKey_RoundTripBinary(t *testing.T) {
 			original := tt.key
 			data, err := original.MarshalBinary()
 			if err != nil {
-				t.Fatalf("key.MarshalBinary() error = %v", err)
+				t.Fatalf("ServerTransactionKey.MarshalBinary() error = %v", err)
 			}
 			if len(data) == 0 {
-				t.Fatalf("key.MarshalBinary() = %v, want non-empty", data)
+				t.Fatalf("ServerTransactionKey.MarshalBinary() = %v, want non-empty", data)
 			}
 
 			// t.Logf("hash: %x", data)
 
 			var restored sip.ServerTransactionKey
 			if err := restored.UnmarshalBinary(data); err != nil {
-				t.Fatalf("new.UnmarshalBinary(data) error = %v, want nil", err)
+				t.Fatalf("ServerTransactionKey.UnmarshalBinary(data) error = %v, want nil", err)
 			}
 			if !original.Equal(&restored) {
 				t.Fatalf("round-trip mismatch: got %+v, want %+v", restored, original)
@@ -257,7 +257,7 @@ func TestServerTransactionKey_UnmarshalBinary_Invalid(t *testing.T) {
 
 	var key sip.ServerTransactionKey
 	if err := key.UnmarshalBinary([]byte{0x03}); err == nil {
-		t.Fatalf("key.UnmarshalBinary([]byte{0x03}) = nil, want error")
+		t.Fatalf("ServerTransactionKey.UnmarshalBinary([]byte{0x03}) = nil, want error")
 	}
 }
 
@@ -292,7 +292,7 @@ func TestMakeServerTransactionKey_Method(t *testing.T) {
 
 			key, err := sip.MakeServerTransactionKey(req)
 			if err != nil {
-				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
+				t.Fatalf("MakeServerTransactionKey() error = %v, want nil", err)
 			}
 			if key.Method != string(tt.method) {
 				t.Fatalf("key.Method = %q, want %q", key.Method, tt.method)
@@ -308,7 +308,7 @@ func TestMakeServerTransactionKey_Method(t *testing.T) {
 
 			envKey, err := sip.MakeServerTransactionKey(env)
 			if err != nil {
-				t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
+				t.Fatalf("MakeServerTransactionKey() error = %v, want nil", err)
 			}
 			if envKey.Method != string(tt.method) {
 				t.Fatalf("envelope key.Method = %q, want %q", envKey.Method, tt.method)
@@ -318,7 +318,7 @@ func TestMakeServerTransactionKey_Method(t *testing.T) {
 			}
 
 			if got := key.Canonic().Method; got != string(tt.method) {
-				t.Fatalf("key.Canonic().Method = %q, want %q", got, tt.method)
+				t.Fatalf("key ServerTransactionKey.Canonic().Method = %q, want %q", got, tt.method)
 			}
 
 			if tt.method != sip.RequestMethodAck {
@@ -333,11 +333,11 @@ func TestMakeServerTransactionKey_Method(t *testing.T) {
 
 			data, err := key.MarshalBinary()
 			if err != nil {
-				t.Fatalf("key.MarshalBinary() error = %v, want nil", err)
+				t.Fatalf("ServerTransactionKey.MarshalBinary() on key error = %v, want nil", err)
 			}
 			inviteData, err := inviteKey.MarshalBinary()
 			if err != nil {
-				t.Fatalf("inviteKey.MarshalBinary() error = %v, want nil", err)
+				t.Fatalf("ServerTransactionKey.MarshalBinary() on inviteKey error = %v, want nil", err)
 			}
 			if string(data) == string(inviteData) {
 				t.Fatalf("ack key MarshalBinary = %x, want different from invite key", data)

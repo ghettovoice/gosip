@@ -152,7 +152,7 @@ func mustCachedResolver(t *testing.T, backend dns.Lookup, opts dns.CacheOptions)
 
 	rslvr, err := dns.NewCachedResolver(backend, opts)
 	if err != nil {
-		t.Fatalf("dns.NewCachedResolver() error = %v, want nil", err)
+		t.Fatalf("NewCachedResolver() error = %v, want nil", err)
 	}
 	return rslvr
 }
@@ -238,7 +238,7 @@ func TestNewCachedResolver_InvalidArgs(t *testing.T) {
 		t.Parallel()
 
 		if _, err := dns.NewCachedResolver(nil, validOpts); err == nil {
-			t.Error("dns.NewCachedResolver(nil, opts) error = nil, want error")
+			t.Error("NewCachedResolver(nil, opts) error = nil, want error")
 		}
 	})
 
@@ -247,7 +247,7 @@ func TestNewCachedResolver_InvalidArgs(t *testing.T) {
 
 		var backend *dns.Resolver
 		if _, err := dns.NewCachedResolver(backend, validOpts); err == nil {
-			t.Error("dns.NewCachedResolver((*dns.Resolver)(nil), opts) error = nil, want error")
+			t.Error("NewCachedResolver((*dns.Resolver)(nil), opts) error = nil, want error")
 		}
 	})
 
@@ -256,7 +256,7 @@ func TestNewCachedResolver_InvalidArgs(t *testing.T) {
 
 		var backend *stubLookup
 		if _, err := dns.NewCachedResolver(backend, validOpts); err == nil {
-			t.Error("dns.NewCachedResolver((*stubLookup)(nil), opts) error = nil, want error")
+			t.Error("NewCachedResolver((*stubLookup)(nil), opts) error = nil, want error")
 		}
 	})
 
@@ -265,7 +265,7 @@ func TestNewCachedResolver_InvalidArgs(t *testing.T) {
 
 		opts := dns.CacheOptions{TTL: -time.Second, Capacity: 1}
 		if _, err := dns.NewCachedResolver(newStubLookup(), opts); err == nil {
-			t.Error("dns.NewCachedResolver(backend, {TTL: -1s, Capacity: 1}) error = nil, want error")
+			t.Error("NewCachedResolver(backend, {TTL: -1s, Capacity: 1}) error = nil, want error")
 		}
 	})
 
@@ -274,7 +274,7 @@ func TestNewCachedResolver_InvalidArgs(t *testing.T) {
 
 		opts := dns.CacheOptions{TTL: time.Minute, Capacity: 0}
 		if _, err := dns.NewCachedResolver(newStubLookup(), opts); err == nil {
-			t.Error("dns.NewCachedResolver(backend, {TTL: 1m, Capacity: 0}) error = nil, want error")
+			t.Error("NewCachedResolver(backend, {TTL: 1m, Capacity: 0}) error = nil, want error")
 		}
 	})
 }
@@ -292,7 +292,7 @@ func TestCachedResolver_DisabledDelegates(t *testing.T) {
 			for range 2 {
 				ips, err := rslvr.LookupIP(t.Context(), "ip4", "host.example.com")
 				if err != nil {
-					t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+					t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 				}
 				if len(ips) != 2 {
 					t.Errorf("len(ips) = %d, want %d", len(ips), 2)
@@ -300,17 +300,17 @@ func TestCachedResolver_DisabledDelegates(t *testing.T) {
 
 				srvs, err := rslvr.LookupSRV(t.Context(), "sip", "udp", "example.com")
 				if err != nil {
-					t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+					t.Fatalf("CachedResolver.LookupSRV() error = %v, want nil", err)
 				}
 				// Disabled caching is a true pass-through: the backend order
 				// is preserved as is.
 				if diff := cmp.Diff([]string{"sip.example.com.", "sip2.example.com."}, srvTargets(srvs)); diff != "" {
-					t.Errorf("rslvr.LookupSRV() targets mismatch (-want +got):\n%s", diff)
+					t.Errorf("CachedResolver.LookupSRV() targets mismatch (-want +got):\n%s", diff)
 				}
 
 				naptrs, err := rslvr.LookupNAPTR(t.Context(), "example.com")
 				if err != nil {
-					t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+					t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 				}
 				if len(naptrs) != 1 {
 					t.Errorf("len(naptrs) = %d, want %d", len(naptrs), 1)
@@ -340,7 +340,7 @@ func TestCachedResolver_CacheHit(t *testing.T) {
 	for i := range 2 {
 		ips, err := rslvr.LookupIP(ctx, "ip4", "host.example.com")
 		if err != nil {
-			t.Fatalf("call %d: rslvr.LookupIP() error = %v, want nil", i, err)
+			t.Fatalf("call %d: CachedResolver.LookupIP() error = %v, want nil", i, err)
 		}
 		if len(ips) != 2 {
 			t.Errorf("call %d: len(ips) = %d, want %d", i, len(ips), 2)
@@ -356,7 +356,7 @@ func TestCachedResolver_CacheHit(t *testing.T) {
 	for i := range 2 {
 		srvs, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com")
 		if err != nil {
-			t.Fatalf("call %d: rslvr.LookupSRV() error = %v, want nil", i, err)
+			t.Fatalf("call %d: CachedResolver.LookupSRV() error = %v, want nil", i, err)
 		}
 		if len(srvs) != 2 {
 			t.Errorf("call %d: len(srvs) = %d, want %d", i, len(srvs), 2)
@@ -372,7 +372,7 @@ func TestCachedResolver_CacheHit(t *testing.T) {
 	for i := range 2 {
 		naptrs, err := rslvr.LookupNAPTR(ctx, "example.com")
 		if err != nil {
-			t.Fatalf("call %d: rslvr.LookupNAPTR() error = %v, want nil", i, err)
+			t.Fatalf("call %d: CachedResolver.LookupNAPTR() error = %v, want nil", i, err)
 		}
 		if len(naptrs) != 1 {
 			t.Errorf("call %d: len(naptrs) = %d, want %d", i, len(naptrs), 1)
@@ -395,13 +395,13 @@ func TestCachedResolver_KeyIsolation(t *testing.T) {
 
 	// Warm the base keys.
 	if _, err := rslvr.LookupIP(ctx, "ip4", "host.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() on rslvr error = %v, want nil", err)
 	}
 	if _, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com"); err != nil {
-		t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupSRV() on rslvr error = %v, want nil", err)
 	}
 	if _, err := rslvr.LookupNAPTR(ctx, "example.com"); err != nil {
-		t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupNAPTR() on rslvr error = %v, want nil", err)
 	}
 
 	// Every argument distinction is a distinct entry: network, service, proto
@@ -432,7 +432,7 @@ func TestCachedResolver_KeyIsolation(t *testing.T) {
 	// A NAPTR entry never satisfies an IP or SRV key for the same host and
 	// vice versa.
 	if _, err := rslvr.LookupIP(ctx, "ip4", "example.com"); err != nil {
-		t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() on rslvr error = %v, want nil", err)
 	}
 	if n := backend.ipCallCount(); n != 4 {
 		t.Errorf("backend ip calls = %d, want %d", n, 4)
@@ -441,7 +441,7 @@ func TestCachedResolver_KeyIsolation(t *testing.T) {
 	// Separate resolvers never share entries even over the same backend.
 	other := mustCachedResolver(t, backend, dns.CacheOptions{TTL: time.Minute, Capacity: 32})
 	if _, err := other.LookupIP(ctx, "ip4", "host.example.com"); err != nil {
-		t.Fatalf("other.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() on other error = %v, want nil", err)
 	}
 	if n := backend.ipCallCount(); n != 5 {
 		t.Errorf("backend ip calls = %d, want %d", n, 5)
@@ -456,29 +456,29 @@ func TestCachedResolver_SharedCapacityLRU(t *testing.T) {
 	ctx := t.Context()
 
 	if _, err := rslvr.LookupIP(ctx, "ip4", "a.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 	}
 	if _, err := rslvr.LookupNAPTR(ctx, "b.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 	}
 	// Hit on the IP entry makes it most recently used.
 	if _, err := rslvr.LookupIP(ctx, "ip4", "a.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 	}
 	// Inserting a third entry of another operation evicts the NAPTR entry.
 	if _, err := rslvr.LookupSRV(ctx, "sip", "udp", "c.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupSRV() error = %v, want nil", err)
 	}
 
 	if _, err := rslvr.LookupIP(ctx, "ip4", "a.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 	}
 	if n := backend.ipCallCount(); n != 1 {
 		t.Errorf("backend ip calls = %d, want %d (IP entry must survive eviction)", n, 1)
 	}
 
 	if _, err := rslvr.LookupNAPTR(ctx, "b.example.com"); err != nil {
-		t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+		t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 	}
 	if n := backend.naptrCallCount(); n != 2 {
 		t.Errorf("backend naptr calls = %d, want %d (NAPTR entry must be evicted)", n, 2)
@@ -578,7 +578,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 		first, err := rslvr.LookupIP(ctx, "ip4", "host.example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 		}
 
 		// Mutating both the backend-owned slice and the returned result must
@@ -588,7 +588,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 		got, err := rslvr.LookupIP(ctx, "ip4", "host.example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 		}
 		if n := backend.ipCallCount(); n != 1 {
 			t.Errorf("backend ip calls = %d, want %d", n, 1)
@@ -601,7 +601,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 		got[0][0] = 254
 		again, err := rslvr.LookupIP(ctx, "ip4", "host.example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupIP() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupIP() error = %v, want nil", err)
 		}
 		if diff := cmp.Diff(want, again); diff != "" {
 			t.Errorf("cached result after hit mutation mismatch (-want +got):\n%s", diff)
@@ -625,7 +625,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 		first, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupSRV() error = %v, want nil", err)
 		}
 
 		// SIP code sorts returned SRV records in place; reordering and
@@ -641,7 +641,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 		}
 		got, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupSRV() error = %v, want nil", err)
 		}
 		if n := backend.srvCallCount(); n != 1 {
 			t.Errorf("backend srv calls = %d, want %d", n, 1)
@@ -656,7 +656,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 		got[0].Port = 1
 		again, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupSRV() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupSRV() error = %v, want nil", err)
 		}
 		if diff := cmp.Diff(want, sortedSRVs(again)); diff != "" {
 			t.Errorf("cached result after hit mutation mismatch (-want +got):\n%s", diff)
@@ -682,7 +682,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 		first, err := rslvr.LookupNAPTR(ctx, "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 		}
 
 		first[0].Replacement = "pwned.example.com."
@@ -691,7 +691,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 		got, err := rslvr.LookupNAPTR(ctx, "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 		}
 		if n := backend.naptrCallCount(); n != 1 {
 			t.Errorf("backend naptr calls = %d, want %d", n, 1)
@@ -705,7 +705,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 		got[0].Order = 99
 		again, err := rslvr.LookupNAPTR(ctx, "example.com")
 		if err != nil {
-			t.Fatalf("rslvr.LookupNAPTR() error = %v, want nil", err)
+			t.Fatalf("CachedResolver.LookupNAPTR() error = %v, want nil", err)
 		}
 		if diff := cmp.Diff(want, again); diff != "" {
 			t.Errorf("cached result after hit mutation mismatch (-want +got):\n%s", diff)
@@ -731,7 +731,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 		for i := range 2 {
 			ips, err := rslvr.LookupIP(ctx, "ip4", "host.example.com")
 			if err != nil {
-				t.Fatalf("call %d: rslvr.LookupIP() error = %v, want nil", i, err)
+				t.Fatalf("call %d: CachedResolver.LookupIP() error = %v, want nil", i, err)
 			}
 			if len(ips) != 2 || ips[0] != nil || !ips[1].Equal(net.ParseIP("192.0.2.1")) {
 				t.Errorf("call %d: ips = %v, want [<nil>, 192.0.2.1]", i, ips)
@@ -739,7 +739,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 			srvs, err := rslvr.LookupSRV(ctx, "sip", "udp", "example.com")
 			if err != nil {
-				t.Fatalf("call %d: rslvr.LookupSRV() error = %v, want nil", i, err)
+				t.Fatalf("call %d: CachedResolver.LookupSRV() error = %v, want nil", i, err)
 			}
 			// Nil SRV entries cannot be ordered by priority and stay at the end.
 			if len(srvs) != 2 || srvs[0] == nil || srvs[1] != nil {
@@ -748,7 +748,7 @@ func TestCachedResolver_DeepCopyIsolation(t *testing.T) {
 
 			naptrs, err := rslvr.LookupNAPTR(ctx, "example.com")
 			if err != nil {
-				t.Fatalf("call %d: rslvr.LookupNAPTR() error = %v, want nil", i, err)
+				t.Fatalf("call %d: CachedResolver.LookupNAPTR() error = %v, want nil", i, err)
 			}
 			if len(naptrs) != 2 || naptrs[0] != nil || naptrs[1] == nil {
 				t.Errorf("call %d: naptrs = %v, want [<nil>, <rec>]", i, naptrs)

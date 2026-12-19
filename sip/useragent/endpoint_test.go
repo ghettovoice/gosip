@@ -25,11 +25,11 @@ func TestStandaloneEndpoint_RejectsElementMount(t *testing.T) {
 	elm := &sip.Element{}
 	unbind := elm.UseComponent(ep)
 	if unbind == nil {
-		t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
+		t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
 	}
 	t.Cleanup(unbind)
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("sip.Element.Close() error = %v, want nil", err)
 	}
 	if ep.closed {
 		t.Fatal("external endpoint was closed by the Element, want it left open")
@@ -49,9 +49,9 @@ func TestStandaloneEndpoint_RejectsUserAgentComponent(t *testing.T) {
 	})
 	if ua != nil {
 		t.Cleanup(func() { _ = ua.Close() })
-		t.Error("useragent.New() returned an endpoint, want nil")
+		t.Error("New() returned an endpoint, want nil")
 	}
 	if !errors.Is(err, useragent.ErrInvalidConfig) {
-		t.Fatalf("useragent.New() error = %v, want %v", err, useragent.ErrInvalidConfig)
+		t.Fatalf("New() error = %v, want %v", err, useragent.ErrInvalidConfig)
 	}
 }

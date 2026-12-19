@@ -131,7 +131,7 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 		}
 		rq, ok := prx.LookupRequest(elm, key)
 		if !ok {
-			t.Fatal("proxy.LookupRequest() missing admitted INVITE")
+			t.Fatal("Proxy.LookupRequest() missing admitted INVITE")
 		}
 		sends := drainReqs(tp)
 		if len(sends) != 1 {
@@ -157,7 +157,7 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 
 		// Termination, not a downstream 487, leaves no candidate for the resolver.
 		if err := tx.Terminate(t.Context(), sip.NewTransactionTimedOutError()); err != nil {
-			t.Fatalf("clnTx.Terminate() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		responses = drainRess(tp)
@@ -172,7 +172,7 @@ func TestProxy_FinalResponseResolver_BypassCancel(t *testing.T) {
 		}
 		snap, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("proxy.Request.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		if !snap.Completed || !snap.Cancelled || snap.Outcome != proxy.OutcomeCancelled || !snap.FinalForwarded {
 			t.Errorf("proxy cancelled completed/cancelled/outcome/forwarded = %t/%t/%v/%t, want true/true/cancelled/true",
@@ -206,7 +206,7 @@ func TestProxy_Cancel(t *testing.T) {
 		tb.Helper()
 
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			tb.Fatalf("prx.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
+			tb.Fatalf("Proxy.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
 		}
 	}
 
@@ -331,7 +331,7 @@ func TestProxy_Cancel(t *testing.T) {
 			// is the committed final forwarded upstream on the original
 			// transaction.
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRequestTerminated)); err != nil {
-				t.Fatalf("txA.RecvResponse(487): %v", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(487): %v", err)
 			}
 			synctest.Wait()
 
@@ -384,7 +384,7 @@ func TestProxy_Cancel(t *testing.T) {
 
 			// Branch A settles on a final response while B is still calling.
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("txA.RecvResponse(404): %v", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) on txA: %v", err)
 			}
 			synctest.Wait()
 
@@ -406,7 +406,7 @@ func TestProxy_Cancel(t *testing.T) {
 			}
 
 			if err := txB.RecvResponse(ctx, newInRes(t, sends[1], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txB.RecvResponse(180): %v", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) on txB: %v", err)
 			}
 			waitCancelSend(t, tp)
 			if got := cancelSendCount.Load(); got != 1 {
@@ -620,7 +620,7 @@ func TestProxy_Cancel(t *testing.T) {
 			synctest.Wait()
 
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txA.RecvResponse(180): %v", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180): %v", err)
 			}
 			call := waitCancelSend(t, tp)
 			if got := cancelSendCount.Load(); got != 1 {

@@ -72,7 +72,7 @@ func newWireProxy(
 	elm := &sip.Element{DNSResolver: loopbackDNS()}
 	tb.Cleanup(func() {
 		if err := elm.Close(); err != nil {
-			tb.Errorf("elm.Close() error = %v, want nil", err)
+			tb.Errorf("sip.Element.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -136,7 +136,7 @@ func newWireProxy(
 	))
 
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	rcdr := &stats.Recorder{}
@@ -144,7 +144,7 @@ func newWireProxy(
 
 	lis, err := elm.Listen(tb.Context(), proto, "127.0.0.1:0")
 	if err != nil {
-		tb.Fatalf("elm.Listen() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.Listen() error = %v, want nil", err)
 	}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- lis.Serve(context.WithoutCancel(tb.Context())) }()
@@ -155,13 +155,13 @@ func newWireProxy(
 			!errors.Is(err, context.Canceled) &&
 			!errors.Is(err, transport.ErrTransportClosed) &&
 			!errors.Is(err, transport.ErrNetworkClosed) {
-			tb.Errorf("lis.Serve() error = %v, want transport closed", err)
+			tb.Errorf("sip.TransportListener.Serve() error = %v, want transport closed", err)
 		}
 	})
 
 	prx, err := proxy.New(routes, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	elm.UseComponent(prx)
 	prx.BindEventHandler(rcdr)
@@ -295,14 +295,14 @@ func (p *wirePeer) send(tb testing.TB, msg sip.Message, dst netip.AddrPort) {
 	switch p.proto {
 	case "UDP":
 		if _, err := p.pc.WriteTo(wire, net.UDPAddrFromAddrPort(dst)); err != nil {
-			tb.Fatalf("pc.WriteTo() error = %v, want nil", err)
+			tb.Fatalf("net.PacketConn.WriteTo() error = %v, want nil", err)
 		}
 	case "TCP":
 		if p.conn == nil {
 			tb.Fatal("wire peer has no accepted connection to write on")
 		}
 		if _, err := p.conn.Write(wire); err != nil {
-			tb.Fatalf("conn.Write() error = %v, want nil", err)
+			tb.Fatalf("net.Conn.Write() error = %v, want nil", err)
 		}
 	default:
 		tb.Fatalf("unsupported wire transport %q", p.proto)
@@ -317,7 +317,7 @@ func (p *wirePeer) sendDialedTo(tb testing.TB, msg sip.Message, dst netip.AddrPo
 	tb.Helper()
 
 	if p.proto != "TCP" {
-		tb.Fatalf("p.sendDialedTo() requires TCP, got %q", p.proto)
+		tb.Fatalf("wirePeer.sendDialedTo() requires TCP, got %q", p.proto)
 	}
 	conn, err := net.Dial("tcp", dst.String())
 	if err != nil {
@@ -325,7 +325,7 @@ func (p *wirePeer) sendDialedTo(tb testing.TB, msg sip.Message, dst netip.AddrPo
 	}
 	tb.Cleanup(func() { conn.Close() })
 	if _, err := conn.Write([]byte(shared.Render(msg))); err != nil {
-		tb.Fatalf("conn.Write() error = %v, want nil", err)
+		tb.Fatalf("net.Conn.Write() error = %v, want nil", err)
 	}
 }
 
@@ -339,14 +339,14 @@ func (p *wirePeer) recv(tb testing.TB) sip.Message {
 	case "UDP":
 		buf := make([]byte, 64*1024)
 		if err := p.pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
-			tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
+			tb.Fatalf("net.PacketConn.SetReadDeadline() error = %v, want nil", err)
 		}
 		n, _, err := p.pc.ReadFrom(buf)
 		if resetErr := p.pc.SetReadDeadline(time.Time{}); resetErr != nil {
-			tb.Fatalf("pc.SetReadDeadline(zero) error = %v, want nil", resetErr)
+			tb.Fatalf("net.PacketConn.SetReadDeadline(zero) error = %v, want nil", resetErr)
 		}
 		if err != nil {
-			tb.Fatalf("pc.ReadFrom() error = %v, want one wire message", err)
+			tb.Fatalf("net.PacketConn.ReadFrom() error = %v, want one wire message", err)
 		}
 		msg, err := sip.ParsePacket(buf[:n])
 		if err != nil {
@@ -372,7 +372,7 @@ func (p *wirePeer) recvAccepted(tb testing.TB) sip.Message {
 	tb.Helper()
 
 	if p.proto != "TCP" {
-		tb.Fatalf("p.recvAccepted() requires TCP, got %q", p.proto)
+		tb.Fatalf("wirePeer.recvAccepted() requires TCP, got %q", p.proto)
 	}
 	var conn net.Conn
 	select {
@@ -394,19 +394,19 @@ func (p *wirePeer) tryRecv(tb testing.TB, d time.Duration) (sip.Message, bool) {
 	switch p.proto {
 	case "UDP":
 		if err := p.pc.SetReadDeadline(time.Now().Add(d)); err != nil {
-			tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
+			tb.Fatalf("net.PacketConn.SetReadDeadline() error = %v, want nil", err)
 		}
 		buf := make([]byte, 64*1024)
 		n, _, err := p.pc.ReadFrom(buf)
 		if resetErr := p.pc.SetReadDeadline(time.Time{}); resetErr != nil {
-			tb.Fatalf("pc.SetReadDeadline(zero) error = %v, want nil", resetErr)
+			tb.Fatalf("net.PacketConn.SetReadDeadline(zero) error = %v, want nil", resetErr)
 		}
 		if err != nil {
 			nerr, ok := errors.AsType[net.Error](err)
 			if ok && nerr.Timeout() {
 				return nil, false
 			}
-			tb.Fatalf("pc.ReadFrom() error = %v, want one wire message", err)
+			tb.Fatalf("net.PacketConn.ReadFrom() error = %v, want one wire message", err)
 		}
 		msg, perr := sip.ParsePacket(buf[:n])
 		if perr != nil {
@@ -554,7 +554,7 @@ func wireRes(tb testing.TB, req *sip.Request, sts sip.ResponseStatus, toTag stri
 
 	res, err := req.NewResponse(sts, sip.ResponseOptions{LocalTag: toTag})
 	if err != nil {
-		tb.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.Request.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	res.Headers.Set(header.ContentLength(len(res.Body)))
 	return res
@@ -1192,7 +1192,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		}
 		tx, ok := side.elm.LookupServerTransaction(key)
 		if !ok {
-			t.Fatalf("side.elm.LookupServerTransaction(%+v) = (_, false), want server transaction", key)
+			t.Fatalf("sip.Element.LookupServerTransaction(%+v) = (_, false), want server transaction", key)
 		}
 		confirmed := make(chan struct{}, 1)
 		unbind := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
@@ -1461,11 +1461,11 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 	rq, ok := side.prx.LookupRequest(side.elm, srvKey)
 	if !ok {
-		t.Fatal("side.prx.LookupRequest(side.elm, ) found no owned request")
+		t.Fatal("Proxy.LookupRequest(side.elm, ) found no owned request")
 	}
 	snap, err := rq.Snapshot()
 	if err != nil {
-		t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+		t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 	}
 	srvTx, ok := side.elm.LookupServerTransaction(srvKey)
 	if !ok {
@@ -1477,7 +1477,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 	srvSnap, err := srvSnapper.Snapshot()
 	if err != nil {
-		t.Fatalf("srvSnapper.Snapshot() error = %v, want nil", err)
+		t.Fatalf("sip.ServerTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 	keyQ, err := sip.MakeClientTransactionKey(outQ)
 	if err != nil {
@@ -1493,7 +1493,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 	clnSnap, err := clnSnapper.Snapshot()
 	if err != nil {
-		t.Fatalf("clnSnapper.Snapshot() error = %v, want nil", err)
+		t.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 
 	// The restart side is a fresh element with its own loopback transport
@@ -1527,7 +1527,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	// The restored branch transaction must sit in the restarted manager for
 	// the wire response to reach it.
 	if err := side2.elm.RegisterClientTransaction(ctx, clnTx2); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 
 	rq2, err := side2.prx.RestoreRequest(sip.ContextWithElement(ctx, side2.elm), snap, proxy.RestoreBindings{
@@ -1536,7 +1536,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{keyQ: clnTx2},
 	})
 	if err != nil {
-		t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+		t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 	}
 
 	// Dormant: neither restored transaction started, and no snapshot
@@ -1552,7 +1552,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 
 	if err := rq2.Start(ctx); err != nil {
-		t.Fatalf("rq.Start() error = %v, want nil", err)
+		t.Fatalf("Request.Start() on rq error = %v, want nil", err)
 	}
 
 	// The still-live branch answers after activation: the restarted side
@@ -1594,7 +1594,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 
 	// --- Lifecycle: a sealed proxy claims nothing further on the wire. ---
 	if err := side.prx.Shutdown(context.WithoutCancel(ctx)); err != nil {
-		t.Fatalf("side.prx.Shutdown() error = %v, want nil", err)
+		t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 	}
 	handledBefore := side.rcdr.Report().Proxy.RequestsHandled
 
@@ -1614,7 +1614,7 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 	}
 
 	if err := side2.prx.Shutdown(context.WithoutCancel(ctx)); err != nil {
-		t.Fatalf("side2.prx.Shutdown() error = %v, want nil", err)
+		t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 	}
 
 	// The observation totals close the scenario: every claimed request
@@ -1634,6 +1634,6 @@ func runIntegration(t *testing.T, proto sip.TransportProto) {
 		t.Fatalf("unexpected outcome counters: %+v", final)
 	}
 	if err := side.elm.Shutdown(context.WithoutCancel(ctx)); err != nil {
-		t.Fatalf("side.elm.Shutdown() error = %v, want nil", err)
+		t.Fatalf("sip.Element.Shutdown() error = %v, want nil", err)
 	}
 }

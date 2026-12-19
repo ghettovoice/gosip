@@ -34,14 +34,14 @@ func TestInviteClientTransaction_BindErrorHandler_Context(t *testing.T) {
 	req := newOutInviteReq(t, "UDP", sip.MagicCookie+".error-context", localAddr, remoteAddr)
 	tx, err := sip.NewInviteClientTransaction(req, tp)
 	if err != nil {
-		t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+		t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 	}
 	registerTxCleanup(t, tx)
 
 	errorCtxs := make(chan context.Context, 1)
 	startCtx := context.WithValue(t.Context(), testCtxKey{}, "error")
 	if err := tx.Start(startCtx); !errors.Is(err, sendErr) {
-		t.Fatalf("tx.Start() error = %v, want %v", err, sendErr)
+		t.Fatalf("InviteClientTransaction.Start() error = %v, want %v", err, sendErr)
 	}
 	tx.BindErrorHandler(sip.ErrorHandlerFunc(func(ctx context.Context, _ error) {
 		errorCtxs <- ctx
@@ -58,17 +58,17 @@ func TestInviteClientTransaction_BindResponseHandler_ReplayContext(t *testing.T)
 	req := newOutInviteReq(t, "UDP", sip.MagicCookie+".response-replay-context", localAddr, remoteAddr)
 	tx, err := sip.NewInviteClientTransaction(req, tp)
 	if err != nil {
-		t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+		t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 	}
 	registerTxCleanup(t, tx)
 	if err := tx.Start(t.Context()); err != nil {
-		t.Fatalf("tx.Start() error = %v, want nil", err)
+		t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 	}
 	_ = tp.waitSendReq(t)
 
 	responseCtx := context.WithValue(t.Context(), testCtxKey{}, "response-replay")
 	if err := tx.RecvResponse(responseCtx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-		t.Fatalf("tx.RecvResponse(180) error = %v, want nil", err)
+		t.Fatalf("InviteClientTransaction.RecvResponse(180) error = %v, want nil", err)
 	}
 	responseCtxs := make(chan context.Context, 1)
 	tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(ctx context.Context, _ *sip.ResponseEnvelope) {
@@ -80,7 +80,7 @@ func TestInviteClientTransaction_BindResponseHandler_ReplayContext(t *testing.T)
 	)
 
 	if err := tx.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("tx.Terminate() error = %v, want nil", err)
+		t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 	}
 }
 
@@ -95,10 +95,10 @@ func TestInviteClientTransaction_Snapshot_DuringStart(t *testing.T) {
 		tp,
 	)
 	if err != nil {
-		t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+		t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 	}
 	if _, err := tx.Snapshot(); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-		t.Fatalf("tx.Snapshot() before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+		t.Fatalf("InviteClientTransaction.Snapshot() before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 	}
 
 	var snapshotErr error
@@ -106,10 +106,10 @@ func TestInviteClientTransaction_Snapshot_DuringStart(t *testing.T) {
 		func(context.Context) { _, snapshotErr = tx.Snapshot() },
 	))
 	if err := tx.Start(t.Context()); err != nil {
-		t.Fatalf("tx.Start() error = %v, want nil", err)
+		t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 	}
 	if !errors.Is(snapshotErr, sip.ErrTransactionActionNotAllowed) {
-		t.Fatalf("tx.Snapshot() during Start error = %v, want %v", snapshotErr, sip.ErrTransactionActionNotAllowed)
+		t.Fatalf("InviteClientTransaction.Snapshot() during Start error = %v, want %v", snapshotErr, sip.ErrTransactionActionNotAllowed)
 	}
 	tp.waitSendReq(t)
 	mustClnTxSnap(t, tx)
@@ -130,7 +130,7 @@ func TestInviteClientTransaction_Start_ReentrantCallback(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		var starts atomic.Int32
@@ -145,10 +145,10 @@ func TestInviteClientTransaction_Start_ReentrantCallback(t *testing.T) {
 		))
 
 		if err := tx.Start(ctx); err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 		}
 		if starts.Load() == 0 {
-			t.Fatal("reentrant tx.Start() never called from start callback")
+			t.Fatal("reentrant InviteClientTransaction.Start() never called from start callback")
 		}
 	})
 }
@@ -167,7 +167,7 @@ func TestInviteClientTransaction_Start_ConcurrentTerminate(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		var wg sync.WaitGroup
@@ -176,7 +176,7 @@ func TestInviteClientTransaction_Start_ConcurrentTerminate(t *testing.T) {
 		wg.Wait()
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("iter %d: tx.State() = %v, want %v", i, got, sip.TransactionStateTerminated)
+			t.Fatalf("iter %d: InviteClientTransaction.State() = %v, want %v", i, got, sip.TransactionStateTerminated)
 		}
 	}
 }
@@ -192,7 +192,7 @@ func TestInviteClientTransaction_Start(t *testing.T) {
 
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		select {
@@ -202,16 +202,16 @@ func TestInviteClientTransaction_Start(t *testing.T) {
 		}
 
 		if err := tx.Start(t.Context()); err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 		}
 		if call := tp.waitSendReq(t); call.Request.Method() != sip.RequestMethodInvite {
 			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 		if err := tx.Start(t.Context()); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		if err := tx.Terminate(t.Context(), errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 	})
 }
@@ -226,7 +226,7 @@ func TestInviteClientTransaction_Snapshot_ReturnsLastStableState(t *testing.T) {
 
 	tx, err := sip.NewInviteClientTransaction(req, tp)
 	if err != nil {
-		t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+		t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 	}
 
 	startClnTx(t, tx)
@@ -253,7 +253,7 @@ func TestInviteClientTransaction_Snapshot_ReturnsLastStableState(t *testing.T) {
 	close(release)
 
 	if err := <-errCh; err != nil {
-		t.Fatalf("tx.RecvResponse(180) error = %v, want nil", err)
+		t.Fatalf("InviteClientTransaction.RecvResponse(180) error = %v, want nil", err)
 	}
 
 	after := mustClnTxSnap(t, tx)
@@ -281,7 +281,7 @@ func TestInviteClientTransaction_Snapshot_UpdatesAfterTimerReset(t *testing.T) {
 
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		startClnTx(t, tx)
@@ -314,7 +314,7 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".client-accepted", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		startClnTx(t, tx)
@@ -327,7 +327,7 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 			t.Fatalf("initial send remote addr = %v, want %v", call.Request.RemoteAddr(), remote)
 		}
 		if got, want := tx.State(), sip.TransactionStateCalling; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, want)
 		}
 
 		resCh := make(chan *sip.ResponseEnvelope, 3)
@@ -338,7 +338,7 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 		ctx := t.Context()
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 
 		// FiringQueued mode may defer the actual state transition if timer A goroutine
@@ -349,13 +349,13 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 
 		ok := newInRes(t, req, sip.ResponseStatusOK)
 		if err := tx.RecvResponse(ctx, ok); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 200) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 200) error = %v, want nil", err)
 		}
 		if err := tx.RecvResponse(ctx, ok); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 200) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 200) error = %v, want nil", err)
 		}
 		if got, want := tx.State(), sip.TransactionStateAccepted; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, want)
 		}
 
 		assertResStatus(t, resCh, sip.ResponseStatusOK)
@@ -364,7 +364,7 @@ func TestInviteClientTransaction_Accepted(t *testing.T) {
 		// additional 2xx keeps transaction accepted and delivers to TU
 		secondOK := ok.Clone().(*sip.ResponseEnvelope)
 		if err := tx.RecvResponse(ctx, secondOK); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 200 repeat) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 200 repeat) error = %v, want nil", err)
 		}
 
 		assertResStatus(t, resCh, sip.ResponseStatusOK)
@@ -383,7 +383,7 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".client-rejected", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 
@@ -400,7 +400,7 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		ctx := t.Context()
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 
 		assertResStatus(t, resCh, sip.ResponseStatusRinging)
@@ -408,13 +408,13 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 
 		decline := newInRes(t, req, sip.ResponseStatusDecline)
 		if err := tx.RecvResponse(ctx, decline); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 603) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 603) error = %v, want nil", err)
 		}
 
 		assertResStatus(t, resCh, sip.ResponseStatusDecline)
 
 		if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, want)
 		}
 
 		ackCall := tp.waitSendReq(t)
@@ -425,7 +425,7 @@ func TestInviteClientTransaction_Rejected(t *testing.T) {
 		// Retransmitted final response should trigger another ACK send.
 		secondDecline := decline.Clone().(*sip.ResponseEnvelope)
 		if err := tx.RecvResponse(ctx, secondDecline); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 603 retransmit) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 603 retransmit) error = %v, want nil", err)
 		}
 
 		retransAck := tp.waitSendReq(t)
@@ -449,7 +449,7 @@ func TestInviteClientTransaction_Timeout(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".client-timeout", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 
@@ -473,7 +473,7 @@ func TestInviteClientTransaction_Timeout(t *testing.T) {
 		}
 
 		if res := tx.LastResponse(); res != nil {
-			t.Fatalf("tx.LastResponse() = %v, want nil", res.Status())
+			t.Fatalf("InviteClientTransaction.LastResponse() = %v, want nil", res.Status())
 		}
 
 		tp.drainSendReqs()
@@ -491,7 +491,7 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".client-snapshot", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, origTP)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 
@@ -505,7 +505,7 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		ctx := t.Context()
 		decline := newInRes(t, req, sip.ResponseStatusDecline)
 		if err := tx.RecvResponse(ctx, decline); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 603) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 603) error = %v, want nil", err)
 		}
 
 		ackCall := origTP.waitSendReq(t)
@@ -531,24 +531,24 @@ func TestInviteClientTransaction_RoundTripSnapshot(t *testing.T) {
 		restoredTP := newStubClnTransp(false)
 		restored, err := sip.RestoreInviteClientTransaction(&snapCopy, restoredTP)
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction(snap, tp, opts) error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction(snap, tp, opts) error = %v, want nil", err)
 		}
 
 		if got, want := restored.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("restored.State() = %q, want %q", got, want)
+			t.Fatalf("InviteClientTransaction.State() on restored = %q, want %q", got, want)
 		}
 		if got, want := restored.Key(), tx.Key(); !got.Equal(want) {
-			t.Fatalf("restored.Key() = %v, want %v", got, want)
+			t.Fatalf("InviteClientTransaction.Key() on restored = %v, want %v", got, want)
 		}
 		if res := restored.LastResponse(); res.Status() != sip.ResponseStatusDecline {
-			t.Fatalf("restored.LastResponse().Status() = %v, want %v", res.Status(), sip.ResponseStatusDecline)
+			t.Fatalf("restored InviteClientTransaction.LastResponse().Status() = %v, want %v", res.Status(), sip.ResponseStatusDecline)
 		}
 
 		startClnTx(t, restored)
 
 		retransmit := decline.Clone().(*sip.ResponseEnvelope)
 		if err := restored.RecvResponse(ctx, retransmit); err != nil {
-			t.Fatalf("restored.RecvResponse(ctx, 603) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 603) on restored error = %v, want nil", err)
 		}
 
 		ack := restoredTP.waitSendReq(t)
@@ -570,13 +570,13 @@ func TestInviteClientTransaction_Terminate_FromCalling(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".terminate-calling", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		if got := tx.State(); got != sip.TransactionStateCalling {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateCalling)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateCalling)
 		}
 
 		stateCh := make(chan sip.TransactionState, 1)
@@ -588,7 +588,7 @@ func TestInviteClientTransaction_Terminate_FromCalling(t *testing.T) {
 
 		ctx := t.Context()
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v", err)
 		}
 
 		select {
@@ -598,7 +598,7 @@ func TestInviteClientTransaction_Terminate_FromCalling(t *testing.T) {
 		}
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendReq(t)
@@ -615,26 +615,26 @@ func TestInviteClientTransaction_Terminate_FromProceeding(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".terminate-proceeding", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		ctx := t.Context()
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(180) error = %v, want nil", err)
 		}
 
 		tp.drainSendReqs()
 
 		if got := tx.State(); got != sip.TransactionStateProceeding {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateProceeding)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateProceeding)
 		}
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendReq(t)
@@ -651,26 +651,26 @@ func TestInviteClientTransaction_Terminate_FromAccepted(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".terminate-accepted", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction(INVITE, tp, opts) error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction(INVITE, tp, opts) error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		ctx := t.Context()
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("tx.RecvResponse(200) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(200) error = %v, want nil", err)
 		}
 
 		tp.drainSendReqs()
 
 		if got := tx.State(); got != sip.TransactionStateAccepted {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateAccepted)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateAccepted)
 		}
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendReq(t)
@@ -687,27 +687,27 @@ func TestInviteClientTransaction_Terminate_FromCompleted(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".terminate-completed", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		ctx := t.Context()
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusDecline)); err != nil {
-			t.Fatalf("tx.RecvResponse(603) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(603) error = %v, want nil", err)
 		}
 
 		tp.waitSendReq(t)
 		tp.drainSendReqs()
 
 		if got := tx.State(); got != sip.TransactionStateCompleted {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateCompleted)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateCompleted)
 		}
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendReq(t)
@@ -724,20 +724,20 @@ func TestInviteClientTransaction_Terminate_Idempotent(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".terminate-idempotent", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		ctx := t.Context()
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if err := tx.Terminate(ctx, errors.New("test error")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 	})
 }
@@ -752,13 +752,13 @@ func TestInviteClientTransaction_ReliableTimerD(t *testing.T) {
 		req := newOutInviteReq(t, "TCP", sip.MagicCookie+".client-reliable-timer-d", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		if err := tx.RecvResponse(t.Context(), newInRes(t, req, sip.ResponseStatusDecline)); err != nil {
-			t.Fatalf("tx.RecvResponse(603) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(603) error = %v, want nil", err)
 		}
 
 		tp.waitSendReq(t)
@@ -769,7 +769,7 @@ func TestInviteClientTransaction_ReliableTimerD(t *testing.T) {
 				t.Fatalf("Timer D = %+v, want duration 0", snap.TimerD)
 			}
 		} else if state != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q or %q", state, sip.TransactionStateCompleted, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q or %q", state, sip.TransactionStateCompleted, sip.TransactionStateTerminated)
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateTerminated, time.Second)
@@ -787,18 +787,18 @@ func TestInviteClientTransaction_RecvResponse_WaitsForStart(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".prepared-recv", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		tp.ensureNoSendReq(t)
 
 		if _, err := tx.Snapshot(); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.Snapshot() before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("InviteClientTransaction.Snapshot() before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 
 		otherReq := newOutInviteReq(t, "UDP", sip.MagicCookie+".prepared-other", local, remote)
 		other := newInRes(t, otherReq, sip.ResponseStatusRinging)
 		if err := tx.RecvResponse(ctx, other); !errors.Is(err, sip.ErrMessageNotMatched) {
-			t.Fatalf("tx.RecvResponse(unmatched) error = %v, want %v", err, sip.ErrMessageNotMatched)
+			t.Fatalf("InviteClientTransaction.RecvResponse(unmatched) error = %v, want %v", err, sip.ErrMessageNotMatched)
 		}
 
 		res := newInRes(t, req, sip.ResponseStatusRinging)
@@ -809,7 +809,7 @@ func TestInviteClientTransaction_RecvResponse_WaitsForStart(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			t.Fatalf("tx.RecvResponse() = %v before Start, want blocked", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse() = %v before Start, want blocked", err)
 		default:
 		}
 
@@ -819,7 +819,7 @@ func TestInviteClientTransaction_RecvResponse_WaitsForStart(t *testing.T) {
 			t.Fatalf("initial send method = %q, want %q", call.Request.Method(), sip.RequestMethodInvite)
 		}
 		if err := <-errCh; err != nil {
-			t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse() error = %v, want nil", err)
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateProceeding, 100*time.Millisecond)
@@ -836,7 +836,7 @@ func TestInviteClientTransaction_RecvResponse_CanceledBeforeStart(t *testing.T) 
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".prepared-cancel", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -847,7 +847,7 @@ func TestInviteClientTransaction_RecvResponse_CanceledBeforeStart(t *testing.T) 
 		cancel()
 
 		if err := <-errCh; !errors.Is(err, context.Canceled) {
-			t.Fatalf("tx.RecvResponse() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("InviteClientTransaction.RecvResponse() error = %v, want %v", err, context.Canceled)
 		}
 	})
 }
@@ -863,7 +863,7 @@ func TestInviteClientTransaction_RecvResponse_ReleasedByTerminateBeforeStart(t *
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".prepared-term", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		errCh := make(chan error, 1)
@@ -872,10 +872,10 @@ func TestInviteClientTransaction_RecvResponse_ReleasedByTerminateBeforeStart(t *
 		time.Sleep(100 * time.Millisecond)
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if err := <-errCh; !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.RecvResponse() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("InviteClientTransaction.RecvResponse() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 	})
 }
@@ -891,20 +891,20 @@ func TestInviteClientTransaction_Start_AfterTerminate(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".start-after-term", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 		if err := tx.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("second tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("second InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 	})
 }
@@ -920,7 +920,7 @@ func TestRestoreInviteClientTransaction_ExpiredTimerB(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restore-timer-b", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		startClnTx(t, tx)
@@ -936,17 +936,17 @@ func TestRestoreInviteClientTransaction_ExpiredTimerB(t *testing.T) {
 		restoredTP := newStubClnTransp(false)
 		restored, err := sip.RestoreInviteClientTransaction(snap, restoredTP)
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 		}
 		if got := restored.State(); got != sip.TransactionStateCalling {
-			t.Fatalf("restored.State() = %q, want %q", got, sip.TransactionStateCalling)
+			t.Fatalf("InviteClientTransaction.State() on restored = %q, want %q", got, sip.TransactionStateCalling)
 		}
 
 		time.Sleep(timing.TimeB())
 		restoredTP.ensureNoSendReq(t)
 
 		if got := restored.State(); got != sip.TransactionStateCalling {
-			t.Fatalf("restored.State() = %q, want %q", got, sip.TransactionStateCalling)
+			t.Fatalf("InviteClientTransaction.State() on restored = %q, want %q", got, sip.TransactionStateCalling)
 		}
 
 		startClnTx(t, restored)
@@ -966,13 +966,13 @@ func TestRestoreInviteClientTransaction_TerminatedSnapshot(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restore-terminated", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		snap := mustClnTxSnap(t, tx)
@@ -982,19 +982,19 @@ func TestRestoreInviteClientTransaction_TerminatedSnapshot(t *testing.T) {
 
 		restored, err := sip.RestoreInviteClientTransaction(snap, newStubClnTransp(false))
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 		}
 		if got := restored.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("restored.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() on restored = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 		if restored.Started() {
-			t.Fatal("restored.Started() = true, want false")
+			t.Fatal("InviteClientTransaction.Started() on restored = true, want false")
 		}
 		if got := mustClnTxSnap(t, restored).State; got != sip.TransactionStateTerminated {
-			t.Fatalf("restored.Snapshot().State = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("restored InviteClientTransaction.Snapshot().State = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 		if err := restored.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("restored.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("InviteClientTransaction.Start() on restored error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 	})
 }
@@ -1009,7 +1009,7 @@ func TestRestoreInviteClientTransaction_InvalidSnapshot(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restore-invalid", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
@@ -1092,7 +1092,7 @@ func TestRestoreInviteClientTransaction_InvalidSnapshot(t *testing.T) {
 
 			restoredTP := newStubClnTransp(false)
 			if _, err := sip.RestoreInviteClientTransaction(&snap, restoredTP); err == nil {
-				t.Fatalf("sip.RestoreInviteClientTransaction(%s) error = nil, want error", tt.name)
+				t.Fatalf("RestoreInviteClientTransaction(%s) error = nil, want error", tt.name)
 			}
 			restoredTP.ensureNoSendReq(t)
 		}
@@ -1110,7 +1110,7 @@ func TestInviteClientTransaction_Start_ConcurrentStartsAndTerminate(t *testing.T
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".concurrent", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		var wg sync.WaitGroup
@@ -1121,11 +1121,11 @@ func TestInviteClientTransaction_Start_ConcurrentStartsAndTerminate(t *testing.T
 		wg.Wait()
 
 		if got := tx.State(); got != sip.TransactionStateTerminated && got != sip.TransactionStateCalling {
-			t.Fatalf("tx.State() = %q, want %q or %q", got, sip.TransactionStateCalling, sip.TransactionStateTerminated)
+			t.Fatalf("InviteClientTransaction.State() = %q, want %q or %q", got, sip.TransactionStateCalling, sip.TransactionStateTerminated)
 		}
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
@@ -1152,7 +1152,7 @@ func TestInviteClientTransaction_Terminate_DuringInitialSend(t *testing.T) {
 
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		startCh := make(chan error, 1)
@@ -1165,13 +1165,13 @@ func TestInviteClientTransaction_Terminate_DuringInitialSend(t *testing.T) {
 		}
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		close(release)
 
 		if err := <-startCh; err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateTerminated, 100*time.Millisecond)
@@ -1197,7 +1197,7 @@ func TestRestoreInviteClientTransaction_StartWithPendingResponse(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restore-pending", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
@@ -1210,7 +1210,7 @@ func TestRestoreInviteClientTransaction_StartWithPendingResponse(t *testing.T) {
 		restoredTP := newStubClnTransp(false)
 		restored, err := sip.RestoreInviteClientTransaction(snap, restoredTP)
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		recvCh := make(chan error, 1)
@@ -1219,7 +1219,7 @@ func TestRestoreInviteClientTransaction_StartWithPendingResponse(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		select {
 		case err := <-recvCh:
-			t.Fatalf("restored.RecvResponse() = %v before Start, want blocked", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse() on restored = %v before Start, want blocked", err)
 		default:
 		}
 
@@ -1227,7 +1227,7 @@ func TestRestoreInviteClientTransaction_StartWithPendingResponse(t *testing.T) {
 		restoredTP.ensureNoSendReq(t)
 
 		if err := <-recvCh; err != nil {
-			t.Fatalf("restored.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse() on restored error = %v, want nil", err)
 		}
 
 		waitForTxState(t, restored, sip.TransactionStateProceeding, 100*time.Millisecond)
@@ -1244,14 +1244,14 @@ func TestRestoreInviteClientTransaction_ReceivedViaResponse(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restore-via", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
 
 		res := newInRes(t, req, sip.ResponseStatusRinging)
 		if err := tx.RecvResponse(t.Context(), res); err != nil {
-			t.Fatalf("tx.RecvResponse(180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(180) error = %v, want nil", err)
 		}
 
 		waitForTxState(t, tx, sip.TransactionStateProceeding, 100*time.Millisecond)
@@ -1270,7 +1270,7 @@ func TestRestoreInviteClientTransaction_ReceivedViaResponse(t *testing.T) {
 		})
 
 		if _, err := sip.RestoreInviteClientTransaction(&snap, newStubClnTransp(false)); err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction(received/rport via) error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction(received/rport via) error = %v, want nil", err)
 		}
 
 		tests := []struct {
@@ -1307,7 +1307,7 @@ func TestRestoreInviteClientTransaction_ReceivedViaResponse(t *testing.T) {
 			snap.LastResponse.WithMessage(tt.mutate)
 
 			if _, err := sip.RestoreInviteClientTransaction(&snap, newStubClnTransp(false)); err == nil {
-				t.Fatalf("sip.RestoreInviteClientTransaction(%s) error = nil, want error", tt.name)
+				t.Fatalf("RestoreInviteClientTransaction(%s) error = nil, want error", tt.name)
 			}
 		}
 	})
@@ -1324,7 +1324,7 @@ func TestInviteClientTransaction_SnapshotNotifications(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-ntf", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
@@ -1347,10 +1347,10 @@ func TestInviteClientTransaction_SnapshotNotifications(t *testing.T) {
 			t.Fatalf("snapshot notifications after Start = %d, want 1", got)
 		}
 		if snapErr != nil {
-			t.Fatalf("reentrant tx.Snapshot() error = %v, want nil", snapErr)
+			t.Fatalf("reentrant InviteClientTransaction.Snapshot() error = %v, want nil", snapErr)
 		}
 		if !startedFlag {
-			t.Fatal("reentrant tx.Started() = false, want true")
+			t.Fatal("reentrant InviteClientTransaction.Started() = false, want true")
 		}
 		if ev := rec.at(0); ev.State != sip.TransactionStateCalling ||
 			ev.TimerA == nil || ev.TimerB == nil || ev.LastResponse != nil {
@@ -1359,7 +1359,7 @@ func TestInviteClientTransaction_SnapshotNotifications(t *testing.T) {
 
 		ctx := t.Context()
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 2 {
 			t.Fatalf("snapshot notifications after 180 = %d, want 2", got)
@@ -1371,7 +1371,7 @@ func TestInviteClientTransaction_SnapshotNotifications(t *testing.T) {
 		}
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 486) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 3 {
 			t.Fatalf("snapshot notifications after 486 = %d, want 3", got)
@@ -1395,7 +1395,7 @@ func TestInviteClientTransaction_SnapshotNotifications(t *testing.T) {
 		// every published snapshot must be restorable
 		for i := range rec.len() {
 			if _, err := sip.RestoreInviteClientTransaction(rec.at(i), newStubClnTransp(false)); err != nil {
-				t.Fatalf("sip.RestoreInviteClientTransaction(snapshot[%d]) error = %v, want nil", i, err)
+				t.Fatalf("RestoreInviteClientTransaction(snapshot[%d]) error = %v, want nil", i, err)
 			}
 		}
 	})
@@ -1412,7 +1412,7 @@ func TestInviteClientTransaction_SnapshotNotification_TimerA(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-tmr-a", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		startClnTx(t, tx)
 		tp.waitSendReq(t)
@@ -1449,7 +1449,7 @@ func TestInviteClientTransaction_SnapshotHandler_CloneIsolation(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-iso", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		// observer 1 mutates every notification it receives: state, timers,
@@ -1478,7 +1478,7 @@ func TestInviteClientTransaction_SnapshotHandler_CloneIsolation(t *testing.T) {
 		tp.waitSendReq(t)
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 		if got := second.len(); got != 2 {
 			t.Fatalf("observer 2 notifications = %d, want 2", got)
@@ -1514,7 +1514,7 @@ func TestInviteClientTransaction_SnapshotHandler_Unbind(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-unbind", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		// nil handler returns a no-op unbind
@@ -1534,7 +1534,7 @@ func TestInviteClientTransaction_SnapshotHandler_Unbind(t *testing.T) {
 		}
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 		if got := first.len(); got != 2 {
 			t.Fatalf("observer 1 notifications = %d, want 2", got)
@@ -1548,7 +1548,7 @@ func TestInviteClientTransaction_SnapshotHandler_Unbind(t *testing.T) {
 		unbindLate()
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 486) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
 		if got := late.len(); got != 1 {
 			t.Fatalf("unbound notifications = %d, want 1", got)
@@ -1560,7 +1560,7 @@ func TestInviteClientTransaction_SnapshotHandler_Unbind(t *testing.T) {
 		unbindFirst()
 
 		if err := tx.Terminate(ctx, errors.ErrorWrap("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		if got := first.len(); got != 3 {
 			t.Fatalf("observer 1 notifications after unbind = %d, want 3", got)
@@ -1579,7 +1579,7 @@ func TestInviteClientTransaction_SnapshotNotification_FIFO(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-fifo", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		first := &clnTxSnapRecorder{}
@@ -1593,7 +1593,7 @@ func TestInviteClientTransaction_SnapshotNotification_FIFO(t *testing.T) {
 				// in-flight notification, so observer 2 still sees Proceeding first
 				terminateOnce.Do(func() {
 					if err := tx.Terminate(hdlrCtx, errors.ErrorWrap("terminate from observer")); err != nil {
-						t.Errorf("tx.Terminate() in handler error = %v, want nil", err)
+						t.Errorf("InviteClientTransaction.Terminate() in handler error = %v, want nil", err)
 					}
 				})
 			}
@@ -1604,7 +1604,7 @@ func TestInviteClientTransaction_SnapshotNotification_FIFO(t *testing.T) {
 		tp.waitSendReq(t)
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 
 		want := []sip.TransactionState{
@@ -1632,7 +1632,7 @@ func TestInviteClientTransaction_SnapshotNotification_QueuedWhileDraining(t *tes
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-queue", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
@@ -1659,7 +1659,7 @@ func TestInviteClientTransaction_SnapshotNotification_QueuedWhileDraining(t *tes
 		// a concurrent update publishes while the drain is blocked: the
 		// notification is queued, not delivered concurrently
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 0 {
 			t.Fatalf("delivered notifications while callback blocked = %d, want 0", got)
@@ -1668,7 +1668,7 @@ func TestInviteClientTransaction_SnapshotNotification_QueuedWhileDraining(t *tes
 		close(release)
 
 		if err := <-startCh; err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 		}
 
 		if got := rec.len(); got != 2 {
@@ -1694,7 +1694,7 @@ func TestInviteClientTransaction_SnapshotNotification_CoalescesDuringOperation(t
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-coalesce", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
@@ -1751,7 +1751,7 @@ func TestInviteClientTransaction_SnapshotNotification_CoalescesDuringOperation(t
 		}
 		for range 2 {
 			if err := <-errCh; err != nil {
-				t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+				t.Fatalf("InviteClientTransaction.RecvResponse() error = %v, want nil", err)
 			}
 		}
 
@@ -1777,7 +1777,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateInResponseCallbac
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-term", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
@@ -1787,7 +1787,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateInResponseCallbac
 		tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(hdlrCtx context.Context, _ *sip.ResponseEnvelope) {
 			terminateOnce.Do(func() {
 				if err := tx.Terminate(hdlrCtx, errors.ErrorWrap("terminate from response handler")); err != nil {
-					t.Errorf("tx.Terminate() in response handler error = %v, want nil", err)
+					t.Errorf("InviteClientTransaction.Terminate() in response handler error = %v, want nil", err)
 				}
 			})
 		}))
@@ -1796,7 +1796,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateInResponseCallbac
 		tp.waitSendReq(t)
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 
 		// the reentrant terminate must not leak an intermediate proceeding publication
@@ -1821,7 +1821,7 @@ func TestInviteClientTransaction_SnapshotNotification_RestoredExpiredTimer(t *te
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-expired", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		startClnTx(t, tx)
@@ -1829,7 +1829,7 @@ func TestInviteClientTransaction_SnapshotNotification_RestoredExpiredTimer(t *te
 
 		ctx := t.Context()
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 486) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 486) error = %v, want nil", err)
 		}
 
 		snap := mustClnTxSnap(t, tx)
@@ -1840,7 +1840,7 @@ func TestInviteClientTransaction_SnapshotNotification_RestoredExpiredTimer(t *te
 		rtp := newStubClnTransp(false)
 		restored, err := sip.RestoreInviteClientTransaction(snap, rtp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
@@ -1869,7 +1869,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-term-noop", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		// an observer that terminates on every publication: terminating an
@@ -1884,7 +1884,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 				return
 			}
 			if err := tx.Terminate(hdlrCtx, errors.ErrorWrap("terminate from observer")); err != nil {
-				t.Errorf("tx.Terminate() in handler error = %v, want nil", err)
+				t.Errorf("InviteClientTransaction.Terminate() in handler error = %v, want nil", err)
 			}
 		}))
 
@@ -1904,7 +1904,7 @@ func TestInviteClientTransaction_SnapshotNotification_TerminateNoop(t *testing.T
 		// repeated external Terminate adds no event and no new stable snapshot
 		for range 2 {
 			if err := tx.Terminate(ctx, errors.ErrorWrap("again")); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 			}
 		}
 		if got := rec.len(); got != 2 {
@@ -1932,7 +1932,7 @@ func TestInviteClientTransaction_SnapshotNotification_RecoversAfterPanic(t *test
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".snap-panic", local, remote)
 		tx, err := sip.NewInviteClientTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 
 		// a panicking observer propagates to the caller but must not leave
@@ -1946,7 +1946,7 @@ func TestInviteClientTransaction_SnapshotNotification_RecoversAfterPanic(t *test
 		func() {
 			defer func() {
 				if r := recover(); r == nil {
-					t.Error("tx.Start() panic = nil, want observer panic")
+					t.Error("InviteClientTransaction.Start() panic = nil, want observer panic")
 				}
 			}()
 			_ = tx.Start(ctx)
@@ -1954,17 +1954,17 @@ func TestInviteClientTransaction_SnapshotNotification_RecoversAfterPanic(t *test
 		badUnbind()
 
 		if !tx.Started() {
-			t.Fatal("tx.Started() = false after recovered panic, want true")
+			t.Fatal("InviteClientTransaction.Started() = false after recovered panic, want true")
 		}
 		if _, err := tx.Snapshot(); err != nil {
-			t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Snapshot() error = %v, want nil", err)
 		}
 
 		rec := &clnTxSnapRecorder{}
 		tx.BindSnapshotHandler(rec.handler())
 
 		if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("tx.RecvResponse(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.RecvResponse(ctx, 180) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 1 {
 			t.Fatalf("snapshot notifications after panic recovery = %d, want 1", got)
@@ -1986,20 +1986,20 @@ func TestRestoreInviteClientTransaction_TimerContext(t *testing.T) {
 		req := newOutInviteReq(t, "UDP", sip.MagicCookie+".restored-context", localAddr, remoteAddr)
 		tx, err := sip.NewInviteClientTransaction(req, tp, sip.ClientTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 		}
 		registerTxCleanup(t, tx)
 		if err := tx.Start(context.WithValue(t.Context(), testCtxKey{}, "original")); err != nil {
-			t.Fatalf("tx.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 		}
 		_ = tp.waitSendReq(t)
 
 		snapshot, err := tx.Snapshot()
 		if err != nil {
-			t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Snapshot() error = %v, want nil", err)
 		}
 		if err := tx.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		restored, err := sip.RestoreInviteClientTransaction(
@@ -2007,17 +2007,17 @@ func TestRestoreInviteClientTransaction_TimerContext(t *testing.T) {
 			sip.ClientTransactionOptions{Timing: timing},
 		)
 		if err != nil {
-			t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 		}
 		registerTxCleanup(t, restored)
 		if err := restored.Start(context.WithValue(t.Context(), testCtxKey{}, "restored")); err != nil {
-			t.Fatalf("restored.Start() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Start() on restored error = %v, want nil", err)
 		}
 
 		time.Sleep(timing.TimeA() + time.Millisecond)
 		assertPropagationCtx(t, tp.waitSendReq(t).Context, restored, tp, "restored")
 		if err := restored.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("restored.Terminate() error = %v, want nil", err)
+			t.Fatalf("InviteClientTransaction.Terminate() on restored error = %v, want nil", err)
 		}
 	})
 }

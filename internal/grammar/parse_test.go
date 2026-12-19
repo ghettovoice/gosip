@@ -42,15 +42,15 @@ func TestParseSIPURI(t *testing.T) {
 			}
 			if tt.err == nil {
 				if got, want := node.String(), tt.expect; got != want {
-					t.Errorf("grammar.ParseSIPURI(%q) = %q, want %q", tt.input, got, want)
+					t.Errorf("ParseSIPURI(%q) = %q, want %q", tt.input, got, want)
 				}
 
 				if err != nil {
-					t.Errorf("grammar.ParseSIPURI(%q) error = %v, want nil", tt.input, err)
+					t.Errorf("ParseSIPURI(%q) error = %v, want nil", tt.input, err)
 				}
 			} else {
 				if got, want := err, tt.err; !errors.Is(got, want) {
-					t.Errorf("grammar.ParseSIPURI(%q) error = %v, want %v", tt.input, got, want)
+					t.Errorf("ParseSIPURI(%q) error = %v, want %v", tt.input, got, want)
 				}
 			}
 		})

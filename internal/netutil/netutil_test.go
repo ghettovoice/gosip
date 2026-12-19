@@ -379,7 +379,7 @@ func TestAddrPortToNetAddr(t *testing.T) {
 		got := netutil.AddrPortToNetAddr("udp", addrPort)
 		want := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}
 		if diff := cmp.Diff(got, want); diff != "" {
-			t.Errorf("netutil.AddrPortToNetAddr(udp, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
+			t.Errorf("AddrPortToNetAddr(udp, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
 		}
 	})
 
@@ -389,7 +389,7 @@ func TestAddrPortToNetAddr(t *testing.T) {
 		got := netutil.AddrPortToNetAddr("tcp", addrPort)
 		want := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}
 		if diff := cmp.Diff(got, want); diff != "" {
-			t.Errorf("netutil.AddrPortToNetAddr(tcp, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
+			t.Errorf("AddrPortToNetAddr(tcp, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
 		}
 	})
 
@@ -399,7 +399,7 @@ func TestAddrPortToNetAddr(t *testing.T) {
 		got := netutil.AddrPortToNetAddr("ip", addrPort)
 		want := &net.IPAddr{IP: net.IPv4(127, 0, 0, 1)}
 		if diff := cmp.Diff(got, want); diff != "" {
-			t.Errorf("netutil.AddrPortToNetAddr(ip, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
+			t.Errorf("AddrPortToNetAddr(ip, addrPort) mismatch\ndiff (-got +want):\n%v", diff)
 		}
 	})
 
@@ -410,7 +410,7 @@ func TestAddrPortToNetAddr(t *testing.T) {
 		// netAddr is not exported, so we test via interface methods
 		if got.Network() != "unknown" || got.String() != "127.0.0.1:8080" {
 			t.Errorf(
-				"netutil.AddrPortToNetAddr(unknown, addrPort) = %s://%s, want unknown://127.0.0.1:8080",
+				"AddrPortToNetAddr(unknown, addrPort) = %s://%s, want unknown://127.0.0.1:8080",
 				got.Network(),
 				got.String(),
 			)
@@ -422,7 +422,7 @@ func TestAddrPortToNetAddr(t *testing.T) {
 
 		defer func() {
 			if r := recover(); r == nil {
-				t.Errorf("netutil.AddrPortToNetAddr(unix, addrPort) should panic")
+				t.Errorf("AddrPortToNetAddr(unix, addrPort) should panic")
 			}
 		}()
 
@@ -444,7 +444,7 @@ func TestUnmapAddrPort(t *testing.T) {
 		got := netutil.UnmapAddrPort(addrPort)
 		want := addrPort
 		if got != want {
-			t.Errorf("netutil.UnmapAddrPort(IPv4) = %v, want %v", got, want)
+			t.Errorf("UnmapAddrPort(IPv4) = %v, want %v", got, want)
 		}
 	})
 
@@ -462,7 +462,7 @@ func TestUnmapAddrPort(t *testing.T) {
 			t.Fatalf("netip.ParseAddrPort() error = %+v, want nil", err)
 		}
 		if got != want {
-			t.Errorf("netutil.UnmapAddrPort(IPv4-mapped IPv6) = %v, want %v", got, want)
+			t.Errorf("UnmapAddrPort(IPv4-mapped IPv6) = %v, want %v", got, want)
 		}
 	})
 
@@ -477,7 +477,7 @@ func TestUnmapAddrPort(t *testing.T) {
 		got := netutil.UnmapAddrPort(addrPort)
 		want := addrPort
 		if got != want {
-			t.Errorf("netutil.UnmapAddrPort(IPv6) = %v, want %v", got, want)
+			t.Errorf("UnmapAddrPort(IPv6) = %v, want %v", got, want)
 		}
 	})
 }
@@ -536,7 +536,7 @@ func TestIsNetworkCompatible(t *testing.T) {
 
 			got := netutil.IsNetworkCompatible(tt.tpNet, tt.connNet)
 			if got != tt.want {
-				t.Errorf("netutil.IsNetworkCompatible(%q, %q) = %v, want %v",
+				t.Errorf("IsNetworkCompatible(%q, %q) = %v, want %v",
 					tt.tpNet,
 					tt.connNet,
 					got,

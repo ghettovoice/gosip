@@ -60,7 +60,7 @@ func TestTransaction_State_SetterClosesTerminalMarker(t *testing.T) {
 	}
 
 	if err := tx.fsm.FireCtx(t.Context(), txEvtTerm, errors.ErrorWrap("test")); err != nil {
-		t.Fatalf("tx.fsm.FireCtx(terminate) error = %v, want nil", err)
+		t.Fatalf("stateless.StateMachine.FireCtx(terminate) error = %v, want nil", err)
 	}
 
 	select {
@@ -69,7 +69,7 @@ func TestTransaction_State_SetterClosesTerminalMarker(t *testing.T) {
 		t.Fatal("termCh not closed after terminated state store")
 	}
 	if err := tx.Start(t.Context()); !errors.Is(err, ErrTransactionActionNotAllowed) {
-		t.Fatalf("tx.Start() error = %v, want %v", err, ErrTransactionActionNotAllowed)
+		t.Fatalf("InviteClientTransaction.Start() error = %v, want %v", err, ErrTransactionActionNotAllowed)
 	}
 }
 
@@ -95,13 +95,13 @@ func TestClearTransactionBinding(t *testing.T) {
 		ClearTransactionBinding(meta)
 
 		if meta.HasAny(txKeyMetaKey, txTypeMetaKey) {
-			t.Errorf("meta.HasAny(txKeyMetaKey, txTypeMetaKey) = true, want false")
+			t.Errorf("MessageMetadata.HasAny(txKeyMetaKey, txTypeMetaKey) = true, want false")
 		}
 		if got, ok := meta.Get("app_key"); !ok || got != "app-value" {
-			t.Errorf("meta.Get(\"app_key\") = %v, %v, want %q, true", got, ok, "app-value")
+			t.Errorf("MessageMetadata.Get(\"app_key\") = %v, %v, want %q, true", got, ok, "app-value")
 		}
 		if got, ok := meta.Get("sip.proxy_finalized"); !ok || got != true {
-			t.Errorf("meta.Get(%q) = %v, %v, want true, true", "sip.proxy_finalized", got, ok)
+			t.Errorf("MessageMetadata.Get(%q) = %v, %v, want true, true", "sip.proxy_finalized", got, ok)
 		}
 	})
 }

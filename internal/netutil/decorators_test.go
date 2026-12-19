@@ -47,7 +47,7 @@ func TestWrapListener(t *testing.T) {
 		chain := netutil.WrapListener()
 		got := chain(orig)
 		if got != orig {
-			t.Errorf("netutil.WrapListener() = %T, want %T", got, orig)
+			t.Errorf("WrapListener() = %T, want %T", got, orig)
 		}
 	})
 
@@ -59,7 +59,7 @@ func TestWrapListener(t *testing.T) {
 		})
 		got := chain(orig)
 		if _, ok := got.(*testLisWrapper); !ok {
-			t.Errorf("netutil.WrapListener(decorator) = %T, want *testListenerWrapper", got)
+			t.Errorf("WrapListener(decorator) = %T, want *testListenerWrapper", got)
 		}
 	})
 
@@ -95,7 +95,7 @@ func TestWrapListener(t *testing.T) {
 				t.Error("expected inner testListenerWrapper")
 			}
 		} else {
-			t.Errorf("netutil.WrapListener() = %T, want *testListenerWrapper", result)
+			t.Errorf("WrapListener() = %T, want *testListenerWrapper", result)
 		}
 	})
 
@@ -108,7 +108,7 @@ func TestWrapListener(t *testing.T) {
 
 		got := chain(orig)
 		if _, ok := got.(*testLisWrapper); !ok {
-			t.Errorf("netutil.WrapListener(nil, decorator, nil) = %T, want *testListenerWrapper", got)
+			t.Errorf("WrapListener(nil, decorator, nil) = %T, want *testListenerWrapper", got)
 		}
 	})
 
@@ -121,7 +121,7 @@ func TestWrapListener(t *testing.T) {
 
 		got := chain(orig)
 		if _, ok := got.(*testLisWrapper); !ok {
-			t.Errorf("netutil.WrapListener(nil, decorator, nil) = %T, want *testListenerWrapper", got)
+			t.Errorf("WrapListener(nil, decorator, nil) = %T, want *testListenerWrapper", got)
 		}
 	})
 }
@@ -137,7 +137,7 @@ func TestWrapConn(t *testing.T) {
 		chain := netutil.WrapConn()
 		got := chain(orig)
 		if got != net.Conn(orig) {
-			t.Errorf("netutil.WrapConn() = %T, want %T", got, orig)
+			t.Errorf("WrapConn() = %T, want %T", got, orig)
 		}
 	})
 
@@ -149,7 +149,7 @@ func TestWrapConn(t *testing.T) {
 		})
 		got := chain(orig)
 		if _, ok := got.(*testConnWrapper); !ok {
-			t.Errorf("netutil.WrapConn(decorator) = %T, want *testConnWrapper", got)
+			t.Errorf("WrapConn(decorator) = %T, want *testConnWrapper", got)
 		}
 	})
 
@@ -185,7 +185,7 @@ func TestWrapConn(t *testing.T) {
 				t.Errorf("inner wrapper = %T, want *testConnWrapper", inner)
 			}
 		} else {
-			t.Errorf("netutil.WrapConn() = %T, want *testConnWrapper", result)
+			t.Errorf("WrapConn() = %T, want *testConnWrapper", result)
 		}
 	})
 
@@ -197,7 +197,7 @@ func TestWrapConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testConnWrapper); !ok {
-			t.Errorf("netutil.WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
+			t.Errorf("WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
 		}
 	})
 
@@ -209,7 +209,7 @@ func TestWrapConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testConnWrapper); !ok {
-			t.Errorf("netutil.WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
+			t.Errorf("WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
 		}
 	})
 
@@ -221,7 +221,7 @@ func TestWrapConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testConnWrapper); !ok {
-			t.Errorf("netutil.WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
+			t.Errorf("WrapConn(nil, decorator, nil) = %T, want *testConnWrapper", got)
 		}
 	})
 }
@@ -237,7 +237,7 @@ func TestWrapPacketConn(t *testing.T) {
 		chain := netutil.WrapPacketConn()
 		got := chain(orig)
 		if got != net.PacketConn(orig) {
-			t.Errorf("netutil.WrapPacketConn() = %T, want %T", got, orig)
+			t.Errorf("WrapPacketConn() = %T, want %T", got, orig)
 		}
 	})
 
@@ -249,7 +249,7 @@ func TestWrapPacketConn(t *testing.T) {
 		})
 		got := chain(orig)
 		if _, ok := got.(*testPktConnWrapper); !ok {
-			t.Errorf("netutil.WrapPacketConn(decorator) = %T, want *testPktConnWrapper", got)
+			t.Errorf("WrapPacketConn(decorator) = %T, want *testPktConnWrapper", got)
 		}
 	})
 
@@ -285,7 +285,7 @@ func TestWrapPacketConn(t *testing.T) {
 				t.Errorf("inner wrapper = %T, want *testPktConnWrapper", inner)
 			}
 		} else {
-			t.Errorf("netutil.WrapPacketConn() = %T, want *testPktConnWrapper", result)
+			t.Errorf("WrapPacketConn() = %T, want *testPktConnWrapper", result)
 		}
 	})
 
@@ -297,7 +297,7 @@ func TestWrapPacketConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testPktConnWrapper); !ok {
-			t.Errorf("netutil.WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
+			t.Errorf("WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
 		}
 	})
 
@@ -309,7 +309,7 @@ func TestWrapPacketConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testPktConnWrapper); !ok {
-			t.Errorf("netutil.WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
+			t.Errorf("WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
 		}
 	})
 
@@ -321,7 +321,7 @@ func TestWrapPacketConn(t *testing.T) {
 		}, nil)
 		got := chain(orig)
 		if _, ok := got.(*testPktConnWrapper); !ok {
-			t.Errorf("netutil.WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
+			t.Errorf("WrapPacketConn(nil, decorator, nil) = %T, want *testPktConnWrapper", got)
 		}
 	})
 }

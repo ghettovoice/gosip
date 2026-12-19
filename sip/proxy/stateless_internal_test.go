@@ -66,17 +66,17 @@ func TestProxy_stateless_single_target(t *testing.T) {
 			t.Parallel()
 			before, err := cloneTargetPlan(tt.plan)
 			if err != nil {
-				t.Fatalf("proxy.cloneTargetPlan() error = %v, want nil", err)
+				t.Fatalf("cloneTargetPlan() error = %v, want nil", err)
 			}
 			got, ok := singleTarget(tt.plan)
 			if ok != tt.ok {
-				t.Errorf("proxy.singleTarget() ok = %v, want %v", ok, tt.ok)
+				t.Errorf("singleTarget() ok = %v, want %v", ok, tt.ok)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("proxy.singleTarget() target (-want +got): %s", diff)
+				t.Errorf("singleTarget() target (-want +got): %s", diff)
 			}
 			if diff := cmp.Diff(before, tt.plan); diff != "" {
-				t.Errorf("proxy.singleTarget() mutated plan (-want +got): %s", diff)
+				t.Errorf("singleTarget() mutated plan (-want +got): %s", diff)
 			}
 		})
 	}
@@ -125,14 +125,14 @@ func TestProxy_StatelessBranch(t *testing.T) {
 		tb.Helper()
 
 		if !sip.IsRFC3261Branch(branch) {
-			tb.Fatalf("prx.statelessBranch() = %q is not a valid RFC 3261 branch", branch)
+			tb.Fatalf("Proxy.statelessBranch() = %q is not a valid RFC 3261 branch", branch)
 		}
 		if !strings.HasPrefix(branch, sip.MagicCookie+"."+branchStatelessMark+".") {
-			tb.Fatalf("prx.statelessBranch() = %q misses the proxy-stateless ownership marker", branch)
+			tb.Fatalf("Proxy.statelessBranch() = %q misses the proxy-stateless ownership marker", branch)
 		}
 		token := branch[strings.LastIndex(branch, ".")+1:]
 		if len(token) == 0 {
-			tb.Fatalf("prx.statelessBranch() = %q has an empty keyed token", branch)
+			tb.Fatalf("Proxy.statelessBranch() = %q has an empty keyed token", branch)
 		}
 	}
 
@@ -245,7 +245,7 @@ func TestProxy_StatelessBranch(t *testing.T) {
 
 		noKey := newStatelessTestProxy(t, nil)
 		if got := noKey.statelessBranch(invite, target); got != "" {
-			t.Fatalf("prx.statelessBranch() without a configured key = %q, want rejection", got)
+			t.Fatalf("Proxy.statelessBranch() without a configured key = %q, want rejection", got)
 		}
 	})
 
@@ -269,7 +269,7 @@ func TestProxy_StatelessBranch(t *testing.T) {
 		branch1 := prx.statelessBranch(invite, target)
 		branch2 := prx.statelessBranch(invite, target)
 		if branch1 != branch2 {
-			t.Fatalf("prx.statelessBranch() not deterministic: %q vs %q", branch1, branch2)
+			t.Fatalf("Proxy.statelessBranch() not deterministic: %q vs %q", branch1, branch2)
 		}
 
 		// The same key on a sibling proxy reproduces the same branch: the
@@ -345,7 +345,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			if err := prx.InterceptInboundRequest(ctx,
 				sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }), req,
 			); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			sends := drainInternalReqs(tp)
@@ -367,7 +367,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 				return errors.ErrorWrap("stateless response escaped proxy ownership")
 			})
 			if err := prx.InterceptInboundResponse(ctx, next, res); err != nil {
-				t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if diff := cmp.Diff([]int{480}, resStatusList(drainInternalRess(tp))); diff != "" {
@@ -428,7 +428,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			for i, id := range []string{"A", "B"} {
 				tx := finalResolverTarget(t, elm, rq, id)
 				if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), []sip.ResponseStatus{480, 486}[i])); err != nil {
-					t.Fatalf("promoted tx.RecvResponse() error = %v, want nil", err)
+					t.Fatalf("promoted sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if i == 0 {
@@ -454,7 +454,7 @@ func TestProxy_FinalResponseResolver_StatelessPromotion(t *testing.T) {
 			}
 			snap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if !snap.Completed || snap.Mode != ForwardModeStateful || snap.Outcome != OutcomeResponse || snap.FinalStatus != 486 {
 				t.Errorf("promoted completed/mode/outcome/final = %t/%v/%v/%d, want true/stateful/response/486",
@@ -527,33 +527,33 @@ func TestProxy_StatelessSendPolicy(t *testing.T) {
 		elm, prx, tp := newInternalTestProxy(t, slRoute, Options{StatelessKey: key})
 
 		invite := newInternalInviteReq(sip.MagicCookie + ".sls-policy-3")
-		_, _, err := prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: invite, working: invite}, statelessHostPolicyTarget())
+		_, _, err := prx.prepareStatelessFwd(ctx, elm, &slRoute, reqInput{origin: invite, working: invite}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.prepareStatelessFwd() error = nil, want destination failure")
+			t.Fatal("Proxy.prepareStatelessFwd() error = nil, want destination failure")
 		}
 		if !errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.prepareStatelessFwd() error = %v, want %v", err, errStatelessPromote)
+			t.Fatalf("Proxy.prepareStatelessFwd() error = %v, want %v", err, errStatelessPromote)
 		}
 		if !errors.Is(err, errNoStatelessDest) {
-			t.Fatalf("prx.prepareStatelessFwd() error = %v, want %v", err, errNoStatelessDest)
+			t.Fatalf("Proxy.prepareStatelessFwd() error = %v, want %v", err, errNoStatelessDest)
 		}
 
 		ack := statelessRelatedOf(invite, sip.RequestMethodAck, "tag-1")
-		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: ack, working: ack}, statelessHostPolicyTarget())
+		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, reqInput{origin: ack, working: ack}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.prepareStatelessFwd() ACK error = nil, want routing failure")
+			t.Fatal("Proxy.prepareStatelessFwd() ACK error = nil, want routing failure")
 		}
 		if errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.prepareStatelessFwd() ACK error = %v, want no promotion marker", err)
+			t.Fatalf("Proxy.prepareStatelessFwd() ACK error = %v, want no promotion marker", err)
 		}
 
 		cancel := statelessRelatedOf(invite, sip.RequestMethodCancel, "")
-		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, requestInput{original: cancel, working: cancel}, statelessHostPolicyTarget())
+		_, _, err = prx.prepareStatelessFwd(ctx, elm, &slRoute, reqInput{origin: cancel, working: cancel}, statelessHostPolicyTarget())
 		if err == nil {
-			t.Fatal("prx.prepareStatelessFwd() CANCEL error = nil, want routing failure")
+			t.Fatal("Proxy.prepareStatelessFwd() CANCEL error = nil, want routing failure")
 		}
 		if errors.Is(err, errStatelessPromote) {
-			t.Fatalf("prx.prepareStatelessFwd() CANCEL error = %v, want no promotion marker", err)
+			t.Fatalf("Proxy.prepareStatelessFwd() CANCEL error = %v, want no promotion marker", err)
 		}
 
 		if got := len(tp.sendReqCalls); got != 0 {
@@ -573,7 +573,7 @@ func TestProxy_StatelessSendPolicy(t *testing.T) {
 
 		err := prx.forwardStatelessReq(ctx, elm, &stRoute, cancel, cancel, statelessPolicyPlan(statelessTestTarget()))
 		if err != nil {
-			t.Fatalf("prx.forwardStatelessReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.forwardStatelessReq() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, tp.sendReqCalls, "stateless CANCEL send")
@@ -594,18 +594,18 @@ func TestProxy_StatelessSendPolicy(t *testing.T) {
 		elm, prx, _ := newInternalTestProxy(t, stRoute, Options{})
 		invite := newInternalInviteReq(sip.MagicCookie + ".sls-policy-5")
 		if got := prx.statelessBranchToken(elm, invite, statelessTestTarget()); got != "" {
-			t.Fatalf("prx.statelessBranchToken() INVITE = %q, want empty (no fallback for response-eligible)", got)
+			t.Fatalf("Proxy.statelessBranchToken() INVITE = %q, want empty (no fallback for response-eligible)", got)
 		}
 		cancel := statelessRelatedOf(invite, sip.RequestMethodCancel, "")
 		if got := prx.statelessBranchToken(elm, cancel, statelessTestTarget()); got == "" {
-			t.Fatal("prx.statelessBranchToken() CANCEL = empty, want fallback-key token")
+			t.Fatal("Proxy.statelessBranchToken() CANCEL = empty, want fallback-key token")
 		}
 
 		// Element-local: two elements of one keyless proxy derive distinct
 		// CANCEL tokens, and a second proxy's element differs again.
 		elmB, _, _ := newInternalTestProxy(t, stRoute, Options{})
 		if got := prx.statelessBranchToken(elmB, cancel, statelessTestTarget()); got == "" {
-			t.Fatal("sibling element prx.statelessBranchToken() CANCEL = empty, want fallback-key token")
+			t.Fatal("sibling element Proxy.statelessBranchToken() CANCEL = empty, want fallback-key token")
 		} else if got == prx.statelessBranchToken(elm, cancel, statelessTestTarget()) {
 			t.Fatal("element-local fallback keys collided across elements")
 		}

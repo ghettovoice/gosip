@@ -29,146 +29,146 @@ func TestDialog_Lifecycle(t *testing.T) {
 	// A direct tagged 2xx establishes a confirmed UAC dialog.
 	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	if got := uac.ID(); got != wantUAC {
-		t.Fatalf("uac.ID() = %+v, want %+v", got, wantUAC)
+		t.Fatalf("Dialog.ID() on uac = %+v, want %+v", got, wantUAC)
 	}
 	uacSnap := uac.Snapshot()
 	if uacSnap.State != dialog.StateConfirmed {
-		t.Fatalf("uac.Snapshot().State = %v, want %v", uacSnap.State, dialog.StateConfirmed)
+		t.Fatalf("uac Dialog.Snapshot().State = %v, want %v", uacSnap.State, dialog.StateConfirmed)
 	}
 	if uacSnap.Role != dialog.RoleUAC {
-		t.Fatalf("uac.Snapshot().Role = %v, want %v", uacSnap.Role, dialog.RoleUAC)
+		t.Fatalf("uac Dialog.Snapshot().Role = %v, want %v", uacSnap.Role, dialog.RoleUAC)
 	}
 	if uacSnap.LocalCSeq != wantSeq {
-		t.Fatalf("uac.Snapshot().LocalCSeq = %d, want %d", uacSnap.LocalCSeq, wantSeq)
+		t.Fatalf("uac Dialog.Snapshot().LocalCSeq = %d, want %d", uacSnap.LocalCSeq, wantSeq)
 	}
 	if uacSnap.RemoteCSeq != 0 {
-		t.Fatalf("uac.Snapshot().RemoteCSeq = %d, want 0 (unset)", uacSnap.RemoteCSeq)
+		t.Fatalf("uac Dialog.Snapshot().RemoteCSeq = %d, want 0 (unset)", uacSnap.RemoteCSeq)
 	}
 	if tag, _ := uacSnap.Local.Tag(); tag != "alice" {
-		t.Fatalf("uac.Snapshot().Local tag = %q, want %q", tag, "alice")
+		t.Fatalf("uac Dialog.Snapshot().Local tag = %q, want %q", tag, "alice")
 	}
 	if tag, _ := uacSnap.Remote.Tag(); tag != "fork-b" {
-		t.Fatalf("uac.Snapshot().Remote tag = %q, want %q", tag, "fork-b")
+		t.Fatalf("uac Dialog.Snapshot().Remote tag = %q, want %q", tag, "fork-b")
 	}
 
 	// The same exchange establishes the reversed UAS identity, confirmed.
 	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 	if got := uas.ID(); got != wantUAS {
-		t.Fatalf("uas.ID() = %+v, want %+v", got, wantUAS)
+		t.Fatalf("Dialog.ID() on uas = %+v, want %+v", got, wantUAS)
 	}
 	uasSnap := uas.Snapshot()
 	if uasSnap.State != dialog.StateConfirmed || uasSnap.Role != dialog.RoleUAS {
-		t.Fatalf("uas.Snapshot() = %+v, want state %v and role %v", uasSnap, dialog.StateConfirmed, dialog.RoleUAS)
+		t.Fatalf("Dialog.Snapshot() on uas = %+v, want state %v and role %v", uasSnap, dialog.StateConfirmed, dialog.RoleUAS)
 	}
 	if uasSnap.RemoteCSeq != wantSeq {
-		t.Fatalf("uas.Snapshot().RemoteCSeq = %d, want %d", uasSnap.RemoteCSeq, wantSeq)
+		t.Fatalf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", uasSnap.RemoteCSeq, wantSeq)
 	}
 	if uasSnap.LocalCSeq != 0 {
-		t.Fatalf("uas.Snapshot().LocalCSeq = %d, want 0 (unset)", uasSnap.LocalCSeq)
+		t.Fatalf("uas Dialog.Snapshot().LocalCSeq = %d, want 0 (unset)", uasSnap.LocalCSeq)
 	}
 	if tag, _ := uasSnap.Local.Tag(); tag != "fork-b" {
-		t.Fatalf("uas.Snapshot().Local tag = %q, want %q", tag, "fork-b")
+		t.Fatalf("uas Dialog.Snapshot().Local tag = %q, want %q", tag, "fork-b")
 	}
 
 	// A tagged provisional on the same leg establishes an early dialog.
 	early, err := dialog.NewUAC(newElem(t), invite, res180B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
+		t.Fatalf("NewUAC(180) error = %v, want nil", err)
 	}
 	if got := early.Snapshot().State; got != dialog.StateEarly {
-		t.Fatalf("early.Snapshot().State = %v, want %v", got, dialog.StateEarly)
+		t.Fatalf("early Dialog.Snapshot().State = %v, want %v", got, dialog.StateEarly)
 	}
 	if got := early.ID(); got != wantUAC {
-		t.Fatalf("early.ID() = %+v, want %+v", got, wantUAC)
+		t.Fatalf("Dialog.ID() on early = %+v, want %+v", got, wantUAC)
 	}
 
 	// The matching 2xx confirms the early dialog exactly once; a repeated
 	// 2xx and a late same-leg provisional are no-ops.
 	if changed, err := early.Confirm(res200B); err != nil || !changed {
-		t.Fatalf("early.Confirm(2xx) = %v, %v, want true, nil", changed, err)
+		t.Fatalf("Dialog.Confirm(2xx) on early = %v, %v, want true, nil", changed, err)
 	}
 	confirmedSnap := early.Snapshot()
 	if confirmedSnap.State != dialog.StateConfirmed {
-		t.Fatalf("early.Snapshot().State after Confirm = %v, want %v", confirmedSnap.State, dialog.StateConfirmed)
+		t.Fatalf("early Dialog.Snapshot().State after Confirm = %v, want %v", confirmedSnap.State, dialog.StateConfirmed)
 	}
 	if changed, err := early.Confirm(res200B); err != nil || changed {
-		t.Fatalf("early.Confirm(duplicate 2xx) = %v, %v, want false, nil", changed, err)
+		t.Fatalf("Dialog.Confirm(duplicate 2xx) on early = %v, %v, want false, nil", changed, err)
 	}
 	if changed, err := early.Confirm(res180B); err != nil || changed {
-		t.Fatalf("early.Confirm(late provisional) = %v, %v, want false, nil", changed, err)
+		t.Fatalf("Dialog.Confirm(late provisional) on early = %v, %v, want false, nil", changed, err)
 	}
 	assertSameSnap(t, confirmedSnap, early.Snapshot())
 
 	// A well-formed response from another fork does not match this dialog
 	// and commits nothing.
 	if _, err := early.Confirm(res200C); !errors.Is(err, dialog.ErrMismatch) {
-		t.Fatalf("early.Confirm(fork-c 2xx) error = %v, want dialog.ErrMismatch", err)
+		t.Fatalf("Dialog.Confirm(fork-c 2xx) on early error = %v, want dialog.ErrMismatch", err)
 	}
 	assertSameSnap(t, confirmedSnap, early.Snapshot())
 
 	// The other fork is an independent confirmed dialog.
 	forkC, err := dialog.NewUAC(newElem(t), invite, res200C)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(fork-c 2xx) error = %v, want nil", err)
+		t.Fatalf("NewUAC(fork-c 2xx) error = %v, want nil", err)
 	}
 	wantForkC := dialog.ID{CallID: testCallID, LocalTag: "alice", RemoteTag: "fork-c"}
 	if got := forkC.ID(); got != wantForkC {
-		t.Fatalf("forkC.ID() = %+v, want %+v", got, wantForkC)
+		t.Fatalf("Dialog.ID() on forkC = %+v, want %+v", got, wantForkC)
 	}
 	if got := forkC.Snapshot().State; got != dialog.StateConfirmed {
-		t.Fatalf("forkC.Snapshot().State = %v, want %v", got, dialog.StateConfirmed)
+		t.Fatalf("forkC Dialog.Snapshot().State = %v, want %v", got, dialog.StateConfirmed)
 	}
 
 	// Termination is idempotent, sends nothing, and is local to the object.
 	if err := early.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("early.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() on early error = %v, want nil", err)
 	}
 	if err := early.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("early.Terminate() again error = %v, want nil (idempotent)", err)
+		t.Fatalf("Dialog.Terminate() on early again error = %v, want nil (idempotent)", err)
 	}
 	if got := early.Snapshot().State; got != dialog.StateTerminated {
-		t.Fatalf("early.Snapshot().State = %v, want %v", got, dialog.StateTerminated)
+		t.Fatalf("early Dialog.Snapshot().State = %v, want %v", got, dialog.StateTerminated)
 	}
 	if got := early.ID(); got != wantUAC {
-		t.Fatalf("early.ID() after Terminate = %+v, want %+v", got, wantUAC)
+		t.Fatalf("Dialog.ID() on early after Terminate = %+v, want %+v", got, wantUAC)
 	}
 	if _, err := early.Confirm(res200B); !errors.Is(err, dialog.ErrTerminated) {
-		t.Fatalf("early.Confirm(after terminate) error = %v, want dialog.ErrTerminated", err)
+		t.Fatalf("Dialog.Confirm(after terminate) on early error = %v, want dialog.ErrTerminated", err)
 	}
 	if got := forkC.Snapshot().State; got != dialog.StateConfirmed {
-		t.Fatalf("forkC.Snapshot().State = %v, want %v (sibling unaffected)", got, dialog.StateConfirmed)
+		t.Fatalf("forkC Dialog.Snapshot().State = %v, want %v (sibling unaffected)", got, dialog.StateConfirmed)
 	}
 	if err := forkC.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("forkC.Terminate() error = %v, want nil (sibling unaffected)", err)
+		t.Fatalf("Dialog.Terminate() on forkC error = %v, want nil (sibling unaffected)", err)
 	}
 
 	// In-dialog requests and the establishing response map back to the
 	// role-relative dialog identity.
 	bye := newInboundReq(t, "fork-b", sip.RequestMethodBye, 7)
 	if got, err := dialog.IDFromRequest(bye); err != nil {
-		t.Fatalf("dialog.IDFromRequest() error = %v, want nil", err)
+		t.Fatalf("IDFromRequest() error = %v, want nil", err)
 	} else if got != wantUAC {
-		t.Fatalf("dialog.IDFromRequest() = %+v, want %+v", got, wantUAC)
+		t.Fatalf("IDFromRequest() = %+v, want %+v", got, wantUAC)
 	}
 	if got, err := dialog.IDFromResponse(res200B); err != nil {
-		t.Fatalf("dialog.IDFromResponse() error = %v, want nil", err)
+		t.Fatalf("IDFromResponse() error = %v, want nil", err)
 	} else if got != wantUAC {
-		t.Fatalf("dialog.IDFromResponse() = %+v, want %+v", got, wantUAC)
+		t.Fatalf("IDFromResponse() = %+v, want %+v", got, wantUAC)
 	}
 
 	// Tags compare byte for byte: a case-only change is another dialog.
 	cased, err := dialog.IDFromRequest(newInboundReq(t, "Fork-B", sip.RequestMethodBye, 7))
 	if err != nil {
-		t.Fatalf("dialog.IDFromRequest(case changed) error = %v, want nil", err)
+		t.Fatalf("IDFromRequest(case changed) error = %v, want nil", err)
 	}
 	if cased == wantUAC {
-		t.Fatalf("dialog.IDFromRequest(case changed) = %+v, want an ID different from %+v", cased, wantUAC)
+		t.Fatalf("IDFromRequest(case changed) = %+v, want an ID different from %+v", cased, wantUAC)
 	}
 
 	// Mutating the input identity URI after construction cannot leak into
@@ -177,10 +177,10 @@ func TestDialog_Lifecycle(t *testing.T) {
 	callerURI.User = sip.MakeUserInfo("mallory")
 	after := uac.Snapshot()
 	if got := after.Local.URI; got == callerURI {
-		t.Fatal("uac.Snapshot().Local.URI aliases the mutated input URI")
+		t.Fatal("uac Dialog.Snapshot().Local.URI aliases the mutated input URI")
 	}
 	if !after.Local.Equal(before.Local) {
-		t.Fatalf("uac.Snapshot().Local after input URI mutation = %+v, want %+v", after.Local, before.Local)
+		t.Fatalf("uac Dialog.Snapshot().Local after input URI mutation = %+v, want %+v", after.Local, before.Local)
 	}
 
 	// Mutating a returned snapshot cannot leak back into the dialog either.
@@ -188,15 +188,15 @@ func TestDialog_Lifecycle(t *testing.T) {
 	out.Local.Params.Set("tag", "tampered")
 	remoteURI, ok := out.Remote.URI.(*sip.URI)
 	if !ok {
-		t.Fatalf("uac.Snapshot().Remote.URI type = %T, want *sip.URI", out.Remote.URI)
+		t.Fatalf("uac Dialog.Snapshot().Remote.URI type = %T, want *sip.URI", out.Remote.URI)
 	}
 	remoteURI.Addr = sip.MakeHostAddr("evil.example.test")
 	fresh := uac.Snapshot()
 	if !fresh.Local.Equal(before.Local) || !fresh.Remote.Equal(before.Remote) {
-		t.Fatalf("uac.Snapshot() after mutating a returned snapshot = %+v, want %+v", fresh, before)
+		t.Fatalf("Dialog.Snapshot() on uac after mutating a returned snapshot = %+v, want %+v", fresh, before)
 	}
 	if tag, _ := fresh.Local.Tag(); tag != "alice" {
-		t.Fatalf("uac.Snapshot().Local tag after mutation = %q, want %q", tag, "alice")
+		t.Fatalf("uac Dialog.Snapshot().Local tag after mutation = %q, want %q", tag, "alice")
 	}
 }
 
@@ -242,7 +242,7 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 	// every rejected Confirm must leave its whole snapshot untouched.
 	early, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b"))
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
+		t.Fatalf("NewUAC(180) error = %v, want nil", err)
 	}
 
 	t.Run("request", func(t *testing.T) {
@@ -304,10 +304,10 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 
 				req := tt.build(t)
 				if _, err := dialog.NewUAC(newElem(t), req, res200B); !errors.Is(err, tt.want) {
-					t.Errorf("dialog.NewUAC() error = %v, want %v", err, tt.want)
+					t.Errorf("NewUAC() error = %v, want %v", err, tt.want)
 				}
 				if _, err := dialog.NewUAS(newElem(t), req, res200B); !errors.Is(err, tt.want) {
-					t.Errorf("dialog.NewUAS() error = %v, want %v", err, tt.want)
+					t.Errorf("NewUAS() error = %v, want %v", err, tt.want)
 				}
 			})
 		}
@@ -363,18 +363,18 @@ func TestDialog_EstablishmentValidation(t *testing.T) {
 
 				res := tt.build(t, invite)
 				if _, err := dialog.NewUAC(newElem(t), invite, res); !errors.Is(err, tt.want) {
-					t.Errorf("dialog.NewUAC() error = %v, want %v", err, tt.want)
+					t.Errorf("NewUAC() error = %v, want %v", err, tt.want)
 				}
 				if _, err := dialog.NewUAS(newElem(t), invite, res); !errors.Is(err, tt.want) {
-					t.Errorf("dialog.NewUAS() error = %v, want %v", err, tt.want)
+					t.Errorf("NewUAS() error = %v, want %v", err, tt.want)
 				}
 
 				before := early.Snapshot()
 				if changed, err := early.Confirm(res); changed || !errors.Is(err, tt.want) {
-					t.Fatalf("early.Confirm() = (%v, %v), want (false, %v)", changed, err, tt.want)
+					t.Fatalf("Dialog.Confirm() on early = (%v, %v), want (false, %v)", changed, err, tt.want)
 				}
 				if diff := cmp.Diff(before, early.Snapshot(), snapCmpOpts); diff != "" {
-					t.Errorf("early.Snapshot() mismatch (-want +got):\n%s", diff)
+					t.Errorf("Dialog.Snapshot() on early mismatch (-want +got):\n%s", diff)
 				}
 			})
 		}

@@ -15,10 +15,10 @@ import (
 func checkShardMap(t *testing.T, m *syncutil.ShardMap[string, int], want map[string]int) {
 	t.Helper()
 	if diff := cmp.Diff(want, maps.Collect(m.All())); diff != "" {
-		t.Errorf("map.All() mismatch (-want +got):\n%s", diff)
+		t.Errorf("ShardMap.All() mismatch (-want +got):\n%s", diff)
 	}
 	if got := m.Len(); got != len(want) {
-		t.Errorf("map.Len() = %d, want %d", got, len(want))
+		t.Errorf("ShardMap.Len() = %d, want %d", got, len(want))
 	}
 }
 
@@ -34,37 +34,37 @@ func TestShardMap_BasicMutations(t *testing.T) {
 	checkShardMap(t, m, map[string]int{"a": 2})
 
 	if got, found := m.LoadOrStore("a", 3); got != 2 || !found {
-		t.Errorf("map.LoadOrStore(a, 3) = (%d, %t), want (2, true)", got, found)
+		t.Errorf("ShardMap.LoadOrStore(a, 3) = (%d, %t), want (2, true)", got, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 2})
 	if got, found := m.LoadOrStore("b", 3); got != 3 || found {
-		t.Errorf("map.LoadOrStore(b, 3) = (%d, %t), want (3, false)", got, found)
+		t.Errorf("ShardMap.LoadOrStore(b, 3) = (%d, %t), want (3, false)", got, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 2, "b": 3})
 
 	if prev, found := m.Swap("a", 7); prev != 2 || !found {
-		t.Errorf("map.Swap(a, 7) = (%d, %t), want (2, true)", prev, found)
+		t.Errorf("ShardMap.Swap(a, 7) = (%d, %t), want (2, true)", prev, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 7, "b": 3})
 	if prev, found := m.Swap("c", 8); prev != 0 || found {
-		t.Errorf("map.Swap(c, 8) = (%d, %t), want (0, false)", prev, found)
+		t.Errorf("ShardMap.Swap(c, 8) = (%d, %t), want (0, false)", prev, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 7, "b": 3, "c": 8})
 
 	if got, found := m.LoadAndDelete("b"); got != 3 || !found {
-		t.Errorf("map.LoadAndDelete(b) = (%d, %t), want (3, true)", got, found)
+		t.Errorf("ShardMap.LoadAndDelete(b) = (%d, %t), want (3, true)", got, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 7, "c": 8})
 	if got, found := m.LoadAndDelete("b"); got != 0 || found {
-		t.Errorf("map.LoadAndDelete(b) = (%d, %t), want (0, false)", got, found)
+		t.Errorf("ShardMap.LoadAndDelete(b) = (%d, %t), want (0, false)", got, found)
 	}
 	checkShardMap(t, m, map[string]int{"a": 7, "c": 8})
 
 	if got, found := m.Delete("a"); got != 7 || !found {
-		t.Errorf("map.Delete(a) = (%d, %t), want (7, true)", got, found)
+		t.Errorf("ShardMap.Delete(a) = (%d, %t), want (7, true)", got, found)
 	}
 	if got, found := m.Delete("missing"); got != 0 || found {
-		t.Errorf("map.Delete(missing) = (%d, %t), want (0, false)", got, found)
+		t.Errorf("ShardMap.Delete(missing) = (%d, %t), want (0, false)", got, found)
 	}
 	checkShardMap(t, m, map[string]int{"c": 8})
 
@@ -96,7 +96,7 @@ func TestShardMap_Predicates(t *testing.T) {
 		t.Fatal("rejected operation changed map or unexpected predicate count")
 	}
 	if got, _ := m.Load("a"); got != 1 {
-		t.Fatalf("map.Load(a) = %d, want 1", got)
+		t.Fatalf("ShardMap.Load(a) = %d, want 1", got)
 	}
 
 	accept = true
@@ -104,16 +104,16 @@ func TestShardMap_Predicates(t *testing.T) {
 		t.Fatal("accepted swap failed or unexpected predicate count")
 	}
 	if got, _ := m.Load("a"); got != 2 {
-		t.Fatalf("map.Load(a) = %d, want 2", got)
+		t.Fatalf("ShardMap.Load(a) = %d, want 2", got)
 	}
 	if got := m.Len(); got != 1 {
-		t.Errorf("map.Len() = %d, want 1", got)
+		t.Errorf("ShardMap.Len() = %d, want 1", got)
 	}
 	if !m.CompareAndDelete("a", func(actual int) bool { return actual == 2 }) {
 		t.Fatal("accepted deletion failed")
 	}
 	if got := m.Len(); got != 0 {
-		t.Errorf("map.Len() = %d, want 0", got)
+		t.Errorf("ShardMap.Len() = %d, want 0", got)
 	}
 
 	var sm syncutil.ShardMap[string, []int]
@@ -121,10 +121,10 @@ func TestShardMap_Predicates(t *testing.T) {
 	if !sm.CompareAndSwap("k", []int{3}, func(actual []int) bool {
 		return slices.Equal(actual, []int{1, 2})
 	}) {
-		t.Error("map.CompareAndSwap() with slices.Equal check = false, want true")
+		t.Error("ShardMap.CompareAndSwap() with slices.Equal check = false, want true")
 	}
 	if got, _ := sm.Load("k"); !slices.Equal(got, []int{3}) {
-		t.Errorf("map.Load(k) = %v, want [3]", got)
+		t.Errorf("ShardMap.Load(k) = %v, want [3]", got)
 	}
 }
 
@@ -134,26 +134,26 @@ func TestShardMap_ZeroValue(t *testing.T) {
 	var m syncutil.ShardMap[string, int]
 
 	if got, ok := m.Load("a"); ok || got != 0 {
-		t.Errorf("map.Load(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("ShardMap.Load(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if m.Has("a") {
-		t.Error("map.Has(a) = true, want false")
+		t.Error("ShardMap.Has(a) = true, want false")
 	}
 	if got := m.Len(); got != 0 {
-		t.Errorf("map.Len() = %d, want 0", got)
+		t.Errorf("ShardMap.Len() = %d, want 0", got)
 	}
 
 	m.Store("a", 1)
 	if got, ok := m.Load("a"); !ok || got != 1 {
-		t.Errorf("map.Load(a) after Store = (%d, %t), want (1, true)", got, ok)
+		t.Errorf("ShardMap.Load(a) after Store = (%d, %t), want (1, true)", got, ok)
 	}
 	if got := m.Len(); got != 1 {
-		t.Errorf("map.Len() = %d, want 1", got)
+		t.Errorf("ShardMap.Len() = %d, want 1", got)
 	}
 
 	clone := m.Clone()
 	if clone == nil {
-		t.Fatal("map.Clone() = nil, want empty map")
+		t.Fatal("ShardMap.Clone() = nil, want empty map")
 	}
 	checkShardMap(t, clone, map[string]int{"a": 1})
 	clone.Store("b", 2)
@@ -166,16 +166,16 @@ func TestShardMap_NilReceiver(t *testing.T) {
 	var m *syncutil.ShardMap[string, int]
 
 	if got, ok := m.Load("a"); ok || got != 0 {
-		t.Errorf("map.Load(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("ShardMap.Load(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if got, ok := m.LoadAndDelete("a"); ok || got != 0 {
-		t.Errorf("map.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("ShardMap.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if got, ok := m.Delete("a"); ok || got != 0 {
-		t.Errorf("map.Delete(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("ShardMap.Delete(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if got, ok := m.Swap("a", 1); ok || got != 0 {
-		t.Errorf("map.Swap(a, 1) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("ShardMap.Swap(a, 1) = (%d, %t), want (0, false)", got, ok)
 	}
 	called := false
 	pred := func(int) bool { called = true; return true }
@@ -186,22 +186,22 @@ func TestShardMap_NilReceiver(t *testing.T) {
 		t.Error("map.CompareAndSwap invoked predicate or returned true")
 	}
 	if m.Has("a") {
-		t.Error("map.Has(a) = true, want false")
+		t.Error("ShardMap.Has(a) = true, want false")
 	}
 	if got := m.Len(); got != 0 {
-		t.Errorf("map.Len() = %d, want 0", got)
+		t.Errorf("ShardMap.Len() = %d, want 0", got)
 	}
 	if got := m.Clear(); got != nil {
-		t.Errorf("map.Clear() = %p, want nil", got)
+		t.Errorf("ShardMap.Clear() = %p, want nil", got)
 	}
 	if got := m.Clone(); got != nil {
-		t.Errorf("map.Clone() = %p, want nil", got)
+		t.Errorf("ShardMap.Clone() = %p, want nil", got)
 	}
 	if got := m.Store("a", 1); got != nil {
-		t.Errorf("map.Store(a, 1) = %p, want nil", got)
+		t.Errorf("ShardMap.Store(a, 1) = %p, want nil", got)
 	}
 	if got, _ := m.LoadOrStore("a", 1); got != 1 {
-		t.Errorf("map.LoadOrStore(a, 1) = %d, want 1", got)
+		t.Errorf("ShardMap.LoadOrStore(a, 1) = %d, want 1", got)
 	}
 }
 
@@ -230,7 +230,7 @@ func TestShardMap_All_Snapshot(t *testing.T) {
 		break
 	}
 	if n != 1 {
-		t.Errorf("map.All() early break iterated %d times, want 1", n)
+		t.Errorf("ShardMap.All() early break iterated %d times, want 1", n)
 	}
 }
 
@@ -267,7 +267,7 @@ func TestShardMap_Clear_SnapshotSemantics(t *testing.T) {
 		count++
 	}
 	if got := m.Len(); got != count {
-		t.Errorf("map.Len() = %d, but All() yielded %d items", got, count)
+		t.Errorf("ShardMap.Len() = %d, but All() yielded %d items", got, count)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestShardMap_Clone(t *testing.T) {
 	var empty syncutil.ShardMap[string, int]
 	cloneEmpty := empty.Clone()
 	if cloneEmpty == nil {
-		t.Fatal("empty map.Clone() = nil, want empty map")
+		t.Fatal("empty ShardMap.Clone() = nil, want empty map")
 	}
 	checkShardMap(t, cloneEmpty, make(map[string]int))
 }
@@ -300,11 +300,11 @@ func TestShardMap_CustomShardsNum(t *testing.T) {
 		m.Store(i, i)
 	}
 	if got := m.Len(); got != 100 {
-		t.Errorf("map.Len() = %d, want 100", got)
+		t.Errorf("ShardMap.Len() = %d, want 100", got)
 	}
 	for i := range 100 {
 		if got, ok := m.Load(i); !ok || got != i {
-			t.Errorf("map.Load(%d) = (%d, %t), want (%d, true)", i, got, ok, i)
+			t.Errorf("ShardMap.Load(%d) = (%d, %t), want (%d, true)", i, got, ok, i)
 		}
 	}
 }
@@ -327,7 +327,7 @@ func TestShardMap_Concurrent(t *testing.T) {
 				key := id*n + j
 				m.Store(key, key)
 				if _, ok := m.Load(key); !ok {
-					t.Errorf("map.Load(%d) = false after Store", key)
+					t.Errorf("ShardMap.Load(%d) = false after Store", key)
 				}
 				if j%2 == 0 {
 					m.Delete(key)
@@ -340,7 +340,7 @@ func TestShardMap_Concurrent(t *testing.T) {
 
 	wantLen := g * n / 2
 	if got := m.Len(); got != wantLen {
-		t.Errorf("map.Len() = %d, want %d", got, wantLen)
+		t.Errorf("ShardMap.Len() = %d, want %d", got, wantLen)
 	}
 
 	count := 0
@@ -351,7 +351,7 @@ func TestShardMap_Concurrent(t *testing.T) {
 		count++
 	}
 	if count != wantLen {
-		t.Errorf("map.All() yielded %d items, want %d", count, wantLen)
+		t.Errorf("ShardMap.All() yielded %d items, want %d", count, wantLen)
 	}
 }
 

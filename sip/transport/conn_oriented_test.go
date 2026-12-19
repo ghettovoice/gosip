@@ -28,20 +28,20 @@ func TestConnOrientedTransport_Lifecycle(t *testing.T) {
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 
 	if err := tp.Close(); err != nil {
-		t.Fatalf("tp.Close() error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.Close() error = %v, want nil", err)
 	}
 
 	if err := tp.Close(); err != nil {
-		t.Fatalf("tp.Close() second call error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.Close() second call error = %v, want nil", err)
 	}
 
 	_, err = tp.AcquireConn(t.Context(), netip.AddrPort{})
 	if !errors.Is(err, transport.ErrTransportClosed) {
-		t.Fatalf("tp.AcquireConn() error = %v, want %v", err, transport.ErrTransportClosed)
+		t.Fatalf("ConnOrientedTransport.AcquireConn() error = %v, want %v", err, transport.ErrTransportClosed)
 	}
 }
 
@@ -55,12 +55,12 @@ func TestConnOrientedTransport_Listen_UsesConfig(t *testing.T) {
 		ListenConfig: spy,
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 
 	_, gotErr := tp.Listen(t.Context(), "127.0.0.1:0")
 	if diff := cmp.Diff(lisErr, gotErr, cmpopts.EquateErrors()); diff != "" {
-		t.Fatalf("tp.Listen() error = %v, want %v\ndiff (-want +got):\n%s", gotErr, lisErr, diff)
+		t.Fatalf("ConnOrientedTransport.Listen() error = %v, want %v\ndiff (-want +got):\n%s", gotErr, lisErr, diff)
 	}
 
 	if spy.listenCalls != 1 || spy.listenPktCalls != 0 {
@@ -79,7 +79,7 @@ func TestConnOrientedTransport_ServeListener_Duplicate_Integration(t *testing.T)
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -105,7 +105,7 @@ func TestConnOrientedTransport_ServeListener_Duplicate_Integration(t *testing.T)
 
 	err = tp.ServeListener(t.Context(), lis)
 	if !errors.Is(err, transport.ErrListenerTracked) {
-		t.Fatalf("tp.ServeListener() error = %v, want %v", err, transport.ErrListenerTracked)
+		t.Fatalf("ConnOrientedTransport.ServeListener() error = %v, want %v", err, transport.ErrListenerTracked)
 	}
 
 	cancel()
@@ -114,7 +114,7 @@ func TestConnOrientedTransport_ServeListener_Duplicate_Integration(t *testing.T)
 
 	err = testutil.WaitResult(t, done, "tp.ServeListener()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnOrientedTransport.ServeListener() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestConnOrientedTransport_ServeListener_TemporaryError_Integration(t *testi
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -161,7 +161,7 @@ func TestConnOrientedTransport_ServeListener_TemporaryError_Integration(t *testi
 
 	err = testutil.WaitResult(t, done, "tp.ServeListener()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnOrientedTransport.ServeListener() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestConnOrientedTransport_ServeConn_Duplicate_Integration(t *testing.T) {
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -207,7 +207,7 @@ func TestConnOrientedTransport_ServeConn_Duplicate_Integration(t *testing.T) {
 
 	err = tp.ServeConn(t.Context(), srv)
 	if !errors.Is(err, transport.ErrConnTracked) {
-		t.Fatalf("tp.ServeConn() error = %v, want %v", err, transport.ErrConnTracked)
+		t.Fatalf("ConnOrientedTransport.ServeConn() error = %v, want %v", err, transport.ErrConnTracked)
 	}
 
 	cancel()
@@ -216,7 +216,7 @@ func TestConnOrientedTransport_ServeConn_Duplicate_Integration(t *testing.T) {
 
 	err = testutil.WaitResult(t, done, "tp.ServeConn()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeConn() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnOrientedTransport.ServeConn() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -231,7 +231,7 @@ func TestConnOrientedTransport_SendAndReceive_Integration(t *testing.T) {
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -240,7 +240,7 @@ func TestConnOrientedTransport_SendAndReceive_Integration(t *testing.T) {
 	outReq := sip.NewRequestEnvelope(req).SetRemoteAddr(srvAddr)
 
 	if err := tp.SendRequest(t.Context(), outReq); err != nil {
-		t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.SendRequest() error = %v, want nil", err)
 	}
 
 	srvConn := waitAccept()
@@ -260,7 +260,7 @@ func TestConnOrientedTransport_SendAndReceive_Integration(t *testing.T) {
 	outRes := sip.NewResponseEnvelope(res).SetRemoteAddr(srvAddr)
 
 	if err := tp.SendResponse(t.Context(), outRes); err != nil {
-		t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.SendResponse() error = %v, want nil", err)
 	}
 
 	resMsg := rdr.Read(t)
@@ -290,7 +290,7 @@ func TestConnOrientedTransport_InterceptInboundMessages_Integration(t *testing.T
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -356,7 +356,7 @@ func TestConnOrientedTransport_InterceptInboundMessages_Integration(t *testing.T
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := cln.Write([]byte(res.Render())); err != nil {
-		t.Fatalf("cln.Write() error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 	}
 
 	select {
@@ -372,7 +372,7 @@ func TestConnOrientedTransport_InterceptInboundMessages_Integration(t *testing.T
 
 	err = testutil.WaitResult(t, done, "tp.ServeListener()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnOrientedTransport.ServeListener() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestConnOrientedTransport_RecvRequest_PanicResponds_Integration(t *testing.
 		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", 5060),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -435,7 +435,7 @@ func TestConnOrientedTransport_RecvRequest_PanicResponds_Integration(t *testing.
 	})
 
 	if _, err := cln.Write([]byte(req.Render())); err != nil {
-		t.Fatalf("cln.Write() error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 	}
 
 	msg := siptest.NewStreamReader(t, cln).Read(t)
@@ -454,7 +454,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsBadRequest_Integrat
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -493,7 +493,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsBadRequest_Integrat
 		"Content-Length: 0\r\n" +
 		"BrokenHeader\r\n\r\n"
 	if _, err := cln.Write([]byte(invalidRequest)); err != nil {
-		t.Fatalf("cln.Write(invalid) error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write(invalid) error = %v, want nil", err)
 	}
 
 	msg := siptest.NewStreamReader(t, cln).Read(t)
@@ -512,7 +512,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLar
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -565,7 +565,7 @@ func TestConnOrientedTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLar
 	})
 
 	if _, err := cln.Write([]byte(req.Render())); err != nil {
-		t.Fatalf("cln.Write() error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 	}
 
 	select {
@@ -587,7 +587,7 @@ func TestConnOrientedTransport_RecvResponse_ParseErrorDiscarded_Integration(t *t
 
 	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -634,7 +634,7 @@ func TestConnOrientedTransport_RecvResponse_ParseErrorDiscarded_Integration(t *t
 		"CSeq: 1 INVITE\r\n" +
 		"BrokenHeader\r\n\r\n"
 	if _, err := cln.Write([]byte(invalidRes)); err != nil {
-		t.Fatalf("cln.Write(invalid) error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write(invalid) error = %v, want nil", err)
 	}
 
 	select {
@@ -659,7 +659,7 @@ func TestConnOrientedTransport_RecvResponse_MatchSentBy_Integration(t *testing.T
 		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -697,7 +697,7 @@ func TestConnOrientedTransport_RecvResponse_MatchSentBy_Integration(t *testing.T
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := cln.Write([]byte(res.Render())); err != nil {
-		t.Fatalf("cln.Write(match) error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write(match) error = %v, want nil", err)
 	}
 
 	select {
@@ -710,7 +710,7 @@ func TestConnOrientedTransport_RecvResponse_MatchSentBy_Integration(t *testing.T
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := cln.Write([]byte(res.Render())); err != nil {
-		t.Fatalf("cln.Write(mismatch) error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write(mismatch) error = %v, want nil", err)
 	}
 
 	select {
@@ -739,14 +739,14 @@ func TestConnOrientedTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			PublicAddr: sentBy,
 		})
 		if err != nil {
-			t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { tp.Close() })
 
 		outReq := sip.NewRequestEnvelope(newMinReq(t)).SetRemoteAddr(lisAddr)
 
 		if err := tp.SendRequest(t.Context(), outReq); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("ConnOrientedTransport.SendRequest() error = %v, want nil", err)
 		}
 
 		srvConn := waitAccept()
@@ -782,14 +782,14 @@ func TestConnOrientedTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			PublicAddr: sip.MakeHostPortAddr("", 0),
 		})
 		if err != nil {
-			t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { tp.Close() })
 
 		outReq := sip.NewRequestEnvelope(newMinReq(t)).SetRemoteAddr(lisAddr)
 
 		if err := tp.SendRequest(t.Context(), outReq); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("ConnOrientedTransport.SendRequest() error = %v, want nil", err)
 		}
 
 		srvConn := waitAccept()
@@ -857,7 +857,7 @@ func TestConnOrientedTransport_SendResponse_FallbackDNS_Integration(t *testing.T
 		ConnDialer: dialer,
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -868,7 +868,7 @@ func TestConnOrientedTransport_SendResponse_FallbackDNS_Integration(t *testing.T
 	outRes := sip.NewResponseEnvelope(res).SetRemoteAddr(netip.AddrPort{})
 
 	if err := tp.SendResponse(t.Context(), outRes); err != nil {
-		t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.SendResponse() error = %v, want nil", err)
 	}
 
 	srvConn := waitAccept()

@@ -217,7 +217,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -252,7 +252,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 
 		// No provisional ever publishes a session.
 		if got := len(op.Sessions()); got != 0 {
-			t.Fatalf("op.Sessions() len = %d, want 0 while only early dialogs exist", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 0 while only early dialogs exist", got)
 		}
 
 		// B succeeds first; its 200 is sent only after the observer saw
@@ -263,7 +263,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		sessB := testutil.WaitResult(t, sessions, "B session")
 
 		if got := len(op.Sessions()); got != 1 {
-			t.Fatalf("op.Sessions() len = %d, want 1 after B", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 1 after B", got)
 		}
 		// Promotion reuses the early branch's dialog instance.
 		if sessB.Dialog() != dlgB {
@@ -277,7 +277,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		sessC := testutil.WaitResult(t, sessions, "C session")
 
 		if got := len(op.Sessions()); got != 2 {
-			t.Fatalf("op.Sessions() len = %d, want 2 after C", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 2 after C", got)
 		}
 		if sessC.Dialog() == sessB.Dialog() {
 			t.Error("B and C sessions share a dialog pointer, want distinct forks")
@@ -293,29 +293,29 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		// agree.
 		first, err := op.First(ctx)
 		if err != nil {
-			t.Fatalf("op.First() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.First() error = %v, want nil", err)
 		}
 		if first != sessB {
-			t.Error("op.First() is not the first published session")
+			t.Error("InviteOperation.First() is not the first published session")
 		}
 		if again, _ := op.First(ctx); again != sessB {
-			t.Error("op.First() changed between calls")
+			t.Error("InviteOperation.First() changed between calls")
 		}
 
 		// Wait resolves at the observation boundary with both sessions
 		// alive.
 		res, err := op.Wait(ctx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 		}
 		if res == nil || res.Status() != sip.ResponseStatusOK || resEnvTag(res) != "tagB" {
-			t.Errorf("op.Wait() response = %v, want first published 200 (tagB)", res)
+			t.Errorf("InviteOperation.Wait() response = %v, want first published 200 (tagB)", res)
 		}
 		// After settle both firstCh and done are closed: First still
 		// resolves the stable published handle, never the terminal
 		// outcome.
 		if again, err := op.First(ctx); err != nil || again != sessB {
-			t.Errorf("op.First() after Wait = %v, %v, want first session, nil error", again, err)
+			t.Errorf("InviteOperation.First() after Wait = %v, %v, want first session, nil error", again, err)
 		}
 		select {
 		case <-sessB.Done():
@@ -363,7 +363,7 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 			Timing: timing,
 		})
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -385,14 +385,14 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		byeB := nextStrict(t, fx, sip.RequestMethodBye, "tagB", inv)
 		feed(t, byeB, resOK(t, byeB))
 		if err := testutil.WaitResult(t, termDone, "Terminate result"); err != nil {
-			t.Fatalf("sessB.Terminate() error = %v, want nil", err)
+			t.Fatalf("Session.Terminate() on sessB error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, sessB.Done(), "B session Done")
 
 		feed(t, inv, resB.Clone().(*sip.ResponseEnvelope))
 		ackB2 := nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv, byeB)
 		if got := len(op.Sessions()); got != 2 {
-			t.Fatalf("op.Sessions() len = %d after 200 replay, want 2", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d after 200 replay, want 2", got)
 		}
 		if !sameAck(ackB1.env.Message(), ackB2.env.Message()) {
 			t.Error("replayed ACK differs from the prepared ACK")
@@ -416,17 +416,17 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		infoReq := nextStrict(t, fx, sip.RequestMethodInfo, "tagC", inv, byeB)
 		feed(t, infoReq, resOK(t, infoReq))
 		if err := testutil.WaitResult(t, infoRes, "INFO result"); err != nil {
-			t.Fatalf("sessC.Request(INFO) error = %v, want nil", err)
+			t.Fatalf("Session.Request(INFO) on sessC error = %v, want nil", err)
 		}
 
 		// No second BYE for B ever reaches the wire before observation
 		// ends.
 		res, err := op.Wait(ctx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 		}
 		if res == nil || res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() response = %v, want 200", res)
+			t.Fatalf("InviteOperation.Wait() response = %v, want 200", res)
 		}
 		drainExcept(t, fx, inv, byeB, infoReq)
 	})
@@ -448,7 +448,7 @@ func TestUserAgent_InviteOfferIn2xx(t *testing.T) {
 			Offerless: true,
 		})
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		if body := inv.env.Message().Body; len(body) > 0 {
@@ -492,7 +492,7 @@ func TestUserAgent_InviteOfferIn2xx(t *testing.T) {
 		}
 
 		if res, err := op.Wait(ctx); err != nil || res == nil || res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() = %v, %v, want 200 nil", res, err)
+			t.Fatalf("InviteOperation.Wait() = %v, %v, want 200 nil", res, err)
 		}
 	})
 }
@@ -533,7 +533,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offer: memOffer})
 				if err != nil {
-					t.Fatalf("ua.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -553,7 +553,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv)
 				byeB := nextStrict(t, fx, sip.RequestMethodBye, "tagB", inv)
 				if got := len(op.Sessions()); got != 0 {
-					t.Fatalf("op.Sessions() len = %d, want 0 for rejected fork", got)
+					t.Fatalf("InviteOperation.Sessions() len = %d, want 0 for rejected fork", got)
 				}
 				wantSetups := int32(0)
 				if tc.viaProv {
@@ -575,7 +575,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				nextStrict(t, fx, sip.RequestMethodAck, "tagC", inv, byeB)
 				sessC := pubSess(t, op, 1)
 				if got := len(op.Sessions()); got != 1 {
-					t.Fatalf("op.Sessions() len = %d, want 1 usable session", got)
+					t.Fatalf("InviteOperation.Sessions() len = %d, want 1 usable session", got)
 				}
 				// The BYE exchange is scripted, so Terminate must not
 				// hold the test body until the peer answers.
@@ -584,11 +584,11 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				byeC := nextStrict(t, fx, sip.RequestMethodBye, "tagC", inv, byeB)
 				feed(t, byeC, resOK(t, byeC))
 				if err := testutil.WaitResult(t, termRes, "sessC.Terminate result"); err != nil {
-					t.Fatalf("sessC.Terminate() error = %v, want nil", err)
+					t.Fatalf("Session.Terminate() error = %v, want nil", err)
 				}
 
 				if _, err := op.Wait(ctx); err != nil {
-					t.Fatalf("op.Wait() error = %v, want nil after a usable fork", err)
+					t.Fatalf("InviteOperation.Wait() error = %v, want nil after a usable fork", err)
 				}
 				drainExcept(t, fx, inv, byeB, byeC)
 			})
@@ -617,7 +617,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 			op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 				InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -628,7 +628,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				t.Fatal("first ACK send did not run")
 			}
 			if got := len(op.Sessions()); got != 0 {
-				t.Fatalf("op.Sessions() len = %d after failed ACK, want 0", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d after failed ACK, want 0", got)
 			}
 			id, err := dialog.IDFromResponse(resB.Message())
 			if err != nil {
@@ -647,7 +647,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 			}
 
 			if _, err := op.Wait(ctx); err != nil {
-				t.Fatalf("op.Wait() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 			}
 			dialogcore.Finish(want.Dialog(), dialogcore.TerminationReasonExplicit, nil, nil)
 			if got, ok := ua.LookupSession(id); got != nil || ok {
@@ -677,17 +677,17 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 					op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 						InviteOptions{Timing: timing})
 					if err != nil {
-						t.Fatalf("ua.Invite() error = %v, want nil", err)
+						t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 					}
 					inv := fx.next(t, sip.RequestMethodInvite, "")
 					feed(t, inv, taggedRes(t, inv, tc.status, "tagB", Body{}))
 
 					sess, err := op.First(ctx)
 					if sess != nil || err == nil {
-						t.Fatalf("op.First() = %v, %v, want nil and a failure", sess, err)
+						t.Fatalf("InviteOperation.First() = %v, %v, want nil and a failure", sess, err)
 					}
 					if tc.status == sip.ResponseStatusBusyHere && !errors.Is(err, ErrInviteDeclined) {
-						t.Errorf("op.First() error = %v, want ErrInviteDeclined", err)
+						t.Errorf("InviteOperation.First() error = %v, want ErrInviteDeclined", err)
 					}
 
 					// Repeated Wait calls each return a detached
@@ -695,19 +695,19 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 					res1, err1 := op.Wait(ctx)
 					res2, err2 := op.Wait(ctx)
 					if res1 == nil || res2 == nil || res1 == res2 {
-						t.Fatalf("op.Wait() responses = %p, %p, want detached snapshots", res1, res2)
+						t.Fatalf("InviteOperation.Wait() responses = %p, %p, want detached snapshots", res1, res2)
 					}
 					if res1.Status() != tc.status || res2.Status() != tc.status {
-						t.Errorf("op.Wait() statuses = %v, %v, want %v", res1.Status(), res2.Status(), tc.status)
+						t.Errorf("InviteOperation.Wait() statuses = %v, %v, want %v", res1.Status(), res2.Status(), tc.status)
 					}
 					if err1 == nil || err2 == nil {
-						t.Errorf("op.Wait() errors = %v, %v, want failures", err1, err2)
+						t.Errorf("InviteOperation.Wait() errors = %v, %v, want failures", err1, err2)
 					}
 					if tc.status == sip.ResponseStatusBusyHere && !errors.Is(err1, ErrInviteDeclined) {
-						t.Errorf("op.Wait() error = %v, want ErrInviteDeclined", err1)
+						t.Errorf("InviteOperation.Wait() error = %v, want ErrInviteDeclined", err1)
 					}
 					if got := len(op.Sessions()); got != 0 {
-						t.Errorf("op.Sessions() len = %d, want 0", got)
+						t.Errorf("InviteOperation.Sessions() len = %d, want 0", got)
 					}
 					testutil.WaitClosed(t, op.exited, "INVITE operation exit")
 				})
@@ -730,7 +730,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 
 				op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), invOpts)
 				if err != nil {
-					t.Fatalf("ua.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 				feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", resBody))
@@ -746,26 +746,26 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 
 				sess, err := op.First(ctx)
 				if sess != nil {
-					t.Fatalf("op.First() session = %v, want nil", sess)
+					t.Fatalf("InviteOperation.First() session = %v, want nil", sess)
 				}
 				if !errors.Is(err, ErrInviteNoUsableSession) {
-					t.Errorf("op.First() error = %v, want ErrInviteNoUsableSession", err)
+					t.Errorf("InviteOperation.First() error = %v, want ErrInviteNoUsableSession", err)
 				}
 
 				res1, err1 := op.Wait(ctx)
 				res2, err2 := op.Wait(ctx)
 				if res1 == nil || res2 == nil || res1 == res2 {
-					t.Fatalf("op.Wait() responses = %p, %p, want detached snapshots", res1, res2)
+					t.Fatalf("InviteOperation.Wait() responses = %p, %p, want detached snapshots", res1, res2)
 				}
 				if res1.Status() != sip.ResponseStatusOK {
-					t.Errorf("op.Wait() status = %v, want 200 OK", res1.Status())
+					t.Errorf("InviteOperation.Wait() status = %v, want 200 OK", res1.Status())
 				}
 				if !errors.Is(err1, ErrInviteNoUsableSession) ||
 					!errors.Is(err2, ErrInviteNoUsableSession) {
-					t.Errorf("op.Wait() errors = %v, %v, want ErrInviteNoUsableSession", err1, err2)
+					t.Errorf("InviteOperation.Wait() errors = %v, %v, want ErrInviteNoUsableSession", err1, err2)
 				}
 				if got := len(op.Sessions()); got != 0 {
-					t.Errorf("op.Sessions() len = %d, want 0", got)
+					t.Errorf("InviteOperation.Sessions() len = %d, want 0", got)
 				}
 				testutil.WaitClosed(t, op.exited, "INVITE operation exit")
 			})
@@ -826,7 +826,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -841,7 +841,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				t.Errorf("early media body mismatch (-want +got):\n%s", diff)
 			}
 			if em.sess != 0 {
-				t.Errorf("op.Sessions() inside OnEarlyMedia = %d, want 0", em.sess)
+				t.Errorf("InviteOperation.Sessions() inside OnEarlyMedia = %d, want 0", em.sess)
 			}
 			dlgB := em.dlg
 
@@ -893,7 +893,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 			byeD := nextStrict(t, fx, sip.RequestMethodBye, "tagD", inv)
 			feed(t, byeD, resOK(t, byeD))
 			if got := len(op.Sessions()); got != 1 {
-				t.Fatalf("op.Sessions() len = %d, want 1 (B only)", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d, want 1 (B only)", got)
 			}
 			if got := neg.onAnswerCount(); got != 1 {
 				t.Errorf("OnAnswer calls = %d after D's mismatched final, want 1", got)
@@ -911,7 +911,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 			}
 
 			if _, err := op.Wait(ctx); err != nil {
-				t.Fatalf("op.Wait() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 			}
 		})
 	})
@@ -941,7 +941,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				OnSession: func(_ context.Context, s *Session) { sessions <- s },
 			})
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -957,7 +957,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				t.Fatalf("published sessions = %d, want 1", got)
 			}
 			if _, err := op.Wait(ctx); err != nil {
-				t.Fatalf("op.Wait() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			select {

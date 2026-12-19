@@ -63,10 +63,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		ctx := t.Context()
 		op, err := fxA.ua.Options(ctx, uriFor(endpointB.addr))
 		if err != nil {
-			t.Fatalf("uaA.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Options() on uaA error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("uaA.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.Options() on uaA op = nil, want non-nil")
 		}
 
 		var captured *sip.RequestEnvelope
@@ -91,10 +91,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 
 		res, err := op.Wait(ctx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("OptionsOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		// The auto answer advertises uaB's own methods: the MESSAGE
@@ -134,10 +134,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 				ctx := t.Context()
 				op, err := endpoint.ua.Options(ctx, target)
 				if err != nil {
-					t.Fatalf("ua.Options() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("ua.Options() op = nil, want non-nil")
+					t.Fatal("UserAgent.Options() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -166,10 +166,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 				replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
 				res, err := op.Wait(t.Context())
 				if err != nil {
-					t.Fatalf("op.Wait() error = %v, want nil", err)
+					t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 				}
 				if got := res.Status(); got != sip.ResponseStatusOK {
-					t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+					t.Fatalf("OptionsOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 				}
 			})
 		}
@@ -200,10 +200,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("ua.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.Options() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -224,14 +224,14 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		// left that could resolve the operation.
 		select {
 		case <-op.Done():
-			t.Fatal("op.Done() closed after a provisional response")
+			t.Fatal("OptionsOperation.Done() closed after a provisional response")
 		default:
 		}
 
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
 		res, err := op.Wait(t.Context())
 		if err != nil || res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() = %v, %v, want 200", res, err)
+			t.Fatalf("OptionsOperation.Wait() = %v, %v, want 200", res, err)
 		}
 
 		// Outcome publication precedes the completion callback, so the
@@ -260,10 +260,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("ua.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.Options() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -271,10 +271,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("OptionsOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got := progressCalls.Load(); got != 0 {
 			t.Fatalf("opts.OnProgress calls = %d, want 0", got)
@@ -294,14 +294,14 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 
 		closedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if err := closedUA.Close(); err != nil {
-			t.Fatalf("closedUA.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() on closedUA error = %v, want nil", err)
 		}
 		unstartedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 
 		var nilSIPURI *uri.SIP
@@ -364,13 +364,13 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 
 				op, err := u.Options(ctx, tt.target)
 				if op != nil {
-					t.Fatalf("ua.Options() op = %v, want nil", op)
+					t.Fatalf("UserAgent.Options() op = %v, want nil", op)
 				}
 				if !errors.Is(err, tt.want) {
-					t.Fatalf("ua.Options() error = %v, want %v", err, tt.want)
+					t.Fatalf("UserAgent.Options() error = %v, want %v", err, tt.want)
 				}
 				if tt.class != nil && !tt.class(err) {
-					t.Errorf("ua.Options() error = %v does not satisfy the expected class", err)
+					t.Errorf("UserAgent.Options() error = %v does not satisfy the expected class", err)
 				}
 			})
 		}
@@ -393,10 +393,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 
 		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)))
 		if op != nil {
-			t.Fatalf("ua.Options() op = %v, want nil", op)
+			t.Fatalf("UserAgent.Options() op = %v, want nil", op)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("ua.Options() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("UserAgent.Options() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if got := len(tap.getReqs()); got != 0 {
 			t.Fatalf("outbound request attempts = %d, want 0", got)

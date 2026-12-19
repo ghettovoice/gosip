@@ -28,7 +28,7 @@ func mustClnTxSnap(
 	tb.Helper()
 	snap, err := tx.Snapshot()
 	if err != nil {
-		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)
+		tb.Fatalf("ClientTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 	return snap
 }
@@ -42,7 +42,7 @@ func mustSrvTxSnap(
 	tb.Helper()
 	snap, err := tx.Snapshot()
 	if err != nil {
-		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)
+		tb.Fatalf("ServerTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 	return snap
 }
@@ -393,7 +393,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 		func(context.Context) { startCalls.Add(1) },
 	))
 	if c.restored.Started() {
-		t.Fatal("restored.Started() = true, want false")
+		t.Fatal("restored Transaction.Started() = true, want false")
 	}
 	if err := txSnapshotErr(c.restored); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 		t.Fatalf("restored snapshot before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
@@ -403,7 +403,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 	}
 
 	if got := c.restored.State(); got != c.state {
-		t.Fatalf("restored.State() = %q, want %q", got, c.state)
+		t.Fatalf("restored Transaction.State() = %q, want %q", got, c.state)
 	}
 	c.noSend(t)
 
@@ -420,7 +420,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 	}
 	c.noSend(t)
 	if got := c.restored.State(); got != c.state {
-		t.Fatalf("restored.State() after dormant advance = %q, want %q", got, c.state)
+		t.Fatalf("restored Transaction.State() after dormant advance = %q, want %q", got, c.state)
 	}
 
 	if err := c.register(txm); err != nil {
@@ -431,7 +431,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 	}
 
 	if err := c.restored.Start(ctx); err != nil {
-		t.Fatalf("restored.Start() error = %v, want nil", err)
+		t.Fatalf("restored startableTransact.Start() error = %v, want nil", err)
 	}
 	c.noSend(t)
 
@@ -439,7 +439,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 		t.Fatalf("start handler calls = %d after Start, want 1", got)
 	}
 	if !c.restored.Started() {
-		t.Fatal("restored.Started() = false after Start, want true")
+		t.Fatal("restored Transaction.Started() = false after Start, want true")
 	}
 
 	if c.dormantToDeadline {
@@ -447,7 +447,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 	} else {
 		probe.assertQuiet(t, "on start")
 		if got := c.restored.State(); got != c.state {
-			t.Fatalf("restored.State() after Start = %q, want %q", got, c.state)
+			t.Fatalf("restored Transaction.State() after Start = %q, want %q", got, c.state)
 		}
 
 		c.match(t)
@@ -456,7 +456,7 @@ func runRestoreContract(t *testing.T, c restoreContractCase) {
 			time.Sleep(d)
 		}
 		if got := c.restored.State(); got != c.state {
-			t.Fatalf("restored.State() before deadline = %q, want %q (timer restarted?)", got, c.state)
+			t.Fatalf("restored Transaction.State() before deadline = %q, want %q (timer restarted?)", got, c.state)
 		}
 		time.Sleep(20 * time.Millisecond)
 		waitForTxState(t, c.restored, sip.TransactionStateTerminated, time.Second)
@@ -486,14 +486,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteClientTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-					t.Fatalf("tx.RecvResponse(486) error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.RecvResponse(486) error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
@@ -503,13 +503,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerD = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubClnTransp(false)
 				rtx, err := sip.RestoreInviteClientTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateCompleted,
@@ -526,7 +526,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					match: func(t *testing.T) {
 						t.Helper()
 						if err := rtx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-							t.Fatalf("restored.RecvResponse(486) error = %v, want nil", err)
+							t.Fatalf("restored InviteClientTransaction.RecvResponse(486) error = %v, want nil", err)
 						}
 						if call := rTP.waitSendReq(t); call.Request.Method() != sip.RequestMethodAck {
 							t.Fatalf("resent request method = %q, want ACK", call.Request.Method())
@@ -547,14 +547,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewNonInviteClientTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.Start() error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-					t.Fatalf("tx.RecvResponse(200) error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.RecvResponse(200) error = %v, want nil", err)
 				}
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
@@ -563,14 +563,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerK = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubClnTransp(false)
 				var rtx *sip.NonInviteClientTransaction
 				restored, err := sip.RestoreNonInviteClientTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				rtx = restored
 				return restoreContractCase{
@@ -589,7 +589,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 						t.Helper()
 						res := newInRes(t, req, sip.ResponseStatusOK)
 						if !rtx.MatchMessage(res.Message()) {
-							t.Fatal("restored.MatchMessage(200) = false, want true")
+							t.Fatal("NonInviteClientTransaction.MatchMessage(200) = false, want true")
 						}
 					},
 				}
@@ -607,13 +607,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteServerTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Start() error = %v, want nil", err)
 				}
 				if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-					t.Fatalf("tx.SendResponse(486) error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.SendResponse(486) error = %v, want nil", err)
 				}
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
@@ -623,13 +623,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerH = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubSrvTransp(true)
 				rtx, err := sip.RestoreInviteServerTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteServerTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateCompleted,
@@ -646,7 +646,7 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					match: func(t *testing.T) {
 						t.Helper()
 						if err := rtx.RecvRequest(ctx, req.Clone().(*sip.RequestEnvelope)); err != nil {
-							t.Fatalf("restored.RecvRequest(INVITE) error = %v, want nil", err)
+							t.Fatalf("restored InviteServerTransaction.RecvRequest(INVITE) error = %v, want nil", err)
 						}
 						if call := rTP.waitSendRes(t); call.res.Status() != sip.ResponseStatusBusyHere {
 							t.Fatalf("resent response status = %v, want %v",
@@ -668,13 +668,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewNonInviteServerTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.Start() error = %v, want nil", err)
 				}
 				if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-					t.Fatalf("tx.SendResponse(200) error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.SendResponse(200) error = %v, want nil", err)
 				}
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
@@ -684,13 +684,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerJ = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubSrvTransp(false)
 				rtx, err := sip.RestoreNonInviteServerTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateCompleted,
@@ -721,14 +721,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteClientTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusBusyHere)); err != nil {
-					t.Fatalf("tx.RecvResponse(486) error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.RecvResponse(486) error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
@@ -738,13 +738,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerD = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubClnTransp(false)
 				rtx, err := sip.RestoreInviteClientTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateCompleted,
@@ -775,14 +775,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteClientTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Start() error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-					t.Fatalf("tx.RecvResponse(200) error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.RecvResponse(200) error = %v, want nil", err)
 				}
 				waitForTxState(t, tx, sip.TransactionStateAccepted, 100*time.Millisecond)
 
@@ -791,13 +791,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerM = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteClientTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubClnTransp(false)
 				rtx, err := sip.RestoreInviteClientTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteClientTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateAccepted,
@@ -828,14 +828,14 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewNonInviteClientTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.Start() error = %v, want nil", err)
 				}
 				tp.waitSendReq(t)
 				if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-					t.Fatalf("tx.RecvResponse(200) error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.RecvResponse(200) error = %v, want nil", err)
 				}
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
@@ -844,13 +844,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerK = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("NonInviteClientTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubClnTransp(false)
 				rtx, err := sip.RestoreNonInviteClientTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateCompleted,
@@ -881,19 +881,19 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteServerTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Start() error = %v, want nil", err)
 				}
 				res := newInRes(t, req, sip.ResponseStatusBusyHere)
 				if err := tx.SendResponse(ctx, res); err != nil {
-					t.Fatalf("tx.SendResponse(486) error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.SendResponse(486) error = %v, want nil", err)
 				}
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 				if err := tx.RecvRequest(ctx, newInAckReq(t, req, res)); err != nil {
-					t.Fatalf("tx.RecvRequest(ACK) error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.RecvRequest(ACK) error = %v, want nil", err)
 				}
 				waitForTxState(t, tx, sip.TransactionStateConfirmed, 100*time.Millisecond)
 
@@ -902,13 +902,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerI = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubSrvTransp(false)
 				rtx, err := sip.RestoreInviteServerTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteServerTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateConfirmed,
@@ -939,13 +939,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 
 				tx, err := sip.NewInviteServerTransaction(req, tp)
 				if err != nil {
-					t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 				}
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Start() error = %v, want nil", err)
 				}
 				if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-					t.Fatalf("tx.SendResponse(200) error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.SendResponse(200) error = %v, want nil", err)
 				}
 				tp.waitSendRes(t)
 				waitForTxState(t, tx, sip.TransactionStateAccepted, 100*time.Millisecond)
@@ -955,13 +955,13 @@ func TestTransaction_Restore_StartContract(t *testing.T) {
 					t.Fatal("snapshot TimerL = nil, want armed")
 				}
 				if err := tx.Terminate(ctx, errors.ErrorWrap("source terminated")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("InviteServerTransaction.Terminate() error = %v, want nil", err)
 				}
 
 				rTP := newStubSrvTransp(false)
 				rtx, err := sip.RestoreInviteServerTransaction(snap, rTP)
 				if err != nil {
-					t.Fatalf("sip.RestoreInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreInviteServerTransaction() error = %v, want nil", err)
 				}
 				return restoreContractCase{
 					state:    sip.TransactionStateAccepted,
@@ -1031,7 +1031,7 @@ func TestTransaction_Start_Events(t *testing.T) {
 					newStubClnTransp(false),
 				)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1047,7 +1047,7 @@ func TestTransaction_Start_Events(t *testing.T) {
 					newStubClnTransp(false),
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1063,7 +1063,7 @@ func TestTransaction_Start_Events(t *testing.T) {
 					newStubSrvTransp(false),
 				)
 				if err != nil {
-					t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1079,7 +1079,7 @@ func TestTransaction_Start_Events(t *testing.T) {
 					newStubSrvTransp(false),
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1095,10 +1095,10 @@ func TestTransaction_Start_Events(t *testing.T) {
 
 				tx := tt.new(t)
 				if tx.Started() {
-					t.Fatal("tx.Started() = true, want false")
+					t.Fatal("startableTransact.Started() = true, want false")
 				}
 				if got := tx.State(); got != tt.state {
-					t.Fatalf("tx.State() = %v, want %v", got, tt.state)
+					t.Fatalf("startableTransact.State() = %v, want %v", got, tt.state)
 				}
 
 				probe := &startProbe{}
@@ -1107,25 +1107,25 @@ func TestTransaction_Start_Events(t *testing.T) {
 				tx.BindStartHandler(probe2.handler())
 
 				if err := tx.Start(ctx); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("startableTransact.Start() error = %v, want nil", err)
 				}
 				probe.want(t, 1)
 				probe2.want(t, 1)
 				if !tx.Started() {
-					t.Fatal("tx.Started() = false, want true")
+					t.Fatal("startableTransact.Started() = false, want true")
 				}
 
 				if err := tx.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-					t.Fatalf("repeated tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+					t.Fatalf("repeated startableTransact.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 				}
 				probe.want(t, 1)
 
 				if err := tx.Terminate(ctx, errors.ErrorWrap("done")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("startableTransact.Terminate() error = %v, want nil", err)
 				}
 				probe.want(t, 1)
 				if got := tx.State(); got != sip.TransactionStateTerminated {
-					t.Fatalf("tx.State() = %v, want %v", got, sip.TransactionStateTerminated)
+					t.Fatalf("startableTransact.State() = %v, want %v", got, sip.TransactionStateTerminated)
 				}
 			})
 		})
@@ -1140,14 +1140,14 @@ func TestTransaction_Start_Events(t *testing.T) {
 				unbind()
 
 				if err := tx.Start(t.Context()); err != nil {
-					t.Fatalf("tx.Start() error = %v, want nil", err)
+					t.Fatalf("startableTransact.Start() error = %v, want nil", err)
 				}
 				probe.want(t, 0)
 
 				late := &startProbe{}
 				tx.BindStartHandler(late.handler())
 				if err := tx.Terminate(t.Context(), errors.ErrorWrap("done")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("startableTransact.Terminate() error = %v, want nil", err)
 				}
 				late.want(t, 0)
 			})
@@ -1162,14 +1162,14 @@ func TestTransaction_Start_Events(t *testing.T) {
 				tx.BindStartHandler(probe.handler())
 
 				if err := tx.Terminate(t.Context(), errors.ErrorWrap("done")); err != nil {
-					t.Fatalf("tx.Terminate() error = %v, want nil", err)
+					t.Fatalf("startableTransact.Terminate() error = %v, want nil", err)
 				}
 				probe.want(t, 0)
 				if err := txSnapshotErr(tx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 					t.Fatalf("tx snapshot before Start error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 				}
 				if err := tx.Start(t.Context()); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-					t.Fatalf("tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+					t.Fatalf("startableTransact.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 				}
 			})
 		})
@@ -1195,7 +1195,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 					tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1210,7 +1210,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 					tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1225,7 +1225,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 					tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1240,7 +1240,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 					tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				return tx
 			},
@@ -1290,14 +1290,14 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 
 			startCtx := context.WithValue(t.Context(), testCtxKey{}, "start")
 			if err := tx.Start(startCtx); err != nil {
-				t.Fatalf("tx.Start() error = %v, want nil", err)
+				t.Fatalf("Transaction.Start() error = %v, want nil", err)
 			}
 			assertPropagationCtx(t, testutil.WaitResult(t, startCtxs, "transaction start context"), tx, tp, "start")
 			if clientTx, ok := tx.(sip.ClientTransaction); ok {
 				assertPropagationCtx(t, tp.waitSendReq(t).Context, tx, tp, "start")
 				responseCtx := context.WithValue(t.Context(), testCtxKey{}, "response")
 				if err := clientTx.RecvResponse(responseCtx, newInRes(t, clientTx.Request(), sip.ResponseStatusRinging)); err != nil {
-					t.Fatalf("clientTx.RecvResponse(180) error = %v, want nil", err)
+					t.Fatalf("ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 				}
 				assertPropagationCtx(t,
 					testutil.WaitResult(t, responseCtxs, "client response callback context"),
@@ -1307,7 +1307,7 @@ func TestTransaction_ContextPropagation(t *testing.T) {
 
 			terminateCtx := context.WithValue(t.Context(), testCtxKey{}, "terminate")
 			if err := tx.Terminate(terminateCtx, nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("Transaction.Terminate() error = %v, want nil", err)
 			}
 			waitForPropagationCtx(t, stateCtxs, tx, tp, "terminate")
 			waitForPropagationCtx(t, snapshotCtxs, tx, tp, "terminate")
@@ -1353,7 +1353,7 @@ func registerTxCleanup(tb testing.TB, tx sip.Transaction) {
 		}
 		// The test context is already canceled when cleanup runs.
 		if err := tx.Terminate(context.WithoutCancel(tb.Context()), nil); err != nil {
-			tb.Errorf("tx.Terminate() cleanup error = %v, want nil", errors.Wrap(err))
+			tb.Errorf("Transaction.Terminate() cleanup error = %v, want nil", errors.Wrap(err))
 		}
 	})
 }

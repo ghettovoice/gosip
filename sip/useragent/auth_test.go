@@ -123,15 +123,15 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if res.Status() != sip.ResponseStatusOK {
 			t.Fatalf("final status = %v, want %v", res.Status(), sip.ResponseStatusOK)
@@ -166,10 +166,10 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// Every proof mismatches the stored HA1, so the server keeps
@@ -177,10 +177,10 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		// outcome is the classified limit error with the last 401.
 		res, err := op.Wait(t.Context())
 		if !errors.Is(err, useragent.ErrAuthenticationLimited) {
-			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
+			t.Fatalf("MessageOperation.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
 		}
 		if res == nil || res.Status() != sip.ResponseStatusUnauthorized {
-			t.Fatalf("op.Wait() response = %v, want last 401 challenge alongside the error", res)
+			t.Fatalf("MessageOperation.Wait() response = %v, want last 401 challenge alongside the error", res)
 		}
 
 		// The default bound of 3 authentication attempts means the

@@ -252,23 +252,24 @@ func TestService(t *testing.T) {
 
 ### Error Message Standards
 
-- Include package name in error messages for black box tests
-- Always follow "got ..., want ..." pattern where applicable
-- Use %+v format for complex structures in error messages
+- Use `Function()` for package-level functions and `Type.Method()` for methods. Use the type name, not the receiver variable name.
+- Add the package name only for calls into a different package: `pkg.Function()` or `pkg.Type.Method()`.
+- For this convention, same-package tests and external `_test` packages are both local to the package under test. In both `package registration` and `package registration_test`, write `New()` or `Registration.Start()` for registration's own API.
+- If several instances of the same type appear in a test, add the instance's role when needed to identify the failing call.
+- Prefer describing the failed expectation when it is clearer than naming a call. Use a `got ..., want ...` pattern where applicable and `%+v` for complex structures.
+- Apply this convention to new or updated diagnostics without rewriting unrelated messages.
 
 ```go
-// Good (black box test):
-t.Errorf("pkg.FunctionName(%q) = %v, want %v", input, got, want)
+// From package registration or registration_test:
+t.Errorf("New() error = %v, want nil", err)
+t.Errorf("Registration.Start() error = %v, want nil", err)
 
-// Good (method call):
-t.Errorf("val.Method() = %+v, want %+v", got, want)
+// Calls into a different package:
+t.Errorf("sip.ParseMessage(%q) error = %v, want nil", input, err)
+t.Errorf("sip.Element.Shutdown() on element A: got error %v, want nil", err)
 
-// Good (field check):
-t.Errorf("val.Field = %q, want %q", got.Field, want.Field)
-
-// Bad:
-t.Errorf("wrong result: got %v", got)
-t.Errorf("method returned %v", got)
+// A failed expectation that is clearer without a call name:
+t.Fatal("wire request has no CSeq header")
 ```
 
 ### Comparing Results

@@ -66,7 +66,7 @@ func fwdIntercept(tb testing.TB, elm *sip.Element, prx *proxy.Proxy, req *sip.Re
 
 	next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil })
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(tb.Context(), elm), next, req); err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 }
 
@@ -127,7 +127,7 @@ func TestProxy_StatefulForward(t *testing.T) {
 				}
 			})
 			if err := clnTx.RecvResponse(ctx, res); err != nil {
-				t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -260,7 +260,7 @@ func TestProxy_StatefulForward(t *testing.T) {
 			})
 
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -346,7 +346,7 @@ func TestProxy_ResponseSendOutcome(t *testing.T) {
 		// transport failure is reported exactly once through the element
 		// error handlers.
 		if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("txA.RecvResponse(200) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(200) on txA error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := errCalls.Load(); got != 1 {
@@ -362,7 +362,7 @@ func TestProxy_ResponseSendOutcome(t *testing.T) {
 		// The unrelated pending branch was not cancelled: its success still
 		// forwards and reaches the wire.
 		if err := txB.RecvResponse(ctx, newInRes(t, sends[1], sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("txB.RecvResponse(200) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(200) on txB error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := errCalls.Load(); got != 1 {
@@ -456,7 +456,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 				}
 			})
 			if err := clnTx.RecvResponse(ctx, res); err != nil {
-				t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -492,7 +492,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 				return nil
 			})
 			if err := elm.InterceptOutboundResponse(ctx, sender, fwd); err != nil {
-				t.Fatalf("elm.InterceptOutboundResponse() error = %v, want nil", err)
+				t.Fatalf("sip.Element.InterceptOutboundResponse() error = %v, want nil", err)
 			}
 			assertTagAndBody(viaElm, "element send")
 
@@ -500,7 +500,7 @@ func TestProxy_TransparentPreparationTransport(t *testing.T) {
 			// generated tag on the element path.
 			local := newInRes(t, sent, sip.ResponseStatusOK)
 			if err := elm.InterceptOutboundResponse(ctx, sender, local); err != nil {
-				t.Fatalf("elm.InterceptOutboundResponse(local) error = %v, want nil", err)
+				t.Fatalf("sip.Element.InterceptOutboundResponse(local) error = %v, want nil", err)
 			}
 			var localTag string
 			local.WithMessage(func(msg *sip.Response) {

@@ -34,7 +34,7 @@ func TestInviteOperation_PreviewWithoutCallback(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -46,7 +46,7 @@ func TestInviteOperation_PreviewWithoutCallback(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		bye := fx.next(t, sip.RequestMethodBye, "tagB")
 		if got := len(op.Sessions()); got != 0 {
-			t.Fatalf("op.Sessions() len = %d, want 0 for a mismatched answer", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 0 for a mismatched answer", got)
 		}
 		feed(t, bye, resOK(t, bye))
 	})
@@ -86,7 +86,7 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 					InviteOptions{Timing: timing, Offer: memOffer},
 				)
 				if err != nil {
-					t.Fatalf("ua.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -98,7 +98,7 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 					t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 				}
 				if err := fx.ua.dlgMng.RegisterDialog(existing); err != nil {
-					t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
+					t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 				}
 
 				// An early branch fails registration at the provisional;
@@ -120,10 +120,10 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 					t.Fatalf("ua.BindDialogHandler calls = %d, want a single registration attempt", got)
 				}
 				if got := len(op.Sessions()); got != 0 {
-					t.Fatalf("op.Sessions() len = %d, want 0 for a failed registration", got)
+					t.Fatalf("InviteOperation.Sessions() len = %d, want 0 for a failed registration", got)
 				}
 				if got, ok := fx.ua.dlgMng.LookupDialog(existing.ID()); !ok || got != existing {
-					t.Fatalf("ua.dlgMng.LookupDialog() = %v, %t, want the pre-registered dialog", got, ok)
+					t.Fatalf("ua dialog.Manager.LookupDialog() = %v, %t, want the pre-registered dialog", got, ok)
 				}
 				if got := existing.Snapshot().State; got != dialog.StateConfirmed {
 					t.Fatalf("existing dialog state = %v, want %v", got, dialog.StateConfirmed)
@@ -151,7 +151,7 @@ func TestInviteOperation_TimerMOutlivesCleanupBudget(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -176,7 +176,7 @@ func TestInviteOperation_TimerMOutlivesCleanupBudget(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		synctest.Wait()
 		if got := len(op.Sessions()); got != 2 {
-			t.Fatalf("op.Sessions() len = %d past the old cleanup deadline, want 2", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d past the old cleanup deadline, want 2", got)
 		}
 	})
 }
@@ -198,7 +198,7 @@ func TestInviteOperation_BoundsLateCancellation(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -209,10 +209,10 @@ func TestInviteOperation_BoundsLateCancellation(t *testing.T) {
 		time.Sleep(timing.TimeC() + time.Millisecond)
 
 		if err := op.Cancel(t.Context()); err != nil {
-			t.Fatalf("op.Cancel() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.Cancel() error = %v, want nil", err)
 		}
 		if _, err := op.Wait(t.Context()); !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op.Wait() error = %v, want %v", err, ErrCanceled)
+			t.Fatalf("InviteOperation.Wait() error = %v, want %v", err, ErrCanceled)
 		}
 		// The pending INVITE still earns its automatic CANCEL inside
 		// the fresh cleanup budget; the cancel transaction gets its
@@ -274,7 +274,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 			t.Fatal("operation still waiting after redirect policy deadline")
 		}
 		if res, err := op.Wait(t.Context()); res != nil || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCanceled) {
-			t.Fatalf("op.Wait() = %v, %v, want nil, wrapped %v", res, err, context.DeadlineExceeded)
+			t.Fatalf("InviteOperation.Wait() = %v, %v, want nil, wrapped %v", res, err, context.DeadlineExceeded)
 		}
 		select {
 		case <-op.exited:
@@ -293,7 +293,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			assertDeadline(t, fx, op, fx.next(t, sip.RequestMethodInvite, ""))
 
@@ -319,7 +319,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 			assertDeadline(t, fx, op, inv)
@@ -332,11 +332,11 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 			feed(t, bye, resOK(t, bye))
 			synctest.Wait()
 			if got := len(op.Sessions()); got != 0 {
-				t.Fatalf("op.Sessions() len = %d, want 0 past the deadline commit", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d, want 0 past the deadline commit", got)
 			}
 			if res, err := op.Wait(t.Context()); res != nil ||
 				!errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("op.Wait() = %v, %v, want the sticky %v", res, err, context.DeadlineExceeded)
+				t.Fatalf("InviteOperation.Wait() = %v, %v, want the sticky %v", res, err, context.DeadlineExceeded)
 			}
 		})
 	})
@@ -352,7 +352,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -361,7 +361,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 			fx.next(t, sip.RequestMethodAck, "tagB")
 			synctest.Wait()
 			if got := len(op.Sessions()); got != 1 {
-				t.Fatalf("op.Sessions() len = %d, want 1 for the timely answer", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d, want 1 for the timely answer", got)
 			}
 
 			// Past the policy deadline the send is already finished:
@@ -380,7 +380,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 			fx.next(t, sip.RequestMethodAck, "tagC")
 			synctest.Wait()
 			if got := len(op.Sessions()); got != 2 {
-				t.Fatalf("op.Sessions() len = %d, want 2 with the late fork", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d, want 2 with the late fork", got)
 			}
 
 			// Observation ends on Timer M, not on the policy clock.
@@ -390,7 +390,7 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 				t.Fatalf("invite tx state = %v, want %v", st, sip.TransactionStateTerminated)
 			}
 			if got, err := op.Wait(t.Context()); got == nil || err != nil {
-				t.Fatalf("op.Wait() = %v, %v, want the accepted 2xx, nil", got, err)
+				t.Fatalf("InviteOperation.Wait() = %v, %v, want the accepted 2xx, nil", got, err)
 			}
 		})
 	})
@@ -429,16 +429,16 @@ func TestInviteOperation_AnswersLateOfferAfterCancel(t *testing.T) {
 			InviteOptions{Timing: timing, Offerless: true},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
 		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusRinging, "tagB", Body{}))
 		if err := op.Cancel(t.Context()); err != nil {
-			t.Fatalf("op.Cancel() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.Cancel() error = %v, want nil", err)
 		}
 		if _, err := op.Wait(t.Context()); !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op.Wait() error = %v, want %v", err, ErrCanceled)
+			t.Fatalf("InviteOperation.Wait() error = %v, want %v", err, ErrCanceled)
 		}
 		fx.next(t, sip.RequestMethodCancel, "")
 
@@ -456,7 +456,7 @@ func TestInviteOperation_AnswersLateOfferAfterCancel(t *testing.T) {
 		bye := fx.next(t, sip.RequestMethodBye, "tagB")
 		feed(t, bye, resOK(t, bye))
 		if got := len(op.Sessions()); got != 0 {
-			t.Fatalf("op.Sessions() len = %d, want 0 for a canceled operation", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 0 for a canceled operation", got)
 		}
 	})
 }
@@ -502,7 +502,7 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -512,7 +512,7 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 		feed(t, inv, res)
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		if got := len(op.Sessions()); got != 0 {
-			t.Fatalf("op.Sessions() len = %d before the ACK send returns, want 0", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d before the ACK send returns, want 0", got)
 		}
 		id, err := dialogcore.IDFromResponse(res.Message())
 		if err != nil {
@@ -540,7 +540,7 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 		synctest.Wait()
 		sess, err := op.First(t.Context())
 		if err != nil {
-			t.Fatalf("op.First() error = %v, want the staged session", err)
+			t.Fatalf("InviteOperation.First() error = %v, want the staged session", err)
 		}
 		if sess.Dialog() != d {
 			t.Fatalf("session dialog = %v, want the remotely ended %v", sess.Dialog(), d)
@@ -551,7 +551,7 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 			t.Fatal("session Done open after a remote teardown, want committed")
 		}
 		if err := sess.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("sess.Terminate() error = %v, want the replayed nil outcome", err)
+			t.Fatalf("Session.Terminate() error = %v, want the replayed nil outcome", err)
 		}
 	})
 }

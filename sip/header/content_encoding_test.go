@@ -32,7 +32,7 @@ func TestContentEncoding_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(tt.opts...); got != tt.want {
-				t.Errorf("hdr.Render(opts...) = %q, want %q", got, tt.want)
+				t.Errorf("ContentEncoding.Render(opts...) = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -59,10 +59,10 @@ func TestContentEncoding_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("ContentEncoding.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -86,7 +86,7 @@ func TestContentEncoding_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("ContentEncoding.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -117,7 +117,7 @@ func TestContentEncoding_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("ContentEncoding.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -142,7 +142,7 @@ func TestContentEncoding_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("ContentEncoding.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -166,7 +166,7 @@ func TestContentEncoding_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("ContentEncoding.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}

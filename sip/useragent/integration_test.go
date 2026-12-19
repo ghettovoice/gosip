@@ -98,17 +98,17 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if msgOp == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 		optOp, err := fx.ua.Options(ctx, bTarget, useragent.OptionsOperationOptions{})
 		if err != nil {
-			t.Fatalf("ua.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 		}
 		if optOp == nil {
-			t.Fatal("ua.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.Options() op = nil, want non-nil")
 		}
 
 		// The chain drives itself through the live elements: B's 302,
@@ -116,20 +116,20 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		// retry, and the resolving 200.
 		res, err := msgOp.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("msgOp.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("msgOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		// The Options op started in parallel resolved against B's
 		// automatic capabilities answer.
 		ores, err := optOp.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("optOp.Wait() error = %v, want nil", err)
+			t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 		}
 		if got := ores.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("optOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("OptionsOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		wantAllow := header.Allow{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye}
 		if diff := cmp.Diff(wantAllow, collectAllow(ores)); diff != "" {
@@ -191,10 +191,10 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("ua.Message() op %d error = %v, want nil", i, err)
+				t.Fatalf("UserAgent.Message() op %d error = %v, want nil", i, err)
 			}
 			if op == nil {
-				t.Fatalf("ua.Message() op %d = nil, want non-nil", i)
+				t.Fatalf("UserAgent.Message() op %d = nil, want non-nil", i)
 			}
 			ops[i] = op
 		}
@@ -211,11 +211,11 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		const cancelHalf = opCount / 2
 		for i := range cancelHalf {
 			if err := ops[i].Cancel(t.Context()); err != nil {
-				t.Fatalf("op%d.Cancel() error = %v, want nil", i, err)
+				t.Fatalf("operation %d: MessageOperation.Cancel() error = %v, want nil", i, err)
 			}
 			waitChan(t, ops[i].Done(), "op.Done()")
 			if _, err := ops[i].Wait(t.Context()); !errclass.IsCanceled(err) {
-				t.Fatalf("op%d.Wait() error = %v, want canceled", i, err)
+				t.Fatalf("operation %d: MessageOperation.Wait() error = %v, want canceled", i, err)
 			}
 			replyPeerRes(t, peers[i], captured[i], srcs[i], sip.ResponseStatusRinging)
 			replyPeerRes(t, peers[i], captured[i], srcs[i], sip.ResponseStatusOK)
@@ -229,7 +229,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		shutdownDone := make(chan error, 1)
 		go func() { shutdownDone <- fx.ua.Shutdown(t.Context()) }()
 		if err := waitResCh(t, shutdownDone, "ua.Shutdown() result"); err != nil {
-			t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 		}
 
 		// The drain guarantees every worker and completion callback
@@ -245,18 +245,18 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 				switch {
 				case err == nil:
 					if res == nil || res.Status() != sip.ResponseStatusOK {
-						t.Errorf("op%d.Wait() response = %v, want 200", i, res)
+						t.Errorf("operation %d: MessageOperation.Wait() response = %v, want 200", i, res)
 					}
 				case resCanceled:
 				default:
-					t.Errorf("op%d.Wait() error = %v, want nil or canceled", i, err)
+					t.Errorf("operation %d: MessageOperation.Wait() error = %v, want nil or canceled", i, err)
 				}
 			} else {
 				if !resCanceled {
-					t.Errorf("op%d.Wait() error = %v, want canceled", i, err)
+					t.Errorf("operation %d: MessageOperation.Wait() error = %v, want canceled", i, err)
 				}
 				if res != nil {
-					t.Errorf("op%d.Wait() response = %v, want nil", i, res)
+					t.Errorf("operation %d: MessageOperation.Wait() response = %v, want nil", i, res)
 				}
 			}
 
@@ -307,7 +307,7 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	// The explicit seal lands here.
 	t.Cleanup(func() {
 		if err := fx.ua.Close(); err != nil {
-			t.Errorf("fx.ua.Close() error = %v, want nil", err)
+			t.Errorf("UserAgent.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -327,26 +327,26 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	ctxA := t.Context()
 	msgOp, err := fx.ua.Message(ctxA, uriFor(endpointB.addr), useragent.MessageOperationOptions{Body: []byte("ping")})
 	if err != nil {
-		t.Fatalf("ua.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 	}
 	res, err := msgOp.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("msgOp.Wait() error = %v, want nil", err)
+		t.Fatalf("MessageOperation.Wait() on msgOp error = %v, want nil", err)
 	}
 	if got := res.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("msgOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("MessageOperation.Wait() on msgOp status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 
 	optOp, err := fx.ua.Options(ctxA, uriFor(endpointB.addr))
 	if err != nil {
-		t.Fatalf("ua.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 	}
 	res, err = optOp.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("optOp.Wait() error = %v, want nil", err)
+		t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 	}
 	if got := res.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("optOp.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("OptionsOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 
 	// An operation still in flight at the seal is canceled and drained.
@@ -356,24 +356,24 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 		Body:   []byte("ping"),
 	})
 	if err != nil {
-		t.Fatalf("ua.Message() pending error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() pending error = %v, want nil", err)
 	}
 	if pending == nil {
-		t.Fatal("ua.Message() pending op = nil, want non-nil")
+		t.Fatal("UserAgent.Message() pending op = nil, want non-nil")
 	}
 	// The send reaching the peer proves the op is in flight at the seal.
 	_, _ = readReq(t, peer)
 
 	if err := fx.ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("fx.ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	if _, err := pending.Wait(t.Context()); !errclass.IsCanceled(err) {
-		t.Fatalf("pending.Wait() error = %v, want canceled", err)
+		t.Fatalf("MessageOperation.Wait() on pending error = %v, want canceled", err)
 	}
 
 	// The receiving endpoint is sealed directly as well.
 	if err := endpointB.ua.Close(); err != nil {
-		t.Fatalf("endpointB.ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 }
 
@@ -392,10 +392,10 @@ func TestNoCancelForMessage_Integration(t *testing.T) {
 		Body:   []byte("ping"),
 	})
 	if err != nil {
-		t.Fatalf("ua.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 	}
 	if op == nil {
-		t.Fatal("ua.Message() op = nil, want non-nil")
+		t.Fatal("UserAgent.Message() op = nil, want non-nil")
 	}
 
 	captured, src := readReq(t, peer)
@@ -403,7 +403,7 @@ func TestNoCancelForMessage_Integration(t *testing.T) {
 	// Cancel between the captured initial send and the peer's response.
 	cancel()
 	if _, err := op.Wait(t.Context()); !errclass.IsCanceled(err) {
-		t.Fatalf("op.Wait() err = %v, want canceled", err)
+		t.Fatalf("MessageOperation.Wait() err = %v, want canceled", err)
 	}
 
 	// Bind the transaction's response feed by its exact key so the late

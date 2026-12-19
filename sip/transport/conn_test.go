@@ -141,19 +141,19 @@ func assertInReqEnvelopeMeta(
 
 	req, ok := msg.(*sip.RequestEnvelope)
 	if !ok {
-		tb.Fatalf("conn.Messages() first message type = %T, want *sip.RequestEnvelope", msg)
+		tb.Fatalf("Conn.Messages() first message type = %T, want *sip.RequestEnvelope", msg)
 	}
 
 	if got := req.Transport(); got != wantMeta {
-		tb.Fatalf("inbound req.Transport() = %v, want %v", got, wantMeta)
+		tb.Fatalf("inbound sip.RequestEnvelope.Transport() = %v, want %v", got, wantMeta)
 	}
 
 	if got := req.LocalAddr(); got != wantLocAddr {
-		tb.Fatalf("inbound req.LocalAddr() = %v, want %v", got, wantLocAddr)
+		tb.Fatalf("inbound sip.RequestEnvelope.LocalAddr() = %v, want %v", got, wantLocAddr)
 	}
 
 	if got := req.RemoteAddr(); got != wantRmtAddr {
-		tb.Fatalf("inbound req.RemoteAddr() = %v, want %v", got, wantRmtAddr)
+		tb.Fatalf("inbound sip.RequestEnvelope.RemoteAddr() = %v, want %v", got, wantRmtAddr)
 	}
 }
 
@@ -184,7 +184,7 @@ func newTestTCPConnWithPeer(tb testing.TB) (sip.TransportConn, net.Conn) {
 
 	conn, err := transport.NewConn(base, sip.TCPMetadata())
 	if err != nil {
-		tb.Fatalf("transport.NewConn(tcp) error = %v, want nil", err)
+		tb.Fatalf("NewConn(tcp) error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { conn.Close() })
 
@@ -215,12 +215,12 @@ func newTestPktConnWithPeer(tb testing.TB) (sip.TransportConn, net.PacketConn) {
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		tb.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 
 	conn, err := transport.NewConnLessListener(base, tp)
 	if err != nil {
-		tb.Fatalf("transport.NewConnLessListener() error = %v, want nil", err)
+		tb.Fatalf("NewConnLessListener() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { conn.Close() })
 
@@ -425,21 +425,21 @@ func TestNewConn(t *testing.T) {
 			}
 
 			if conn == nil {
-				t.Fatalf("transport.NewConn() conn = nil, want non-nil")
+				t.Fatalf("NewConn() conn = nil, want non-nil")
 			}
 
 			t.Cleanup(func() { conn.Close() })
 
 			if diff := cmp.Diff(tt.wantMeta, conn.Metadata()); diff != "" {
-				t.Fatalf("transport.NewConn() metadata mismatch (-want +got):\n%s", diff)
+				t.Fatalf("NewConn() metadata mismatch (-want +got):\n%s", diff)
 			}
 
 			if got := conn.LocalAddr(); tt.wantLocAddr.IsValid() && got != tt.wantLocAddr {
-				t.Fatalf("conn.LocalAddr() = %v, want %v", got, tt.wantLocAddr)
+				t.Fatalf("sip.TransportConn.LocalAddr() = %v, want %v", got, tt.wantLocAddr)
 			}
 
 			if got := conn.RemoteAddr(); tt.wantRmtAddr.IsValid() && got != tt.wantRmtAddr {
-				t.Fatalf("conn.RemoteAddr() = %v, want %v", got, tt.wantRmtAddr)
+				t.Fatalf("sip.TransportConn.RemoteAddr() = %v, want %v", got, tt.wantRmtAddr)
 			}
 		})
 	}
@@ -462,11 +462,11 @@ func TestConn_Close_Idempotent_Integration(t *testing.T) {
 
 			conn := tt.new(t)
 			if err := conn.Close(); err != nil {
-				t.Fatalf("conn.Close() first call error = %v, want nil", err)
+				t.Fatalf("sip.TransportConn.Close() first call error = %v, want nil", err)
 			}
 
 			if err := conn.Close(); err != nil {
-				t.Fatalf("conn.Close() second call error = %v, want nil", err)
+				t.Fatalf("sip.TransportConn.Close() second call error = %v, want nil", err)
 			}
 		})
 	}
@@ -491,7 +491,7 @@ func TestConn_WriteMessage_Integration(t *testing.T) {
 
 					err := conn.WriteMessage(t.Context(), &sip.Request{}, conn.RemoteAddr())
 					if err == nil {
-						t.Fatal("conn.WriteMessage() error = nil, want non-nil")
+						t.Fatal("sip.TransportConn.WriteMessage() error = nil, want non-nil")
 					}
 				},
 			},
@@ -505,7 +505,7 @@ func TestConn_WriteMessage_Integration(t *testing.T) {
 
 					err := conn.WriteMessage(t.Context(), &sip.Request{}, raddr)
 					if err == nil {
-						t.Fatal("conn.WriteMessage() error = nil, want non-nil")
+						t.Fatal("sip.TransportConn.WriteMessage() error = nil, want non-nil")
 					}
 				},
 			},
@@ -529,7 +529,7 @@ func TestConn_WriteMessage_Integration(t *testing.T) {
 
 		err := conn.WriteMessage(t.Context(), newConnReq(t, conn), badAddr)
 		if err == nil {
-			t.Fatal("conn.WriteMessage() error = nil, want non-nil")
+			t.Fatal("sip.TransportConn.WriteMessage() error = nil, want non-nil")
 		}
 	})
 
@@ -559,7 +559,7 @@ func TestConn_WriteMessage_Integration(t *testing.T) {
 		msg.Headers.Set(header.ContentLength(0))
 
 		if err := conn.WriteMessage(t.Context(), msg, conn.RemoteAddr()); err != nil {
-			t.Fatalf("conn.WriteMessage() error = %v, want nil", err)
+			t.Fatalf("sip.TransportConn.WriteMessage() error = %v, want nil", err)
 		}
 
 		received := siptest.NewStreamReader(t, peer).Read(t)
@@ -576,7 +576,7 @@ func TestConn_WriteMessage_Integration(t *testing.T) {
 		msg := newConnReq(t, conn)
 
 		if err := conn.WriteMessage(t.Context(), msg, raddr); err != nil {
-			t.Fatalf("conn.WriteMessage() error = %v, want nil", err)
+			t.Fatalf("sip.TransportConn.WriteMessage() error = %v, want nil", err)
 		}
 
 		received := readUDPMsg(t, peer)
@@ -610,12 +610,12 @@ func TestConn_Messages_Integration(t *testing.T) {
 		}()
 
 		if _, err := peer.Write([]byte(rawReqMsg)); err != nil {
-			t.Fatalf("peer.Write() error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 		}
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.err != nil {
-			t.Fatalf("conn.Messages() first error = %v, want nil", res.err)
+			t.Fatalf("sip.TransportConn.Messages() first error = %v, want nil", res.err)
 		}
 
 		assertInReqEnvelopeMeta(t, res.msg, conn.Metadata(), conn.LocalAddr(), conn.RemoteAddr())
@@ -643,16 +643,16 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		overflow := bytes.Repeat([]byte("a"), int(math.MaxUint16)+1)
 		if _, err := peer.Write(overflow); err != nil {
-			t.Fatalf("peer.Write(overflow) error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write(overflow) error = %v, want nil", err)
 		}
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.msg != nil {
-			t.Fatalf("conn.Messages() first message = %T, want nil", res.msg)
+			t.Fatalf("sip.TransportConn.Messages() first message = %T, want nil", res.msg)
 		}
 
 		if !errors.Is(res.err, sip.ErrMessageTooLarge) {
-			t.Fatalf("conn.Messages() first error = %v, want wraps %v", res.err, sip.ErrMessageTooLarge)
+			t.Fatalf("sip.TransportConn.Messages() first error = %v, want wraps %v", res.err, sip.ErrMessageTooLarge)
 		}
 	})
 
@@ -681,21 +681,21 @@ func TestConn_Messages_Integration(t *testing.T) {
 		msg.Headers.Set(header.ContentLength(len(msg.Body)))
 
 		if _, err := peer.Write([]byte(msg.Render())); err != nil {
-			t.Fatalf("peer.Write(oversize-in-message) error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write(oversize-in-message) error = %v, want nil", err)
 		}
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.msg != nil {
-			t.Fatalf("conn.Messages() first message = %T, want nil", res.msg)
+			t.Fatalf("sip.TransportConn.Messages() first message = %T, want nil", res.msg)
 		}
 
 		if !errors.Is(res.err, sip.ErrMessageBodyTooLarge) {
-			t.Fatalf("conn.Messages() first error = %v, want wraps %v", res.err, sip.ErrMessageBodyTooLarge)
+			t.Fatalf("sip.TransportConn.Messages() first error = %v, want wraps %v", res.err, sip.ErrMessageBodyTooLarge)
 		}
 
 		perr, ok := errors.AsType[*sip.ParseError](res.err)
 		if !ok {
-			t.Fatalf("conn.Messages() first error type = %T, want *sip.ParseError", res.err)
+			t.Fatalf("sip.TransportConn.Messages() first error type = %T, want *sip.ParseError", res.err)
 		}
 
 		if perr.Msg == nil {
@@ -720,12 +720,12 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 		if err != nil {
-			t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 		}
 
 		conn, err := transport.NewConnLessListener(base, tp)
 		if err != nil {
-			t.Fatalf("transport.NewConnLessListener() error = %v, want nil", err)
+			t.Fatalf("NewConnLessListener() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { conn.Close() })
 
@@ -746,7 +746,7 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.err != nil {
-			t.Fatalf("conn.Messages() first error = %v, want nil", res.err)
+			t.Fatalf("ConnLessListener.Messages() first error = %v, want nil", res.err)
 		}
 
 		assertInReqEnvelopeMeta(t, res.msg, conn.Metadata(), conn.LocalAddr(), raddr)
@@ -768,7 +768,7 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		conn, err := transport.NewConn(base, sip.TCPMetadata())
 		if err != nil {
-			t.Fatalf("transport.NewConn() error = %v, want nil", err)
+			t.Fatalf("NewConn() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { conn.Close() })
 
@@ -789,7 +789,7 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.err != nil {
-			t.Fatalf("conn.Messages() first error = %v, want nil", res.err)
+			t.Fatalf("Conn.Messages() first error = %v, want nil", res.err)
 		}
 
 		assertInReqEnvelopeMeta(t, res.msg, conn.Metadata(), conn.LocalAddr(), raddr)
@@ -818,16 +818,16 @@ func TestConn_Messages_Integration(t *testing.T) {
 		}()
 
 		if _, err := peer.WriteTo([]byte("not a sip packet"), dst); err != nil {
-			t.Fatalf("peer.WriteTo(invalid) error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.WriteTo(invalid) error = %v, want nil", err)
 		}
 
 		if _, err := peer.WriteTo([]byte(rawReqMsg), dst); err != nil {
-			t.Fatalf("peer.WriteTo(valid) error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.WriteTo(valid) error = %v, want nil", err)
 		}
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.err != nil {
-			t.Fatalf("conn.Messages() first error = %v, want nil", res.err)
+			t.Fatalf("sip.TransportConn.Messages() first error = %v, want nil", res.err)
 		}
 
 		assertInReqEnvelopeMeta(t, res.msg, conn.Metadata(), conn.LocalAddr(), raddr)
@@ -856,7 +856,7 @@ func TestConn_Messages_Integration(t *testing.T) {
 		}()
 
 		if _, err := peer.WriteTo([]byte("\r\n\r\n"), dst); err != nil {
-			t.Fatalf("peer.WriteTo(CRLFCRLF) error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.WriteTo(CRLFCRLF) error = %v, want nil", err)
 		}
 
 		buf := make([]byte, 16)
@@ -865,7 +865,7 @@ func TestConn_Messages_Integration(t *testing.T) {
 
 		n, _, err := peer.ReadFrom(buf)
 		if err != nil {
-			t.Fatalf("peer.ReadFrom() keep-alive response error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.ReadFrom() keep-alive response error = %v, want nil", err)
 		}
 
 		if got := string(buf[:n]); got != "\r\n" {
@@ -873,12 +873,12 @@ func TestConn_Messages_Integration(t *testing.T) {
 		}
 
 		if _, err := peer.WriteTo([]byte(rawReqMsg), dst); err != nil {
-			t.Fatalf("peer.WriteTo(valid) error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.WriteTo(valid) error = %v, want nil", err)
 		}
 
 		res := testutil.WaitResult(t, results, "message result")
 		if res.err != nil {
-			t.Fatalf("conn.Messages() first error = %v, want nil", res.err)
+			t.Fatalf("sip.TransportConn.Messages() first error = %v, want nil", res.err)
 		}
 
 		assertInReqEnvelopeMeta(t, res.msg, conn.Metadata(), conn.LocalAddr(), raddr)
@@ -921,19 +921,19 @@ func TestConn_Messages_StopsOnContextCancel_Integration(t *testing.T) {
 			select {
 			case err := <-errCh:
 				if err == nil {
-					t.Fatalf("conn.Messages() terminal error = nil, want non-nil")
+					t.Fatalf("sip.TransportConn.Messages() terminal error = nil, want non-nil")
 				}
 
 				if !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
 					t.Fatalf(
-						"conn.Messages() terminal error = %v, want wraps %v or %v",
+						"sip.TransportConn.Messages() terminal error = %v, want wraps %v or %v",
 						err,
 						context.Canceled,
 						net.ErrClosed,
 					)
 				}
 			case <-time.After(2 * time.Second):
-				t.Fatal("conn.Messages() did not stop after context cancellation")
+				t.Fatal("sip.TransportConn.Messages() did not stop after context cancellation")
 			}
 		})
 	}
@@ -962,27 +962,27 @@ func TestConn_MetadataAndAddr_Stable_Integration(t *testing.T) {
 			raddrBefore := conn.RemoteAddr()
 
 			if tt.wantLocal != laddrBefore.IsValid() {
-				t.Fatalf("conn.LocalAddr().IsValid() = %v, want %v", laddrBefore.IsValid(), tt.wantLocal)
+				t.Fatalf("sip.TransportConn.LocalAddr().IsValid() = %v, want %v", laddrBefore.IsValid(), tt.wantLocal)
 			}
 
 			if tt.wantRemote != raddrBefore.IsValid() {
-				t.Fatalf("conn.RemoteAddr().IsValid() = %v, want %v", raddrBefore.IsValid(), tt.wantRemote)
+				t.Fatalf("sip.TransportConn.RemoteAddr().IsValid() = %v, want %v", raddrBefore.IsValid(), tt.wantRemote)
 			}
 
 			if err := conn.Close(); err != nil {
-				t.Fatalf("conn.Close() error = %v, want nil", err)
+				t.Fatalf("sip.TransportConn.Close() error = %v, want nil", err)
 			}
 
 			if diff := cmp.Diff(metaBefore, conn.Metadata()); diff != "" {
-				t.Fatalf("conn.Metadata() mismatch after close (-want +got):\n%s", diff)
+				t.Fatalf("sip.TransportConn.Metadata() mismatch after close (-want +got):\n%s", diff)
 			}
 
 			if got := conn.LocalAddr(); got != laddrBefore {
-				t.Fatalf("conn.LocalAddr() after close = %v, want %v", got, laddrBefore)
+				t.Fatalf("sip.TransportConn.LocalAddr() after close = %v, want %v", got, laddrBefore)
 			}
 
 			if got := conn.RemoteAddr(); got != raddrBefore {
-				t.Fatalf("conn.RemoteAddr() after close = %v, want %v", got, raddrBefore)
+				t.Fatalf("sip.TransportConn.RemoteAddr() after close = %v, want %v", got, raddrBefore)
 			}
 		})
 	}
@@ -1015,7 +1015,7 @@ func TestNewConn_IdleTimeoutCloses(t *testing.T) {
 			transport.ConnOptions{IdleTimeout: time.Second},
 		)
 		if err != nil {
-			t.Fatalf("transport.NewConn() error = %v, want nil", err)
+			t.Fatalf("NewConn() error = %v, want nil", err)
 		}
 		defer func() { _ = conn.Close() }()
 
@@ -1037,14 +1037,14 @@ func TestNewConn_IdleWriteResets(t *testing.T) {
 			transport.ConnOptions{IdleTimeout: time.Second},
 		)
 		if err != nil {
-			t.Fatalf("transport.NewConn() error = %v, want nil", err)
+			t.Fatalf("NewConn() error = %v, want nil", err)
 		}
 		defer func() { _ = conn.Close() }()
 
 		time.Sleep(600 * time.Millisecond)
 
 		if _, err := conn.Write(t.Context(), []byte("x")); err != nil {
-			t.Fatalf("conn.Write() error = %v, want nil", err)
+			t.Fatalf("Conn.Write() error = %v, want nil", err)
 		}
 
 		time.Sleep(500 * time.Millisecond)
@@ -1071,7 +1071,7 @@ func TestNewConn_NegativeIdleTimeout(t *testing.T) {
 			transport.ConnOptions{IdleTimeout: -time.Second},
 		)
 		if err != nil {
-			t.Fatalf("transport.NewConn() error = %v, want nil", err)
+			t.Fatalf("NewConn() error = %v, want nil", err)
 		}
 
 		time.Sleep(3 * time.Second)
@@ -1081,7 +1081,7 @@ func TestNewConn_NegativeIdleTimeout(t *testing.T) {
 		}
 
 		if err := conn.Close(); err != nil {
-			t.Fatalf("conn.Close() error = %v, want nil", err)
+			t.Fatalf("Conn.Close() error = %v, want nil", err)
 		}
 	})
 }

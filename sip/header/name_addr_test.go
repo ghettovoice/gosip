@@ -55,7 +55,7 @@ func TestNameAddr_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.addr.String(); got != tt.want {
-				t.Errorf("addr.String() = %q, want %q", got, tt.want)
+				t.Errorf("NameAddr.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -125,7 +125,7 @@ func TestNameAddr_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.addr.Equal(tt.val); got != tt.want {
-				t.Errorf("addr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("NameAddr.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -165,7 +165,7 @@ func TestNameAddr_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.addr.IsValid(); got != tt.want {
-				t.Errorf("addr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("NameAddr.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -190,7 +190,7 @@ func TestNameAddr_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.addr.IsZero(); got != tt.want {
-				t.Errorf("addr.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("NameAddr.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -220,7 +220,7 @@ func TestNameAddr_Clone(t *testing.T) {
 
 			got := tt.addr.Clone()
 			if diff := cmp.Diff(got, tt.addr); diff != "" {
-				t.Errorf("addr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)
+				t.Errorf("NameAddr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)
 			}
 		})
 	}
@@ -276,10 +276,10 @@ func TestNameAddr_MarshalText(t *testing.T) {
 
 			got, err := tt.addr.MarshalText()
 			if err != nil {
-				t.Fatalf("addr.MarshalText() error = %v, want nil", err)
+				t.Fatalf("NameAddr.MarshalText() error = %v, want nil", err)
 			}
 			if string(got) != tt.want {
-				t.Fatalf("addr.MarshalText() = %q, want %q", got, tt.want)
+				t.Fatalf("NameAddr.MarshalText() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -341,13 +341,13 @@ func TestNameAddr_UnmarshalText(t *testing.T) {
 			var got header.NameAddr
 			if err := got.UnmarshalText([]byte(tt.data)); err != nil {
 				if !tt.wantErr {
-					t.Fatalf("addr.UnmarshalText(data) error = %v, want nil", err)
+					t.Fatalf("NameAddr.UnmarshalText(data) error = %v, want nil", err)
 				}
 				return
 			}
 
 			if tt.wantErr {
-				t.Fatal("addr.UnmarshalText(data) error = nil, want error")
+				t.Fatal("NameAddr.UnmarshalText(data) error = nil, want error")
 			}
 
 			if diff := cmp.Diff(got, tt.want); diff != "" {
@@ -404,12 +404,12 @@ func TestNameAddr_RoundTripText(t *testing.T) {
 
 			data, err := tt.addr.MarshalText()
 			if err != nil {
-				t.Fatalf("addr.MarshalText() error = %v, want nil", err)
+				t.Fatalf("NameAddr.MarshalText() error = %v, want nil", err)
 			}
 
 			var got header.NameAddr
 			if err := got.UnmarshalText(data); err != nil {
-				t.Fatalf("addr.UnmarshalText(data) error = %v, want nil", err)
+				t.Fatalf("NameAddr.UnmarshalText(data) error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(got, tt.addr); diff != "" {
 				t.Fatalf("round-trip mismatched: got = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)

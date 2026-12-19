@@ -16,12 +16,12 @@ import (
 // send.
 type inviteAttemptCtxKey struct{}
 
-// inviteAttemptEventKind identifies one unit of observed attempt work.
-type inviteAttemptEventKind uint8
+// inviteAttEvtKind identifies one unit of observed attempt work.
+type inviteAttEvtKind uint8
 
 const (
 	// inviteAttEvtKindRes carries a detached inbound response copy.
-	inviteAttEvtKindRes inviteAttemptEventKind = iota + 1
+	inviteAttEvtKindRes inviteAttEvtKind = iota + 1
 	// inviteAttEvtKindState carries a client transaction state transition.
 	inviteAttEvtKindState
 	// inviteAttEvtKindErr carries a client transaction error report.
@@ -33,7 +33,7 @@ const (
 // and enqueue it; every payload is an owned value or clone, never a live
 // protocol object shared with the transaction.
 type inviteAttemptEvent struct {
-	kind inviteAttemptEventKind
+	kind inviteAttEvtKind
 	att  *inviteAttempt
 	req  *sip.RequestEnvelope
 	res  *sip.ResponseEnvelope
@@ -137,7 +137,7 @@ func (leg *inviteAttemptLeg) retire() {
 	obs := leg.obs
 	obs.mu.Lock()
 	var cands []*inviteAttempt
-	for _, att := range obs.attempts {
+	for _, att := range obs.atts {
 		if att.leg == leg && !att.accepted.Load() {
 			cands = append(cands, att)
 		}
@@ -180,19 +180,19 @@ type inviteAttemptObserver struct {
 	notify chan struct{}
 	done   chan struct{}
 
-	mu       sync.Mutex
-	attempts map[sip.ClientTransactionKey]*inviteAttempt
-	queue    []inviteAttemptEvent
-	closed   bool
+	mu     sync.Mutex
+	atts   map[sip.ClientTransactionKey]*inviteAttempt
+	queue  []inviteAttemptEvent
+	closed bool
 }
 
 func newInviteAttemptObserver(ua *UserAgent, elm *sip.Element) *inviteAttemptObserver {
 	return &inviteAttemptObserver{
-		ua:       ua,
-		elm:      elm,
-		notify:   make(chan struct{}, 1),
-		done:     make(chan struct{}),
-		attempts: make(map[sip.ClientTransactionKey]*inviteAttempt),
+		ua:     ua,
+		elm:    elm,
+		notify: make(chan struct{}, 1),
+		done:   make(chan struct{}),
+		atts:   make(map[sip.ClientTransactionKey]*inviteAttempt),
 	}
 }
 
@@ -220,7 +220,7 @@ func (obs *inviteAttemptObserver) admit(leg *inviteAttemptLeg, tx sip.ClientTran
 		obs.mu.Unlock()
 		return
 	}
-	obs.attempts[att.key] = att
+	obs.atts[att.key] = att
 	obs.mu.Unlock()
 
 	att.addUnbind(tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
@@ -277,7 +277,7 @@ func (obs *inviteAttemptObserver) noteErr(att *inviteAttempt, err error) {
 		kind: inviteAttEvtKindErr,
 		att:  att,
 		req:  att.req,
-		err:  errors.Wrap(err),
+		err:  err,
 	})
 }
 
@@ -340,7 +340,7 @@ func (obs *inviteAttemptObserver) next(ctx context.Context) (inviteAttemptEvent,
 func (obs *inviteAttemptObserver) live() int {
 	obs.mu.Lock()
 	defer obs.mu.Unlock()
-	return len(obs.attempts)
+	return len(obs.atts)
 }
 
 // liveAttempt reports whether att is still bound: a retired or
@@ -354,7 +354,7 @@ func (obs *inviteAttemptObserver) liveAttempt(att *inviteAttempt) bool {
 	obs.mu.Lock()
 	defer obs.mu.Unlock()
 
-	_, ok := obs.attempts[att.key]
+	_, ok := obs.atts[att.key]
 	return ok
 }
 
@@ -363,9 +363,9 @@ func (obs *inviteAttemptObserver) liveAttempt(att *inviteAttempt) bool {
 // paths each see their own no-op.
 func (obs *inviteAttemptObserver) releaseAttempt(key sip.ClientTransactionKey) {
 	obs.mu.Lock()
-	att, ok := obs.attempts[key]
+	att, ok := obs.atts[key]
 	if ok {
-		delete(obs.attempts, key)
+		delete(obs.atts, key)
 	}
 	obs.mu.Unlock()
 
@@ -384,11 +384,11 @@ func (obs *inviteAttemptObserver) close() {
 		return
 	}
 	obs.closed = true
-	atts := make([]*inviteAttempt, 0, len(obs.attempts))
-	for _, att := range obs.attempts {
+	atts := make([]*inviteAttempt, 0, len(obs.atts))
+	for _, att := range obs.atts {
 		atts = append(atts, att)
 	}
-	clear(obs.attempts)
+	clear(obs.atts)
 	obs.mu.Unlock()
 
 	for _, att := range atts {
@@ -418,7 +418,7 @@ func (ua *UserAgent) handleClnTx(ctx context.Context, tx sip.ClientTransaction) 
 		return
 	}
 
-	if cl, ok := ctx.Value(reInviteClientCtxKey{}).(*reInviteClient); ok &&
+	if cl, ok := ctx.Value(reInviteClnCtxKey{}).(*reInviteClient); ok &&
 		cl != nil && cl.ua == ua {
 		if elm, ok := sip.ElementFromContext(ctx); !ok || elm != cl.elm {
 			return

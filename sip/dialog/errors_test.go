@@ -20,15 +20,15 @@ func TestErrorClasses(t *testing.T) {
 
 	dlg, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	var mng dialog.Manager
 	if err := mng.RegisterDialog(dlg); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	dup, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	res404 := newInviteRes(t, invite, sip.ResponseStatusNotFound, "fork-b")
 
@@ -89,7 +89,7 @@ func TestErrorClasses(t *testing.T) {
 
 				uas, err := dialog.NewUAS(newElem(tb), invite, res200B)
 				if err != nil {
-					tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+					tb.Fatalf("NewUAS() error = %v, want nil", err)
 				}
 
 				callerURI := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("alice.example.test")}
@@ -115,7 +115,7 @@ func TestErrorClasses(t *testing.T) {
 
 				uas, err := dialog.NewUAS(newElem(tb), invite, res200B)
 				if err != nil {
-					tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+					tb.Fatalf("NewUAS() error = %v, want nil", err)
 				}
 				_, err = uas.NewAck(invite, res200B)
 				return err
@@ -129,12 +129,12 @@ func TestErrorClasses(t *testing.T) {
 
 				dlg, err := dialog.NewUAC(newElem(tb), invite, res200B)
 				if err != nil {
-					tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+					tb.Fatalf("NewUAC() error = %v, want nil", err)
 				}
 
 				var mng2 dialog.Manager
 				if err := mng2.RegisterDialog(dlg); err != nil {
-					tb.Fatalf("mng2.RegisterDialog() error = %v, want nil", err)
+					tb.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 				}
 
 				env := sip.NewRequestEnvelope(newInboundReq(tb, "fork-b", sip.RequestMethodBye, 1))
@@ -172,12 +172,12 @@ func TestErrorClasses(t *testing.T) {
 
 				var mng2 dialog.Manager
 				if err := mng2.Close(); err != nil {
-					tb.Fatalf("mng2.Close() error = %v, want nil", err)
+					tb.Fatalf("Manager.Close() error = %v, want nil", err)
 				}
 
 				dlg, err := dialog.NewUAC(newElem(tb), invite, res200B)
 				if err != nil {
-					tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+					tb.Fatalf("NewUAC() error = %v, want nil", err)
 				}
 				return mng2.RegisterDialog(dlg)
 			},

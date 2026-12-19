@@ -14,7 +14,7 @@ func TestResolver_Init_ResolvedDialer(t *testing.T) {
 
 		rslvr := &Resolver{NameServer: "127.0.0.1:53"}
 		if err := rslvr.initIfNeeded(); err != nil {
-			t.Fatalf("r.initIfNeeded() error = %v, want nil", err)
+			t.Fatalf("Resolver.initIfNeeded() error = %v, want nil", err)
 		}
 
 		if rslvr.netDlr == nil {
@@ -44,7 +44,7 @@ func TestResolver_Init_ResolvedDialer(t *testing.T) {
 		}
 		rslvr := &Resolver{NameServer: "127.0.0.1:53", Dialer: custom}
 		if err := rslvr.initIfNeeded(); err != nil {
-			t.Fatalf("r.initIfNeeded() error = %v, want nil", err)
+			t.Fatalf("Resolver.initIfNeeded() error = %v, want nil", err)
 		}
 
 		if rslvr.netDlr != custom {

@@ -88,7 +88,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			Credentials: provider,
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		return client
 	}
@@ -143,10 +143,10 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 				Algorithms:  []string{"MD5", "SHA-256"},
 			})
 			if err != nil {
-				t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+				t.Fatalf("NewDigestClient() error = %v, want nil", err)
 			}
 			if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 
 			msg := req.Message()
@@ -213,7 +213,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
@@ -257,12 +257,12 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		err = cln.AuthenticateRequest(t.Context(), req, res)
 		if err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want provider failure")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want provider failure")
 		}
 		if !errors.Is(err, failErr) {
 			t.Fatalf("error = %v, want it to identify provider failure %v", err, failErr)
@@ -284,7 +284,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		res := chalRes(sip.ResponseStatusUnauthorized, make(sip.Headers).
@@ -301,7 +301,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 
 		err = cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res)
 		if err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want unsupported challenge")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want unsupported challenge")
 		}
 		if !errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
@@ -323,7 +323,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
@@ -356,7 +356,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 
 		err = cln.AuthenticateRequest(t.Context(), req, res)
 		if err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want unsupported challenge")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want unsupported challenge")
 		}
 		if !errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
@@ -381,7 +381,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
@@ -403,7 +403,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			}))
 
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if providerCalls != 1 {
 			t.Fatalf("provider called %d times, want 1 for the valid challenge only", providerCalls)
@@ -433,7 +433,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
@@ -468,7 +468,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		req := sip.NewRequestEnvelope(newRetryReq(t))
 		before := req.Message()
@@ -481,7 +481,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}))
 
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want empty username rejection")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want empty username rejection")
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed after invalid username (-want +got):\n%s", diff)
@@ -522,7 +522,7 @@ func TestDigestClient_AuthenticateRequest(t *testing.T) {
 		}))
 
 		if err := newClient(t).AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		var realms, users []string
@@ -559,7 +559,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		return cln
 	}
@@ -593,7 +593,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 				t.Parallel()
 
 				if err := cln.AuthenticateRequest(t.Context(), tc.req, tc.res); err == nil {
-					t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("DigestClient.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -606,7 +606,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 		req := &sip.RequestEnvelope{MessageEnvelope: &sip.MessageEnvelope[*sip.Request]{}}
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want non-nil")
 		}
 	})
 
@@ -629,7 +629,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 				err := client.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(tt.req), res)
 				if err == nil {
-					t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("DigestClient.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -649,7 +649,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 				req.Method = method
 				err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(req), res)
 				if err == nil {
-					t.Fatal("cln.AuthenticateRequest() error = nil, want method rejection")
+					t.Fatal("DigestClient.AuthenticateRequest() error = nil, want method rejection")
 				}
 				if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 					t.Fatalf("error = %v, want it to identify %v", err, sip.ErrRequestMethodNotAllowed)
@@ -664,7 +664,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		cln := newClient(t)
 		res := chalRes(sip.ResponseStatusOK, nil)
 		if err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want non-nil")
 		}
 	})
 
@@ -674,11 +674,11 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		var cln auth.DigestClient
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 		if err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestClient.AuthenticateRequest() on cln error = nil, want non-nil")
 		}
 		var nilCln *auth.DigestClient
 		if err := nilCln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("nilCln.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestClient.AuthenticateRequest() on nilCln error = nil, want non-nil")
 		}
 	})
 
@@ -694,7 +694,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if digestCredsOf(t, req.Message(), false) == nil {
 			t.Fatal("credentials not applied to headerless request")
@@ -713,7 +713,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if req.Message().Headers == nil {
 			t.Fatal("header map not allocated on successful commit")
@@ -731,7 +731,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 		cancel()
 		res := chalRes(sip.ResponseStatusUnauthorized, wwwChal())
 		if err := cln.AuthenticateRequest(ctx, sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want cancellation")
 		} else if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
 		}
@@ -755,7 +755,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
@@ -774,7 +774,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		err = <-errCh
 		if err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
@@ -808,7 +808,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
@@ -840,7 +840,7 @@ func TestDigestClient_AuthenticateRequest_InputAndCancellation(t *testing.T) {
 
 		err = <-errCh
 		if err == nil {
-			t.Fatal("cln.AuthenticateRequest() error = nil, want cancellation")
+			t.Fatal("DigestClient.AuthenticateRequest() error = nil, want cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want it to identify %v", err, context.Canceled)
@@ -880,7 +880,7 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		req := sip.NewRequestEnvelope(newRetryReq(t))
@@ -890,7 +890,7 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			}}))
 
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		msg := req.Message()
@@ -953,7 +953,7 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 
 		reqMsg := newRetryReq(t)
@@ -979,7 +979,7 @@ func TestDigestClient_AuthenticateRequest_CallbackIsolation(t *testing.T) {
 			}))
 
 		if err := cln.AuthenticateRequest(t.Context(), origReq, origRes); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if !sawOriginalHeader {
 			t.Fatal("provider did not observe the original request credentials")

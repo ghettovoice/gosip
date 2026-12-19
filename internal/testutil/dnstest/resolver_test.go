@@ -25,7 +25,7 @@ func TestStubResolver_NilHooks(t *testing.T) {
 			func(t *testing.T) {
 				t.Helper()
 				if got, err := rslvr.LookupIP(t.Context(), "ip4", "example.com"); got != nil || err != nil {
-					t.Errorf("dnstest.StubResolver.LookupIP() = (%v, %v), want (nil, nil)", got, err)
+					t.Errorf("StubResolver.LookupIP() = (%v, %v), want (nil, nil)", got, err)
 				}
 			},
 		},
@@ -34,7 +34,7 @@ func TestStubResolver_NilHooks(t *testing.T) {
 			func(t *testing.T) {
 				t.Helper()
 				if got, err := rslvr.LookupSRV(t.Context(), "sip", "udp", "example.com"); got != nil || err != nil {
-					t.Errorf("dnstest.StubResolver.LookupSRV() = (%v, %v), want (nil, nil)", got, err)
+					t.Errorf("StubResolver.LookupSRV() = (%v, %v), want (nil, nil)", got, err)
 				}
 			},
 		},
@@ -43,7 +43,7 @@ func TestStubResolver_NilHooks(t *testing.T) {
 			func(t *testing.T) {
 				t.Helper()
 				if got, err := rslvr.LookupNAPTR(t.Context(), "example.com"); got != nil || err != nil {
-					t.Errorf("dnstest.StubResolver.LookupNAPTR() = (%v, %v), want (nil, nil)", got, err)
+					t.Errorf("StubResolver.LookupNAPTR() = (%v, %v), want (nil, nil)", got, err)
 				}
 			},
 		},
@@ -81,10 +81,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					LookupIPFunc: func(got context.Context, network, host string) ([]net.IP, error) {
 						called = true
 						if got != ctx {
-							t.Errorf("dnstest.StubResolver.LookupIPFunc() context = %v, want forwarded context", got)
+							t.Errorf("stub LookupIP hook context = %v, want forwarded context", got)
 						}
 						if network != "ip4" || host != "ip.example.com" {
-							t.Errorf("dnstest.StubResolver.LookupIPFunc() arguments = (%q, %q), want (%q, %q)",
+							t.Errorf("stub LookupIP hook arguments = (%q, %q), want (%q, %q)",
 								network, host, "ip4", "ip.example.com")
 						}
 						return wantIPs, wantErr
@@ -96,10 +96,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					t.Error("dnstest.StubResolver.LookupIPFunc was not called")
 				}
 				if diff := cmp.Diff(wantIPs, gotIPs); diff != "" {
-					t.Errorf("dnstest.StubResolver.LookupIP() mismatch (-want +got):\n%s", diff)
+					t.Errorf("StubResolver.LookupIP() mismatch (-want +got):\n%s", diff)
 				}
 				if !errors.Is(gotErr, wantErr) {
-					t.Errorf("dnstest.StubResolver.LookupIP() error = %v, want wrapped %v", gotErr, wantErr)
+					t.Errorf("StubResolver.LookupIP() error = %v, want wrapped %v", gotErr, wantErr)
 				}
 			},
 		},
@@ -119,10 +119,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					LookupSRVFunc: func(got context.Context, service, proto, host string) ([]*dns.SRV, error) {
 						called = true
 						if got != ctx {
-							t.Errorf("dnstest.StubResolver.LookupSRVFunc() context = %v, want forwarded context", got)
+							t.Errorf("stub LookupSRV hook context = %v, want forwarded context", got)
 						}
 						if service != "sip" || proto != "udp" || host != "srv.example.com" {
-							t.Errorf("dnstest.StubResolver.LookupSRVFunc() arguments = (%q, %q, %q), want (%q, %q, %q)",
+							t.Errorf("stub LookupSRV hook arguments = (%q, %q, %q), want (%q, %q, %q)",
 								service, proto, host, "sip", "udp", "srv.example.com")
 						}
 						return wantSRV, wantErr
@@ -134,10 +134,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					t.Error("dnstest.StubResolver.LookupSRVFunc was not called")
 				}
 				if diff := cmp.Diff(wantSRV, gotSRV); diff != "" {
-					t.Errorf("dnstest.StubResolver.LookupSRV() mismatch (-want +got):\n%s", diff)
+					t.Errorf("StubResolver.LookupSRV() mismatch (-want +got):\n%s", diff)
 				}
 				if !errors.Is(gotErr, wantErr) {
-					t.Errorf("dnstest.StubResolver.LookupSRV() error = %v, want wrapped %v", gotErr, wantErr)
+					t.Errorf("StubResolver.LookupSRV() error = %v, want wrapped %v", gotErr, wantErr)
 				}
 			},
 		},
@@ -157,10 +157,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					LookupNAPTRFunc: func(got context.Context, host string) ([]*dns.NAPTR, error) {
 						called = true
 						if got != ctx {
-							t.Errorf("dnstest.StubResolver.LookupNAPTRFunc() context = %v, want forwarded context", got)
+							t.Errorf("stub LookupNAPTR hook context = %v, want forwarded context", got)
 						}
 						if host != "naptr.example.com" {
-							t.Errorf("dnstest.StubResolver.LookupNAPTRFunc() host = %q, want %q", host, "naptr.example.com")
+							t.Errorf("stub LookupNAPTR hook host = %q, want %q", host, "naptr.example.com")
 						}
 						return wantNAPTR, wantErr
 					},
@@ -171,10 +171,10 @@ func TestStubResolver_ForwardsLookups(t *testing.T) {
 					t.Error("dnstest.StubResolver.LookupNAPTRFunc was not called")
 				}
 				if diff := cmp.Diff(wantNAPTR, gotNAPTR); diff != "" {
-					t.Errorf("dnstest.StubResolver.LookupNAPTR() mismatch (-want +got):\n%s", diff)
+					t.Errorf("StubResolver.LookupNAPTR() mismatch (-want +got):\n%s", diff)
 				}
 				if !errors.Is(gotErr, wantErr) {
-					t.Errorf("dnstest.StubResolver.LookupNAPTR() error = %v, want wrapped %v", gotErr, wantErr)
+					t.Errorf("StubResolver.LookupNAPTR() error = %v, want wrapped %v", gotErr, wantErr)
 				}
 			},
 		},

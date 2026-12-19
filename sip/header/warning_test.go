@@ -42,7 +42,7 @@ func TestWarning_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("Warning.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -86,10 +86,10 @@ func TestWarning_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("Warning.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -129,7 +129,7 @@ func TestWarning_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("Warning.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -213,7 +213,7 @@ func TestWarning_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("Warning.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -249,7 +249,7 @@ func TestWarning_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("Warning.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -287,7 +287,7 @@ func TestWarning_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("Warning.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}
@@ -418,7 +418,7 @@ func TestWarningValue_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.item.String(); got != tt.want {
-				t.Errorf("item.String() = %q, want %q", got, tt.want)
+				t.Errorf("WarningValue.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -465,7 +465,7 @@ func TestWarningValue_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.item.Equal(tt.val); got != tt.want {
-				t.Errorf("item.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("WarningValue.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -494,7 +494,7 @@ func TestWarningValue_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.item.IsValid(); got != tt.want {
-				t.Errorf("item.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("WarningValue.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -517,7 +517,7 @@ func TestWarningValue_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.item.IsZero(); got != tt.want {
-				t.Errorf("item.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("WarningValue.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -553,7 +553,7 @@ func TestWarningValue_Clone(t *testing.T) {
 
 			got := tt.item.Clone()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("item.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("WarningValue.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -585,10 +585,10 @@ func TestWarningValue_MarshalText(t *testing.T) {
 
 			got, err := tt.wrn.MarshalText()
 			if err != nil {
-				t.Fatalf("wrn.MarshalText() error = %v, want nil", err)
+				t.Fatalf("WarningValue.MarshalText() error = %v, want nil", err)
 			}
 			if string(got) != tt.want {
-				t.Fatalf("wrn.MarshalText() = %q, want %q", got, tt.want)
+				t.Fatalf("WarningValue.MarshalText() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -625,13 +625,13 @@ func TestWarningValue_UnmarshalText(t *testing.T) {
 			var got header.WarningValue
 			if err := got.UnmarshalText([]byte(tt.data)); err != nil {
 				if !tt.wantErr {
-					t.Fatalf("warningValue.UnmarshalText(data) error = %v, want nil", err)
+					t.Fatalf("WarningValue.UnmarshalText(data) error = %v, want nil", err)
 				}
 				return
 			}
 
 			if tt.wantErr {
-				t.Fatal("warningValue.UnmarshalText(data) error = nil, want error")
+				t.Fatal("WarningValue.UnmarshalText(data) error = nil, want error")
 			}
 
 			if diff := cmp.Diff(got, tt.want); diff != "" {

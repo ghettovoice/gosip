@@ -51,10 +51,10 @@ func TestWaitInDiagRes_PrefersFinalResponse(t *testing.T) {
 	for range 32 {
 		got, err := dlg.waitInDiagRes(t.Context(), tx)
 		if err != nil {
-			t.Fatalf("dlg.waitInDiagRes() error = %v, want nil", err)
+			t.Fatalf("Dialog.waitInDiagRes() error = %v, want nil", err)
 		}
 		if got == nil || got.Status() != sip.ResponseStatusOK {
-			t.Fatalf("dlg.waitInDiagRes() = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("Dialog.waitInDiagRes() = %v, want %v", got, sip.ResponseStatusOK)
 		}
 	}
 }

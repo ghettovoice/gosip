@@ -175,18 +175,18 @@ func TestParse(t *testing.T) {
 			}
 			if tt.wantErr == nil {
 				if gotErr != nil {
-					t.Fatalf("uri.Parse(%q) error = %v, want nil", fmt.Sprintf("%v", tt.input), gotErr)
+					t.Fatalf("Parse(%q) error = %v, want nil", fmt.Sprintf("%v", tt.input), gotErr)
 				}
 				if diff := cmp.Diff(got, tt.wantURI); diff != "" {
 					t.Errorf(
-						"uri.Parse(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
+						"Parse(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
 						fmt.Sprintf("%v", tt.input), got, tt.wantURI, diff,
 					)
 				}
 			} else {
 				if diff := cmp.Diff(gotErr, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
 					t.Errorf(
-						"uri.Parse(%q) error = %v, want %v\ndiff (-got +want):\n%v",
+						"Parse(%q) error = %v, want %v\ndiff (-got +want):\n%v",
 						fmt.Sprintf("%v", tt.input), gotErr, tt.wantErr, diff,
 					)
 				}
@@ -216,7 +216,7 @@ func TestParse_InputBufferReuse(t *testing.T) {
 
 			first, err := uri.Parse(buf)
 			if err != nil {
-				t.Fatalf("uri.Parse(buffer) error = %v", err)
+				t.Fatalf("Parse(buffer) error = %v", err)
 			}
 
 			buf[len(buf)-1] = '!'
@@ -226,7 +226,7 @@ func TestParse_InputBufferReuse(t *testing.T) {
 
 			parsed, err := uri.Parse(tt.wire)
 			if err != nil {
-				t.Fatalf("uri.Parse(string) after input reuse error = %v", err)
+				t.Fatalf("Parse(string) after input reuse error = %v", err)
 			}
 			if got := shared.Render(parsed); got != tt.wire {
 				t.Errorf("reparsed URI after input reuse = %q, want %q", got, tt.wire)
@@ -242,14 +242,14 @@ func TestParseAddr_InputBufferReuse(t *testing.T) {
 
 	buf := []byte(wire)
 	if _, err := uri.ParseAddr(buf); err != nil {
-		t.Fatalf("uri.ParseAddr(buffer) error = %v", err)
+		t.Fatalf("ParseAddr(buffer) error = %v", err)
 	}
 
 	buf[len(buf)-1] = '8'
 
 	parsed, err := uri.ParseAddr(wire)
 	if err != nil {
-		t.Fatalf("uri.ParseAddr(string) after input reuse error = %v", err)
+		t.Fatalf("ParseAddr(string) after input reuse error = %v", err)
 	}
 	if got := parsed.String(); got != wire {
 		t.Errorf("reparsed address after input reuse = %q, want %q", got, wire)

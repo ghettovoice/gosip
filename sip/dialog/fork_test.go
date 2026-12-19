@@ -77,12 +77,12 @@ func readWireReq(tb testing.TB, conn *net.UDPConn) *sip.Request {
 	tb.Helper()
 
 	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		tb.Fatalf("conn.SetReadDeadline() error = %v, want nil", err)
+		tb.Fatalf("net.UDPConn.SetReadDeadline() error = %v, want nil", err)
 	}
 	buf := make([]byte, 1<<16)
 	n, _, err := conn.ReadFromUDP(buf)
 	if err != nil {
-		tb.Fatalf("conn.ReadFromUDP() error = %v, want a datagram", err)
+		tb.Fatalf("net.UDPConn.ReadFromUDP() error = %v, want a datagram", err)
 	}
 	msg, err := sip.ParseMessage(buf[:n])
 	if err != nil {
@@ -112,7 +112,7 @@ func forkRes(tb testing.TB, invite *sip.Request, tag, user string, hop *sip.URI)
 		),
 	})
 	if err != nil {
-		tb.Fatalf("invite.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 	return res
 }
@@ -145,7 +145,7 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	tp := &captureClientTransp{}
 	tx, err := elm.NewClientTransaction(ctx, invEnv, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	resQue := make(chan *sip.Response, 4)
 	unbindResHndlr := tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
@@ -159,11 +159,11 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
 		if err := tx.Terminate(cctx, context.Canceled); err != nil {
-			t.Errorf("tx.Terminate() error = %v, want nil", err)
+			t.Errorf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 		}
 	})
 	if err := tx.Start(ctx); err != nil {
-		t.Fatalf("tx.Start() error = %v, want nil", err)
+		t.Fatalf("sip.ClientTransaction.Start() error = %v, want nil", err)
 	}
 	captured := tp.last(t).Message()
 
@@ -194,19 +194,19 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 			t.Fatal("ACK clone is not a *sip.RequestEnvelope")
 		}
 		if err := elm.SendRequest(ctx, clone); err != nil {
-			t.Fatalf("elm.SendRequest(ACK) error = %v, want nil", err)
+			t.Fatalf("sip.Element.SendRequest(ACK) error = %v, want nil", err)
 		}
 	}
 	deliver := func(res *sip.Response) *leg {
 		t.Helper()
 		if err := tx.RecvResponse(ctx, sip.NewResponseEnvelope(res)); err != nil {
-			t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 		}
 		res = nextRes()
 
 		id, err := dialog.IDFromResponse(res)
 		if err != nil {
-			t.Fatalf("dialog.IDFromResponse() error = %v, want nil", err)
+			t.Fatalf("IDFromResponse() error = %v, want nil", err)
 		}
 		if l, ok := dlgsByID[id]; ok {
 			// A repeated 2xx for a known leg resends the retained ACK
@@ -216,14 +216,14 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 		}
 		dlg, err := dialog.NewUAC(elm, captured, res)
 		if err != nil {
-			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+			t.Fatalf("NewUAC() error = %v, want nil", err)
 		}
 		ack, err := dlg.NewAck(captured, res, dialog.RequestOptions{
 			Body:        []byte{0, 1, 255},
 			ContentType: &header.ContentType{Type: "application", Subtype: "octet-stream"},
 		})
 		if err != nil {
-			t.Fatalf("dlg.NewAck() error = %v, want nil", err)
+			t.Fatalf("Dialog.NewAck() error = %v, want nil", err)
 		}
 		l := &leg{dlg: dlg, ack: ack}
 		dlgsByID[id] = l
@@ -240,7 +240,7 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	// Terminate the b leg, then replay its 2xx: the consumer still
 	// answers the repeated response with the retained ACK.
 	if err := legB.dlg.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("legB.Terminate() error = %v, want nil", err)
+		t.Fatalf("legB Dialog.Terminate() error = %v, want nil", err)
 	}
 	snapBTerminated := legB.dlg.Snapshot()
 	deliver(resBReplay)

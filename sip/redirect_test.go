@@ -14,7 +14,7 @@ func redirectTestURI(tb testing.TB, raw string) *sip.URI {
 
 	u, err := sip.ParseURI(raw)
 	if err != nil {
-		tb.Fatalf("sip.ParseURI(%q) error = %v, want nil", raw, err)
+		tb.Fatalf("ParseURI(%q) error = %v, want nil", raw, err)
 	}
 	return u
 }
@@ -34,7 +34,7 @@ func TestRedirectTargets(t *testing.T) {
 	expired := redirectTestURI(t, "sip:expired.example.test")
 	tel, err := sip.ParseAnyURI("tel:+15551212")
 	if err != nil {
-		t.Fatalf("sip.ParseAnyURI() error = %v, want nil", err)
+		t.Fatalf("ParseAnyURI() error = %v, want nil", err)
 	}
 
 	contact := header.Contact{

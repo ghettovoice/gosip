@@ -167,7 +167,7 @@ func readUDPMsg(tb testing.TB, conn net.PacketConn) sip.Message {
 
 	n, _, err := conn.ReadFrom(buf)
 	if err != nil {
-		tb.Fatalf("conn.ReadFrom() error = %v, want nil", err)
+		tb.Fatalf("net.PacketConn.ReadFrom() error = %v, want nil", err)
 	}
 
 	msg, err := sip.DefaultParser().ParsePacket(buf[:n])
@@ -232,10 +232,10 @@ func startTestAccept(tb testing.TB, lis net.Listener) func() net.Conn {
 
 		testutil.WaitClosed(tb, done, "lis.Accept()")
 		if result.err != nil {
-			tb.Fatalf("lis.Accept() error = %v, want nil", result.err)
+			tb.Fatalf("net.Listener.Accept() error = %v, want nil", result.err)
 		}
 		if result.conn == nil {
-			tb.Fatal("lis.Accept() connection = nil, want non-nil")
+			tb.Fatal("net.Listener.Accept() connection = nil, want non-nil")
 		}
 		return result.conn
 	}

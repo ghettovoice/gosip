@@ -27,24 +27,24 @@ func TestConnLessTransport_Lifecycle(t *testing.T) {
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 
 	if got := tp.Metadata(); got.Reliable() || got.Streamed() {
-		t.Fatalf("tp.Metadata().Flags = %+v, want unreliable packet-oriented", got.Flags)
+		t.Fatalf("ConnLessTransport.Metadata().Flags = %+v, want unreliable packet-oriented", got.Flags)
 	}
 
 	if err := tp.Close(); err != nil {
-		t.Fatalf("tp.Close() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.Close() error = %v, want nil", err)
 	}
 
 	if err := tp.Close(); err != nil {
-		t.Fatalf("tp.Close() second call error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.Close() second call error = %v, want nil", err)
 	}
 
 	_, err = tp.AcquireConn(t.Context(), netip.AddrPort{})
 	if !errors.Is(err, transport.ErrTransportClosed) {
-		t.Fatalf("tp.AcquireConn() error = %v, want %v", err, transport.ErrTransportClosed)
+		t.Fatalf("ConnLessTransport.AcquireConn() error = %v, want %v", err, transport.ErrTransportClosed)
 	}
 }
 
@@ -55,12 +55,12 @@ func TestConnLessTransport_Listen_UsesConfig(t *testing.T) {
 	spy := &spyLisConfig{listenPktErr: lisErr}
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{ListenConfig: spy})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 
 	_, gotErr := tp.Listen(t.Context(), "127.0.0.1:0")
 	if diff := cmp.Diff(lisErr, gotErr, cmpopts.EquateErrors()); diff != "" {
-		t.Fatalf("tp.Listen() error = %v, want %v\ndiff (-want +got):\n%s", gotErr, lisErr, diff)
+		t.Fatalf("ConnLessTransport.Listen() error = %v, want %v\ndiff (-want +got):\n%s", gotErr, lisErr, diff)
 	}
 
 	if spy.listenPktCalls != 1 || spy.listenCalls != 0 {
@@ -79,7 +79,7 @@ func TestConnLessTransport_ServeListener_Duplicate_Integration(t *testing.T) {
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -104,7 +104,7 @@ func TestConnLessTransport_ServeListener_Duplicate_Integration(t *testing.T) {
 
 	err = tp.ServeListener(t.Context(), conn)
 	if !errors.Is(err, transport.ErrListenerTracked) {
-		t.Fatalf("tp.ServeListener() error = %v, want %v", err, transport.ErrListenerTracked)
+		t.Fatalf("ConnLessTransport.ServeListener() error = %v, want %v", err, transport.ErrListenerTracked)
 	}
 
 	cancel()
@@ -113,7 +113,7 @@ func TestConnLessTransport_ServeListener_Duplicate_Integration(t *testing.T) {
 
 	err = testutil.WaitResult(t, done, "tp.ServeListener()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -131,7 +131,7 @@ func TestConnLessTransport_SendAndReceive_Integration(t *testing.T) {
 	meta.DefaultPort = srvAddr.Port()
 	tp, err := transport.NewConnLessTransport(meta)
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -140,11 +140,11 @@ func TestConnLessTransport_SendAndReceive_Integration(t *testing.T) {
 		SetRemoteAddr(netip.AddrPortFrom(srvAddr.Addr(), 0))
 
 	if err := tp.SendRequest(t.Context(), outReq); err != nil {
-		t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.SendRequest() error = %v, want nil", err)
 	}
 
 	if got := outReq.RemoteAddr().Port(); got != srvAddr.Port() {
-		t.Fatalf("tp.SendRequest() remote port = %d, want %d", got, srvAddr.Port())
+		t.Fatalf("ConnLessTransport.SendRequest() remote port = %d, want %d", got, srvAddr.Port())
 	}
 
 	msg := readUDPMsg(t, srv)
@@ -171,7 +171,7 @@ func TestConnLessTransport_SendAndReceive_Integration(t *testing.T) {
 		SetRemoteAddr(srvAddr)
 
 	if err := tp.SendResponse(t.Context(), outRes); err != nil {
-		t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.SendResponse() error = %v, want nil", err)
 	}
 
 	resMsg := readUDPMsg(t, srv)
@@ -197,7 +197,7 @@ func TestConnLessTransport_InterceptInboundMessages_Integration(t *testing.T) {
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -244,7 +244,7 @@ func TestConnLessTransport_InterceptInboundMessages_Integration(t *testing.T) {
 
 	_, err = conn.WriteTo([]byte(req.Render()), net.UDPAddrFromAddrPort(laddr))
 	if err != nil {
-		t.Fatalf("conn.WriteTo() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo() error = %v, want nil", err)
 	}
 
 	select {
@@ -256,7 +256,7 @@ func TestConnLessTransport_InterceptInboundMessages_Integration(t *testing.T) {
 	res := newMinRes(t, tp.Metadata().Proto, sip.MakeHostAddr(laddr.Addr().String()))
 	_, err = conn.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(laddr))
 	if err != nil {
-		t.Fatalf("conn.WriteTo() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo() error = %v, want nil", err)
 	}
 
 	select {
@@ -271,7 +271,7 @@ func TestConnLessTransport_InterceptInboundMessages_Integration(t *testing.T) {
 
 	err = testutil.WaitResult(t, done, "tp.ServeListener()")
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+		t.Fatalf("ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 	}
 }
 
@@ -280,7 +280,7 @@ func TestConnLessTransport_RecvRequest_SetsReceivedAndRPort_Integration(t *testi
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -335,7 +335,7 @@ func TestConnLessTransport_RecvRequest_SetsReceivedAndRPort_Integration(t *testi
 	}})
 
 	if _, err := peer.WriteTo([]byte(req.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo() on peer error = %v, want nil", err)
 	}
 
 	var gotReq *sip.RequestEnvelope
@@ -387,7 +387,7 @@ func TestConnLessTransport_RecvResponse_MatchSentBy_Integration(t *testing.T) {
 		PublicAddr: sip.MakeHostPortAddr("127.0.0.1", lisAddr.Port()),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -422,7 +422,7 @@ func TestConnLessTransport_RecvResponse_MatchSentBy_Integration(t *testing.T) {
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(match) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(match) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -435,7 +435,7 @@ func TestConnLessTransport_RecvResponse_MatchSentBy_Integration(t *testing.T) {
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(mismatch) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(mismatch) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -452,7 +452,7 @@ func TestConnLessTransport_RecvResponse_PanicContinues_Integration(t *testing.T)
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -507,14 +507,14 @@ func TestConnLessTransport_RecvResponse_PanicContinues_Integration(t *testing.T)
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(first) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(first) on peer error = %v, want nil", err)
 	}
 
 	res = newMinRes(t, tp.Metadata().Proto, matchAddr)
 	res.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(res.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(second) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(second) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -529,7 +529,7 @@ func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues_Integration(t *
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -602,7 +602,7 @@ func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues_Integration(t *
 	firstReq.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(firstReq.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(first) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(first) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -629,7 +629,7 @@ func TestConnLessTransport_RecvRequest_PanicRespondsAndContinues_Integration(t *
 	secondReq.Headers.Set(header.ContentLength(0))
 
 	if _, err := peer.WriteTo([]byte(secondReq.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(second) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(second) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -644,7 +644,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsBadRequest_Integration(
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -702,7 +702,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsBadRequest_Integration(
 		"BrokenHeader\r\n\r\n"
 
 	if _, err := peer.WriteTo([]byte(invalidReq), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(invalid) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(invalid) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -724,7 +724,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge_I
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -778,7 +778,7 @@ func TestConnLessTransport_RecvRequest_ParseErrorRespondsRequestEntityTooLarge_I
 	request.Headers.Set(header.ContentLength(math.MaxUint16 + 1))
 
 	if _, err := peer.WriteTo([]byte(request.Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo() on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -800,7 +800,7 @@ func TestConnLessTransport_RecvResponse_ParseErrorDiscarded_Integration(t *testi
 
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -845,7 +845,7 @@ func TestConnLessTransport_RecvResponse_ParseErrorDiscarded_Integration(t *testi
 		"BrokenHeader\r\n\r\n"
 
 	if _, err := peer.WriteTo([]byte(invalidRes), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(invalid) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(invalid) on peer error = %v, want nil", err)
 	}
 
 	select {
@@ -874,7 +874,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 
 		tp, err := transport.NewConnLessTransport(meta, transport.TransportOptions{PublicAddr: sentBy})
 		if err != nil {
-			t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { tp.Close() })
 
@@ -882,7 +882,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			SetRemoteAddr(srvAddr)
 
 		if err := tp.SendRequest(t.Context(), outReq); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("ConnLessTransport.SendRequest() error = %v, want nil", err)
 		}
 
 		msg := readUDPMsg(t, srv)
@@ -924,7 +924,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			PublicAddr: sip.MakeHostPortAddr("", 0),
 		})
 		if err != nil {
-			t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { tp.Close() })
 
@@ -946,7 +946,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			SetRemoteAddr(srvAddr)
 
 		if err := tp.SendRequest(t.Context(), outReq); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("ConnLessTransport.SendRequest() error = %v, want nil", err)
 		}
 
 		msg := readUDPMsg(t, srv)
@@ -969,7 +969,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 
 		err = testutil.WaitResult(t, done, "tp.ServeListener()")
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			t.Fatalf("tp.ServeListener() error = %v, want context canceled or closed", err)
+			t.Fatalf("ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 		}
 	})
 
@@ -989,7 +989,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			PublicAddr: sip.MakeHostPortAddr("", 0),
 		})
 		if err != nil {
-			t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+			t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { tp.Close() })
 
@@ -997,7 +997,7 @@ func TestConnLessTransport_SendRequest_SentBy_Integration(t *testing.T) {
 			SetRemoteAddr(srvAddr)
 
 		if err := tp.SendRequest(t.Context(), outReq); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("ConnLessTransport.SendRequest() error = %v, want nil", err)
 		}
 
 		msg := readUDPMsg(t, srv)
@@ -1051,7 +1051,7 @@ func TestConnLessTransport_SendResponse_FallbackDNS_Integration(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { tp.Close() })
 
@@ -1061,7 +1061,7 @@ func TestConnLessTransport_SendResponse_FallbackDNS_Integration(t *testing.T) {
 		SetRemoteAddr(netip.AddrPort{})
 
 	if err := tp.SendResponse(t.Context(), outRes); err != nil {
-		t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.SendResponse() error = %v, want nil", err)
 	}
 
 	msg := readUDPMsg(t, srv)
@@ -1126,13 +1126,13 @@ func TestConnLessListener_Serve_RejectsConcurrentCall(t *testing.T) {
 		ListenConfig: &blockingLisConfig{conn: packetConn},
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = tp.Close() })
 
 	lis, err := tp.Listen(t.Context(), "127.0.0.1:5060")
 	if err != nil {
-		t.Fatalf("tp.Listen() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.Listen() error = %v, want nil", err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1144,16 +1144,16 @@ func TestConnLessListener_Serve_RejectsConcurrentCall(t *testing.T) {
 	select {
 	case <-packetConn.started:
 	case <-time.After(time.Second):
-		t.Fatal("ls.Serve() did not start reading")
+		t.Fatal("sip.TransportListener.Serve() did not start reading")
 	}
 
 	if err := lis.Serve(ctx); !errors.Is(err, transport.ErrListenerServing) {
-		t.Fatalf("ls.Serve() second call error = %v, want %v", err, transport.ErrListenerServing)
+		t.Fatalf("sip.TransportListener.Serve() second call error = %v, want %v", err, transport.ErrListenerServing)
 	}
 
 	cancel()
 
 	if err := testutil.WaitResult(t, done, "ls.Serve()"); err != nil && !errors.Is(err, context.Canceled) {
-		t.Fatalf("ls.Serve() error = %v, want context canceled", err)
+		t.Fatalf("sip.TransportListener.Serve() error = %v, want context canceled", err)
 	}
 }

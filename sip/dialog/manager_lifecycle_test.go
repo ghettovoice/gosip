@@ -59,7 +59,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			rec := newTermRec(uac)
 			cause := errors.New("application hangup")
 			if err := uac.Terminate(t.Context(), cause); err != nil {
-				t.Fatalf("uac.Terminate() error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() on uac error = %v, want nil", err)
 			}
 			term := rec.term(t)
 			if term.Reason != dialog.TerminationReasonExplicit {
@@ -78,16 +78,16 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			res180 := newInviteRes(t, invite, sip.ResponseStatusRinging, "fork-b")
 			early, err := dialog.NewUAC(fx.elmA, invite, res180)
 			if err != nil {
-				t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
+				t.Fatalf("NewUAC(early) error = %v, want nil", err)
 			}
 			if err := fx.mng.RegisterDialog(early); err != nil {
-				t.Fatalf("mng.RegisterDialog(early) error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog(early) error = %v, want nil", err)
 			}
 			if err := early.Terminate(t.Context(), nil); err != nil {
-				t.Fatalf("early.Terminate() error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() on early error = %v, want nil", err)
 			}
 			if _, ok := fx.mng.LookupDialog(early.ID()); ok {
-				t.Fatal("mng.LookupDialog(early) after local finish = (_, true), want (_, false)")
+				t.Fatal("Manager.LookupDialog(early) after local finish = (_, true), want (_, false)")
 			}
 
 			fx.quiet(t, "after local finishes")
@@ -101,7 +101,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-shared-bye@example.test")
 			if err := fx.mng.RegisterDialog(uac); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 			rec := newTermRec(uac)
 
@@ -118,7 +118,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			}
 			fx.reply(t, sent)
 			if err := testutil.WaitResult(t, termErr, "uac.Terminate"); err != nil {
-				t.Fatalf("uac.Terminate() error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 			}
 			term := rec.term(t)
 			if term.Reason != dialog.TerminationReasonLocalBye {
@@ -132,7 +132,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			// another exchange; only the shared transaction's own BYE
 			// retransmissions may still be in flight.
 			if err := uac.Terminate(t.Context(), nil); err != nil {
-				t.Fatalf("uac.Terminate() again error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() again error = %v, want nil", err)
 			}
 			fx.quiet(t, "after repeated Terminate", sent.req.Message())
 		})
@@ -146,7 +146,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			fx := newCloseMemPair(t)
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-waiter@example.test")
 			if err := fx.mng.RegisterDialog(uac); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 
 			// The BYE goes out while its 200 stays unsent, so the
@@ -184,7 +184,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-canceled@example.test")
 			if err := fx.mng.RegisterDialog(uac); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 
 			ctxC, cancel := context.WithCancel(t.Context())
@@ -201,7 +201,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			// Detach the still-live route so the element shutdown drain
 			// has nothing left to close.
 			if !fx.mng.UnregisterDialog(uac) {
-				t.Fatal("mng.UnregisterDialog(uac) = false, want true")
+				t.Fatal("Manager.UnregisterDialog(uac) = false, want true")
 			}
 		})
 	})
@@ -214,7 +214,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 
 		uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-racewin@example.test", sip.TimingConfig{}, false)
 		if err := env.mng.RegisterDialog(uas); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		rec := newTermRec(uas)
 
@@ -245,7 +245,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 
 		// A held UnregisterDialog cannot detach the closing route.
 		if env.mng.UnregisterDialog(uas) {
-			t.Fatal("mng.UnregisterDialog(closing route) = true, want false")
+			t.Fatal("Manager.UnregisterDialog(closing route) = true, want false")
 		}
 
 		// The remote BYE still wins the terminal commit.
@@ -254,7 +254,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 			t.Fatalf("remote BYE response status = %v, want %v", res.Status, sip.ResponseStatusOK)
 		}
 		if err := <-termErr; err != nil {
-			t.Fatalf("uas.Terminate() error = %v, want nil (committed remote BYE)", err)
+			t.Fatalf("Dialog.Terminate() error = %v, want nil (committed remote BYE)", err)
 		}
 		term := rec.term(t)
 		if term.Reason != dialog.TerminationReasonRemoteBye {
@@ -274,7 +274,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 
 				uas, _ := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-gate-ack@example.test", sip.TimingConfig{}, false)
 				if err := fx.mng.RegisterDialog(uas); err != nil {
-					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+					t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 				}
 				rec := newTermRec(uas)
 
@@ -295,7 +295,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				}
 				fx.reply(t, sent)
 				if err := testutil.WaitResult(t, termErr, "uas.Terminate"); err != nil {
-					t.Fatalf("uas.Terminate() error = %v, want nil", err)
+					t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 				}
 				term := rec.term(t)
 				if term.Reason != dialog.TerminationReasonLocalBye {
@@ -323,7 +323,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 					true,
 				)
 				if err := fx.mng.RegisterDialog(uas, dialog.RegisterOptions{InitialServerInviteTransaction: tx}); err != nil {
-					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+					t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 				}
 				rec := newTermRec(uas)
 
@@ -347,7 +347,7 @@ func TestDialog_Terminate_Integration(t *testing.T) {
 				}
 				fx.reply(t, sent)
 				if err := testutil.WaitResult(t, termErr, "uas.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+					t.Fatalf("Dialog.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
 				}
 				if term := rec.term(t); term.Reason != dialog.TerminationReasonTimeout {
 					t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonTimeout)
@@ -368,7 +368,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 	// 200 through the transaction created at the receiving element.
 	uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-retire@example.test", sip.TimingConfig{}, false)
 	if err := env.mng.RegisterDialog(uas); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 
 	id := uas.ID()
@@ -378,7 +378,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 	}
 	testutil.WaitClosed(t, uas.Done(), "uas.Done()")
 	if _, ok := env.mng.LookupDialog(id); ok {
-		t.Fatal("mng.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
+		t.Fatal("Manager.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
 	}
 
 	// Racing detach and terminate calls each settle with one consistent
@@ -390,7 +390,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 	for i := range 4 {
 		dlg := managedUAC(t, env.elmA, peer, fmt.Sprintf("call-race-%d@example.test", i))
 		if err := env.mng.RegisterDialog(dlg); err != nil {
-			t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+			t.Fatalf("Manager.RegisterDialog(%d) error = %v, want nil", i, err)
 		}
 
 		races = append(races, dlg)
@@ -403,7 +403,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			if err := dlg.Terminate(t.Context(), nil); err != nil {
-				t.Errorf("dlg.Terminate() error = %v, want nil", err)
+				t.Errorf("Dialog.Terminate() error = %v, want nil", err)
 			}
 		}()
 	}
@@ -412,7 +412,7 @@ func TestManager_AutoRetire_Integration(t *testing.T) {
 	for i, dlg := range races {
 		testutil.WaitClosed(t, dlg.Done(), fmt.Sprintf("dialog %d Done()", i))
 		if _, ok := env.mng.LookupDialog(dlg.ID()); ok {
-			t.Errorf("mng.LookupDialog(dialog %d) after race = (_, true), want (_, false)", i)
+			t.Errorf("Manager.LookupDialog(dialog %d) after race = (_, true), want (_, false)", i)
 		}
 		rec := newTermRec(dlg)
 		term := rec.term(t)
@@ -462,7 +462,7 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 		}
 		d := managedUAC(t, elm, peer, fmt.Sprintf("call-close-%d@example.test", i))
 		if err := env.mng.RegisterDialog(d); err != nil {
-			t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+			t.Fatalf("Manager.RegisterDialog(%d) error = %v, want nil", i, err)
 		}
 		dlgs = append(dlgs, d)
 	}
@@ -471,10 +471,10 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	res180 := newInviteRes(t, invite, sip.ResponseStatusRinging, "early-tag")
 	early, err := dialog.NewUAC(env.elmA, invite, res180)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
+		t.Fatalf("NewUAC(early) error = %v, want nil", err)
 	}
 	if err := env.mng.RegisterDialog(early); err != nil {
-		t.Fatalf("mng.RegisterDialog(early) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(early) error = %v, want nil", err)
 	}
 	dlgs = append(dlgs, early)
 
@@ -488,12 +488,12 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	}))
 
 	if err := env.mng.Close(); err != nil {
-		t.Fatalf("mng.Close() error = %v, want nil", err)
+		t.Fatalf("Manager.Close() error = %v, want nil", err)
 	}
 	for i, dlg := range dlgs {
 		testutil.WaitClosed(t, dlg.Done(), fmt.Sprintf("dialog %d Done()", i))
 		if _, ok := env.mng.LookupDialog(dlg.ID()); ok {
-			t.Errorf("mng.LookupDialog(dialog %d) after Close = (_, true), want (_, false)", i)
+			t.Errorf("Manager.LookupDialog(dialog %d) after Close = (_, true), want (_, false)", i)
 		}
 	}
 	close(block)
@@ -522,10 +522,10 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	// element's own rejection.
 	fresh := managedUAC(t, env.elmA, peer, "call-fresh@example.test")
 	if err := env.mng.RegisterDialog(fresh); !errors.Is(err, dialog.ErrManagerClosed) {
-		t.Fatalf("mng.RegisterDialog() after Close error = %v, want %v", err, dialog.ErrManagerClosed)
+		t.Fatalf("Manager.RegisterDialog() after Close error = %v, want %v", err, dialog.ErrManagerClosed)
 	}
 	if err := env.mng.Close(); err != nil {
-		t.Fatalf("mng.Close() again error = %v, want nil", err)
+		t.Fatalf("Manager.Close() again error = %v, want nil", err)
 	}
 	peer.send(t, wireDiagReq(t, fresh.ID(), sip.RequestMethodBye, 43, nil), env.addrB)
 	if res := peer.readFinalRes(t, "call-fresh@example.test"); res.Status != sip.ResponseStatusServiceUnavailable {
@@ -549,7 +549,7 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 	for i := range 4 {
 		d := managedUAC(t, env.elmA, peer, fmt.Sprintf("call-barrier-%d@example.test", i))
 		if err := mng2.RegisterDialog(d); err != nil {
-			t.Fatalf("mng2.RegisterDialog(%d) error = %v, want nil", i, err)
+			t.Fatalf("Manager.RegisterDialog(%d) error = %v, want nil", i, err)
 		}
 		races = append(races, d)
 		wg.Go(func() {
@@ -566,7 +566,7 @@ func TestManager_CloseBarrier_Integration(t *testing.T) {
 
 	for i, dlg := range races {
 		if _, ok := mng2.LookupDialog(dlg.ID()); ok {
-			t.Errorf("mng2.LookupDialog(dialog %d) after race = (_, true), want (_, false)", i)
+			t.Errorf("Manager.LookupDialog(dialog %d) after race = (_, true), want (_, false)", i)
 		}
 
 		select {
@@ -619,16 +619,16 @@ func TestManager_Shutdown(t *testing.T) {
 
 			early, err := dialog.NewUAC(fx.elmA, invite, newInviteRes(t, invite, sip.ResponseStatusRinging, "early-tag"))
 			if err != nil {
-				t.Fatalf("dialog.NewUAC(early) error = %v, want nil", err)
+				t.Fatalf("NewUAC(early) error = %v, want nil", err)
 			}
 
 			for i, d := range []*dialog.Dialog{uac, uasAck, crossed, early} {
 				if err := fx.mng.RegisterDialog(d); err != nil {
-					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+					t.Fatalf("Manager.RegisterDialog(%d) error = %v, want nil", i, err)
 				}
 			}
 			if err := fx.mng.RegisterDialog(uasTmr, dialog.RegisterOptions{InitialServerInviteTransaction: tmrTx}); err != nil {
-				t.Fatalf("mng.RegisterDialog(uasTmr) error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog(uasTmr) error = %v, want nil", err)
 			}
 
 			recUAC := newTermRec(uac)
@@ -684,12 +684,12 @@ func TestManager_Shutdown(t *testing.T) {
 			// rejected dialog is still usable on its own.
 			fresh := managedUAC(t, fx.elmA, fx.peer, "call-drain-late@example.test")
 			if err := fx.mng.RegisterDialog(fresh); !errors.Is(err, dialog.ErrManagerClosed) {
-				t.Fatalf("mng.RegisterDialog() during drain error = %v, want %v", err, dialog.ErrManagerClosed)
+				t.Fatalf("Manager.RegisterDialog() during drain error = %v, want %v", err, dialog.ErrManagerClosed)
 			}
 			// The rejected dialog was never registered, so its close
 			// finishes locally with no BYE exchange.
 			if err := fresh.Terminate(t.Context(), nil); err != nil {
-				t.Fatalf("fresh.Terminate() error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() on fresh error = %v, want nil", err)
 			}
 
 			// Confirmed routes keep serving inbound requests during the
@@ -747,7 +747,7 @@ func TestManager_Shutdown(t *testing.T) {
 			// Releasing the last held answer lets the drain settle.
 			fx.reply(t, byeUAC)
 			if err := testutil.WaitResult(t, shutErr, "mng.Shutdown"); err != nil {
-				t.Fatalf("mng.Shutdown() error = %v, want nil", err)
+				t.Fatalf("Manager.Shutdown() error = %v, want nil", err)
 			}
 
 			for name, dlg := range map[string]*dialog.Dialog{
@@ -759,7 +759,7 @@ func TestManager_Shutdown(t *testing.T) {
 			} {
 				testutil.WaitClosed(t, dlg.Done(), name+".Done()")
 				if _, ok := fx.mng.LookupDialog(dlg.ID()); ok {
-					t.Errorf("mng.LookupDialog(%s) after drain = (_, true), want (_, false)", name)
+					t.Errorf("Manager.LookupDialog(%s) after drain = (_, true), want (_, false)", name)
 				}
 			}
 			for name, term := range map[string]dialog.Termination{
@@ -775,10 +775,10 @@ func TestManager_Shutdown(t *testing.T) {
 			// that send nothing: every BYE exchange already absorbed
 			// its 200.
 			if err := fx.mng.Shutdown(t.Context()); err != nil {
-				t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
+				t.Fatalf("Manager.Shutdown() again error = %v, want nil", err)
 			}
 			if err := fx.mng.Close(); err != nil {
-				t.Fatalf("mng.Close() after drain error = %v, want nil", err)
+				t.Fatalf("Manager.Close() after drain error = %v, want nil", err)
 			}
 			fx.quiet(t, "after drain",
 				byeUAC.req.Message(),
@@ -800,7 +800,7 @@ func TestManager_Shutdown(t *testing.T) {
 			uasHeld, _ := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-hold-uas@example.test", sip.TimingConfig{}, false)
 			for i, d := range []*dialog.Dialog{uac, uasHeld} {
 				if err := fx.mng.RegisterDialog(d); err != nil {
-					t.Fatalf("mng.RegisterDialog(%d) error = %v, want nil", i, err)
+					t.Fatalf("Manager.RegisterDialog(%d) error = %v, want nil", i, err)
 				}
 			}
 			recUAC := newTermRec(uac)
@@ -822,13 +822,13 @@ func TestManager_Shutdown(t *testing.T) {
 			synctest.Wait()
 			time.Sleep(600 * time.Millisecond)
 			if err := testutil.WaitResult(t, shutErr, "mng.Shutdown"); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("mng.Shutdown() error = %v, want %v", err, context.DeadlineExceeded)
+				t.Fatalf("Manager.Shutdown() error = %v, want %v", err, context.DeadlineExceeded)
 			}
 
 			for name, dlg := range map[string]*dialog.Dialog{"uac": uac, "uasHeld": uasHeld} {
 				testutil.WaitClosed(t, dlg.Done(), name+".Done()")
 				if _, ok := fx.mng.LookupDialog(dlg.ID()); ok {
-					t.Errorf("mng.LookupDialog(%s) after forced drain = (_, true), want (_, false)", name)
+					t.Errorf("Manager.LookupDialog(%s) after forced drain = (_, true), want (_, false)", name)
 				}
 			}
 			for name, term := range map[string]dialog.Termination{
@@ -857,10 +857,10 @@ func TestManager_Shutdown(t *testing.T) {
 			// Repeated Shutdown reports the settled drain; Close sends
 			// nothing either way.
 			if err := fx.mng.Shutdown(t.Context()); err != nil {
-				t.Fatalf("mng.Shutdown() again error = %v, want nil", err)
+				t.Fatalf("Manager.Shutdown() again error = %v, want nil", err)
 			}
 			if err := fx.mng.Close(); err != nil {
-				t.Fatalf("mng.Close() after forced drain error = %v, want nil", err)
+				t.Fatalf("Manager.Close() after forced drain error = %v, want nil", err)
 			}
 			fx.quiet(t, "after forced drain", sent.req.Message())
 		})
@@ -873,7 +873,7 @@ func TestManager_Shutdown(t *testing.T) {
 
 			uac := managedUAC(t, fx.elmA, fx.peer, "call-race-close@example.test")
 			if err := fx.mng.RegisterDialog(uac); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 			rec := newTermRec(uac)
 
@@ -896,11 +896,11 @@ func TestManager_Shutdown(t *testing.T) {
 			wg.Wait()
 
 			if err := <-shutErr; err != nil {
-				t.Fatalf("mng.Shutdown() error = %v, want nil", err)
+				t.Fatalf("Manager.Shutdown() error = %v, want nil", err)
 			}
 			testutil.WaitClosed(t, uac.Done(), "uac.Done()")
 			if _, ok := fx.mng.LookupDialog(uac.ID()); ok {
-				t.Fatal("mng.LookupDialog() after the race = (_, true), want (_, false)")
+				t.Fatal("Manager.LookupDialog() after the race = (_, true), want (_, false)")
 			}
 			if term := rec.term(t); term.Reason != dialog.TerminationReasonManagerClosed {
 				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonManagerClosed)
@@ -930,7 +930,7 @@ func TestManager_Shutdown(t *testing.T) {
 
 		mng := &dialog.Manager{}
 		if err := mng.Shutdown(t.Context()); err != nil {
-			t.Fatalf("mng.Shutdown() on an empty manager error = %v, want nil", err)
+			t.Fatalf("Manager.Shutdown() on an empty manager error = %v, want nil", err)
 		}
 	})
 }
@@ -987,7 +987,7 @@ func newBarrierBoundUAS(tb testing.TB) (*dialog.Dialog, *barrierInviteSrvTx) {
 	res := newInviteRes(tb, invite, sip.ResponseStatusOK, "bob")
 	dlg, err := dialog.NewUAS(elm, invite, res)
 	if err != nil {
-		tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		tb.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 
 	invEnv := sip.NewRequestEnvelope(invite).
@@ -1006,10 +1006,10 @@ func newBarrierBoundUAS(tb testing.TB) (*dialog.Dialog, *barrierInviteSrvTx) {
 	btx.open = sync.OnceFunc(func() { close(btx.release) })
 	tb.Cleanup(btx.open)
 	if err := elm.RegisterServerTransaction(tb.Context(), btx); err != nil {
-		tb.Fatalf("elm.RegisterServerTransaction() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.RegisterServerTransaction() error = %v, want nil", err)
 	}
 	if err := tx.Start(tb.Context()); err != nil {
-		tb.Fatalf("tx.Start() error = %v, want nil", err)
+		tb.Fatalf("sip.InviteServerTransaction.Start() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() {
 		_ = tx.Terminate(context.WithoutCancel(tb.Context()), errors.Error("test done"))
@@ -1032,10 +1032,10 @@ func TestManager_RegisterDialog_RejectsWrongInitialInvite(t *testing.T) {
 		t.Cleanup(func() { _ = mng.Close() })
 		err := mng.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx})
 		if !errors.Is(err, dialog.ErrInvalidRegistration) {
-			t.Fatalf("mng.RegisterDialog() error = %v, want %v", err, dialog.ErrInvalidRegistration)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want %v", err, dialog.ErrInvalidRegistration)
 		}
 		if got, ok := mng.LookupDialog(dlg.ID()); got != nil || ok {
-			t.Fatalf("mng.LookupDialog() = %v, %v, want nil, false", got, ok)
+			t.Fatalf("Manager.LookupDialog() = %v, %v, want nil, false", got, ok)
 		}
 		select {
 		case <-btx.entered:
@@ -1055,7 +1055,7 @@ func TestManager_RegisterDialog_RejectsWrongInitialInvite(t *testing.T) {
 		invite, _ := newInvite(t)
 		uac, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusOK, "bob"))
 		if err != nil {
-			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+			t.Fatalf("NewUAC() error = %v, want nil", err)
 		}
 		assertRejected(t, uac, btx)
 	})
@@ -1082,7 +1082,7 @@ func TestManager_RegisterDialog_RejectsWrongInitialInvite(t *testing.T) {
 		inv.Headers.Set(header.Contact{{URI: callerURI}})
 		uas, err := dialog.NewUAS(newElem(t), inv, newInviteRes(t, inv, sip.ResponseStatusOK, "bob"))
 		if err != nil {
-			t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+			t.Fatalf("NewUAS() error = %v, want nil", err)
 		}
 		assertRejected(t, uas, btx)
 	})
@@ -1118,10 +1118,10 @@ func TestManager_RegisterDialog_RejectsIncomparableInitialInvite(t *testing.T) {
 		InitialServerInviteTransaction: incomparableServerTx{barrierInviteSrvTx: btx},
 	})
 	if !errors.Is(err, dialog.ErrInvalidRegistration) {
-		t.Fatalf("mng.RegisterDialog(non-comparable tx) error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		t.Fatalf("Manager.RegisterDialog(non-comparable tx) error = %v, want %v", err, dialog.ErrInvalidRegistration)
 	}
 	if got, ok := mng.LookupDialog(dlg.ID()); got != nil || ok {
-		t.Fatalf("mng.LookupDialog() after rejection = %v, %v, want nil, false", got, ok)
+		t.Fatalf("Manager.LookupDialog() after rejection = %v, %v, want nil, false", got, ok)
 	}
 	select {
 	case <-btx.entered:
@@ -1134,10 +1134,10 @@ func TestManager_RegisterDialog_RejectsIncomparableInitialInvite(t *testing.T) {
 	if err := mng.RegisterDialog(dlg, dialog.RegisterOptions{
 		InitialServerInviteTransaction: &incomparableServerTx{barrierInviteSrvTx: btx},
 	}); err != nil {
-		t.Fatalf("mng.RegisterDialog(comparable tx) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(comparable tx) error = %v, want nil", err)
 	}
 	if got, ok := mng.LookupDialog(dlg.ID()); !ok || got != dlg {
-		t.Fatalf("mng.LookupDialog() = %v, %v, want %v, true", got, ok, dlg)
+		t.Fatalf("Manager.LookupDialog() = %v, %v, want %v, true", got, ok, dlg)
 	}
 }
 
@@ -1162,7 +1162,7 @@ func TestManager_RegisterDialog_InitialInviteOmitted(t *testing.T) {
 				true,
 			)
 			if err := fx.mng.RegisterDialog(uas); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 			rec := newTermRec(uas)
 
@@ -1191,7 +1191,7 @@ func TestManager_RegisterDialog_InitialInviteOmitted(t *testing.T) {
 			}
 			fx.reply(t, sent)
 			if err := testutil.WaitResult(t, termErr, "uas.Terminate"); err != nil {
-				t.Fatalf("uas.Terminate() error = %v, want nil", err)
+				t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 			}
 			if term := rec.term(t); term.Reason != dialog.TerminationReasonLocalBye {
 				t.Fatalf("termination reason = %v, want %v", term.Reason, dialog.TerminationReasonLocalBye)
@@ -1213,7 +1213,7 @@ func TestManager_RegisterDialog_InitialInviteOmitted(t *testing.T) {
 				true,
 			)
 			if err := fx.mng.RegisterDialog(uas); err != nil {
-				t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 
 			// The genuine transaction expires by normal Timer L without
@@ -1251,7 +1251,7 @@ func TestManager_RegisterDialog_InitialInviteOmitted(t *testing.T) {
 			time.Sleep(2 * time.Minute)
 			synctest.Wait()
 			if err := testutil.WaitResult(t, termErr, "uas.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("uas.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+				t.Fatalf("Dialog.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
 			}
 			for _, sent := range fx.drainRequests() {
 				if req := sent.req.Message(); req.Method == sip.RequestMethodBye {
@@ -1280,12 +1280,12 @@ func TestManager_RegisterDialog_RollsBackInviteWatchersOnClose(t *testing.T) {
 	// manager must finish independently of it.
 	testutil.WaitClosed(t, btx.entered, "registration to reach the ACK bind")
 	if err := mng.Close(); err != nil {
-		t.Fatalf("mng.Close() error = %v, want nil", err)
+		t.Fatalf("Manager.Close() error = %v, want nil", err)
 	}
 	btx.open()
 
 	if err := testutil.WaitResult(t, regRes, "RegisterDialog result"); !errors.Is(err, dialog.ErrManagerClosed) {
-		t.Fatalf("mng.RegisterDialog() error = %v, want %v", err, dialog.ErrManagerClosed)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want %v", err, dialog.ErrManagerClosed)
 	}
 	if got := btx.unbinds.Load(); got != 1 {
 		t.Fatalf("ACK watcher unbind calls = %d, want 1", got)
@@ -1299,10 +1299,10 @@ func TestManager_RegisterDialog_RollsBackInviteWatchersOnClose(t *testing.T) {
 	mng2 := &dialog.Manager{}
 	t.Cleanup(func() { _ = mng2.Close() })
 	if err := mng2.RegisterDialog(dlg, dialog.RegisterOptions{InitialServerInviteTransaction: btx}); err != nil {
-		t.Fatalf("mng2.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() on mng2 error = %v, want nil", err)
 	}
 	if got, ok := mng2.LookupDialog(dlg.ID()); !ok || got != dlg {
-		t.Fatalf("mng2.LookupDialog() = %v, %v, want the registered dialog, true", got, ok)
+		t.Fatalf("Manager.LookupDialog() on mng2 = %v, %v, want the registered dialog, true", got, ok)
 	}
 }
 
@@ -1326,22 +1326,22 @@ func TestManager_RegisterDialog_TentativeLeaseStaysInactive(t *testing.T) {
 	// report invalid state and a local terminate completes without
 	// entering the BYE gate.
 	if _, err := dlg.Request(t.Context(), sip.RequestMethodOptions); !errors.Is(err, dialog.ErrInvalidState) {
-		t.Fatalf("dlg.Request() error = %v, want %v", err, dialog.ErrInvalidState)
+		t.Fatalf("Dialog.Request() error = %v, want %v", err, dialog.ErrInvalidState)
 	}
 	termRes := make(chan error, 1)
 	go func() { termRes <- dlg.Terminate(t.Context(), nil) }()
 	if err := testutil.WaitResult(t, termRes, "Terminate result"); err != nil {
-		t.Fatalf("dlg.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 	}
 
 	btx.open()
 	if err := testutil.WaitResult(t, regRes, "RegisterDialog result"); !errors.Is(err, dialog.ErrInvalidRegistration) {
-		t.Fatalf("mng.RegisterDialog() error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want %v", err, dialog.ErrInvalidRegistration)
 	}
 	if got := btx.unbinds.Load(); got != 1 {
 		t.Fatalf("ACK watcher unbind calls = %d, want 1", got)
 	}
 	if _, ok := mng.LookupDialog(dlg.ID()); ok {
-		t.Fatal("mng.LookupDialog() = (_, true), want the route never visible")
+		t.Fatal("Manager.LookupDialog() = (_, true), want the route never visible")
 	}
 }

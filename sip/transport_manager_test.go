@@ -58,7 +58,7 @@ func TestTransportManager_Close_RejectsConcurrentTrack(t *testing.T) {
 	var manager sip.TransportManager
 	first := newBlockingMngTransp(sip.UDPMetadata())
 	if err := manager.TrackTransport(first); err != nil {
-		t.Fatalf("manager.TrackTransport(first) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(first) error = %v, want nil", err)
 	}
 
 	closeDone := make(chan error, 1)
@@ -67,17 +67,17 @@ func TestTransportManager_Close_RejectsConcurrentTrack(t *testing.T) {
 	select {
 	case <-first.closeStarted:
 	case <-time.After(time.Second):
-		t.Fatal("manager.Close() did not start closing the tracked transport")
+		t.Fatal("TransportManager.Close() did not start closing the tracked transport")
 	}
 
 	second := newBlockingMngTransp(sip.TCPMetadata())
 	if err := manager.TrackTransport(second); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("manager.TrackTransport(second) error = %v, want %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.TrackTransport(second) error = %v, want %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	close(first.releaseClose)
 	if err := <-closeDone; err != nil {
-		t.Fatalf("manager.Close() error = %v, want nil", err)
+		t.Fatalf("TransportManager.Close() error = %v, want nil", err)
 	}
 }
 
@@ -335,7 +335,7 @@ func newTestReq(tb testing.TB, tp sip.TransportProto) *sip.Request {
 
 	req, err := sip.NewRequest(sip.RequestMethodInvite, ruri, furi, turi, sip.RequestOptions{Transport: tp})
 	if err != nil {
-		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
+		tb.Fatalf("NewRequest() error = %v, want nil", err)
 	}
 
 	return req
@@ -357,7 +357,7 @@ func newTestResEnvelope(tb testing.TB, tp sip.TransportProto) *sip.ResponseEnvel
 
 	res, err := req.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
-		tb.Fatalf("req.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("Request.NewResponse() error = %v, want nil", err)
 	}
 
 	return sip.NewResponseEnvelope(res).
@@ -375,26 +375,26 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 	tcp := newSpyTransp(sip.TCPMetadata())
 
 	if err := mgr.TrackTransport(nil); err == nil {
-		t.Fatal("mgr.TrackTransport(nil) error = nil, want non-nil")
+		t.Fatal("TransportManager.TrackTransport(nil) error = nil, want non-nil")
 	}
 
 	if err := mgr.TrackTransport(udp); err != nil {
-		t.Fatalf("mgr.TrackTransport(udp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(udp) error = %v, want nil", err)
 	}
 
 	if err := mgr.TrackTransport(tcp); err != nil {
-		t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tcp) error = %v, want nil", err)
 	}
 
 	got, ok := mgr.LookupTransport("udp")
 	if !ok {
-		t.Fatalf("mgr.GetTransport(\"udp\") not found")
+		t.Fatalf("TransportManager.LookupTransport(\"udp\") not found")
 	}
 
 	// the manager wraps tracked transports for error classification,
 	// so verify identity by delegation instead of equality
 	if err := got.SendRequest(t.Context(), newTestReqEnvelope(t, "UDP")); err != nil {
-		t.Fatalf("got.SendRequest() error = %v, want nil", err)
+		t.Fatalf("Transport.SendRequest() error = %v, want nil", err)
 	}
 
 	if got, want := udp.counts().sendReqCalls, 1; got != want {
@@ -402,7 +402,7 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 	}
 
 	if _, ok := mgr.LookupTransport("tls"); ok {
-		t.Fatalf("mgr.GetTransport(\"tls\") should not be found")
+		t.Fatalf("TransportManager.LookupTransport(\"tls\") should not be found")
 	}
 
 	tpsCnt := 0
@@ -411,27 +411,27 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 	}
 
 	if got, want := tpsCnt, 2; got != want {
-		t.Fatalf("len(mgr.AllTransports()) = %v, want %v", got, want)
+		t.Fatalf("len(TransportManager.AllTransports()) = %v, want %v", got, want)
 	}
 
 	if err := mgr.UntrackTransport(nil); err == nil {
-		t.Fatal("mgr.UntrackTransport(nil) error = nil, want non-nil")
+		t.Fatal("TransportManager.UntrackTransport(nil) error = nil, want non-nil")
 	}
 
 	if err := mgr.UntrackTransport(udp); err != nil {
-		t.Fatalf("mgr.UntrackTransport(udp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.UntrackTransport(udp) error = %v, want nil", err)
 	}
 
 	if _, ok := mgr.LookupTransport("UDP"); ok {
-		t.Fatalf("mgr.GetTransport(\"UDP\") should not be found")
+		t.Fatalf("TransportManager.LookupTransport(\"UDP\") should not be found")
 	}
 
 	if err := mgr.SendRequest(t.Context(), newTestReqEnvelope(t, "TLS")); !errors.Is(err, sip.ErrNoTransport) {
-		t.Fatalf("mgr.SendRequest(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
+		t.Fatalf("TransportManager.SendRequest(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
 	}
 
 	if err := mgr.UntrackTransport(udp); err != nil {
-		t.Fatalf("mgr.UntrackTransport(udp second time) error = %v, want nil", err)
+		t.Fatalf("TransportManager.UntrackTransport(udp second time) error = %v, want nil", err)
 	}
 }
 
@@ -442,7 +442,7 @@ func TestTransportManager_InterceptorLifecycle(t *testing.T) {
 
 	tp := newSpyTransp(sip.UDPMetadata())
 	if err := mgr.TrackTransport(tp); err != nil {
-		t.Fatalf("mgr.TrackTransport(tp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tp) on mgr error = %v, want nil", err)
 	}
 
 	inReqUnbind := mgr.UseInboundRequestInterceptor(
@@ -540,7 +540,7 @@ func TestTransportManager_InterceptorLifecycle(t *testing.T) {
 
 	tp2 := newSpyTransp(sip.TCPMetadata())
 	if err := mgr2.TrackTransport(tp2); err != nil {
-		t.Fatalf("mgr2.TrackTransport(tp2) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tp2) on mgr2 error = %v, want nil", err)
 	}
 
 	if got, want := tp2.counts().bindOutReqCalls, 1; got != want {
@@ -561,7 +561,7 @@ func TestTransportManager_UseMessageInterceptor_BindsAll(t *testing.T) {
 
 	tp := newSpyTransp(sip.UDPMetadata())
 	if err := mgr.TrackTransport(tp); err != nil {
-		t.Fatalf("mgr.TrackTransport(tp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tp) error = %v, want nil", err)
 	}
 
 	unbind := mgr.UseMessageInterceptor(testMsgInceptor{
@@ -607,19 +607,19 @@ func TestTransportManager_Delegation(t *testing.T) {
 		tcp := newSpyTransp(sip.TCPMetadata())
 
 		if err := mgr.TrackTransport(udp); err != nil {
-			t.Fatalf("mgr.TrackTransport(udp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(udp) error = %v, want nil", err)
 		}
 
 		if err := mgr.TrackTransport(tcp); err != nil {
-			t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(tcp) error = %v, want nil", err)
 		}
 
 		if err := mgr.SendRequest(t.Context(), newTestReqEnvelope(t, "TCP")); err != nil {
-			t.Fatalf("mgr.SendRequest(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.SendRequest(tcp) error = %v, want nil", err)
 		}
 
 		if err := mgr.SendRequest(t.Context(), newTestReqEnvelope(t, "TLS")); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.SendRequest(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.SendRequest(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 
 		if got, want := tcp.counts().sendReqCalls, 1; got != want {
@@ -640,19 +640,19 @@ func TestTransportManager_Delegation(t *testing.T) {
 		tcp := newSpyTransp(sip.TCPMetadata())
 
 		if err := mgr.TrackTransport(udp); err != nil {
-			t.Fatalf("mgr.TrackTransport(udp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(udp) error = %v, want nil", err)
 		}
 
 		if err := mgr.TrackTransport(tcp); err != nil {
-			t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(tcp) error = %v, want nil", err)
 		}
 
 		if err := mgr.SendResponse(t.Context(), newTestResEnvelope(t, "TCP")); err != nil {
-			t.Fatalf("mgr.SendResponse(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.SendResponse(tcp) error = %v, want nil", err)
 		}
 
 		if err := mgr.SendResponse(t.Context(), newTestResEnvelope(t, "TLS")); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.SendResponse(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.SendResponse(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 
 		if got, want := tcp.counts().sendResCalls, 1; got != want {
@@ -673,19 +673,19 @@ func TestTransportManager_Delegation(t *testing.T) {
 		tcp := newSpyTransp(sip.TCPMetadata())
 
 		if err := mgr.TrackTransport(udp); err != nil {
-			t.Fatalf("mgr.TrackTransport(udp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(udp) error = %v, want nil", err)
 		}
 
 		if err := mgr.TrackTransport(tcp); err != nil {
-			t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.TrackTransport(tcp) error = %v, want nil", err)
 		}
 
 		if _, err := mgr.Listen(t.Context(), "TCP", "127.0.0.1:5080"); err != nil {
-			t.Fatalf("mgr.Listen(tcp) error = %v, want nil", err)
+			t.Fatalf("TransportManager.Listen(tcp) error = %v, want nil", err)
 		}
 
 		if _, err := mgr.Listen(t.Context(), "TLS", "127.0.0.1:5081"); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.Listen(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.Listen(unknown proto) error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 
 		if got, want := tcp.counts().listenCalls, 1; got != want {
@@ -703,15 +703,15 @@ func TestTransportManager_Delegation(t *testing.T) {
 		var mgr sip.TransportManager
 
 		if err := mgr.SendRequest(t.Context(), newTestReqEnvelope(t, "UDP")); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.SendRequest() error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.SendRequest() error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 
 		if err := mgr.SendResponse(t.Context(), newTestResEnvelope(t, "UDP")); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.SendResponse() error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.SendResponse() error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 
 		if _, err := mgr.Listen(t.Context(), "UDP", "127.0.0.1:5090"); !errors.Is(err, sip.ErrNoTransport) {
-			t.Fatalf("mgr.Listen() error = %v, want wraps %v", err, sip.ErrNoTransport)
+			t.Fatalf("TransportManager.Listen() error = %v, want wraps %v", err, sip.ErrNoTransport)
 		}
 	})
 }
@@ -723,11 +723,11 @@ func TestTransportManager_Respond_DelegatesToTransport(t *testing.T) {
 
 	tp := newSpyTransp(sip.UDPMetadata())
 	if err := mgr.TrackTransport(tp); err != nil {
-		t.Fatalf("mgr.TrackTransport(tp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tp) error = %v, want nil", err)
 	}
 
 	if err := mgr.Respond(t.Context(), newTestReqEnvelope(t, "UDP"), sip.ResponseStatusOK); err != nil {
-		t.Fatalf("mgr.Respond() error = %v, want nil", err)
+		t.Fatalf("TransportManager.Respond() error = %v, want nil", err)
 	}
 
 	if got, want := tp.counts().respondCalls, 1; got != want {
@@ -747,20 +747,20 @@ func TestTransportManager_Close_ClosedGuards(t *testing.T) {
 	tcp.closeErr = closeErr
 
 	if err := mgr.TrackTransport(udp); err != nil {
-		t.Fatalf("mgr.TrackTransport(udp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(udp) error = %v, want nil", err)
 	}
 
 	if err := mgr.TrackTransport(tcp); err != nil {
-		t.Fatalf("mgr.TrackTransport(tcp) error = %v, want nil", err)
+		t.Fatalf("TransportManager.TrackTransport(tcp) error = %v, want nil", err)
 	}
 
 	var err error
 	if err = mgr.Close(); err == nil {
-		t.Fatal("mgr.Close() error = nil, want non-nil")
+		t.Fatal("TransportManager.Close() error = nil, want non-nil")
 	}
 
 	if !strings.Contains(err.Error(), closeErr.Error()) {
-		t.Fatalf("mgr.Close() error = %v, want contain %q", err, closeErr)
+		t.Fatalf("TransportManager.Close() error = %v, want contain %q", err, closeErr)
 	}
 
 	if got, want := udp.counts().closeCalls, 1; got != want {
@@ -772,7 +772,7 @@ func TestTransportManager_Close_ClosedGuards(t *testing.T) {
 	}
 
 	if !strings.Contains(err.Error(), closeErr.Error()) {
-		t.Fatalf("mgr.Close() error = %v, want contain %q", err, closeErr)
+		t.Fatalf("TransportManager.Close() error = %v, want contain %q", err, closeErr)
 	}
 
 	if got, want := udp.counts().closeCalls, 1; got != want {
@@ -784,26 +784,26 @@ func TestTransportManager_Close_ClosedGuards(t *testing.T) {
 	}
 
 	if err := mgr.TrackTransport(newSpyTransp(sip.TLSMetadata())); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.TrackTransport() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.TrackTransport() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	if err := mgr.UntrackTransport(udp); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.UntrackTransport() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.UntrackTransport() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	if err := mgr.SendRequest(t.Context(), newTestReqEnvelope(t, "UDP")); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.SendRequest() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.SendRequest() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	if err := mgr.SendResponse(t.Context(), newTestResEnvelope(t, "UDP")); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.SendResponse() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.SendResponse() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	if err := mgr.Respond(t.Context(), newTestReqEnvelope(t, "UDP"), sip.ResponseStatusOK); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.Respond() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.Respond() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 
 	if _, err := mgr.Listen(t.Context(), "UDP", "127.0.0.1:5090"); !errors.Is(err, sip.ErrTransportManagerClosed) {
-		t.Fatalf("mgr.Listen() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
+		t.Fatalf("TransportManager.Listen() when closed error = %v, want wraps %v", err, sip.ErrTransportManagerClosed)
 	}
 }

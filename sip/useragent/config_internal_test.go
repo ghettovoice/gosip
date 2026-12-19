@@ -32,7 +32,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 		RedirectPolicy: policy,
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	p := ua.opts.RedirectPolicy
 	if p == nil || p.MaxDepth != 5 || p.MaxAttempts != 10 || p.Timeout != 32*time.Second {
@@ -51,10 +51,10 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	policy.MaxDepth = 1
 
 	if got := ua.opts.AOR.User.Username(); got != "alice" {
-		t.Fatalf("ua.opts.AOR.User.Username() = %q, want %q", got, "alice")
+		t.Fatalf("uri.UserInfo.Username() = %q, want %q", got, "alice")
 	}
 	if got := ua.opts.Contact.Addr.Host(); got != "192.0.2.1" {
-		t.Fatalf("ua.opts.Contact.Addr.Host() = %q, want %q", got, "192.0.2.1")
+		t.Fatalf("uri.Addr.Host() = %q, want %q", got, "192.0.2.1")
 	}
 	if ua.opts.RedirectPolicy.MaxDepth != 5 {
 		t.Fatalf("ua.opts.RedirectPolicy.MaxDepth = %d, want 5", ua.opts.RedirectPolicy.MaxDepth)
@@ -162,7 +162,7 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 		Components: componentsA,
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	b, err := New(Options{
 		AOR:        mustEndpointURI(t, "sip:bob@example.com"),
@@ -171,7 +171,7 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 		Components: []sip.ElementComponent{compB},
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	if a.elm == nil || a.elm == b.elm {
 		t.Fatal("endpoints must have distinct Elements")
@@ -291,13 +291,13 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 
 			ua, err := New(tt.opts)
 			if err == nil {
-				t.Fatal("useragent.New() error = nil, want error")
+				t.Fatal("New() error = nil, want error")
 			}
 			if !errors.Is(err, ErrInvalidConfig) {
-				t.Fatalf("useragent.New() error = %v, want %v", err, ErrInvalidConfig)
+				t.Fatalf("New() error = %v, want %v", err, ErrInvalidConfig)
 			}
 			if ua != nil {
-				t.Fatalf("useragent.New() = %v, want nil user agent on error", ua)
+				t.Fatalf("New() = %v, want nil user agent on error", ua)
 			}
 			for i, tp := range tt.probes {
 				if tp.binds != 0 || tp.serves != 0 || tp.closes != 0 {
@@ -313,7 +313,7 @@ func TestNew_RejectsEndpointAsComponent(t *testing.T) {
 
 	child := newEndpointTestUA(t, Options{})
 	if err := child.Start(t.Context()); err != nil {
-		t.Fatalf("child.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on child error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = child.Close() })
 
@@ -322,12 +322,12 @@ func TestNew_RejectsEndpointAsComponent(t *testing.T) {
 		Components: []sip.ElementComponent{child},
 	})
 	if !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("useragent.New() error = %v, want %v", err, ErrInvalidConfig)
+		t.Fatalf("New() error = %v, want %v", err, ErrInvalidConfig)
 	}
 	if parent != nil {
-		t.Fatalf("useragent.New() = %v, want nil user agent on error", parent)
+		t.Fatalf("New() = %v, want nil user agent on error", parent)
 	}
 	if err := child.admitEndpoint(); err != nil {
-		t.Fatalf("child.admitEndpoint() error = %v, want nil", err)
+		t.Fatalf("UserAgent.admitEndpoint() on child error = %v, want nil", err)
 	}
 }

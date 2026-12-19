@@ -106,7 +106,7 @@ func bindUASInvite(dlg *Dialog, tx sip.ServerTransaction, ackTimeoutCause error)
 		}
 	}
 	if ackTimeoutCause != nil && !dlg.termSet {
-		dlg.ackCause = errors.Wrap(ackTimeoutCause)
+		dlg.ackCause = ackTimeoutCause
 	}
 	dlg.mu.Unlock()
 	if watch == nil {

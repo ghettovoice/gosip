@@ -27,7 +27,7 @@ func TestEscape(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.Escape(tt.str, tt.cb), tt.want; got != want {
-				t.Errorf("grammar.Escape(%q, %p) = %q, want %q", tt.str, tt.cb, got, want)
+				t.Errorf("Escape(%q, %p) = %q, want %q", tt.str, tt.cb, got, want)
 			}
 		})
 	}
@@ -51,7 +51,7 @@ func TestUnescape(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.Unescape(tt.str), tt.want; got != want {
-				t.Errorf("grammar.Unescape(%q) = %q, want %q", tt.str, got, want)
+				t.Errorf("Unescape(%q) = %q, want %q", tt.str, got, want)
 			}
 		})
 	}
@@ -77,12 +77,12 @@ func BenchmarkEscape(b *testing.B) {
 				case string:
 					want, _ := tt.out.(string)
 					if got := grammar.Escape(in, nil); got != want {
-						b.Errorf("grammar.Escape(%q, nil) = %q, want %q", in, got, want)
+						b.Errorf("Escape(%q, nil) = %q, want %q", in, got, want)
 					}
 				case []byte:
 					want, _ := tt.out.([]byte)
 					if got := grammar.Escape(in, nil); !bytes.Equal(got, want) {
-						b.Errorf("grammar.Escape(%q, nil) = %q, want %q", in, got, want)
+						b.Errorf("Escape(%q, nil) = %q, want %q", in, got, want)
 					}
 				}
 			}

@@ -41,10 +41,10 @@ func TestEqualValue_OperandContract(t *testing.T) {
 			}
 			got := util.EqualValue(tt.val, compare)
 			if got != tt.want {
-				t.Errorf("util.EqualValue() = %v, want %v", got, tt.want)
+				t.Errorf("EqualValue() = %v, want %v", got, tt.want)
 			}
 			if calls != tt.wantCalls {
-				t.Errorf("util.EqualValue() comparison calls = %d, want %d", calls, tt.wantCalls)
+				t.Errorf("EqualValue() comparison calls = %d, want %d", calls, tt.wantCalls)
 			}
 		})
 	}
@@ -92,10 +92,10 @@ func TestEqualPointer_OperandContract(t *testing.T) {
 			}
 			got := util.EqualPointer(tt.left, tt.val, compare)
 			if got != tt.want {
-				t.Errorf("util.EqualPointer() = %v, want %v", got, tt.want)
+				t.Errorf("EqualPointer() = %v, want %v", got, tt.want)
 			}
 			if calls != tt.wantCalls {
-				t.Errorf("util.EqualPointer() comparison calls = %d, want %d", calls, tt.wantCalls)
+				t.Errorf("EqualPointer() comparison calls = %d, want %d", calls, tt.wantCalls)
 			}
 		})
 	}

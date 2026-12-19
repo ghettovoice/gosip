@@ -41,13 +41,13 @@ func TestStreamReader_Read_FragmentedMessage(t *testing.T) {
 		msg := rdr.Read(t)
 		req, ok := msg.(*sip.Request)
 		if !ok {
-			t.Fatalf("rdr.Read() type = %T, want *sip.Request", msg)
+			t.Fatalf("StreamReader.Read() type = %T, want *sip.Request", msg)
 		}
 		if got, want := req.Method, sip.RequestMethodOptions; got != want {
-			t.Errorf("rdr.Read() method = %q, want %q", got, want)
+			t.Errorf("StreamReader.Read() method = %q, want %q", got, want)
 		}
 		if err := testutil.WaitResult(t, writeDone, "cln.Write()"); err != nil {
-			t.Fatalf("rdr.Write() error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 		}
 	})
 }
@@ -73,22 +73,22 @@ func TestStreamReader_Read_CoalescedMessages(t *testing.T) {
 		firstMsg := rdr.Read(t)
 		first, ok := firstMsg.(*sip.Request)
 		if !ok {
-			t.Fatalf("first rdr.Read() type = %T, want *sip.Request", firstMsg)
+			t.Fatalf("first StreamReader.Read() type = %T, want *sip.Request", firstMsg)
 		}
 		if got, want := first.Method, sip.RequestMethodOptions; got != want {
-			t.Errorf("first rdr.Read() method = %q, want %q", got, want)
+			t.Errorf("first StreamReader.Read() method = %q, want %q", got, want)
 		}
 
 		secondMsg := rdr.Read(t)
 		second, ok := secondMsg.(*sip.Response)
 		if !ok {
-			t.Fatalf("second rdr.Read() type = %T, want *sip.Response", secondMsg)
+			t.Fatalf("second StreamReader.Read() type = %T, want *sip.Response", secondMsg)
 		}
 		if got, want := second.Status, sip.ResponseStatusOK; got != want {
-			t.Errorf("second rdr.Read() status = %v, want %v", got, want)
+			t.Errorf("second StreamReader.Read() status = %v, want %v", got, want)
 		}
 		if err := testutil.WaitResult(t, writeDone, "cln.Write()"); err != nil {
-			t.Fatalf("cln.Write() error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write() on cln error = %v, want nil", err)
 		}
 	})
 }
@@ -115,22 +115,22 @@ func TestStreamReader_Read_ContentLengthBody(t *testing.T) {
 		msg := rdr.Read(t)
 		req, ok := msg.(*sip.Request)
 		if !ok {
-			t.Fatalf("rdr.Read() type = %T, want *sip.Request", msg)
+			t.Fatalf("StreamReader.Read() type = %T, want *sip.Request", msg)
 		}
 		if got := string(req.Body); got != body {
-			t.Errorf("rdr.Read() body = %q, want %q", got, body)
+			t.Errorf("StreamReader.Read() body = %q, want %q", got, body)
 		}
 
 		msg = rdr.Read(t)
 		req, ok = msg.(*sip.Request)
 		if !ok {
-			t.Fatalf("second rdr.Read() type = %T, want *sip.Request", msg)
+			t.Fatalf("second StreamReader.Read() type = %T, want *sip.Request", msg)
 		}
 		if got, want := req.Method, sip.RequestMethodBye; got != want {
-			t.Errorf("second rdr.Read() method = %q, want %q", got, want)
+			t.Errorf("second StreamReader.Read() method = %q, want %q", got, want)
 		}
 		if err := testutil.WaitResult(t, writeDone, "rdr.Write()"); err != nil {
-			t.Fatalf("rdr.Write() error = %v, want nil", err)
+			t.Fatalf("net.Conn.Write() error = %v, want nil", err)
 		}
 	})
 }

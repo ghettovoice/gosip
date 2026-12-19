@@ -34,19 +34,19 @@ func newReInviteUAC(tb testing.TB) *Dialog {
 		Headers:  make(sip.Headers).Set(header.Contact{{URI: peerURI}}),
 	})
 	if err != nil {
-		tb.Fatalf("inv.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 
 	dlg, err := NewUAC(&sip.Element{}, inv, res)
 	if err != nil {
-		tb.Fatalf("dialogcore.NewUAC() error = %v, want nil", err)
+		tb.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	owner := new(struct{})
 	if !AcquireRegistration(dlg, owner, 1, nil) {
-		tb.Fatal("dialogcore.AcquireRegistration() = false, want true")
+		tb.Fatal("AcquireRegistration() = false, want true")
 	}
 	if !ActivateRegistration(dlg, owner, 1) {
-		tb.Fatal("dialogcore.ActivateRegistration() = false, want true")
+		tb.Fatal("ActivateRegistration() = false, want true")
 	}
 	return dlg
 }
@@ -111,10 +111,10 @@ func TestReInviteTarget_Commit(t *testing.T) {
 				return tt.send(dlg, cancel)
 			})
 			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("dialogcore.SendReInviteSuccess() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("SendReInviteSuccess() error = %v, want %v", err, tt.wantErr)
 			}
 			if changed != tt.wantChanged {
-				t.Errorf("dialogcore.SendReInviteSuccess() changed = %v, want %v", changed, tt.wantChanged)
+				t.Errorf("SendReInviteSuccess() changed = %v, want %v", changed, tt.wantChanged)
 			}
 			if !sent {
 				t.Error("send callback not invoked, want invoked exactly once")
@@ -135,15 +135,15 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		if _, err := SendReInviteSuccess(t.Context(), dlg, newReInviteTarget(), func(context.Context) error {
 			return errors.New("send failed")
 		}); err == nil {
-			t.Fatal("dialogcore.SendReInviteSuccess() error = nil, want send error")
+			t.Fatal("SendReInviteSuccess() error = nil, want send error")
 		}
 		// A following refresh must be admitted: the gate was released.
 		changed, err := SendReInviteSuccess(t.Context(), dlg, newReInviteTarget(), nil)
 		if err != nil {
-			t.Fatalf("dialogcore.SendReInviteSuccess() after failure error = %v, want nil", err)
+			t.Fatalf("SendReInviteSuccess() after failure error = %v, want nil", err)
 		}
 		if !changed {
-			t.Error("dialogcore.SendReInviteSuccess() after failure changed = false, want true")
+			t.Error("SendReInviteSuccess() after failure changed = false, want true")
 		}
 	})
 
@@ -164,10 +164,10 @@ func TestReInviteTarget_Commit(t *testing.T) {
 
 		changed, err := SendReInviteSuccess(t.Context(), dlg, target, nil)
 		if err != nil {
-			t.Fatalf("dialogcore.SendReInviteSuccess() error = %v, want nil", err)
+			t.Fatalf("SendReInviteSuccess() error = %v, want nil", err)
 		}
 		if !changed {
-			t.Error("dialogcore.SendReInviteSuccess() changed = false, want true for a new extension param")
+			t.Error("SendReInviteSuccess() changed = false, want true for a new extension param")
 		}
 		if got, _ := dlg.Snapshot().RemoteTarget.Params.First("x-ext"); got != "1" {
 			t.Errorf("stored target param x-ext = %q, want %q", got, "1")
@@ -175,10 +175,10 @@ func TestReInviteTarget_Commit(t *testing.T) {
 
 		changed, err = SendReInviteSuccess(t.Context(), dlg, target, nil)
 		if err != nil {
-			t.Fatalf("dialogcore.SendReInviteSuccess() repeat error = %v, want nil", err)
+			t.Fatalf("SendReInviteSuccess() repeat error = %v, want nil", err)
 		}
 		if changed {
-			t.Error("dialogcore.SendReInviteSuccess() repeat changed = true, want false")
+			t.Error("SendReInviteSuccess() repeat changed = true, want false")
 		}
 	})
 }
@@ -222,21 +222,21 @@ func TestReInviteTarget_PeerContact(t *testing.T) {
 			target, err := PeerContact(hdrs)
 			if tt.wantErr {
 				if !errors.Is(err, ErrInvalidMessage) {
-					t.Fatalf("dialogcore.PeerContact() error = %v, want %v", err, ErrInvalidMessage)
+					t.Fatalf("PeerContact() error = %v, want %v", err, ErrInvalidMessage)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("dialogcore.PeerContact() error = %v, want nil", err)
+				t.Fatalf("PeerContact() error = %v, want nil", err)
 			}
 			if tt.hdr == nil {
 				if target != nil {
-					t.Errorf("dialogcore.PeerContact() = %v, want nil", target)
+					t.Errorf("PeerContact() = %v, want nil", target)
 				}
 				return
 			}
 			if target == nil {
-				t.Fatal("dialogcore.PeerContact() = nil, want contact URI")
+				t.Fatal("PeerContact() = nil, want contact URI")
 			}
 			if got := target.Addr.Host(); got != "alice.example.test" {
 				t.Errorf("target host = %q, want %q", got, "alice.example.test")

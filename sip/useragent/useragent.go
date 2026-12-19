@@ -120,18 +120,18 @@ func (ua *UserAgent) capabils() sip.ElementCapabilities {
 		return sip.ElementCapabilities{}
 	}
 
-	var methods []sip.RequestMethod
+	var mtds []sip.RequestMethod
 	if ua.opts.OnMessage != nil {
-		methods = append(methods, sip.RequestMethodMessage)
+		mtds = append(mtds, sip.RequestMethodMessage)
 	}
 	if ua.opts.OnOptions != nil || !ua.opts.DisableOptionsAutoAnswer {
-		methods = append(methods, sip.RequestMethodOptions)
+		mtds = append(mtds, sip.RequestMethodOptions)
 	}
 	if ua.opts.OnInvite != nil {
-		methods = append(methods, sip.RequestMethodInvite)
+		mtds = append(mtds, sip.RequestMethodInvite)
 	}
-	methods = append(methods, sip.RequestMethodBye)
-	return sip.ElementCapabilities{Methods: methods}
+	mtds = append(mtds, sip.RequestMethodBye)
+	return sip.ElementCapabilities{Methods: mtds}
 }
 
 // startOp admits an operation worker and registers it for the lifecycle
@@ -154,7 +154,6 @@ func (ua *UserAgent) startOp(
 	op := launchOper(ctx, opts, run)
 	ua.trackOpLocked(op)
 	ua.mu.Unlock()
-
 	return op, nil
 }
 
@@ -315,15 +314,15 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 	ua.shutdownOnce.Do(func() {
 		drainErr := ua.drainUA(ctx)
 		ua.stopStartup()
-		var registrationErr error
+		var regErr error
 		if ua.regMng != nil {
-			registrationErr = ua.regMng.Shutdown(ctx)
+			regErr = ua.regMng.Shutdown(ctx)
 		}
 		if ua.elm == nil {
-			ua.shutdownErr = errors.Join(drainErr, registrationErr)
+			ua.shutdownErr = errors.Join(drainErr, regErr)
 			return
 		}
-		ua.shutdownErr = errors.Join(drainErr, registrationErr, ua.elm.Shutdown(ctx), ua.closePending())
+		ua.shutdownErr = errors.Join(drainErr, regErr, ua.elm.Shutdown(ctx), ua.closePending())
 	})
 	return errors.Wrap(ua.shutdownErr)
 }

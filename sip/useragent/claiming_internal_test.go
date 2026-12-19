@@ -78,11 +78,11 @@ func TestUserAgent_Claiming(t *testing.T) {
 				var err error
 				ua, err = New(opts)
 				if err != nil {
-					t.Fatalf("useragent.New() error = %v, want nil", err)
+					t.Fatalf("New() error = %v, want nil", err)
 				}
 				if tt.closed {
 					if err := ua.Close(); err != nil {
-						t.Fatalf("ua.Close() error = %v, want nil", err)
+						t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 					}
 				}
 			}
@@ -101,7 +101,7 @@ func TestUserAgent_Claiming(t *testing.T) {
 
 			err := ua.interceptInboundRequest(ctx, next, req)
 			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("ua.interceptInboundRequest() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("UserAgent.interceptInboundRequest() error = %v, want %v", err, tt.wantErr)
 			}
 			if errors.Is(err, errClaimNext) && (nextCalls.Load() != 1 || gotReq != req || !sameCtx.Load()) {
 				t.Fatal("pass-through replaced the request envelope or context")
@@ -145,14 +145,14 @@ func TestIncomingInvite_Claim(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(&recordingTransp{meta: sip.UDPMetadata()}); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 	ctx := sip.ContextWithElement(t.Context(), elm)
 
 	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) { //nolint:paralleltest // shares the synthetic element context
 		ua, err := New(Options{AOR: aor})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "")
@@ -164,7 +164,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			return errClaimNext
 		})
 		if err := ua.interceptInboundRequest(ctx, next, req); !errors.Is(err, errClaimNext) {
-			t.Fatalf("ua.interceptInboundRequest() error = %v, want %v", err, errClaimNext)
+			t.Fatalf("UserAgent.interceptInboundRequest() error = %v, want %v", err, errClaimNext)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Errorf("next receiver calls = %d, want 1", got)
@@ -185,7 +185,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "")
@@ -195,7 +195,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			return errClaimNext
 		})
 		if err := ua.interceptInboundRequest(ctx, next, req); err != nil {
-			t.Fatalf("ua.interceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("UserAgent.interceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := calls.Load(); got != 1 {
 			t.Errorf("opts.OnInvite calls = %d, want 1", got)
@@ -205,7 +205,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 		}
 		in := testutil.WaitResult(t, gotIn, "incoming INVITE")
 		if got, want := claimCallID(t, in.Request()), claimCallID(t, req); got != want {
-			t.Errorf("in.Request() Call-ID = %q, want %q", got, want)
+			t.Errorf("IncomingInvite.Request() on in Call-ID = %q, want %q", got, want)
 		}
 		if err := ua.interceptInboundRequest(ctx, next, req); err != nil {
 			t.Fatalf("duplicate INVITE interception error = %v, want nil", err)
@@ -227,7 +227,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
 		req := claimInviteReq(t, "foreign")
@@ -237,7 +237,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			return errClaimNext
 		})
 		if err := ua.interceptInboundRequest(ctx, next, req); !errors.Is(err, errClaimNext) {
-			t.Fatalf("ua.interceptInboundRequest() error = %v, want %v", err, errClaimNext)
+			t.Fatalf("UserAgent.interceptInboundRequest() error = %v, want %v", err, errClaimNext)
 		}
 		if got := calls.Load(); got != 0 {
 			t.Errorf("opts.OnInvite calls = %d, want 0", got)

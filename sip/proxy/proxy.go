@@ -74,11 +74,11 @@ var (
 // constructor rejects duplicate route names, unsupported forward modes or
 // non-INVITE server transaction behaviors, and out-of-range Timer C values.
 func New(routes []Route, opts ...Options) (*Proxy, error) {
-	o := util.LastSliceElem(opts, Options{}).clone()
-	if err := o.validate(); err != nil {
+	prxOpts := util.LastSliceElem(opts, Options{}).clone()
+	if err := prxOpts.validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	o.TimerC = o.timeC()
+	prxOpts.TimerC = prxOpts.timeC()
 
 	ownedRoutes := slices.Clone(routes)
 	names := make(map[string]struct{}, len(ownedRoutes))
@@ -87,7 +87,7 @@ func New(routes []Route, opts ...Options) (*Proxy, error) {
 		if err := r.validate(); err != nil {
 			return nil, errors.Wrap(err)
 		}
-		if r.ForwardMode == ForwardModeStateless && len(o.StatelessKey) == 0 {
+		if r.ForwardMode == ForwardModeStateless && len(prxOpts.StatelessKey) == 0 {
 			return nil, errors.ErrorfWrap("stateless proxy route %q requires a configured StatelessKey", r.Name)
 		}
 		if _, dup := names[r.Name]; dup {
@@ -98,14 +98,14 @@ func New(routes []Route, opts ...Options) (*Proxy, error) {
 
 	prx := &Proxy{
 		routes:      ownedRoutes,
-		opts:        o,
-		selfAddrs:   identityAddrs(o.LocalIdentities),
-		domainAddrs: domainAddrs(o.ServedDomains),
+		opts:        prxOpts,
+		selfAddrs:   identAddrs(prxOpts.LocalIdentities),
+		domainAddrs: domainAddrs(prxOpts.ServedDomains),
 	}
 	return prx, nil
 }
 
-func identityAddrs(ids []*sip.URI) []sip.Addr {
+func identAddrs(ids []*sip.URI) []sip.Addr {
 	addrs := make([]sip.Addr, 0, len(ids))
 	for _, u := range ids {
 		addrs = append(addrs, u.Addr)
@@ -125,9 +125,9 @@ func (prx *Proxy) LogValue() slog.Value {
 	if prx == nil {
 		return slog.Value{}
 	}
-
 	return slog.GroupValue(
 		slog.String("ptr", fmt.Sprintf("%p", prx)),
+		slog.Any("served_domains", prx.domainAddrs),
 	)
 }
 
@@ -453,7 +453,7 @@ func (prx *Proxy) forwardStatelessReq(
 		if err != nil {
 			return errors.Wrap(err)
 		}
-		return prx.promoteStatefulResult(ctx, elm, route, req, prepared)
+		return errors.Wrap(prx.promoteStatefulResult(ctx, elm, route, req, prepared))
 	}
 
 	var (
@@ -464,7 +464,7 @@ func (prx *Proxy) forwardStatelessReq(
 		failedAtts []Event
 	)
 	if single {
-		out, bound, err = prx.prepareStatelessFwd(ctx, elm, route, requestInput{original: req, working: work}, trgt)
+		out, bound, err = prx.prepareStatelessFwd(ctx, elm, route, reqInput{origin: req, working: work}, trgt)
 		if errors.Is(err, errStatelessPromote) {
 			// The winning stateful admission owns the operation's
 			// observations, so the stateless path emits nothing.
@@ -472,7 +472,7 @@ func (prx *Proxy) forwardStatelessReq(
 			if err != nil {
 				return errors.Wrap(err)
 			}
-			return prx.promoteStatefulResult(ctx, elm, route, req, prepared)
+			return errors.Wrap(prx.promoteStatefulResult(ctx, elm, route, req, prepared))
 		}
 		if err != nil {
 			trgtErrs = append(trgtErrs, err)
@@ -481,7 +481,7 @@ func (prx *Proxy) forwardStatelessReq(
 				Kind:      EventKindForwardAttemptFinished,
 				TargetID:  trgt.ID,
 				AttemptID: trgt.ID,
-				Error:     errors.Wrap(&sip.RequestAttemptError{Cause: err}),
+				Error:     &sip.RequestAttemptError{Cause: err},
 			})
 		}
 	}
@@ -502,12 +502,12 @@ func (prx *Proxy) forwardStatelessReq(
 			Kind:       EventKindRequestCompleted,
 			Outcome:    OutcomeRejected,
 			StatusCode: int(sip.ResponseStatusTemporarilyUnavailable),
-			Error:      errors.Wrap(rej),
+			Error:      rej,
 		})
 		if key, err := sip.MakeServerTransactionKey(req); err == nil {
 			prx.trackRejectedSend(elm, key, op, sip.ResponseStatusTemporarilyUnavailable)
 		}
-		return errors.JoinWrap(errObserved, rej)
+		return errors.JoinPrefixWrap("forward stateless request:", errObserved, rej)
 	}
 
 	err = bound.Transport.SendRequest(ctx, out)
@@ -515,7 +515,7 @@ func (prx *Proxy) forwardStatelessReq(
 		Kind:      EventKindForwardAttemptFinished,
 		TargetID:  trgt.ID,
 		AttemptID: trgt.ID,
-		Error:     errors.Wrap(err),
+		Error:     err,
 	})
 	if err == nil {
 		op.emit(ctx, prx, Event{
@@ -530,18 +530,17 @@ func (prx *Proxy) forwardStatelessReq(
 		return nil
 	}
 
-	err = errors.JoinPrefix("stateless forward errors:", err)
 	op.emit(ctx, prx, Event{
 		Kind:    EventKindRequestCompleted,
 		Outcome: OutcomeSendFailure,
-		Error:   errors.Wrap(err),
+		Error:   err,
 	})
 	// The transport answers the failure with a generated 500: the pending
 	// record lets the answering send close the operation's event stream.
 	if key, keyErr := sip.MakeServerTransactionKey(req); keyErr == nil {
 		prx.trackRejectedSend(elm, key, op, sip.ResponseStatusServerInternalError)
 	}
-	return errors.JoinWrap(errObserved, err)
+	return errors.JoinPrefixWrap("forward stateless request:", errObserved, err)
 }
 
 // observeStatelessPrepared starts observations only after all pre-send

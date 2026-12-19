@@ -59,7 +59,7 @@ func startClnTx(tb testing.TB, tx sip.ClientTransaction) {
 	tb.Helper()
 
 	if err := tx.Start(tb.Context()); err != nil {
-		tb.Fatalf("tx.Start() error = %v, want nil", err)
+		tb.Fatalf("ClientTransaction.Start() error = %v, want nil", err)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestClientTransaction_Start_TerminateInCallbackSuppressesSend(t *testing.T)
 					newOutInviteReq(t, "UDP", sip.MagicCookie+".lc-term-inv", laddr, raddr), tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tp, tx
 			},
@@ -110,7 +110,7 @@ func TestClientTransaction_Start_TerminateInCallbackSuppressesSend(t *testing.T)
 					newOutNonInviteReq(t, "UDP", sip.MagicCookie+".lc-term-non", laddr, raddr), tp,
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 				}
 				return tp, tx
 			},
@@ -127,19 +127,19 @@ func TestClientTransaction_Start_TerminateInCallbackSuppressesSend(t *testing.T)
 				tx.BindStartHandler(sip.TransactionStartHandlerFunc(
 					func(hdlrCtx context.Context) {
 						if err := tx.Terminate(hdlrCtx, errors.ErrorWrap("from callback")); err != nil {
-							t.Errorf("tx.Terminate() in start callback error = %v", err)
+							t.Errorf("startableTransact.Terminate() in start callback error = %v", err)
 						}
 					},
 				))
 
 				if err := tx.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-					t.Fatalf("tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+					t.Fatalf("startableTransact.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 				}
 				if !tx.Started() {
-					t.Fatal("tx.Started() = false, want true")
+					t.Fatal("startableTransact.Started() = false, want true")
 				}
 				if got := tx.State(); got != sip.TransactionStateTerminated {
-					t.Fatalf("tx.State() = %v, want %v", got, sip.TransactionStateTerminated)
+					t.Fatalf("startableTransact.State() = %v, want %v", got, sip.TransactionStateTerminated)
 				}
 				tp.ensureNoSendReq(t)
 
@@ -190,7 +190,7 @@ func TestRestoreClientTransaction_Dispatch(t *testing.T) {
 					req := newOutInviteReq(t, "UDP", sip.MagicCookie+".dispatch-inv", local, remote)
 					tx, err := sip.NewInviteClientTransaction(req, newStubClnTransp(false))
 					if err != nil {
-						t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+						t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 					}
 					registerTxCleanup(t, tx)
 					startClnTx(t, tx)
@@ -199,7 +199,7 @@ func TestRestoreClientTransaction_Dispatch(t *testing.T) {
 					req := newOutNonInviteReq(t, "UDP", sip.MagicCookie+".dispatch-ni", local, remote)
 					tx, err := sip.NewNonInviteClientTransaction(req, newStubClnTransp(false))
 					if err != nil {
-						t.Fatalf("sip.NewNonInviteClientTransaction() error = %v, want nil", err)
+						t.Fatalf("NewNonInviteClientTransaction() error = %v, want nil", err)
 					}
 					registerTxCleanup(t, tx)
 					startClnTx(t, tx)
@@ -213,19 +213,19 @@ func TestRestoreClientTransaction_Dispatch(t *testing.T) {
 				got, err := sip.RestoreClientTransaction(snap, newStubClnTransp(false))
 				if tt.wantErr {
 					if !errors.Is(err, sip.ErrInvalidTransactionSnapshot) {
-						t.Fatalf("sip.RestoreClientTransaction() error = %v, want %v", err, sip.ErrInvalidTransactionSnapshot)
+						t.Fatalf("RestoreClientTransaction() error = %v, want %v", err, sip.ErrInvalidTransactionSnapshot)
 					}
 					if got != nil {
-						t.Fatalf("sip.RestoreClientTransaction() = %T, want nil", got)
+						t.Fatalf("RestoreClientTransaction() = %T, want nil", got)
 					}
 					return
 				}
 				if err != nil {
-					t.Fatalf("sip.RestoreClientTransaction() error = %v, want nil", err)
+					t.Fatalf("RestoreClientTransaction() error = %v, want nil", err)
 				}
 				registerTxCleanup(t, got)
 				if reflect.TypeOf(got) != reflect.TypeOf(tt.want) {
-					t.Fatalf("sip.RestoreClientTransaction() = %T, want %T", got, tt.want)
+					t.Fatalf("RestoreClientTransaction() = %T, want %T", got, tt.want)
 				}
 			})
 		})
@@ -250,16 +250,16 @@ func TestClientTransactionKey_RoundTripBinary(t *testing.T) {
 			original := tt.key
 			data, err := original.MarshalBinary()
 			if err != nil {
-				t.Fatalf("key.MarshalBinary() error = %v", err)
+				t.Fatalf("ClientTransactionKey.MarshalBinary() error = %v", err)
 			}
 
 			if len(data) == 0 {
-				t.Fatalf("key.MarshalBinary() = %v, want non-empty", data)
+				t.Fatalf("ClientTransactionKey.MarshalBinary() = %v, want non-empty", data)
 			}
 
 			var restored sip.ClientTransactionKey
 			if err := restored.UnmarshalBinary(data); err != nil {
-				t.Fatalf("new.UnmarshalBinary(data) error = %v, want nil", err)
+				t.Fatalf("ClientTransactionKey.UnmarshalBinary(data) error = %v, want nil", err)
 			}
 
 			// Compare with canonical form (method uppercased)
@@ -275,6 +275,6 @@ func TestClientTransactionKey_UnmarshalBinary_Invalid(t *testing.T) {
 
 	var key sip.ClientTransactionKey
 	if err := key.UnmarshalBinary([]byte{0x03}); err == nil {
-		t.Fatalf("key.UnmarshalBinary([]byte{0x03}) = nil, want error")
+		t.Fatalf("ClientTransactionKey.UnmarshalBinary([]byte{0x03}) = nil, want error")
 	}
 }

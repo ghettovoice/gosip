@@ -48,7 +48,7 @@ func admitInviteAndSettle(
 
 	ctx := tb.Context()
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, invite); err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest(INVITE) error = %v, want nil", err)
+		tb.Fatalf("Proxy.InterceptInboundRequest(INVITE) error = %v, want nil", err)
 	}
 	synctest.Wait()
 
@@ -72,7 +72,7 @@ func admitInviteAndSettle(
 	}
 
 	if err := clnTx.RecvResponse(ctx, newInRes(tb, outReq, sts)); err != nil {
-		tb.Fatalf("clnTx.RecvResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse(%v) error = %v, want nil", sts, err)
 	}
 	synctest.Wait()
 
@@ -126,7 +126,7 @@ func TestProxy_Ack(t *testing.T) {
 			// matching transaction absorbs it, confirmed synchronously.
 			ack := newInAckReq(t, invite, newInRes(t, invite, sip.ResponseStatusNotFound))
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest(ACK) error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest(ACK) error = %v, want nil", err)
 			}
 			if got := srvTx.State(); got != sip.TransactionStateConfirmed {
 				t.Fatalf("invite transaction state = %v, want %v", got, sip.TransactionStateConfirmed)
@@ -161,7 +161,7 @@ func TestProxy_Ack(t *testing.T) {
 			// transaction or a provisional generation.
 			ack := newInAckReq(t, invite, newInRes(t, invite, sip.ResponseStatusOK))
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest(ACK) error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest(ACK) error = %v, want nil", err)
 			}
 
 			sent := testutil.WaitResult(t, tp.SentRequests(), "forwarded end-to-end ACK").Request
@@ -200,7 +200,7 @@ func TestProxy_Ack(t *testing.T) {
 		invite := newInInviteReq(t, "UDP", sip.MagicCookie+".ack-unroutable", laddr, raddr)
 		ack := newInAckReq(t, invite, newInRes(t, invite, sip.ResponseStatusOK))
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err == nil {
-			t.Fatal("prx.InterceptInboundRequest(ACK) error = nil, want routing failure")
+			t.Fatal("Proxy.InterceptInboundRequest(ACK) error = nil, want routing failure")
 		}
 		if len(tp.sendResCalls) != 0 {
 			t.Fatal("ACK received a SIP response")

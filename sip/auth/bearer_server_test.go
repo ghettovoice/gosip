@@ -33,7 +33,7 @@ func newBearerServer(t *testing.T, opts func(*auth.BearerServerOptions[testAccou
 	}
 	srv, err := auth.NewBearerServer(options)
 	if err != nil {
-		t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
+		t.Fatalf("NewBearerServer() error = %v, want nil", err)
 	}
 	return srv
 }
@@ -122,7 +122,7 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
+			t.Fatalf("NewBearerServer() error = %v, want nil", err)
 		}
 		principal, err := srv.AuthenticateRequest(t.Context(), reqWithBearer(t, []string{"opaque-reference"}, false))
 		if err != nil || principal == nil || principal.ID != "account-1" {
@@ -316,11 +316,11 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 
 		var zero auth.BearerServer[testAccount]
 		if _, err := zero.AuthenticateRequest(t.Context(), newAuthReq(t)); err == nil {
-			t.Fatal("zero.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("BearerServer.AuthenticateRequest() on zero error = nil, want non-nil")
 		}
 		var nilSrv *auth.BearerServer[testAccount]
 		if _, err := nilSrv.AuthenticateRequest(t.Context(), newAuthReq(t)); err == nil {
-			t.Fatal("nilSrv.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("BearerServer.AuthenticateRequest() on nilSrv error = nil, want non-nil")
 		}
 	})
 
@@ -339,7 +339,7 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 			req.WithMessage(func(msg *sip.Request) { msg.Method = method })
 			_, err := srv.AuthenticateRequest(t.Context(), req)
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
-				t.Fatalf("srv.AuthenticateRequest(%s) error = %v, want %v", method, err, sip.ErrRequestMethodNotAllowed)
+				t.Fatalf("BearerServer.AuthenticateRequest(%s) error = %v, want %v", method, err, sip.ErrRequestMethodNotAllowed)
 			}
 		}
 		if calls != 0 {
@@ -384,7 +384,7 @@ func TestBearerServer_AuthenticateRequest(t *testing.T) {
 		srv := newBearerServer(t, nil)
 		_, err := srv.AuthenticateRequest(t.Context(), reqWithBearer(t, []string{"secret-token"}, false))
 		if err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("BearerServer.AuthenticateRequest() error = nil, want challenge")
 		}
 		if strings.Contains(err.Error(), "secret-token") {
 			t.Fatalf("challenge error %q contains the presented token", err.Error())
@@ -464,7 +464,7 @@ func TestBearerServer_AuthenticateRequest_ZeroPointerPrincipalOnError(t *testing
 		},
 	})
 	if err != nil {
-		t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
+		t.Fatalf("NewBearerServer() error = %v, want nil", err)
 	}
 
 	principal, err := srv.AuthenticateRequest(t.Context(), reqWithBearer(t, []string{"expired"}, false))

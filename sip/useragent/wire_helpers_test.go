@@ -240,18 +240,18 @@ func newWireUAWithTransport(
 	ua, err := useragent.New(opts)
 	if err != nil {
 		_ = tp.Close()
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	if err := ua.Start(tb.Context()); err != nil {
 		_ = tp.Close()
-		tb.Fatalf("ua.Start() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	var addr netip.AddrPort
 	select {
 	case addr = <-tp.listenAddr:
 	case <-tb.Context().Done():
 		_ = tp.Close()
-		tb.Fatalf("ua.Start() did not expose a listener: %v", tb.Context().Err())
+		tb.Fatalf("UserAgent.Start() did not expose a listener: %v", tb.Context().Err())
 	}
 	endpoint := &wireEndpoint{ua: ua, elm: &wireEndpointElement{tp: tp}, tp: tp, addr: addr}
 	tb.Cleanup(func() { _ = ua.Close() })

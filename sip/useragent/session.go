@@ -182,7 +182,7 @@ func (s *Session) BindEventHandler(handler SessionEventHandler) (unbind func()) 
 	defer s.mu.Unlock()
 
 	if s.state == sessStateClosed {
-		go handler.HandleSessionEvent(SessionTerminatedEvent{Error: errors.Wrap(s.outcome)})
+		go handler.HandleSessionEvent(SessionTerminatedEvent{Error: s.outcome})
 		return func() {}
 	}
 	return s.evtSubs.Add(handler)
@@ -204,7 +204,7 @@ func (s *Session) finish(outcome error) bool {
 	// new negotiation can start once termination is observable.
 	s.reInvite.seal()
 	s.state = sessStateClosed
-	s.outcome = errors.Wrap(outcome)
+	s.outcome = outcome
 	if b := s.branch.Load(); b != nil {
 		if ua := b.ownerUA(); ua != nil {
 			ua.sessReg.remove(s)
@@ -215,7 +215,7 @@ func (s *Session) finish(outcome error) bool {
 	s.evtSubs = shared.CallbackManager[SessionEventHandler]{}
 	s.mu.Unlock()
 
-	evt := SessionTerminatedEvent{Error: errors.Wrap(outcome)}
+	evt := SessionTerminatedEvent{Error: outcome}
 	for _, h := range subs {
 		go h.HandleSessionEvent(evt)
 	}
@@ -226,7 +226,7 @@ func (s *Session) finish(outcome error) bool {
 func (s *Session) result() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.outcome
+	return errors.Wrap(s.outcome)
 }
 
 // watch is the session's internal termination observer: it converts the
@@ -242,7 +242,7 @@ func (s *Session) watch() {
 	s.reInvite.seal()
 	<-branch.dlg.Done()
 	term, _ := dialogcore.TerminalResult(branch.dlg)
-	s.finish(sessOutcome(term))
+	s.finish(errors.Wrap(sessOutcome(term)))
 }
 
 // sessOutcome reduces the dialog's committed termination to the session

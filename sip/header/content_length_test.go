@@ -30,7 +30,7 @@ func TestContentLength_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(tt.opts...); got != tt.want {
-				t.Errorf("hdr.Render(opts...) = %q, want %q", got, tt.want)
+				t.Errorf("ContentLength.Render(opts...) = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -56,10 +56,10 @@ func TestContentLength_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("ContentLength.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -87,7 +87,7 @@ func TestContentLength_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("ContentLength.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -110,7 +110,7 @@ func TestContentLength_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("ContentLength.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -133,7 +133,7 @@ func TestContentLength_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("ContentLength.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}

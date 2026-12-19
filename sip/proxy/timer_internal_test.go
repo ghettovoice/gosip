@@ -26,13 +26,13 @@ func tmrCDeadline(
 	rq.mu.Lock()
 	defer rq.mu.Unlock()
 
-	att := rq.attempts[key]
+	att := rq.atts[key]
 	if att == nil {
 		tb.Fatalf("no attempt for client transaction key %v", key)
 	}
-	st := rq.targets[att.trgtID]
+	st := rq.trgts[att.tgtID]
 	if st == nil {
-		tb.Fatalf("no target state for attempt target %q", att.trgtID)
+		tb.Fatalf("no target state for attempt target %q", att.tgtID)
 	}
 	return st.timeC, st.tmrC != nil
 }
@@ -129,10 +129,10 @@ func TestProxy_TimerC(t *testing.T) {
 
 				_, err := New([]Route{{Name: "r"}}, Options{TimerC: tt.timerC})
 				if tt.wantErr && err == nil {
-					t.Fatalf("proxy.New(TimerC=%s) error = nil, want error", tt.timerC)
+					t.Fatalf("New(TimerC=%s) error = nil, want error", tt.timerC)
 				}
 				if !tt.wantErr && err != nil {
-					t.Fatalf("proxy.New(TimerC=%s) error = %v, want nil", tt.timerC, err)
+					t.Fatalf("New(TimerC=%s) error = %v, want nil", tt.timerC, err)
 				}
 			})
 		}
@@ -193,7 +193,7 @@ func TestProxy_TimerC(t *testing.T) {
 
 			// A 100 Trying is attributed but never refreshes the deadline.
 			if err := clnTx.RecvResponse(ctx, newInternalInRes(t, outReq, sip.ResponseStatusTrying)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(100) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(100) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			deadline, armed := tmrCDeadline(t, rq, key)
@@ -204,7 +204,7 @@ func TestProxy_TimerC(t *testing.T) {
 			// A 101-199 provisional re-arms to now + duration.
 			time.Sleep(time.Minute)
 			if err := clnTx.RecvResponse(ctx, newInternalInRes(t, outReq, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -229,8 +229,8 @@ func TestProxy_TimerC(t *testing.T) {
 
 			waitTmrCCancel(t, tp)
 			rq.mu.Lock()
-			att := rq.attempts[key]
-			st := rq.targets["A"]
+			att := rq.atts[key]
+			st := rq.trgts["A"]
 			cancelled := att != nil && att.cancelled
 			cancelling := st != nil && st.cancelling
 			settled := att == nil || att.settled || st == nil || st.done
@@ -248,7 +248,7 @@ func TestProxy_TimerC(t *testing.T) {
 
 			// The downstream 487 settles the attempt and is forwarded upstream.
 			if err := clnTx.RecvResponse(ctx, newInternalInRes(t, outReq, sip.ResponseStatusRequestTerminated)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(487) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(487) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -292,13 +292,13 @@ func TestProxy_TimerC(t *testing.T) {
 
 			// A provisional moves the branch to Proceeding.
 			if err := clnTx.RecvResponse(ctx, newInternalInRes(t, outReq, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
 			// An accepted upstream CANCEL initiates the downstream
 			// cancellation; the cancelled branch keeps its armed Timer C.
-			rq.enqueue(ctx, workEvent{kind: evtCancel})
+			rq.enqueue(ctx, workEvent{kind: workEvtKindCancel})
 			synctest.Wait()
 			if cancel := waitTmrCCancel(t, tp); cancel == nil {
 				t.Fatal("cancelled attempt emitted no downstream CANCEL")
@@ -337,7 +337,7 @@ func TestProxy_TimerC(t *testing.T) {
 				!errors.Is(oc.Error, sip.ErrTransactionTimedOut) {
 				t.Fatalf("outcome=%+v, want completed cancelled timeout outcome for target A", oc)
 			}
-			st := rq.targets["A"]
+			st := rq.trgts["A"]
 			if st == nil || !st.done || !st.timeC.IsZero() || st.tmrC != nil {
 				t.Fatal("settled attempt kept its Timer C state")
 			}
@@ -364,8 +364,8 @@ func TestProxy_TimerC(t *testing.T) {
 			// attempt generation as a timeout — a pending admission must
 			// never lose its deadline.
 			rq.mu.Lock()
-			st := rq.targets["A"]
-			delete(rq.attempts, key)
+			st := rq.trgts["A"]
+			delete(rq.atts, key)
 			st.txKey = sip.ClientTransactionKey{}
 			st.timeC = time.Now()
 			st.tmrC.Reset(0)
@@ -440,7 +440,7 @@ func TestProxy_TimerC(t *testing.T) {
 				!errors.Is(oc.Error, sip.ErrTransactionTimedOut) {
 				t.Fatalf("outcome=%+v, want completed timeout outcome for target A", oc)
 			}
-			st := rq.targets["A"]
+			st := rq.trgts["A"]
 			if st == nil || !st.done || !st.timeC.IsZero() || st.tmrC != nil {
 				t.Fatal("settled attempt kept its Timer C state")
 			}

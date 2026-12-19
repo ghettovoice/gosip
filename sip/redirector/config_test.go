@@ -82,21 +82,21 @@ func TestNew(t *testing.T) {
 			rdr, err := redirector.New(tt.routes, tt.opts...)
 			if tt.wantErr != "" {
 				if err == nil {
-					t.Fatal("redirector.New() error = nil, want error")
+					t.Fatal("New() error = nil, want error")
 				}
 				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("redirector.New() error = %q, want containing %q", err, tt.wantErr)
+					t.Fatalf("New() error = %q, want containing %q", err, tt.wantErr)
 				}
 				if !errors.Is(err, sip.ErrClassElement) {
-					t.Fatalf("redirector.New() error = %v, want classified as %v", err, sip.ErrClassElement)
+					t.Fatalf("New() error = %v, want classified as %v", err, sip.ErrClassElement)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("redirector.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			if rdr == nil {
-				t.Fatal("redirector.New() returned nil redirector, want non-nil")
+				t.Fatal("New() returned nil redirector, want non-nil")
 			}
 		})
 	}
@@ -163,7 +163,7 @@ func TestNew_Options(t *testing.T) {
 				},
 			}}, tt.makeOpts(logs)...)
 			if err != nil {
-				t.Fatalf("redirector.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			t.Cleanup(func() { rdr.Close() })
 
@@ -175,7 +175,7 @@ func TestNew_Options(t *testing.T) {
 			})
 			err = rdr.InterceptInboundRequest(t.Context(), next, newTestReq(sip.RequestMethodMessage))
 			if !errors.Is(err, redirector.ErrMissingElement) {
-				t.Fatalf("rdr.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
+				t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
 			}
 
 			for i, buf := range bufs {

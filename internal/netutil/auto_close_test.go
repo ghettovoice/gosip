@@ -261,17 +261,17 @@ func TestAutoClose_CloseIsPermanent(t *testing.T) {
 				time.Sleep(600 * time.Millisecond)
 
 				if err := fx.close(); err != nil {
-					t.Fatalf("fx.close() error = %v, want nil", err)
+					t.Fatalf("fixture close error = %v, want nil", err)
 				}
 				if got := fx.closes(); got != 1 {
 					t.Fatalf("underlying closes = %d after manual close, want 1", got)
 				}
 
 				if err := fx.read(); err != nil {
-					t.Fatalf("late fx.read() error = %v, want nil", err)
+					t.Fatalf("late fixture read error = %v, want nil", err)
 				}
 				if err := fx.write(); err != nil {
-					t.Fatalf("late fx.write() error = %v, want nil", err)
+					t.Fatalf("late fixture write error = %v, want nil", err)
 				}
 
 				time.Sleep(2 * time.Second)
@@ -296,10 +296,10 @@ func TestAutoClose_Disabled(t *testing.T) {
 					fx := kind.setup(ttl)
 
 					if err := fx.read(); err != nil {
-						t.Fatalf("fx.read() error = %v, want nil", err)
+						t.Fatalf("fixture read error = %v, want nil", err)
 					}
 					if err := fx.write(); err != nil {
-						t.Fatalf("fx.write() error = %v, want nil", err)
+						t.Fatalf("fixture write error = %v, want nil", err)
 					}
 
 					time.Sleep(3 * time.Second)
@@ -308,7 +308,7 @@ func TestAutoClose_Disabled(t *testing.T) {
 						t.Fatalf("underlying closes = %d with disabled timeout, want 0", got)
 					}
 					if err := fx.close(); err != nil {
-						t.Fatalf("fx.close() error = %v, want nil", err)
+						t.Fatalf("fixture close error = %v, want nil", err)
 					}
 				})
 			})
@@ -359,7 +359,7 @@ func TestAutoClose_ConcurrentWriteAndClose(t *testing.T) {
 				<-started
 
 				if err := fx.close(); err != nil {
-					t.Fatalf("fx.close() error = %v, want nil", err)
+					t.Fatalf("fixture close error = %v, want nil", err)
 				}
 				if got := fx.closes(); got != 1 {
 					t.Fatalf("underlying closes = %d after close, want 1", got)
@@ -368,7 +368,7 @@ func TestAutoClose_ConcurrentWriteAndClose(t *testing.T) {
 				close(release)
 
 				if err := <-done; err != nil {
-					t.Fatalf("late fx.write() error = %v, want nil", err)
+					t.Fatalf("late fixture write error = %v, want nil", err)
 				}
 
 				time.Sleep(2 * time.Second)

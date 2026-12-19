@@ -12,9 +12,9 @@ import (
 type startupState uint8
 
 const (
-	startupIdle startupState = iota
-	startupRunning
-	startupSettled
+	startupStateIdle startupState = iota
+	startupStateRunning
+	startupStateSettled
 )
 
 // StatefulRequestSender runs the client transactions used by a registration.
@@ -53,10 +53,10 @@ type Registration struct {
 
 	exchangeDone   chan struct{}
 	intervalFloors []regIntervalFloor
-	subscripts     []*evtSubscript
+	subs           []*evtSubscription
 
 	lcCtx    context.Context //nolint:containedctx // registration-owned cancellation signal for maintenance and exchanges
-	cancelLc context.CancelFunc
+	cancelLC context.CancelFunc
 }
 
 // New constructs a registration without sending network traffic.
@@ -78,14 +78,14 @@ func New(snd StatefulRequestSender, opts ...Options) (*Registration, error) {
 	normalizeOpts(&regOpts)
 
 	//nolint:gosec // cancellation is registration-owned and invoked by Stop or manager Close
-	lcCtx, cancelLc := context.WithCancel(context.Background())
+	lcCtx, cncLC := context.WithCancel(context.Background())
 	reg := &Registration{
 		snd:      snd,
 		opts:     regOpts,
 		callID:   sip.GenerateCallID(0, "registration"),
 		locTag:   sip.GenerateTag(0),
 		lcCtx:    lcCtx,
-		cancelLc: cancelLc,
+		cancelLC: cncLC,
 	}
 	initial := &Binding{
 		reg:  reg,
@@ -125,11 +125,11 @@ func (r *Registration) sealLocked() context.CancelFunc {
 		return nil
 	}
 	r.stopped = true
-	for _, binding := range r.binds {
-		binding.stopScheduleLocked()
+	for _, b := range r.binds {
+		b.stopScheduleLocked()
 	}
 	r.clearSubscriptLocked()
-	return r.cancelLc
+	return r.cancelLC
 }
 
 // Stop locally seals the registration without sending deregistration.
@@ -177,11 +177,11 @@ func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error)
 		r.mu.Unlock()
 		return nil, errors.Wrap(newRegClosedErr())
 	}
-	if r.state != startupIdle {
+	if r.state != startupStateIdle {
 		r.mu.Unlock()
 		return nil, errors.Wrap(newRegConflictErr("initial exchange already started"))
 	}
-	r.state = startupRunning
+	r.state = startupStateRunning
 	exchangeDone := make(chan struct{})
 	r.exchangeDone = exchangeDone
 	initialBnd := r.binds[0]
@@ -199,7 +199,7 @@ func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error)
 	r.mu.Lock()
 	if ctx.Err() != nil {
 		cerr := ctxErr(ctx)
-		r.state = startupSettled
+		r.state = startupStateSettled
 		cancel := r.sealLocked()
 		r.mu.Unlock()
 		if cancel != nil {
@@ -213,7 +213,7 @@ func (r *Registration) Start(ctx context.Context) (*sip.ResponseEnvelope, error)
 		r.finishExchange(exchangeDone, errors.Wrap(err))
 		return res, errors.Wrap(newRegClosedErr())
 	}
-	r.state = startupSettled
+	r.state = startupStateSettled
 	commitErr := r.commitBindLocked(initialBnd, sent, res, errors.Wrap(err), observedAt, nil, false, false)
 	r.mu.Unlock()
 	r.finishExchange(exchangeDone, errors.Wrap(err))

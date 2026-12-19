@@ -16,10 +16,10 @@ func TestInviteClientTransaction_Start_RejectsTerminatedStateBeforeMarker(t *tes
 
 	tx.state.Store(TransactionStateTerminated)
 	if tx.isTerminated() {
-		t.Fatal("tx.isTerminated() = true, want false (terminal marker gap)")
+		t.Fatal("InviteClientTransaction.isTerminated() = true, want false (terminal marker gap)")
 	}
 
 	if err := tx.Start(t.Context()); !errors.Is(err, ErrTransactionActionNotAllowed) {
-		t.Fatalf("tx.Start() error = %v, want %v", err, ErrTransactionActionNotAllowed)
+		t.Fatalf("InviteClientTransaction.Start() error = %v, want %v", err, ErrTransactionActionNotAllowed)
 	}
 }

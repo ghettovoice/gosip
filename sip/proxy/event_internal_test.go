@@ -232,10 +232,10 @@ func TestProxy_Observers(t *testing.T) {
 			{EventKind(99), 99, "unknown(99)"},
 		} {
 			if int(tt.kind) != tt.value {
-				t.Errorf("int(proxy.EventKind) = %d, want %d", int(tt.kind), tt.value)
+				t.Errorf("int(EventKind) = %d, want %d", int(tt.kind), tt.value)
 			}
 			if got := tt.kind.String(); got != tt.want {
-				t.Errorf("proxy.EventKind(%d).String() = %q, want %q", int(tt.kind), got, tt.want)
+				t.Errorf("EventKind(%d).String() = %q, want %q", int(tt.kind), got, tt.want)
 			}
 		}
 	})

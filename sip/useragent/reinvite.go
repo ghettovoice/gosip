@@ -183,13 +183,13 @@ func (s *reInviteState) seal() {
 // before returning from the handler. If the handler returns without a
 // decision or its context expires, the stack declines the offer.
 type IncomingReInvite struct {
-	sess   *Session
-	offer  Body
-	req    *sip.RequestEnvelope
-	tx     sip.ServerTransaction
-	slot   *reInviteSlot
-	seq    uint
-	target *sip.URI
+	sess  *Session
+	offer Body
+	req   *sip.RequestEnvelope
+	tx    sip.ServerTransaction
+	slot  *reInviteSlot
+	seq   uint
+	trgt  *sip.URI
 
 	ctx        context.Context //nolint:containedctx // the responder owns the bounded application decision scope
 	cancel     context.CancelFunc

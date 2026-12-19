@@ -58,7 +58,7 @@ func newInviteRes(tb testing.TB, invite *sip.Request, sts sip.ResponseStatus, ta
 		}),
 	})
 	if err != nil {
-		tb.Fatalf("invite.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.Request.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	return res
 }
@@ -92,7 +92,7 @@ func assertSameSnap(tb testing.TB, want, got dialog.Snapshot) {
 		want.RouteSet, got.RouteSet = nil, nil
 	}
 	if diff := cmp.Diff(want, got, snapCmpOpts); diff != "" {
-		tb.Fatalf("dialog.Snapshot() mismatch (-want +got):\n%s", diff)
+		tb.Fatalf("Dialog.Snapshot() mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -406,7 +406,7 @@ func diagWithRoutes(tb testing.TB, rr header.RecordRoute) (*dialog.Dialog, *sip.
 	}
 	dlg, err := dialog.NewUAC(newElem(tb), invite, res)
 	if err != nil {
-		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		tb.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	return dlg, invite
 }

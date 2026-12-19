@@ -30,7 +30,7 @@ func reInviteSess(tb testing.TB, fx *inviteMemFixture, timing sip.TimingConfig) 
 		InviteOptions{Timing: timing, Offer: memOffer},
 	)
 	if err != nil {
-		tb.Fatalf("ua.Invite() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 	}
 	inv := fx.next(tb, sip.RequestMethodInvite, "")
 	feed(tb, inv, taggedRes(tb, inv, sip.ResponseStatusOK, "tagB", memAnswer))
@@ -121,7 +121,7 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 								res.Headers.Set(header.Contact{{URI: inviteAttemptTarget(newContactAddr)}})
 							})
 						if rerr := tx.RecvResponse(ctx, res); rerr != nil {
-							t.Errorf("inline tx.RecvResponse() error = %v, want nil", rerr)
+							t.Errorf("inline sip.ClientTransaction.RecvResponse() error = %v, want nil", rerr)
 						}
 					})
 				}
@@ -146,7 +146,7 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		synctest.Wait()
 		select {
 		case got := <-call:
-			t.Fatalf("sess.ReInvite() completed early = %+v, want held until ACK", got)
+			t.Fatalf("Session.ReInvite() completed early = %+v, want held until ACK", got)
 		default:
 		}
 
@@ -155,10 +155,10 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err != nil {
-			t.Fatalf("sess.ReInvite() error = %v, want nil", got.err)
+			t.Fatalf("Session.ReInvite() error = %v, want nil", got.err)
 		}
 		if got.res == nil || !got.res.Status().Equal(sip.ResponseStatusOK) {
-			t.Fatalf("sess.ReInvite() response = %v, want the 200", got.res)
+			t.Fatalf("Session.ReInvite() response = %v, want the 200", got.res)
 		}
 
 		// The ACK is stateless, carries the re-INVITE's exact CSeq
@@ -183,12 +183,12 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		}
 		if target := dlg.Snapshot().RemoteTarget; target == nil ||
 			target.String() != inviteAttemptTarget(newContactAddr).String() {
-			t.Fatalf("dlg.Snapshot().RemoteTarget = %v, want refreshed contact %v", target, inviteAttemptTarget(newContactAddr))
+			t.Fatalf("dialog.Dialog.Snapshot().RemoteTarget = %v, want refreshed contact %v", target, inviteAttemptTarget(newContactAddr))
 		}
 
 		// Exactly one local CSeq was consumed.
 		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
-			t.Fatalf("dlg.Snapshot().LocalCSeq = %d, want %d", got, beforeSeq+1)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq = %d, want %d", got, beforeSeq+1)
 		}
 
 		// Out-of-dialog garbage on the correct branch — wrong tags or
@@ -246,7 +246,7 @@ func TestSession_ReInviteAnswer(t *testing.T) {
 		}
 		if target := dlg.Snapshot().RemoteTarget; target == nil ||
 			target.String() != inviteAttemptTarget(newContactAddr).String() {
-			t.Fatalf("dlg.Snapshot().RemoteTarget after duplicate = %v, want still %v", target, inviteAttemptTarget(newContactAddr))
+			t.Fatalf("dialog.Dialog.Snapshot().RemoteTarget after duplicate = %v, want still %v", target, inviteAttemptTarget(newContactAddr))
 		}
 	})
 }
@@ -307,10 +307,10 @@ func TestSession_ReInviteFirstSendError(t *testing.T) {
 		call := callReInvite(t.Context(), sess, memOffer)
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if !errors.Is(got.err, sip.ErrMessageTooLarge) {
-			t.Fatalf("sess.ReInvite() error = %v, want %v", got.err, sip.ErrMessageTooLarge)
+			t.Fatalf("Session.ReInvite() error = %v, want %v", got.err, sip.ErrMessageTooLarge)
 		}
 		if got.res != nil {
-			t.Errorf("sess.ReInvite() response = %v, want nil", got.res)
+			t.Errorf("Session.ReInvite() response = %v, want nil", got.res)
 		}
 
 		if got := ntx.Load(); got != 1 {
@@ -391,16 +391,16 @@ func TestSession_ReInviteFailure(t *testing.T) {
 				got := testutil.WaitResult(t, call, "sess.ReInvite")
 				if tc.wantErr {
 					if !errors.Is(got.err, sip.ErrInvalidMessage) {
-						t.Fatalf("sess.ReInvite() error = %v, want a %v-class error", got.err, sip.ErrInvalidMessage)
+						t.Fatalf("Session.ReInvite() error = %v, want a %v-class error", got.err, sip.ErrInvalidMessage)
 					}
 				} else if got.err != nil {
-					t.Fatalf("sess.ReInvite() error = %v, want nil", got.err)
+					t.Fatalf("Session.ReInvite() error = %v, want nil", got.err)
 				}
 				if got.res == nil || !got.res.Status().Equal(tc.sts) {
-					t.Fatalf("sess.ReInvite() response = %v, want the %v", got.res, tc.sts)
+					t.Fatalf("Session.ReInvite() response = %v, want the %v", got.res, tc.sts)
 				}
 				if target := sess.Dialog().Snapshot().RemoteTarget; target.String() != targetBefore.String() {
-					t.Fatalf("dlg.Snapshot().RemoteTarget = %v, want unchanged %v", target, targetBefore)
+					t.Fatalf("dialog.Dialog.Snapshot().RemoteTarget = %v, want unchanged %v", target, targetBefore)
 				}
 
 				switch {
@@ -495,7 +495,7 @@ func testSessReInviteAckFailure(t *testing.T) {
 		synctest.Wait()
 		select {
 		case got := <-call:
-			t.Fatalf("sess.ReInvite() completed early = %+v, want bounded by the ACK budget", got)
+			t.Fatalf("Session.ReInvite() completed early = %+v, want bounded by the ACK budget", got)
 		default:
 		}
 
@@ -506,17 +506,17 @@ func testSessReInviteAckFailure(t *testing.T) {
 		synctest.Wait()
 		select {
 		case got := <-call:
-			t.Fatalf("sess.ReInvite() completed on duplicates = %+v, want bounded by the ACK budget", got)
+			t.Fatalf("Session.ReInvite() completed on duplicates = %+v, want bounded by the ACK budget", got)
 		default:
 		}
 
 		time.Sleep(timing.TimeM() + time.Millisecond)
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err == nil {
-			t.Fatal("sess.ReInvite() error = nil, want the ACK failure")
+			t.Fatal("Session.ReInvite() error = nil, want the ACK failure")
 		}
 		if got.res == nil || !got.res.Status().Equal(sip.ResponseStatusOK) {
-			t.Fatalf("sess.ReInvite() response = %v, want the 200", got.res)
+			t.Fatalf("Session.ReInvite() response = %v, want the 200", got.res)
 		}
 
 		bye := fx.next(t, sip.RequestMethodBye, "tagB")
@@ -549,15 +549,15 @@ func testSessReInviteAckFailureForced(t *testing.T) {
 			t.Fatal("captured re-INVITE carries no client transaction")
 		}
 		if err := inv.tx.Terminate(t.Context(), sip.ErrTransportManagerClosed); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err == nil {
-			t.Fatal("sess.ReInvite() error = nil, want the failure evidence")
+			t.Fatal("Session.ReInvite() error = nil, want the failure evidence")
 		}
 		if got.res == nil || !got.res.Status().Equal(sip.ResponseStatusOK) {
-			t.Fatalf("sess.ReInvite() response = %v, want the 200", got.res)
+			t.Fatalf("Session.ReInvite() response = %v, want the 200", got.res)
 		}
 		time.Sleep(timing.TimeM() + time.Millisecond)
 		synctest.Wait()
@@ -582,12 +582,12 @@ func testSessReInviteForcedTerm(t *testing.T) {
 			t.Fatal("captured re-INVITE carries no client transaction")
 		}
 		if err := inv.tx.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err == nil {
-			t.Fatal("sess.ReInvite() error = nil, want the termination error")
+			t.Fatal("Session.ReInvite() error = nil, want the termination error")
 		}
 		time.Sleep(timing.TimeM() + time.Millisecond)
 		synctest.Wait()
@@ -613,7 +613,7 @@ func testSessReInviteLateCancel(t *testing.T) {
 
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if !errors.Is(got.err, ErrCanceled) {
-			t.Fatalf("sess.ReInvite() error = %v, want %v", got.err, ErrCanceled)
+			t.Fatalf("Session.ReInvite() error = %v, want %v", got.err, ErrCanceled)
 		}
 
 		// The late success is still ACKed end-to-end, and the session
@@ -651,10 +651,10 @@ func testSessReInviteTimeout(t *testing.T) {
 		// before the wire budget, ending the exchange as a timeout.
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if !errors.Is(got.err, sip.ErrTransactionTimedOut) {
-			t.Fatalf("sess.ReInvite() error = %v, want %v", got.err, sip.ErrTransactionTimedOut)
+			t.Fatalf("Session.ReInvite() error = %v, want %v", got.err, sip.ErrTransactionTimedOut)
 		}
 		if got.res != nil {
-			t.Fatalf("sess.ReInvite() response = %v, want none", got.res)
+			t.Fatalf("Session.ReInvite() response = %v, want none", got.res)
 		}
 
 		bye := fx.next(t, sip.RequestMethodBye, "tagB")
@@ -678,18 +678,18 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		beforeSeq := dlg.Snapshot().LocalCSeq
 
 		if _, err := sess.ReInvite(t.Context(), Body{}); !errors.Is(err, ErrInvalidRequest) {
-			t.Fatalf("sess.ReInvite(empty) error = %v, want %v", err, ErrInvalidRequest)
+			t.Fatalf("Session.ReInvite(empty) error = %v, want %v", err, ErrInvalidRequest)
 		}
 		if _, err := sess.ReInvite(t.Context(), Body{Data: []byte("x"), ContentType: "not valid"}); !errors.Is(err, ErrInvalidRequest) {
-			t.Fatalf("sess.ReInvite(bad type) error = %v, want %v", err, ErrInvalidRequest)
+			t.Fatalf("Session.ReInvite(bad type) error = %v, want %v", err, ErrInvalidRequest)
 		}
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
 		if _, err := sess.ReInvite(canceled, memOffer); err == nil {
-			t.Fatal("sess.ReInvite(canceled) error = nil, want cancellation")
+			t.Fatal("Session.ReInvite(canceled) error = nil, want cancellation")
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq {
-			t.Fatalf("dlg.Snapshot().LocalCSeq after rejections = %d, want %d", got, beforeSeq)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after rejections = %d, want %d", got, beforeSeq)
 		}
 
 		// Park the first exchange's INVITE send so it stays active,
@@ -708,10 +708,10 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		first := callReInvite(t.Context(), sess, memOffer)
 		synctest.Wait()
 		if _, err := sess.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrReInvitePending) {
-			t.Fatalf("overlapping sess.ReInvite() error = %v, want %v", err, ErrReInvitePending)
+			t.Fatalf("overlapping Session.ReInvite() error = %v, want %v", err, ErrReInvitePending)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
-			t.Fatalf("dlg.Snapshot().LocalCSeq during overlap = %d, want %d", got, beforeSeq+1)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq during overlap = %d, want %d", got, beforeSeq+1)
 		}
 
 		once.Do(func() { close(release) })
@@ -719,7 +719,7 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusOK, memAnswer))
 		got := testutil.WaitResult(t, first, "first sess.ReInvite")
 		if got.err != nil {
-			t.Fatalf("first sess.ReInvite() error = %v, want nil", got.err)
+			t.Fatalf("first Session.ReInvite() error = %v, want nil", got.err)
 		}
 		fx.next(t, sip.RequestMethodAck, "tagB")
 	})
@@ -765,7 +765,7 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 
 			got := testutil.WaitResult(t, call, "sess.ReInvite")
 			if !errors.Is(got.err, ErrCanceled) {
-				t.Fatalf("sess.ReInvite() error = %v, want %v", got.err, ErrCanceled)
+				t.Fatalf("Session.ReInvite() error = %v, want %v", got.err, ErrCanceled)
 			}
 
 			// Releasing the gate must not produce the re-INVITE: the
@@ -774,11 +774,11 @@ func TestSession_ReInviteAdmission(t *testing.T) {
 			once.Do(func() { close(release) })
 			feed(t, info, resOK(t, info))
 			if err := <-infoRes; err != nil {
-				t.Fatalf("sess.Request(INFO) error = %v, want nil", err)
+				t.Fatalf("Session.Request(INFO) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := dlg.Snapshot().LocalCSeq; got != beforeSeq+1 {
-				t.Fatalf("dlg.Snapshot().LocalCSeq = %d, want %d (INFO only, no re-INVITE)", got, beforeSeq+1)
+				t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq = %d, want %d (INFO only, no re-INVITE)", got, beforeSeq+1)
 			}
 			fx.quiet(t, "after gate release")
 		})
@@ -855,11 +855,11 @@ func TestSession_ReInviteAckWhileRequestSending(t *testing.T) {
 		opt := fx.next(t, sip.RequestMethodOptions, "tagB")
 		feed(t, opt, resOK(t, opt))
 		if err := testutil.WaitResult(t, reqDone, "OPTIONS request"); err != nil {
-			t.Fatalf("sess.Dialog().Request(OPTIONS) error = %v, want nil", err)
+			t.Fatalf("Session.Dialog().Request(OPTIONS) error = %v, want nil", err)
 		}
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err != nil {
-			t.Fatalf("sess.ReInvite() error = %v, want nil", got.err)
+			t.Fatalf("Session.ReInvite() error = %v, want nil", got.err)
 		}
 	})
 }

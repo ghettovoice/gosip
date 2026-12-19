@@ -13,8 +13,8 @@ import (
 // depth it would have had as the redirect's first choice, so a serial
 // fallback never turns into a deeper chain.
 type redirectCandidate struct {
-	target *sip.URI
-	depth  int
+	trgt  *sip.URI
+	depth int
 }
 
 // redirectState is the per-operation redirect tracker, built at runOp
@@ -90,9 +90,9 @@ func (rs *redirectState) nextTarget(
 		rs.pending = rs.pending[1:]
 
 		if slices.ContainsFunc(rs.visited, func(u sip.AnyURI) bool {
-			return cand.target.Equal(u)
+			return cand.trgt.Equal(u)
 		}) {
-			return nil, errors.Wrap(NewRedirectLoopError("target %q already visited", cand.target))
+			return nil, errors.Wrap(NewRedirectLoopError("target %q already visited", cand.trgt))
 		}
 		if cand.depth > rs.policy.MaxDepth {
 			continue
@@ -108,7 +108,7 @@ func (rs *redirectState) nextTarget(
 		// inside the callback cannot alter the candidate or the sent
 		// request.
 		dreq := req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete envelope type
-		dtrg := cand.target.Clone().(*sip.URI)     //nolint:forcetypeassert // Clone preserves the concrete type
+		dtrg := cand.trgt.Clone().(*sip.URI)       //nolint:forcetypeassert // Clone preserves the concrete type
 		ok, err := rs.policy.AllowTarget(ctx, dreq, dtrg)
 		if err != nil {
 			return nil, errors.Wrap(err)
@@ -118,8 +118,8 @@ func (rs *redirectState) nextTarget(
 		}
 
 		rs.curDepth = cand.depth
-		rs.visited = append(rs.visited, cand.target.Clone())
-		return cand.target, nil
+		rs.visited = append(rs.visited, cand.trgt.Clone())
+		return cand.trgt, nil
 	}
 	return nil, nil //nolint:nilnil // a nil target is the "no candidate, resolve the response" signal
 }
@@ -137,11 +137,11 @@ func (rs *redirectState) redirectRetry(
 	sent *sip.RequestEnvelope,
 	res *sip.ResponseEnvelope,
 ) (*sip.RequestEnvelope, *sip.ResponseEnvelope, error) {
-	target, err := rs.nextTarget(ctx, sent, res)
+	trgt, err := rs.nextTarget(ctx, sent, res)
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
-	if target == nil {
+	if trgt == nil {
 		// Only a sibling hop stopped by the shared send budget resolves
 		// the most recent redirect; every other chain-ending response —
 		// a supported redirect without approved candidates, an
@@ -158,7 +158,7 @@ func (rs *redirectState) redirectRetry(
 	if err := ctx.Err(); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
-	retry, err := makeRetryReq(sent, target)
+	retry, err := makeRetryReq(sent, trgt)
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
@@ -180,8 +180,8 @@ func (rs *redirectState) collect(res *sip.ResponseEnvelope) {
 	targets := sip.RedirectTargets(res.Headers(), secured)
 	depth := rs.curDepth + 1
 	cands := make([]redirectCandidate, 0, len(targets)+len(rs.pending))
-	for _, target := range targets {
-		cands = append(cands, redirectCandidate{target: target, depth: depth})
+	for _, t := range targets {
+		cands = append(cands, redirectCandidate{trgt: t, depth: depth})
 	}
 	rs.pending = append(cands, rs.pending...)
 }

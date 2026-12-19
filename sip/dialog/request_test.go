@@ -56,17 +56,17 @@ func TestDialog_NewRequest_Routing(t *testing.T) {
 			dlg, invite := diagWithRoutes(t, tt.resRoutes)
 			out, err := dlg.NewRequest(sip.RequestMethodBye)
 			if err != nil {
-				t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+				t.Fatalf("Dialog.NewRequest(BYE) error = %v, want nil", err)
 			}
 
 			// Logical form before any resolution: Request-URI is the
 			// remote Contact and Route carries the dialog routes in order.
 			if got := out.Method(); got != sip.RequestMethodBye {
-				t.Fatalf("out.Method() = %v, want %v", got, sip.RequestMethodBye)
+				t.Fatalf("sip.RequestEnvelope.Method() = %v, want %v", got, sip.RequestMethodBye)
 			}
 			reqURI, ok := out.URI().(*sip.URI)
 			if !ok || reqURI == nil {
-				t.Fatalf("out.URI() type = %T, want *sip.URI", out.URI())
+				t.Fatalf("sip.RequestEnvelope.URI() type = %T, want *sip.URI", out.URI())
 			}
 			if got := reqURI.Addr.Host(); got != "192.0.2.30" {
 				t.Errorf("Request-URI host = %q, want Contact %q", got, "192.0.2.30")
@@ -94,7 +94,7 @@ func TestDialog_NewRequest_Routing(t *testing.T) {
 				t.Errorf("To URI = %v, want host %q", to.URI, "example.test")
 			}
 			if cseq, ok := hdrs.CSeq(); !ok || cseq.SeqNum != 43 || cseq.Method != sip.RequestMethodBye {
-				t.Fatalf("out.Headers().CSeq() = %v, want 43 BYE", cseq)
+				t.Fatalf("sip.RequestEnvelope.Headers().CSeq() = %v, want 43 BYE", cseq)
 			}
 			via, _ := hdrs.FirstVia()
 			branch, _ := via.Branch()
@@ -109,13 +109,13 @@ func TestDialog_NewRequest_Routing(t *testing.T) {
 				t.Errorf("credential header count = %d, want 0", n)
 			}
 			if out.Forwarded() {
-				t.Error("out.Forwarded() = true, want false")
+				t.Error("sip.RequestEnvelope.Forwarded() = true, want false")
 			}
 			if out.RemoteAddr().IsValid() {
-				t.Errorf("out.RemoteAddr() = %v, want unset", out.RemoteAddr())
+				t.Errorf("sip.RequestEnvelope.RemoteAddr() = %v, want unset", out.RemoteAddr())
 			}
 			if out.Transport().IsValid() {
-				t.Errorf("out.Transport() = %v, want unset", out.Transport())
+				t.Errorf("sip.RequestEnvelope.Transport() = %v, want unset", out.Transport())
 			}
 
 			// Resolution on a fresh Element: the next hop is the Contact
@@ -125,7 +125,7 @@ func TestDialog_NewRequest_Routing(t *testing.T) {
 			for range 2 {
 				trgt, err := elm.ResolveRequestTarget(t.Context(), out)
 				if err != nil {
-					t.Fatalf("elm.ResolveRequestTarget() error = %v, want nil", err)
+					t.Fatalf("sip.Element.ResolveRequestTarget() error = %v, want nil", err)
 				}
 				if got := trgt.Addr.Host(); got != tt.wantNextHop.host {
 					t.Errorf("resolved next hop host = %q, want %q", got, tt.wantNextHop.host)
@@ -170,24 +170,24 @@ func TestDialog_NewRequest_Ownership(t *testing.T) {
 
 	dlg, err := dialog.NewUAC(newElem(t), invite, res)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 
 	body := []byte("v=0")
 	ctype := &header.ContentType{Type: "application", Subtype: "sdp"}
 	out, err := dlg.NewRequest(sip.RequestMethodBye, dialog.RequestOptions{Body: body, ContentType: ctype})
 	if err != nil {
-		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) error = %v, want nil", err)
 	}
 
 	if out.Forwarded() {
-		t.Error("out.Forwarded() = true, want false")
+		t.Error("sip.RequestEnvelope.Forwarded() on out = true, want false")
 	}
 	if out.RemoteAddr().IsValid() {
-		t.Errorf("out.RemoteAddr() = %v, want unset", out.RemoteAddr())
+		t.Errorf("sip.RequestEnvelope.RemoteAddr() on out = %v, want unset", out.RemoteAddr())
 	}
 	if out.Transport().IsValid() {
-		t.Errorf("out.Transport() = %v, want unset", out.Transport())
+		t.Errorf("sip.RequestEnvelope.Transport() on out = %v, want unset", out.Transport())
 	}
 
 	// Caller inputs are cloned: mutating them leaves the request intact.
@@ -211,13 +211,13 @@ func TestDialog_NewRequest_Ownership(t *testing.T) {
 	})
 	later, err := dlg.NewRequest(sip.RequestMethodBye)
 	if err != nil {
-		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) error = %v, want nil", err)
 	}
 	assertRoutes(t, routeHops(later.Headers()), []wantRoute{
 		{host: "192.0.2.20", port: 5060, flags: []string{"lr"}},
 	})
 	if cseq, ok := later.Headers().CSeq(); !ok || cseq.SeqNum != 44 {
-		t.Errorf("later.Headers().CSeq() = %v, want 44 (each build consumes a number)", cseq)
+		t.Errorf("later sip.RequestEnvelope.Headers().CSeq() = %v, want 44 (each build consumes a number)", cseq)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestDialog_NewRequest(t *testing.T) {
 			t.Parallel()
 
 			if _, err := dlg.NewRequest(tt.method, tt.opts...); !errors.Is(err, tt.want) {
-				t.Errorf("dlg.NewRequest(%q) error = %v, want %v", tt.method, err, tt.want)
+				t.Errorf("Dialog.NewRequest(%q) error = %v, want %v", tt.method, err, tt.want)
 			}
 		})
 	}
@@ -273,7 +273,7 @@ func TestDialog_NewRequest(t *testing.T) {
 		ContentType: &header.ContentType{Type: "application", Subtype: "sdp"},
 	}, dialog.RequestOptions{})
 	if err != nil {
-		t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) error = %v, want nil", err)
 	}
 	if got := out.Message().Body; len(got) != 0 {
 		t.Errorf("out body = %q, want empty (last options wins)", got)
@@ -284,9 +284,9 @@ func TestDialog_NewRequest(t *testing.T) {
 
 	// A terminated dialog refuses new requests.
 	if err := dlg.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("dlg.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 	}
 	if _, err := dlg.NewRequest(sip.RequestMethodBye); !errors.Is(err, dialog.ErrTerminated) {
-		t.Fatalf("dlg.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
+		t.Fatalf("Dialog.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}
 }

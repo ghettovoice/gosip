@@ -21,7 +21,7 @@ import (
 // transaction — for example a discarded UDP-to-reliable size switch that
 // shares the branch key — from being attributed to its successor.
 type admission struct {
-	trgtID string
+	tgtID  string
 	runGen uint64
 	gen    uint64
 	key    sip.ClientTransactionKey
@@ -103,37 +103,35 @@ func (rn *attemptRunner) stop() {
 // fallback.
 func (r *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
 	r.mu.Lock()
-	st := r.targets[trgtID]
+	st := r.trgts[trgtID]
 	if st == nil || !st.started || st.done || st.gen != gen || r.done || r.cancelIntent {
 		r.mu.Unlock()
 		return
 	}
 	var (
-		prx    = r.prx
-		route  = r.route
-		input  = requestInput{original: r.req, working: r.work}
-		target = st.trgt
+		prx   = r.prx
+		route = r.route
+		input = reqInput{origin: r.req, working: r.work}
+		trgt  = st.trgt
 	)
 	r.mu.Unlock()
 
-	outReq, err := prx.prepareTargetReq(ctx, route, input, target)
+	outReq, err := prx.prepareTargetReq(ctx, route, input, trgt)
 	if err != nil {
-		err = errors.Wrap(err)
-		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), err)
-		r.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), errors.Wrap(err))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(err))
 		return
 	}
 
-	if target.Delivery != (DeliveryRef{}) {
-		r.startBoundAttempt(ctx, trgtID, gen, route, input, target, outReq)
+	if trgt.Delivery != (DeliveryRef{}) {
+		r.startBoundAttempt(ctx, trgtID, gen, route, input, trgt, outReq)
 		return
 	}
 
 	attempts, err := r.elm.ProduceRequestAttempts(ctx, outReq)
 	if err != nil {
-		err = errors.Wrap(err)
-		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), err)
-		r.failAttempt(ctx, trgtID, gen, err)
+		r.obsAttemptSettled(ctx, trgtID, r.nextAttemptID(trgtID), errors.Wrap(err))
+		r.failAttempt(ctx, trgtID, gen, errors.Wrap(err))
 		return
 	}
 
@@ -141,7 +139,7 @@ func (r *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
 	rn := &attemptRunner{trgtID: trgtID, gen: gen, nextFn: next, stopFn: stop}
 
 	r.mu.Lock()
-	if st = r.targets[trgtID]; st == nil || st.done || st.gen != gen || r.done || r.cancelIntent {
+	if st = r.trgts[trgtID]; st == nil || st.done || st.gen != gen || r.done || r.cancelIntent {
 		r.mu.Unlock()
 		rn.stop()
 		return
@@ -164,7 +162,7 @@ func (r *Request) startAttempt(ctx context.Context, trgtID string, gen uint64) {
 // through the attempt-error event.
 func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64) {
 	r.mu.Lock()
-	st := r.targets[trgtID]
+	st := r.trgts[trgtID]
 	if st == nil || !st.started || st.done || st.gen != gen || r.done || r.cancelIntent {
 		r.mu.Unlock()
 		return
@@ -177,7 +175,7 @@ func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64)
 	var (
 		prx   = r.prx
 		route = r.route
-		input = requestInput{original: r.req, working: r.work}
+		input = reqInput{origin: r.req, working: r.work}
 	)
 	r.mu.Unlock()
 
@@ -202,14 +200,14 @@ func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64)
 		attID := r.nextAttemptID(trgtID)
 		stampForward(cand.Request, r.stageMeta(StageForward, trgtID, attID))
 		if err := prx.finalizeTargetReq(ctx, r.elm, route, input, cand.Request, sip.GenerateBranch(0)); err != nil {
-			attErr := errors.Wrap(&sip.RequestAttemptError{
+			attErr := &sip.RequestAttemptError{
 				Cause:   err,
 				Addr:    cand.Addr,
 				Request: cloneReqEnvelope(cand.Request),
-			})
+			}
 			r.recordAttemptAddr(trgtID, gen, cand.Addr)
 			rn.errs = append(rn.errs, attErr)
-			r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+			r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
 			// Policy-scoped failures — a looped request, a SIPS downgrade,
 			// an unusable record-route identity — abort the runner: every
 			// remaining candidate would hit the same invariant.
@@ -223,24 +221,24 @@ func (r *Request) advanceAttempt(ctx context.Context, trgtID string, gen uint64)
 			continue
 		}
 
-		owner := &txOwner{rq: r, trgtID: trgtID, gen: gen}
+		owner := &txOwner{req: r, tgtID: trgtID, gen: gen}
 		tx, err := cand.DoStateful(ctxWithTxOwner(ctx, owner), route.ClientTransactionOptions)
 		r.recordAttemptAddr(trgtID, gen, cand.Addr)
 		if err != nil {
 			r.discardTxAdmissions(owner)
-			attErr := errors.Wrap(&sip.RequestAttemptError{
+			attErr := &sip.RequestAttemptError{
 				Cause:       err,
 				Addr:        cand.Addr,
 				Request:     cloneReqEnvelope(cand.Request),
 				Transaction: tx,
-			})
+			}
 			rn.errs = append(rn.errs, attErr)
-			r.obsAttemptSettled(ctx, trgtID, attID, attErr)
+			r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
 			if attemptSendRetryable(ctx, err) {
 				continue
 			}
 			rn.stop()
-			r.failAttempt(ctx, trgtID, gen, attErr)
+			r.failAttempt(ctx, trgtID, gen, errors.Wrap(attErr))
 			return
 		}
 
@@ -263,15 +261,15 @@ func (r *Request) startBoundAttempt(
 	trgtID string,
 	gen uint64,
 	route *Route,
-	input requestInput,
-	target Target,
+	input reqInput,
+	trgt Target,
 	outReq *sip.RequestEnvelope,
 ) {
 	prx := r.prx
 	attID := r.nextAttemptID(trgtID)
 	stampForward(outReq, r.stageMeta(StageForward, trgtID, attID))
 
-	bound, err := r.bindAttemptDelivery(ctx, target.Delivery)
+	bound, err := r.bindAttemptDelivery(ctx, trgt.Delivery)
 	if err != nil {
 		attErr := &sip.RequestAttemptError{Cause: err}
 		r.obsAttemptSettled(ctx, trgtID, attID, errors.Wrap(attErr))
@@ -305,7 +303,7 @@ func (r *Request) startBoundAttempt(
 		return
 	}
 
-	owner := &txOwner{rq: r, trgtID: trgtID, gen: gen}
+	owner := &txOwner{req: r, tgtID: trgtID, gen: gen}
 	ownerCtx := ctxWithTxOwner(ctx, owner)
 	attAddr := sip.ResolvedAddr{
 		Transport: bound.Transport.Metadata().Proto,
@@ -344,10 +342,10 @@ func (r *Request) startBoundAttempt(
 // the coordinator.
 func (r *Request) failAttempt(ctx context.Context, trgtID string, gen uint64, err error) {
 	r.enqueue(ctx, workEvent{
-		kind:   evtAttemptErr,
-		trgtID: trgtID,
-		gen:    gen,
-		err:    errors.Wrap(err),
+		kind:  workEvtKindAttErr,
+		tgtID: trgtID,
+		gen:   gen,
+		err:   err,
 	})
 }
 
@@ -357,8 +355,8 @@ func (r *Request) recordAttemptAddr(trgtID string, gen uint64, addr sip.Resolved
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if st := r.targets[trgtID]; st != nil && st.gen == gen {
-		st.attemptAddrs = append(st.attemptAddrs, addr)
+	if st := r.trgts[trgtID]; st != nil && st.gen == gen {
+		st.attAddrs = append(st.attAddrs, addr)
 	}
 }
 
@@ -392,18 +390,18 @@ func (r *Request) commitTxAdmissions(
 	var cancelTx sip.ClientTransaction
 	if win != nil {
 		att := &attempt{
-			trgtID: win.trgtID,
-			gen:    win.gen,
-			tx:     tx,
-			addr:   addr,
+			tgtID: win.tgtID,
+			gen:   win.gen,
+			tx:    tx,
+			addr:  addr,
 			// A committed admission implies the initial send's observation
 			// already succeeded; a restore install overwrites the markers
 			// with the checkpoint's stored values.
 			sendSettled: true,
 			sendOK:      true,
 		}
-		r.attempts[win.key] = att
-		if st := r.targets[win.trgtID]; st != nil && st.gen == win.runGen {
+		r.atts[win.key] = att
+		if st := r.trgts[win.tgtID]; st != nil && st.gen == win.runGen {
 			st.txKey = win.key
 			// A cancel intent that landed while this admission was still
 			// pending must not be lost: emit the downstream CANCEL when
@@ -426,7 +424,7 @@ func (r *Request) commitTxAdmissions(
 	r.mu.Unlock()
 
 	if cancelTx != nil {
-		r.cancelAttemptTx(ctx, cancelTx, win.trgtID, attID)
+		r.cancelAttemptTx(ctx, cancelTx, win.tgtID, attID)
 	}
 	for _, e := range replay {
 		r.enqueue(ctx, e)
@@ -440,7 +438,7 @@ func (r *Request) noteAttemptID(key sip.ClientTransactionKey, attID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if att := r.attempts[key]; att != nil {
+	if att := r.atts[key]; att != nil {
 		att.attID = attID
 	}
 }
@@ -474,8 +472,8 @@ func attemptRunnerErrs(rn *attemptRunner) error {
 func attemptFinalizeFatal(err error) bool {
 	return errors.Is(err, errLoopDetected) ||
 		errors.Is(err, errSecureDowngrade) ||
-		errors.Is(err, errNoRecRouteIdentity) ||
-		errors.Is(err, errAmbiguousIdentity)
+		errors.Is(err, errNoRecRouteIdent) ||
+		errors.Is(err, errAmbiguousIdent)
 }
 
 // attemptSendRetryable classifies an initial-send failure of a request

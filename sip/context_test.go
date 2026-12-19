@@ -21,36 +21,36 @@ func TestElementContext_EmptyShadowAndMask(t *testing.T) {
 	t.Cleanup(cancel)
 
 	if got, ok := sip.ElementFromContext(parent); ok || got != nil {
-		t.Fatalf("sip.ElementFromContext(parent) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ElementFromContext(parent) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	first, second := &sip.Element{}, &sip.Element{}
 	firstCtx := sip.ContextWithElement(parent, first)
 	secondCtx := sip.ContextWithElement(firstCtx, second)
 	if got, ok := sip.ElementFromContext(secondCtx); !ok || got != second {
-		t.Fatalf("sip.ElementFromContext(secondCtx) = (%v, %t), want %v", got, ok, second)
+		t.Fatalf("ElementFromContext(secondCtx) = (%v, %t), want %v", got, ok, second)
 	}
 	if got, ok := sip.ElementFromContext(firstCtx); !ok || got != first {
-		t.Fatalf("sip.ElementFromContext(firstCtx) = (%v, %t), want %v", got, ok, first)
+		t.Fatalf("ElementFromContext(firstCtx) = (%v, %t), want %v", got, ok, first)
 	}
 	if got := secondCtx.Value(testCtxKey{}); got != "original" {
-		t.Fatalf("secondCtx.Value(contextTestKey{}) = %v, want original", got)
+		t.Fatalf("context.Context.Value(contextTestKey{}) on secondCtx = %v, want original", got)
 	}
 	if got, ok := secondCtx.Deadline(); !ok {
-		t.Fatal("secondCtx.Deadline() reports no inherited deadline")
+		t.Fatal("context.Context.Deadline() on secondCtx reports no inherited deadline")
 	} else if want, _ := parent.Deadline(); !got.Equal(want) {
-		t.Fatalf("secondCtx.Deadline() = %v, want %v", got, want)
+		t.Fatalf("context.Context.Deadline() on secondCtx = %v, want %v", got, want)
 	}
 
 	masked := sip.ContextWithElement(secondCtx, nil)
 	if got, ok := sip.ElementFromContext(masked); ok || got != nil {
-		t.Fatalf("sip.ElementFromContext(masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ElementFromContext(masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	var typedNil *sip.Element
 	masked = sip.ContextWithElement(firstCtx, typedNil)
 	if got, ok := sip.ElementFromContext(masked); ok || got != nil {
-		t.Fatalf("sip.ElementFromContext(typed nil) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ElementFromContext(typed nil) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	cancel()
@@ -70,13 +70,13 @@ func assertPropagationCtx(
 	t.Helper()
 
 	if got, ok := sip.TransactionFromContext(ctx); !ok || got != tx {
-		t.Fatalf("sip.TransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
+		t.Fatalf("TransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
 	}
 	if got, ok := sip.TransportFromContext(ctx); !ok || got != tp {
-		t.Fatalf("sip.TransportFromContext(ctx) = (%v, %t), want %v", got, ok, tp)
+		t.Fatalf("TransportFromContext(ctx) = (%v, %t), want %v", got, ok, tp)
 	}
 	if got := ctx.Value(testCtxKey{}); got != value {
-		t.Fatalf("ctx.Value(contextTestKey{}) = %v, want %q", got, value)
+		t.Fatalf("context.Context.Value(contextTestKey{}) = %v, want %q", got, value)
 	}
 }
 
@@ -90,16 +90,16 @@ func TestContextHelpers_EmptyAndShadowedValues(t *testing.T) {
 	t.Cleanup(cancel)
 
 	if got, ok := sip.TransportFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransportFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransportFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
 	}
 	if got, ok := sip.TransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
 	}
 	if got, ok := sip.ClientTransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.ClientTransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ClientTransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
 	}
 	if got, ok := sip.ServerTransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.ServerTransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ServerTransactionFromContext(empty) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	tp := newPrxStubTransp()
@@ -112,33 +112,33 @@ func TestContextHelpers_EmptyAndShadowedValues(t *testing.T) {
 	clnTxCtx := sip.ContextWithTransaction(srvTxCtx, clnTx)
 
 	if got, ok := sip.TransactionFromContext(clnTxCtx); !ok || got != clnTx {
-		t.Fatalf("sip.TransactionFromContext(clnTxCtx) = (%v, %t), want current client transaction", got, ok)
+		t.Fatalf("TransactionFromContext(clnTxCtx) = (%v, %t), want current client transaction", got, ok)
 	}
 	if got, ok := sip.ClientTransactionFromContext(clnTxCtx); !ok || got != clnTx {
-		t.Fatalf("sip.ClientTransactionFromContext(clnTxCtx) = (%v, %t), want current client transaction", got, ok)
+		t.Fatalf("ClientTransactionFromContext(clnTxCtx) = (%v, %t), want current client transaction", got, ok)
 	}
 	if got, ok := sip.ServerTransactionFromContext(clnTxCtx); ok || got != nil {
-		t.Fatalf("sip.ServerTransactionFromContext(clnTxCtx) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ServerTransactionFromContext(clnTxCtx) = (%v, %t), want (nil, false)", got, ok)
 	}
 	if got, ok := sip.TransportFromContext(clnTxCtx); !ok || got != tp {
-		t.Fatalf("sip.TransportFromContext(clnTxCtx) = (%v, %t), want inherited full transport", got, ok)
+		t.Fatalf("TransportFromContext(clnTxCtx) = (%v, %t), want inherited full transport", got, ok)
 	}
 	if got, ok := sip.ServerTransactionFromContext(srvTxCtx); !ok || got != srvTx {
-		t.Fatalf("sip.ServerTransactionFromContext(srvTxCtx) = (%v, %t), want parent server transaction", got, ok)
+		t.Fatalf("ServerTransactionFromContext(srvTxCtx) = (%v, %t), want parent server transaction", got, ok)
 	}
 	if got, ok := sip.TransportFromContext(parent); !ok || got != tp {
-		t.Fatalf("sip.TransportFromContext(parent) = (%v, %t), want parent transport", got, ok)
+		t.Fatalf("TransportFromContext(parent) = (%v, %t), want parent transport", got, ok)
 	}
 	if got := clnTxCtx.Value(testCtxKey{}); got != "parent" {
-		t.Fatalf("clnTxCtx.Value(testCtxKey{}) = %v, want parent value", got)
+		t.Fatalf("context.Context.Value(testCtxKey{}) on clnTxCtx = %v, want parent value", got)
 	}
 	deadline, ok := clnTxCtx.Deadline()
 	if !ok {
-		t.Fatal("clnTxCtx.Deadline() reports no inherited deadline")
+		t.Fatal("context.Context.Deadline() on clnTxCtx reports no inherited deadline")
 	}
 	parentDeadline, _ := ctx.Deadline()
 	if !deadline.Equal(parentDeadline) {
-		t.Fatalf("clnTxCtx.Deadline() = %v, want %v", deadline, parentDeadline)
+		t.Fatalf("context.Context.Deadline() on clnTxCtx = %v, want %v", deadline, parentDeadline)
 	}
 
 	cancel()
@@ -155,14 +155,14 @@ func TestContextHelpers_NilMasksAndNarrowTransport(t *testing.T) {
 	ctx := sip.ContextWithTransport(t.Context(), fullTransport)
 	ctx = sip.ContextWithTransport(ctx, nil)
 	if got, ok := sip.TransportFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransportFromContext(masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransportFromContext(masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	var typedNilTransport *prxStubTransp
 	ctx = sip.ContextWithTransport(t.Context(), fullTransport)
 	ctx = sip.ContextWithTransport(ctx, typedNilTransport)
 	if got, ok := sip.TransportFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransportFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransportFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	var typedNilClient *stubClnTransact
@@ -170,15 +170,15 @@ func TestContextHelpers_NilMasksAndNarrowTransport(t *testing.T) {
 	ctx = sip.ContextWithTransaction(t.Context(), inheritedTx)
 	ctx = sip.ContextWithTransaction(ctx, typedNilClient)
 	if got, ok := sip.TransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransactionFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransactionFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 	if got, ok := sip.ClientTransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.ClientTransactionFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("ClientTransactionFromContext(typed nil masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	ctx = sip.ContextWithTransaction(ctx, nil)
 	if got, ok := sip.TransactionFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransactionFromContext(nil masked) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransactionFromContext(nil masked) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	narrow := newStubClnTransp(false)
@@ -186,11 +186,11 @@ func TestContextHelpers_NilMasksAndNarrowTransport(t *testing.T) {
 	tx.tp = narrow
 	ctx = sip.ContextWithTransaction(t.Context(), tx)
 	if got, ok := sip.TransportFromContext(ctx); ok || got != nil {
-		t.Fatalf("sip.TransportFromContext(narrow transport) = (%v, %t), want (nil, false)", got, ok)
+		t.Fatalf("TransportFromContext(narrow transport) = (%v, %t), want (nil, false)", got, ok)
 	}
 
 	ctx = sip.ContextWithTransaction(sip.ContextWithTransport(t.Context(), fullTransport), tx)
 	if got, ok := sip.TransportFromContext(ctx); !ok || got != fullTransport {
-		t.Fatalf("sip.TransportFromContext(narrow with inherited transport) = (%v, %t), want inherited full transport", got, ok)
+		t.Fatalf("TransportFromContext(narrow with inherited transport) = (%v, %t), want inherited full transport", got, ok)
 	}
 }

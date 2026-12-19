@@ -25,7 +25,7 @@ func newValidationProxy(tb testing.TB) (*sip.Element, *Proxy) {
 	tb.Cleanup(func() { _ = elm.Close() })
 
 	return elm, &Proxy{
-		selfAddrs:   identityAddrs([]*sip.URI{{Addr: sip.MakeHostAddr("pxy.example.net")}}),
+		selfAddrs:   identAddrs([]*sip.URI{{Addr: sip.MakeHostAddr("pxy.example.net")}}),
 		domainAddrs: domainAddrs([]string{"alice.example.com"}),
 	}
 }
@@ -192,30 +192,30 @@ func TestProxy_ValidateRequest(t *testing.T) {
 			err := prx.validateReq(ctx, elm, route, req)
 			if tt.wantStatus == 0 && !tt.wantConsumed {
 				if err != nil {
-					t.Fatalf("prx.validateReq() error = %v, want nil", err)
+					t.Fatalf("Proxy.validateReq() error = %v, want nil", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("prx.validateReq() error = nil, want failure (status %d)", tt.wantStatus)
+				t.Fatalf("Proxy.validateReq() error = nil, want failure (status %d)", tt.wantStatus)
 			}
 			if tt.wantCause != nil && !errors.Is(err, tt.wantCause) {
-				t.Fatalf("prx.validateReq() error = %v, want cause %v", err, tt.wantCause)
+				t.Fatalf("Proxy.validateReq() error = %v, want cause %v", err, tt.wantCause)
 			}
 			if tt.wantConsumed {
 				if !errors.Is(err, errReqConsumed) {
-					t.Fatalf("prx.validateReq() error = %v, want %v", err, errReqConsumed)
+					t.Fatalf("Proxy.validateReq() error = %v, want %v", err, errReqConsumed)
 				}
 				var rej *sip.RequestRejectedError
 				if errors.As(err, &rej) {
-					t.Fatalf("prx.validateReq() error = %v carries a SIP response, want none", err)
+					t.Fatalf("Proxy.validateReq() error = %v carries a SIP response, want none", err)
 				}
 				return
 			}
 
 			rej, ok := errors.AsType[*sip.RequestRejectedError](err)
 			if !ok {
-				t.Fatalf("prx.validateReq() error = %v, want *sip.RequestRejectedError", err)
+				t.Fatalf("Proxy.validateReq() error = %v, want *sip.RequestRejectedError", err)
 			}
 			if got, want := rej.ResponseStatus(), tt.wantStatus; got != want {
 				t.Fatalf("status = %v, want %v", got, want)
@@ -227,7 +227,7 @@ func TestProxy_ValidateRequest(t *testing.T) {
 
 			res, resErr := req.NewResponse(rej.ResponseStatus(), rej.RespondOptions().ResponseOptions)
 			if resErr != nil {
-				t.Fatalf("req.NewResponse() error = %v, want nil", resErr)
+				t.Fatalf("sip.RequestEnvelope.NewResponse() error = %v, want nil", resErr)
 			}
 
 			if tt.wantUnsupported != nil {
@@ -260,23 +260,23 @@ func TestProxy_ValidateRequest(t *testing.T) {
 		identity := sip.MakeHostAddr("pxy.example.net")
 
 		if prx.IsSelfAddr(served, 0) {
-			t.Error("prx.IsSelfAddr(served domain) = true, want false")
+			t.Error("Proxy.IsSelfAddr(served domain) = true, want false")
 		}
 		if !prx.IsServedAddr(served) {
-			t.Error("prx.IsServedAddr(served domain) = false, want true")
+			t.Error("Proxy.IsServedAddr(served domain) = false, want true")
 		}
 		if !prx.IsResponsibleAddr(served) {
-			t.Error("prx.IsResponsibleAddr(served domain) = false, want true")
+			t.Error("Proxy.IsResponsibleAddr(served domain) = false, want true")
 		}
 
 		if !prx.IsSelfAddr(identity, 0) {
-			t.Error("prx.IsSelfAddr(local identity) = false, want true")
+			t.Error("Proxy.IsSelfAddr(local identity) = false, want true")
 		}
 		if prx.IsServedAddr(identity) {
-			t.Error("prx.IsServedAddr(local identity) = true, want false")
+			t.Error("Proxy.IsServedAddr(local identity) = true, want false")
 		}
 		if !prx.IsResponsibleAddr(identity) {
-			t.Error("prx.IsResponsibleAddr(local identity) = false, want true")
+			t.Error("Proxy.IsResponsibleAddr(local identity) = false, want true")
 		}
 	})
 }
@@ -415,10 +415,10 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 				out, err := prx.preprocessRouting(ctx, elm, &Route{Name: "test"}, req)
 				if err != nil {
-					t.Fatalf("prx.preprocessRouting() error = %v, want nil", err)
+					t.Fatalf("Proxy.preprocessRouting() error = %v, want nil", err)
 				}
 				if out == req {
-					t.Fatal("prx.preprocessRouting() returned the inbound envelope, want an owned copy")
+					t.Fatal("Proxy.preprocessRouting() returned the inbound envelope, want an owned copy")
 				}
 
 				gotRoutes := reqRouteHops(out)
@@ -460,7 +460,7 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 		out, err := prx.preprocessRouting(ctx, elm, route, req)
 		if err != nil {
-			t.Fatalf("prx.preprocessRouting() error = %v, want nil", err)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want nil", err)
 		}
 
 		if got, want := len(seenRoutes), 2; got != want {
@@ -500,15 +500,15 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 		_, err := prx.preprocessRouting(ctx, elm, route, req)
 		if err == nil {
-			t.Fatal("prx.preprocessRouting() error = nil, want rejection")
+			t.Fatal("Proxy.preprocessRouting() error = nil, want rejection")
 		}
 		if !errors.Is(err, errUnsupURIScheme) {
-			t.Fatalf("prx.preprocessRouting() error = %v, want %v", err, errUnsupURIScheme)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want %v", err, errUnsupURIScheme)
 		}
 
 		rej, ok := errors.AsType[*sip.RequestRejectedError](err)
 		if !ok {
-			t.Fatalf("prx.preprocessRouting() error = %v, want *sip.RequestRejectedError", err)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want *sip.RequestRejectedError", err)
 		}
 		if got, want := rej.ResponseStatus(), sip.ResponseStatusUnsupportedURIScheme; got != want {
 			t.Fatalf("rejection status = %v, want %v", got, want)
@@ -527,12 +527,12 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 		_, err := prx.preprocessRouting(ctx, elm, route, req)
 		if !errors.Is(err, sentErr) {
-			t.Fatalf("prx.preprocessRouting() error = %v, want %v", err, sentErr)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want %v", err, sentErr)
 		}
 
 		var rej *sip.RequestRejectedError
 		if errors.As(err, &rej) {
-			t.Fatalf("prx.preprocessRouting() error = %v, hook error became a SIP rejection", err)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, hook error became a SIP rejection", err)
 		}
 	})
 
@@ -549,20 +549,20 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 		out, err := prx.preprocessRouting(ctx, elm, route, req)
 		if err != nil {
-			t.Fatalf("prx.preprocessRouting() error = %v, want nil", err)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want nil", err)
 		}
 
 		_, err = prx.resolveTargets(ctx, route, out)
 		if err == nil {
-			t.Fatal("prx.resolveTargets() error = nil, want no-contact rejection")
+			t.Fatal("Proxy.resolveTargets() error = nil, want no-contact rejection")
 		}
 		if !errors.Is(err, errNoFwdTargets) {
-			t.Fatalf("prx.resolveTargets() error = %v, want %v", err, errNoFwdTargets)
+			t.Fatalf("Proxy.resolveTargets() error = %v, want %v", err, errNoFwdTargets)
 		}
 
 		rej, ok := errors.AsType[*sip.RequestRejectedError](err)
 		if !ok {
-			t.Fatalf("prx.resolveTargets() error = %v, want *sip.RequestRejectedError", err)
+			t.Fatalf("Proxy.resolveTargets() error = %v, want *sip.RequestRejectedError", err)
 		}
 		if got, want := rej.ResponseStatus(), sip.ResponseStatusTemporarilyUnavailable; got != want {
 			t.Fatalf("rejection status = %v, want %v", got, want)
@@ -587,12 +587,12 @@ func TestProxy_PreprocessRouting(t *testing.T) {
 
 		out, err := prx.preprocessRouting(ctx, elm, route, req)
 		if err != nil {
-			t.Fatalf("prx.preprocessRouting() error = %v, want nil", err)
+			t.Fatalf("Proxy.preprocessRouting() error = %v, want nil", err)
 		}
 
 		plan, err := prx.resolveTargets(ctx, route, out)
 		if err != nil {
-			t.Fatalf("prx.resolveTargets() error = %v, want nil", err)
+			t.Fatalf("Proxy.resolveTargets() error = %v, want nil", err)
 		}
 		if resolved {
 			t.Fatal("route.ResolveRequestTargets called for a predetermined non-local target")

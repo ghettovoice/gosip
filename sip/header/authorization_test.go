@@ -101,7 +101,7 @@ func TestAuthorization_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("Authorization.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -138,10 +138,10 @@ func TestAuthorization_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("Authorization.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -174,7 +174,7 @@ func TestAuthorization_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("Authorization.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -251,7 +251,7 @@ func TestAuthorization_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("Authorization.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -310,7 +310,7 @@ func TestAuthorization_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("Authorization.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -369,12 +369,12 @@ func TestAuthorization_Clone(t *testing.T) {
 			got := tt.hdr.Clone()
 			if tt.hdr == nil {
 				if got != nil {
-					t.Errorf("hdr.Clone() = %+v, want nil", got)
+					t.Errorf("Authorization.Clone() = %+v, want nil", got)
 				}
 				return
 			}
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("Authorization.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}
@@ -615,7 +615,7 @@ func TestDigestCredentials_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Render(); got != tt.want {
-				t.Errorf("crd.Render() = %q, want %q", got, tt.want)
+				t.Errorf("DigestCredentials.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -661,10 +661,10 @@ func TestDigestCredentials_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.crd.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("crd.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("DigestCredentials.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -706,7 +706,7 @@ func TestDigestCredentials_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.String(); got != tt.want {
-				t.Errorf("crd.String() = %q, want %q", got, tt.want)
+				t.Errorf("DigestCredentials.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -912,7 +912,7 @@ func TestDigestCredentials_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Equal(tt.val); got != tt.want {
-				t.Errorf("crd.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("DigestCredentials.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1007,7 +1007,7 @@ func TestDigestCredentials_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.IsValid(); got != tt.want {
-				t.Errorf("crd.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("DigestCredentials.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1026,7 +1026,7 @@ func TestDigestCredentials_URIText(t *testing.T) {
 		input := mkDigestHeader(hdrName, uriText)
 		got, err := header.Parse(input)
 		if err != nil {
-			t.Fatalf("header.Parse(%q) error = %v, want nil", input, err)
+			t.Fatalf("Parse(%q) error = %v, want nil", input, err)
 		}
 		var crd *header.DigestCredentials
 		switch hdr := got.(type) {
@@ -1036,7 +1036,7 @@ func TestDigestCredentials_URIText(t *testing.T) {
 			crd, _ = hdr.AuthCredentials.(*header.DigestCredentials)
 		}
 		if crd == nil {
-			t.Fatalf("header.Parse(%q) credentials = %T, want *header.DigestCredentials", input, got)
+			t.Fatalf("Parse(%q) credentials = %T, want *header.DigestCredentials", input, got)
 		}
 		return got, crd
 	}
@@ -1068,7 +1068,7 @@ func TestDigestCredentials_URIText(t *testing.T) {
 				hdr, crd := parseDigest(t, tt.hdrName, tt.uriText)
 
 				if got := crd.URIText(); got != tt.uriText {
-					t.Errorf("crd.URIText() = %q, want %q", got, tt.uriText)
+					t.Errorf("DigestCredentials.URIText() = %q, want %q", got, tt.uriText)
 				}
 				if got := shared.Render(crd.URI); got != tt.render {
 					t.Errorf("typed URI render = %q, want %q", got, tt.render)
@@ -1087,7 +1087,7 @@ func TestDigestCredentials_URIText(t *testing.T) {
 			URI: &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 		}
 		if got, want := crd.URIText(), shared.Render(crd.URI); got != want {
-			t.Errorf("crd.URIText() = %q, want %q", got, want)
+			t.Errorf("DigestCredentials.URIText() = %q, want %q", got, want)
 		}
 	})
 
@@ -1095,10 +1095,10 @@ func TestDigestCredentials_URIText(t *testing.T) {
 		t.Parallel()
 
 		if got := (*header.DigestCredentials)(nil).URIText(); got != "" {
-			t.Errorf("nil crd.URIText() = %q, want %q", got, "")
+			t.Errorf("nil DigestCredentials.URIText() = %q, want %q", got, "")
 		}
 		if got := (&header.DigestCredentials{}).URIText(); got != "" {
-			t.Errorf("nil URI crd.URIText() = %q, want %q", got, "")
+			t.Errorf("nil URI DigestCredentials.URIText() = %q, want %q", got, "")
 		}
 	})
 
@@ -1109,26 +1109,26 @@ func TestDigestCredentials_URIText(t *testing.T) {
 
 		clone, ok := crd.Clone().(*header.DigestCredentials)
 		if !ok {
-			t.Fatalf("crd.Clone() = %T, want *header.DigestCredentials", crd.Clone())
+			t.Fatalf("DigestCredentials.Clone() on crd = %T, want *header.DigestCredentials", crd.Clone())
 		}
 		if got, want := clone.URIText(), crd.URIText(); got != want {
-			t.Fatalf("clone.URIText() = %q, want %q", got, want)
+			t.Fatalf("DigestCredentials.URIText() on clone = %q, want %q", got, want)
 		}
 
 		// Mutating the cloned typed URI falls back to its rendering and
 		// leaves the original snapshot intact.
 		clone.URI.(*uri.SIP).Addr = uri.MakeHostAddr("example.org")
 		if got, want := clone.URIText(), shared.Render(clone.URI); got != want {
-			t.Errorf("mutated clone.URIText() = %q, want %q", got, want)
+			t.Errorf("mutated DigestCredentials.URIText() on clone = %q, want %q", got, want)
 		}
 		if got, want := crd.URIText(), "sip:alice@example.com;z=1;a=2"; got != want {
-			t.Errorf("crd.URIText() = %q, want %q", got, want)
+			t.Errorf("DigestCredentials.URIText() on crd = %q, want %q", got, want)
 		}
 
 		// Replacing the typed URI falls back too.
 		crd.URI = &uri.SIP{Addr: uri.MakeHostAddr("example.net")}
 		if got, want := crd.URIText(), "sip:example.net"; got != want {
-			t.Errorf("replaced URI crd.URIText() = %q, want %q", got, want)
+			t.Errorf("replaced URI DigestCredentials.URIText() on crd = %q, want %q", got, want)
 		}
 	})
 
@@ -1139,18 +1139,18 @@ func TestDigestCredentials_URIText(t *testing.T) {
 
 		data, err := hdr.(*header.Authorization).MarshalJSON()
 		if err != nil {
-			t.Fatalf("hdr.MarshalJSON() error = %v, want nil", err)
+			t.Fatalf("Authorization.MarshalJSON() error = %v, want nil", err)
 		}
 		var out header.Authorization
 		if err := out.UnmarshalJSON(data); err != nil {
-			t.Fatalf("out.UnmarshalJSON(%s) error = %v, want nil", data, err)
+			t.Fatalf("Authorization.UnmarshalJSON(%s) error = %v, want nil", data, err)
 		}
 		outCrd, ok := out.AuthCredentials.(*header.DigestCredentials)
 		if !ok {
 			t.Fatalf("out.AuthCredentials = %T, want *header.DigestCredentials", out.AuthCredentials)
 		}
 		if got, want := outCrd.URIText(), "sip:alice@example.com;z=1;a=2"; got != want {
-			t.Errorf("outCrd.URIText() = %q, want %q", got, want)
+			t.Errorf("DigestCredentials.URIText() on outCrd = %q, want %q", got, want)
 		}
 	})
 
@@ -1168,13 +1168,13 @@ func TestDigestCredentials_URIText(t *testing.T) {
 
 		var sb strings.Builder
 		if _, err := crd.RenderTo(&sb); !errors.Is(err, renderErr) {
-			t.Fatalf("crd.RenderTo() error = %v, want %v", err, renderErr)
+			t.Fatalf("DigestCredentials.RenderTo() error = %v, want %v", err, renderErr)
 		}
 
 		spy := &renderSpyURI{text: "sip:example.com"}
 		crd.URI = spy
 		if _, err := crd.RenderTo(&sb, header.RenderOptions{Compact: true}); err != nil {
-			t.Fatalf("crd.RenderTo() error = %v, want nil", err)
+			t.Fatalf("DigestCredentials.RenderTo() error = %v, want nil", err)
 		}
 		if len(spy.lastOpts) == 0 || !spy.lastOpts[len(spy.lastOpts)-1].Compact {
 			t.Fatalf("URI render options = %+v, want Compact forwarded", spy.lastOpts)
@@ -1213,7 +1213,7 @@ func TestDigestCredentials_RoundTrip(t *testing.T) {
 
 				got, err := header.Parse(input)
 				if err != nil {
-					t.Fatalf("header.Parse(%q) error = %v, want nil", input, err)
+					t.Fatalf("Parse(%q) error = %v, want nil", input, err)
 				}
 
 				var crd *header.DigestCredentials
@@ -1226,11 +1226,11 @@ func TestDigestCredentials_RoundTrip(t *testing.T) {
 
 						data, err := hdr.MarshalJSON()
 						if err != nil {
-							t.Fatalf("hdr.MarshalJSON() error = %v, want nil", err)
+							t.Fatalf("Authorization.MarshalJSON() error = %v, want nil", err)
 						}
 						var out header.Authorization
 						if err := out.UnmarshalJSON(data); err != nil {
-							t.Fatalf("out.UnmarshalJSON(%s) error = %v, want nil", data, err)
+							t.Fatalf("Authorization.UnmarshalJSON(%s) error = %v, want nil", data, err)
 						}
 						outCrd, _ := out.AuthCredentials.(*header.DigestCredentials)
 						return outCrd
@@ -1242,18 +1242,18 @@ func TestDigestCredentials_RoundTrip(t *testing.T) {
 
 						data, err := hdr.MarshalJSON()
 						if err != nil {
-							t.Fatalf("hdr.MarshalJSON() error = %v, want nil", err)
+							t.Fatalf("ProxyAuthorization.MarshalJSON() error = %v, want nil", err)
 						}
 						var out header.ProxyAuthorization
 						if err := out.UnmarshalJSON(data); err != nil {
-							t.Fatalf("out.UnmarshalJSON(%s) error = %v, want nil", data, err)
+							t.Fatalf("ProxyAuthorization.UnmarshalJSON(%s) error = %v, want nil", data, err)
 						}
 						outCrd, _ := out.AuthCredentials.(*header.DigestCredentials)
 						return outCrd
 					}
 				}
 				if crd == nil {
-					t.Fatalf("header.Parse(%q) credentials = %T, want *header.DigestCredentials", input, got)
+					t.Fatalf("Parse(%q) credentials = %T, want *header.DigestCredentials", input, got)
 				}
 
 				if crd.Algorithm != tt.algorithm || crd.Response != tt.response {
@@ -1263,30 +1263,30 @@ func TestDigestCredentials_RoundTrip(t *testing.T) {
 					)
 				}
 				if got := crd.URIText(); got != tt.uriText {
-					t.Errorf("crd.URIText() = %q, want %q", got, tt.uriText)
+					t.Errorf("DigestCredentials.URIText() on crd = %q, want %q", got, tt.uriText)
 				}
 				if !crd.IsValid() {
-					t.Errorf("crd.IsValid() = false, want true")
+					t.Errorf("DigestCredentials.IsValid() on crd = false, want true")
 				}
 
 				// Semantic Equal ignores private raw-text metadata; the
 				// clone's own snapshot stays independent after a typed edit.
 				clone, ok := crd.Clone().(*header.DigestCredentials)
 				if !ok {
-					t.Fatalf("crd.Clone() = %T, want *header.DigestCredentials", crd.Clone())
+					t.Fatalf("DigestCredentials.Clone() on crd = %T, want *header.DigestCredentials", crd.Clone())
 				}
 				if !clone.Equal(crd) {
-					t.Fatalf("clone.Equal(crd) = false, want true")
+					t.Fatalf("DigestCredentials.Equal(crd) on clone = false, want true")
 				}
 				clone.URI.(*uri.SIP).Addr = uri.MakeHostAddr("example.org")
 				if got := crd.URIText(); got != tt.uriText {
-					t.Errorf("crd.URIText() = %q after clone edit, want %q", got, tt.uriText)
+					t.Errorf("DigestCredentials.URIText() on crd = %q after clone edit, want %q", got, tt.uriText)
 				}
 
 				// Render and re-parse: the signed URI spelling survives.
 				reparsed, err := header.Parse(shared.Render(got))
 				if err != nil {
-					t.Fatalf("header.Parse(rendered) error = %v, want nil", err)
+					t.Fatalf("Parse(rendered) error = %v, want nil", err)
 				}
 				var reparsedCrd *header.DigestCredentials
 				switch hdr := reparsed.(type) {
@@ -1299,13 +1299,13 @@ func TestDigestCredentials_RoundTrip(t *testing.T) {
 					t.Fatalf("reparsed credentials = %T, want *header.DigestCredentials", reparsed)
 				}
 				if got := reparsedCrd.URIText(); got != tt.uriText {
-					t.Errorf("reparsedCrd.URIText() = %q, want %q", got, tt.uriText)
+					t.Errorf("DigestCredentials.URIText() on reparsedCrd = %q, want %q", got, tt.uriText)
 				}
 
 				if outCrd := roundTrip(t); outCrd == nil {
 					t.Fatalf("JSON round trip credentials = %T, want *header.DigestCredentials", outCrd)
 				} else if got := outCrd.URIText(); got != tt.uriText {
-					t.Errorf("outCrd.URIText() = %q, want %q", got, tt.uriText)
+					t.Errorf("DigestCredentials.URIText() on outCrd = %q, want %q", got, tt.uriText)
 				}
 			})
 		}
@@ -1346,12 +1346,12 @@ func TestDigestCredentials_Clone(t *testing.T) {
 			got := tt.crd.Clone()
 			if tt.crd == nil {
 				if got != nil {
-					t.Errorf("crd.Clone() = %+v, want nil", got)
+					t.Errorf("DigestCredentials.Clone() = %+v, want nil", got)
 				}
 				return
 			}
 			if diff := cmp.Diff(got, tt.crd); diff != "" {
-				t.Errorf("crd.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
+				t.Errorf("DigestCredentials.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
 			}
 		})
 	}
@@ -1375,7 +1375,7 @@ func TestBearerCredentials_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Render(); got != tt.want {
-				t.Errorf("crd.Render() = %q, want %q", got, tt.want)
+				t.Errorf("BearerCredentials.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -1402,10 +1402,10 @@ func TestBearerCredentials_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.crd.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("crd.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("BearerCredentials.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -1429,7 +1429,7 @@ func TestBearerCredentials_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.String(); got != tt.want {
-				t.Errorf("crd.String() = %q, want %q", got, tt.want)
+				t.Errorf("BearerCredentials.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -1458,7 +1458,7 @@ func TestBearerCredentials_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Equal(tt.val); got != tt.want {
-				t.Errorf("crd.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("BearerCredentials.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1483,7 +1483,7 @@ func TestBearerCredentials_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.IsValid(); got != tt.want {
-				t.Errorf("crd.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("BearerCredentials.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1508,12 +1508,12 @@ func TestBearerCredentials_Clone(t *testing.T) {
 			got := tt.crd.Clone()
 			if tt.crd == nil {
 				if got != nil {
-					t.Errorf("crd.Clone() = %+v, want nil", got)
+					t.Errorf("BearerCredentials.Clone() = %+v, want nil", got)
 				}
 				return
 			}
 			if diff := cmp.Diff(got, tt.crd); diff != "" {
-				t.Errorf("crd.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
+				t.Errorf("BearerCredentials.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
 			}
 		})
 	}
@@ -1544,7 +1544,7 @@ func TestAnyCredentials_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Render(); got != tt.want {
-				t.Errorf("crd.Render() = %q, want %q", got, tt.want)
+				t.Errorf("AnyCredentials.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -1579,10 +1579,10 @@ func TestAnyCredentials_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.crd.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("crd.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("AnyCredentials.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -1613,7 +1613,7 @@ func TestAnyCredentials_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.String(); got != tt.want {
-				t.Errorf("crd.String() = %q, want %q", got, tt.want)
+				t.Errorf("AnyCredentials.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -1675,7 +1675,7 @@ func TestAnyCredentials_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.Equal(tt.val); got != tt.want {
-				t.Errorf("crd.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("AnyCredentials.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1701,7 +1701,7 @@ func TestAnyCredentials_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.crd.IsValid(); got != tt.want {
-				t.Errorf("crd.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("AnyCredentials.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -1726,12 +1726,12 @@ func TestAnyCredentials_Clone(t *testing.T) {
 			got := tt.crd.Clone()
 			if tt.crd == nil {
 				if got != nil {
-					t.Errorf("crd.Clone() = %+v, want nil", got)
+					t.Errorf("AnyCredentials.Clone() = %+v, want nil", got)
 				}
 				return
 			}
 			if diff := cmp.Diff(got, tt.crd); diff != "" {
-				t.Errorf("crd.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
+				t.Errorf("AnyCredentials.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.crd, diff)
 			}
 		})
 	}

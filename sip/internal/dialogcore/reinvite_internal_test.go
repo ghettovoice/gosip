@@ -59,10 +59,10 @@ func TestManagedReInvite_RejectedStart(t *testing.T) {
 			before := dlg.Snapshot().LocalCSeq
 			_, tx, err := StartReInvite(ctx, dlg, tt.opts, tt.contact, starterFails(t))
 			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("StartReInvite() error = %v, want %v", err, tt.wantErr)
 			}
 			if tx != nil {
-				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
+				t.Errorf("StartReInvite() tx = %v, want nil", tx)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
@@ -92,10 +92,10 @@ func TestManagedReInvite_AttemptProductionError(t *testing.T) {
 	before := dlg.Snapshot().LocalCSeq
 	_, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{Body: body, ContentType: ctype}, newReInviteTarget(), starterFails(t))
 	if !errors.Is(err, sentinel) {
-		t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, sentinel)
+		t.Fatalf("StartReInvite() error = %v, want %v", err, sentinel)
 	}
 	if tx != nil {
-		t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
+		t.Errorf("StartReInvite() tx = %v, want nil", tx)
 	}
 	if got := dlg.Snapshot().LocalCSeq; got != before+1 {
 		t.Errorf("snap.LocalCSeq after failed production = %d, want %d (allocated, not rolled back)", got, before+1)
@@ -133,7 +133,7 @@ func TestManagedReInvite_Admission(t *testing.T) {
 			}
 
 			if err := CheckReInviteReady(dlg); !errors.Is(err, tt.wantErr) {
-				t.Fatalf("dialogcore.CheckReInviteReady() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("CheckReInviteReady() error = %v, want %v", err, tt.wantErr)
 			}
 			if tt.wantErr == nil {
 				return
@@ -143,10 +143,10 @@ func TestManagedReInvite_Admission(t *testing.T) {
 			before := dlg.Snapshot().LocalCSeq
 			_, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{}, newReInviteTarget(), starterFails(t))
 			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("StartReInvite() error = %v, want %v", err, tt.wantErr)
 			}
 			if tx != nil {
-				t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
+				t.Errorf("StartReInvite() tx = %v, want nil", tx)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
@@ -161,13 +161,13 @@ func TestManagedReInvite_Admission(t *testing.T) {
 		Finish(dlg, TerminationReasonExplicit, nil, nil)
 
 		if err := CheckReInviteReady(dlg); !errors.Is(err, ErrTerminated) {
-			t.Fatalf("dialogcore.CheckReInviteReady() error = %v, want %v", err, ErrTerminated)
+			t.Fatalf("CheckReInviteReady() error = %v, want %v", err, ErrTerminated)
 		}
 		before := dlg.Snapshot().LocalCSeq
 		if _, tx, err := StartReInvite(t.Context(), dlg, RequestOptions{}, newReInviteTarget(), starterFails(t)); !errors.Is(err, ErrTerminated) {
-			t.Fatalf("dialogcore.StartReInvite() error = %v, want %v", err, ErrTerminated)
+			t.Fatalf("StartReInvite() error = %v, want %v", err, ErrTerminated)
 		} else if tx != nil {
-			t.Errorf("dialogcore.StartReInvite() tx = %v, want nil", tx)
+			t.Errorf("StartReInvite() tx = %v, want nil", tx)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != before {
 			t.Errorf("snap.LocalCSeq after rejected start = %d, want unchanged %d", got, before)
@@ -181,10 +181,10 @@ func TestManagedReInvite_Admission(t *testing.T) {
 		for _, mtd := range []sip.RequestMethod{sip.RequestMethodInvite, sip.RequestMethodUpdate} {
 			before := dlg.Snapshot().LocalCSeq
 			if _, err := dlg.NewRequest(mtd); !errors.Is(err, ErrUnsupportedMethod) {
-				t.Errorf("dlg.NewRequest(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
+				t.Errorf("Dialog.NewRequest(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
 			if _, err := dlg.Request(t.Context(), mtd); !errors.Is(err, ErrUnsupportedMethod) {
-				t.Errorf("dlg.Request(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
+				t.Errorf("Dialog.Request(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("snap.LocalCSeq after reserved %v = %d, want unchanged %d", mtd, got, before)
@@ -252,11 +252,11 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 		// can.
 		unbindA()
 		if got := ReInviteServerTiming(dlg); got != timingB {
-			t.Errorf("dialogcore.ReInviteServerTiming() after stale unbind = %+v, want %+v", got, timingB)
+			t.Errorf("ReInviteServerTiming() after stale unbind = %+v, want %+v", got, timingB)
 		}
 		unbindB()
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("dialogcore.ReInviteServerTiming() after unbind = %+v, want zero", got)
+			t.Errorf("ReInviteServerTiming() after unbind = %+v, want zero", got)
 		}
 
 		// The terminal commit clears the binding, and nothing installs
@@ -264,11 +264,11 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 		BindReInvite(dlg, timingA, noopRecv)
 		Finish(dlg, TerminationReasonExplicit, nil, nil)
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("dialogcore.ReInviteServerTiming() after terminal commit = %+v, want zero", got)
+			t.Errorf("ReInviteServerTiming() after terminal commit = %+v, want zero", got)
 		}
 		BindReInvite(dlg, timingA, noopRecv)
 		if got := ReInviteServerTiming(dlg); got != (sip.TimingConfig{}) {
-			t.Errorf("dialogcore.ReInviteServerTiming() on terminated dialog = %+v, want zero", got)
+			t.Errorf("ReInviteServerTiming() on terminated dialog = %+v, want zero", got)
 		}
 		acked, release := TrackReInviteAck(dlg, 100)
 		select {
@@ -289,7 +289,7 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 		// release drops nothing.
 		dup, dupRelease := TrackReInviteAck(dlg, 100)
 		if dup != first {
-			t.Errorf("duplicate dialogcore.TrackReInviteAck() channel = %v, want the current one", dup)
+			t.Errorf("duplicate TrackReInviteAck() channel = %v, want the current one", dup)
 		}
 		dupRelease()
 
@@ -331,7 +331,7 @@ func TestManagedReInviteDispatch_Binding(t *testing.T) {
 
 		before := dlg.Snapshot()
 		if err := dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(inv)); err == nil {
-			t.Fatal("dlg.RecvRequest() without transaction error = nil, want the transaction inspection error")
+			t.Fatal("Dialog.RecvRequest() without transaction error = nil, want the transaction inspection error")
 		}
 		if calls != 0 {
 			t.Errorf("re-INVITE hook calls = %d, want 0", calls)

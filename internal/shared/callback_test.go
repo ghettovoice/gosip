@@ -27,34 +27,34 @@ func TestCallbackManager_OrderAndRemove(t *testing.T) {
 	rm3 := cm.Add(3)
 
 	if got, want := collectCallbacks(cm.All()), []int{1, 2, 3}; !cmp.Equal(got, want) {
-		t.Errorf("cm.All() = %v, want %v", got, want)
+		t.Errorf("CallbackManager.All() = %v, want %v", got, want)
 	}
 	if got, want := cm.Len(), 3; got != want {
-		t.Errorf("cm.Len() = %d, want %d", got, want)
+		t.Errorf("CallbackManager.Len() = %d, want %d", got, want)
 	}
 
 	rm2()
 
 	if got, want := collectCallbacks(cm.All()), []int{1, 3}; !cmp.Equal(got, want) {
-		t.Errorf("cm.All() after remove middle = %v, want %v", got, want)
+		t.Errorf("CallbackManager.All() after remove middle = %v, want %v", got, want)
 	}
 	if got, want := cm.Len(), 2; got != want {
-		t.Errorf("cm.Len() after remove middle = %d, want %d", got, want)
+		t.Errorf("CallbackManager.Len() after remove middle = %d, want %d", got, want)
 	}
 
 	rm2()
 
 	if got, want := cm.Len(), 2; got != want {
-		t.Errorf("cm.Len() after second remove call = %d, want %d", got, want)
+		t.Errorf("CallbackManager.Len() after second remove call = %d, want %d", got, want)
 	}
 
 	rm1()
 	rm3()
 
 	if got := collectCallbacks(cm.All()); len(got) != 0 {
-		t.Errorf("len(cm.All()) after remove all = %d, want 0", len(got))
+		t.Errorf("len(CallbackManager.All()) after remove all = %d, want 0", len(got))
 	}
 	if got, want := cm.Len(), 0; got != want {
-		t.Errorf("cm.Len() after remove all = %d, want %d", got, want)
+		t.Errorf("CallbackManager.Len() after remove all = %d, want %d", got, want)
 	}
 }

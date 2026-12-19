@@ -213,7 +213,7 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 // no application callback runs while a lock is held.
 func (ua *UserAgent) prepareInvite(
 	ctx context.Context,
-	target sip.AnyURI,
+	trgt sip.AnyURI,
 	opts InviteOptions,
 	neg OfferAnswerNegotiator,
 ) (*sip.RequestEnvelope, error) {
@@ -236,7 +236,7 @@ func (ua *UserAgent) prepareInvite(
 		offer = made
 	}
 
-	req, err := ua.buildInviteReq(target, offer)
+	req, err := ua.buildInviteReq(trgt, offer)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -355,7 +355,7 @@ func (op *InviteOperation) handleEvt(evt inviteAttemptEvent) {
 func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 	op.mu.Lock()
 	op.sendRes = res
-	op.sendErr = errors.Wrap(err)
+	op.sendErr = err
 	op.sendDone = true
 	op.mu.Unlock()
 
@@ -489,7 +489,7 @@ func (op *InviteOperation) settle() {
 	}
 
 	op.res = res
-	op.rerr = errors.Wrap(rerr)
+	op.rerr = rerr
 	op.mu.Unlock()
 
 	close(op.done)

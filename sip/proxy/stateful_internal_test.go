@@ -95,12 +95,12 @@ func newInternalTestProxy(
 	}
 	tb.Cleanup(func() { elm.Close() })
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	prx, err := New([]Route{route}, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 
 	elm.UseComponent(prx)
@@ -141,7 +141,7 @@ func admitInternalReq(
 		req,
 	)
 	if err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 	key, err := sip.MakeServerTransactionKey(req)
 	if err != nil {
@@ -229,7 +229,7 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 					tx := finalResolverTarget(t, elm, rq, id)
 					status := []sip.ResponseStatus{480, 486}[i]
 					if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), status)); err != nil {
-						t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+						t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 					}
 					synctest.Wait()
 				}
@@ -274,8 +274,8 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 					t.Errorf("pending originals = %v, want [480 486]", got)
 				}
 
-				rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
-				rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
+				rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
+				rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
 				rq.mu.Lock()
 				effects := rq.finishLocked()
 				effects = append(effects, rq.finishLocked()...)
@@ -286,7 +286,7 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 				if tt.mismatched {
 					for _, err := range []error{nil, cause} {
 						rq.enqueue(t.Context(), workEvent{
-							kind: evtFinSelection, resolution: pending.Generation + 1,
+							kind: workEvtKindFinSelection, resolution: pending.Generation + 1,
 							finIdx: 0, err: err,
 						})
 					}
@@ -307,15 +307,15 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 					tx := finalResolverTarget(t, elm, rq, "A")
 					success = newInternalInRes(t, tx.Request(), sip.ResponseStatusOK)
 					rq.mu.Lock()
-					gen := rq.attempts[tx.Key()].gen
+					gen := rq.atts[tx.Key()].gen
 					rq.mu.Unlock()
 					// A real client transaction has already consumed its negative
 					// final; reuse the detached retained-attempt attribution seam.
-					rq.enqueue(t.Context(), workEvent{kind: evtClnRes, key: tx.Key(), gen: gen, res: success})
+					rq.enqueue(t.Context(), workEvent{kind: workEvtKindClnRes, key: tx.Key(), gen: gen, res: success})
 				}
 				if tt.shutdown {
 					if err := prx.Shutdown(t.Context()); err != nil {
-						t.Fatalf("prx.Shutdown() error = %v, want nil", err)
+						t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 					}
 					synctest.Wait()
 					want := pending
@@ -387,12 +387,12 @@ func TestProxy_FinalResponseResolver_Coordinator(t *testing.T) {
 
 				for _, err := range []error{nil, cause} {
 					rq.enqueue(t.Context(), workEvent{
-						kind: evtFinSelection, resolution: pending.Generation,
+						kind: workEvtKindFinSelection, resolution: pending.Generation,
 						finIdx: 0, err: err,
 					})
 				}
-				rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
-				rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
+				rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
+				rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
 				rq.mu.Lock()
 				effects = rq.finishLocked()
 				rq.mu.Unlock()
@@ -479,10 +479,10 @@ func TestProxy_promotion_admission(t *testing.T) {
 				}
 				tp.sendReqHook = func(sendCtx context.Context, out *sip.RequestEnvelope) error {
 					owner, ok := txOwnerFromCtx(sendCtx)
-					if !ok || owner.srv || owner.rq == nil {
+					if !ok || owner.srv || owner.req == nil {
 						return errors.ErrorWrap("client send has no promotion owner")
 					}
-					rq := owner.rq
+					rq := owner.req
 					// Probe both guards in the synchronous callback, not after
 					// the send returns: effects must never hold these locks.
 					if !rq.mu.TryLock() {
@@ -547,8 +547,8 @@ func TestProxy_promotion_admission(t *testing.T) {
 					t.Fatalf("owned request = %v, synchronous responses = %d, want owner and 1", rq, insideRecv.Load())
 				}
 				rq.mu.Lock()
-				gotRinging := rq.targets["A"].lastRes != nil &&
-					rq.targets["A"].lastRes.Status() == sip.ResponseStatusRinging
+				gotRinging := rq.trgts["A"].lastRes != nil &&
+					rq.trgts["A"].lastRes.Status() == sip.ResponseStatusRinging
 				pending := len(rq.pendingAdms)
 				rq.mu.Unlock()
 				if !gotRinging || pending != 0 {
@@ -564,7 +564,7 @@ func TestProxy_promotion_admission(t *testing.T) {
 					t.Fatalf("duplicate receive error = %v, want nil", err)
 				}
 				synctest.Wait()
-				if srvReqCount(prx, elm) != 1 || len(rq.attempts) != 1 ||
+				if srvReqCount(prx, elm) != 1 || len(rq.atts) != 1 ||
 					len(slices.Collect(elm.AllServerTransactions())) != 1 ||
 					len(slices.Collect(elm.AllClientTransactions())) != 1 || len(tp.sendReqCalls) != 1 {
 					t.Fatal("duplicate admission leaked ownership indexes, transactions, or branches")
@@ -573,7 +573,7 @@ func TestProxy_promotion_admission(t *testing.T) {
 					t.Fatalf("route hook calls = %v, want [%d %d %d]", got, wantHooks, wantHooks, wantHooks)
 				}
 				if err := prx.Shutdown(ctx); err != nil {
-					t.Fatalf("prx.Shutdown() error = %v, want nil", err)
+					t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if srvReqCount(prx, elm) != 0 || len(rq.unbinds) != 0 || len(rq.pendingAdms) != 0 ||
@@ -626,9 +626,9 @@ func TestProxy_prepared_routing_ownership(t *testing.T) {
 			// working, and plan URI/Route copies.
 			prepared, err := newPreparedRouting(source, source, plan)
 			if err != nil {
-				t.Fatalf("proxy.newPreparedRouting() error = %v, want nil", err)
+				t.Fatalf("newPreparedRouting() error = %v, want nil", err)
 			}
-			if prepared.input.original == prepared.input.working || prepared.input.original == source ||
+			if prepared.input.origin == prepared.input.working || prepared.input.origin == source ||
 				prepared.input.working == source {
 				t.Fatal("prepared request envelopes alias source or sibling")
 			}
@@ -639,7 +639,7 @@ func TestProxy_prepared_routing_ownership(t *testing.T) {
 				target.Attributes["role"] = "changed"
 				prepared.plan.Groups[1] = nil
 			} else {
-				mutated, sibling := prepared.input.original, prepared.input.working
+				mutated, sibling := prepared.input.origin, prepared.input.working
 				if part == "working" {
 					mutated, sibling = sibling, mutated
 				}
@@ -657,7 +657,7 @@ func TestProxy_prepared_routing_ownership(t *testing.T) {
 					t.Fatalf("plan changed through request clone (-want +got): %s", diff)
 				}
 			}
-			if part == "plan" && (prepared.input.original.Message().Render() != before ||
+			if part == "plan" && (prepared.input.origin.Message().Render() != before ||
 				prepared.input.working.Message().Render() != before) {
 				t.Fatal("plan mutation changed a prepared request")
 			}
@@ -693,8 +693,8 @@ func TestProxy_prepared_routing_ownership(t *testing.T) {
 			{"empty plan", req, req, TargetPlan{}},
 		} {
 			if got, err := newPreparedRouting(tc.original, tc.working, tc.plan); err == nil ||
-				got.input.original != nil || got.input.working != nil || got.plan.hasTargets() {
-				t.Fatalf("%s: proxy.newPreparedRouting() = %+v, %v, want zero result and error", tc.name, got, err)
+				got.input.origin != nil || got.input.working != nil || got.plan.hasTargets() {
+				t.Fatalf("%s: newPreparedRouting() = %+v, %v, want zero result and error", tc.name, got, err)
 			}
 		}
 		if srvReqCount(prx, elm) != 0 || len(slices.Collect(elm.AllServerTransactions())) != 0 ||
@@ -731,7 +731,7 @@ func TestProxyStateful_ClaimRequiresOwnershipToken(t *testing.T) {
 		})
 		frnTx, err := elm.NewServerTransaction(ctx, req, tp)
 		if err != nil {
-			t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewServerTransaction() error = %v, want nil", err)
 		}
 		if _, ok := prx.loadSrvReq(elm, frnTx.Key()); ok {
 			t.Fatal("server transaction claimed through request metadata")
@@ -741,10 +741,10 @@ func TestProxyStateful_ClaimRequiresOwnershipToken(t *testing.T) {
 		// A token minted for another proxy does not claim for this one.
 		other, err := New([]Route{{Name: "other"}})
 		if err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		rq := newReq(ctx, elm, other, &route, req, "foreign-owner")
-		ownerCtx := context.WithValue(ctx, txOwnerCtxKey{}, &txOwner{rq: rq, srv: true})
+		ownerCtx := context.WithValue(ctx, txOwnerCtxKey{}, &txOwner{req: rq, srv: true})
 		prx.HandleServerTransaction(ownerCtx, frnTx)
 		if _, ok := prx.loadSrvReq(elm, frnTx.Key()); ok {
 			t.Fatal("server transaction claimed by foreign proxy token")
@@ -762,7 +762,7 @@ func TestProxyStateful_ClaimRequiresOwnershipToken(t *testing.T) {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
 		if got, ok := prx.loadSrvReq(elm, key2); !ok || got != rq2 {
-			t.Fatalf("prx.loadSrvReq(elm, ) = (%v, %t), want the admitted request", got, ok)
+			t.Fatalf("Proxy.loadSrvReq(elm, ) = (%v, %t), want the admitted request", got, ok)
 		}
 	})
 }
@@ -778,8 +778,8 @@ func TestProxyRequest_EnqueueDrain(t *testing.T) {
 		rq := newReq(ctx, elm, prx, &route, newInternalInviteReq(sip.MagicCookie+".drain"), "drain")
 		// An idle queue transitions to the asynchronous drain; the enqueueing
 		// call never blocks on decision work.
-		rq.enqueue(ctx, workEvent{kind: evtSrvErr, err: errors.ErrorWrap("first")})
-		rq.enqueue(ctx, workEvent{kind: evtSrvErr, err: errors.ErrorWrap("second")})
+		rq.enqueue(ctx, workEvent{kind: workEvtKindSrvErr, err: errors.ErrorWrap("first")})
+		rq.enqueue(ctx, workEvent{kind: workEvtKindSrvErr, err: errors.ErrorWrap("second")})
 		synctest.Wait()
 
 		if rq.srvErr == nil {
@@ -797,7 +797,7 @@ func TestProxyRequest_EnqueueDrain(t *testing.T) {
 		}
 
 		// A later enqueue on an idle queue schedules a new drain owner.
-		rq.enqueue(ctx, workEvent{kind: evtSrvState, to: sip.TransactionStateTerminated})
+		rq.enqueue(ctx, workEvent{kind: workEvtKindSrvState, to: sip.TransactionStateTerminated})
 		synctest.Wait()
 		if !rq.srvGone {
 			t.Fatal("idle-to-nonempty transition did not schedule a drain")
@@ -839,14 +839,14 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		}
 
 		rq.mu.Lock()
-		att := rq.attempts[key]
-		st := rq.targets["A"]
+		att := rq.atts[key]
+		st := rq.trgts["A"]
 		rq.mu.Unlock()
 		if att == nil {
 			t.Fatal("client transaction not associated with an attempt")
 		}
-		if att.trgtID != "A" {
-			t.Fatalf("attempt target=%q, want %q", att.trgtID, "A")
+		if att.tgtID != "A" {
+			t.Fatalf("attempt target=%q, want %q", att.tgtID, "A")
 		}
 		if st == nil || !st.txKey.Equal(key) {
 			t.Fatalf("attempt txKey=%v, want %v", st.txKey, key)
@@ -859,7 +859,7 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		// the live attempt.
 		stale := newInternalInRes(t, outReq, sip.ResponseStatusBadRequest)
 		rq.enqueue(ctx, workEvent{
-			kind: evtClnRes,
+			kind: workEvtKindClnRes,
 			key:  key,
 			gen:  att.gen + 100,
 			res:  stale,
@@ -867,7 +867,7 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 		synctest.Wait()
 		rq.mu.Lock()
 		outcomes := len(rq.outcomes)
-		done := rq.targets["A"].done
+		done := rq.trgts["A"].done
 		rq.mu.Unlock()
 		if outcomes != 0 || done {
 			t.Fatal("stale-generation response attributed to the live attempt")
@@ -875,13 +875,13 @@ func TestProxyRequest_ResponseAttribution(t *testing.T) {
 
 		// The live generation settles the attempt.
 		if err := clnTx.RecvResponse(ctx, newInternalInRes(t, outReq, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("clnTx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 		}
 		synctest.Wait()
 
 		rq.mu.Lock()
 		defer rq.mu.Unlock()
-		if !rq.targets["A"].done {
+		if !rq.trgts["A"].done {
 			t.Fatal("final response did not settle the attempt")
 		}
 		if len(rq.outcomes) != 1 {
@@ -960,7 +960,7 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 		tb.Helper()
 
 		rq.mu.Lock()
-		st := rq.targets[id]
+		st := rq.trgts[id]
 		rq.mu.Unlock()
 		if st == nil || !st.txKey.IsValid() {
 			tb.Fatalf("target %q has no attempt transaction", id)
@@ -970,13 +970,13 @@ func TestProxyRequest_SchedulerContract(t *testing.T) {
 			tb.Fatalf("client transaction for target %q not registered", id)
 		}
 		if err := tx.RecvResponse(ctx, newInternalInRes(tb, tx.Request(), sts)); err != nil {
-			tb.Fatalf("clnTx.RecvResponse(%s) error = %v, want nil", sts, err)
+			tb.Fatalf("sip.ClientTransaction.RecvResponse(%s) error = %v, want nil", sts, err)
 		}
 	}
 	targetFlags := func(rq *Request, id string) (started, done bool) {
 		rq.mu.Lock()
 		defer rq.mu.Unlock()
-		st := rq.targets[id]
+		st := rq.trgts[id]
 		return st != nil && st.started, st != nil && st.done
 	}
 	// inviteSendCount drains the stub transport's recorded sends and counts

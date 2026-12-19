@@ -57,17 +57,17 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 	req := newInboundReq(t)
 	tx, err := elm.NewServerTransaction(t.Context(), req, tp, sip.ServerTransactionOptions{})
 	if err != nil {
-		t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewServerTransaction() error = %v, want nil", err)
 	}
 	if err := tx.Start(sip.ContextWithTransaction(t.Context(), tx)); err != nil {
-		t.Fatalf("tx.Start() error = %v, want nil", err)
+		t.Fatalf("sip.ServerTransaction.Start() error = %v, want nil", err)
 	}
 
 	in := &IncomingMessage{ua: ua, elm: elm, req: req}
 	in.ctx, in.cancel = context.WithCancel(t.Context())
 	release, admitted := ua.trackInbound(in)
 	if !admitted {
-		t.Fatal("ua.trackInbound() admitted = false, want true")
+		t.Fatal("UserAgent.trackInbound() admitted = false, want true")
 	}
 	t.Cleanup(ua.workers.Done)
 	unbindState := tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
@@ -86,7 +86,7 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 	// A failed send returns the transport error without committing the
 	// final gate.
 	if err := in.Respond(t.Context(), sip.ResponseStatusOK); !errors.Is(err, sendErr) {
-		t.Fatalf("in.Respond() error = %v, want %v", err, sendErr)
+		t.Fatalf("IncomingMessage.Respond() error = %v, want %v", err, sendErr)
 	}
 	if in.final {
 		t.Error("in.final = true after failed send, want false")
@@ -98,13 +98,13 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 	// the FSM, reports success, and commits the responder's gate to
 	// match the transaction's own state.
 	if err := in.Respond(t.Context(), sip.ResponseStatusOK); err != nil {
-		t.Fatalf("in.Respond() retry error = %v, want nil", err)
+		t.Fatalf("IncomingMessage.Respond() retry error = %v, want nil", err)
 	}
 	if !in.final {
 		t.Error("in.final = false after absorbed retry, want true")
 	}
 	if err := in.Respond(t.Context(), sip.ResponseStatusOK); !errors.Is(err, ErrResponseFinal) {
-		t.Errorf("in.Respond() after committed final error = %v, want %v", err, ErrResponseFinal)
+		t.Errorf("IncomingMessage.Respond() after committed final error = %v, want %v", err, ErrResponseFinal)
 	}
 }
 
@@ -131,7 +131,7 @@ func TestUserAgent_SealReleasesRetainedInbound(t *testing.T) {
 			in.ctx, in.cancel = context.WithCancel(t.Context())
 			_, admitted := ua.trackInbound(in)
 			if !admitted {
-				t.Fatal("ua.trackInbound() admitted = false, want true")
+				t.Fatal("UserAgent.trackInbound() admitted = false, want true")
 			}
 			// A retained responder: the handler already returned, so its
 			// worker slot is gone and only the registration survives.
@@ -147,7 +147,7 @@ func TestUserAgent_SealReleasesRetainedInbound(t *testing.T) {
 					t.Fatalf("stop call %d error = %v, want nil", i+1, err)
 				}
 				if !errors.Is(in.ctx.Err(), context.Canceled) {
-					t.Fatalf("in.ctx.Err() after stop %d = %v, want context.Canceled", i+1, in.ctx.Err())
+					t.Fatalf("context.Context.Err() after stop %d = %v, want context.Canceled", i+1, in.ctx.Err())
 				}
 				ua.mu.Lock()
 				registered := len(ua.inbounds)
@@ -174,14 +174,14 @@ func TestIncomingMessage_ReleasesLateUnbind(t *testing.T) {
 	in.ctx, in.cancel = context.WithCancel(t.Context())
 	_, admitted := ua.trackInbound(in)
 	if !admitted {
-		t.Fatal("ua.trackInbound() admitted = false, want true")
+		t.Fatal("UserAgent.trackInbound() admitted = false, want true")
 	}
 	t.Cleanup(ua.workers.Done)
 
 	// Seal while the handle is admitted but its unbind is not yet
 	// published: release runs with no unbind bound.
 	if err := ua.Close(); err != nil {
-		t.Fatalf("ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 	unbound := 0
 	in.setUnbind(func() { unbound++ })
@@ -197,6 +197,6 @@ func TestIncomingMessage_ReleasesLateUnbind(t *testing.T) {
 		t.Error("in.unbind != nil after release, want nil")
 	}
 	if !errors.Is(in.ctx.Err(), context.Canceled) {
-		t.Fatalf("in.ctx.Err() = %v, want context.Canceled", in.ctx.Err())
+		t.Fatalf("context.Context.Err() = %v, want context.Canceled", in.ctx.Err())
 	}
 }

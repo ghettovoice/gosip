@@ -34,7 +34,7 @@ func msgPeerAddr(tb testing.TB, peer *net.UDPConn) netip.AddrPort {
 
 	udpAddr, ok := peer.LocalAddr().(*net.UDPAddr)
 	if !ok {
-		tb.Fatalf("peer.LocalAddr() = %T, want *net.UDPAddr", peer.LocalAddr())
+		tb.Fatalf("net.UDPConn.LocalAddr() = %T, want *net.UDPAddr", peer.LocalAddr())
 	}
 	return udpAddr.AddrPort()
 }
@@ -61,7 +61,7 @@ func replyPeerRes(
 
 	res, err := captured.NewResponse(sts)
 	if err != nil {
-		tb.Fatalf("captured.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	sendPeerRes(tb, peer, src, res)
 }
@@ -111,18 +111,18 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("uaA.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() on uaA error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("uaA.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() on uaA op = nil, want non-nil")
 		}
 
 		res, err := op.Wait(ctx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 	})
 
@@ -137,10 +137,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{Body: body})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -215,19 +215,19 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		// A repeated Wait resolves the same published outcome.
 		res2, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("second op.Wait() error = %v, want nil", err)
+			t.Fatalf("second MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if !res2.Equal(res) {
-			t.Errorf("second op.Wait() response = %v, want %v", res2, res)
+			t.Errorf("second MessageOperation.Wait() response = %v, want %v", res2, res)
 		}
 	})
 
@@ -242,10 +242,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -254,10 +254,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		// An ordinary negative final resolves as a response, not an error.
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusNotFound {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusNotFound)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusNotFound)
 		}
 	})
 
@@ -273,10 +273,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{Body: body})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// Validation and copying complete in the synchronous gate, so
@@ -288,15 +288,15 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 
 		captured, src := readReq(t, peer)
 		if !captured.URI().Equal(wantURI) {
-			t.Errorf("captured.URI() = %v, want %v", captured.URI(), wantURI)
+			t.Errorf("sip.RequestEnvelope.URI() = %v, want %v", captured.URI(), wantURI)
 		}
 		if !bytes.Equal(captured.Body(), []byte("ping")) {
-			t.Errorf("captured.Body() = %q, want %q", captured.Body(), "ping")
+			t.Errorf("sip.RequestEnvelope.Body() = %q, want %q", captured.Body(), "ping")
 		}
 
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
 		if _, err := op.Wait(t.Context()); err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 	})
 
@@ -313,14 +313,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 
 		closedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if err := closedUA.Close(); err != nil {
-			t.Fatalf("closedUA.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() on closedUA error = %v, want nil", err)
 		}
 		unstartedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
 		if err != nil {
-			t.Fatalf("useragent.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 
 		var nilSIPURI *uri.SIP
@@ -390,13 +390,13 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 
 				op, err := u.Message(ctx, tt.target, tt.opts)
 				if op != nil {
-					t.Fatalf("ua.Message() op = %v, want nil", op)
+					t.Fatalf("UserAgent.Message() op = %v, want nil", op)
 				}
 				if !errors.Is(err, tt.want) {
-					t.Fatalf("ua.Message() error = %v, want %v", err, tt.want)
+					t.Fatalf("UserAgent.Message() error = %v, want %v", err, tt.want)
 				}
 				if tt.class != nil && !tt.class(err) {
-					t.Errorf("ua.Message() error = %v does not satisfy the expected class", err)
+					t.Errorf("UserAgent.Message() error = %v does not satisfy the expected class", err)
 				}
 			})
 		}
@@ -421,10 +421,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if op != nil {
-			t.Fatalf("ua.Message() op = %v, want nil", op)
+			t.Fatalf("UserAgent.Message() op = %v, want nil", op)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("ua.Message() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("UserAgent.Message() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if got := len(tap.getReqs()); got != 0 {
 			t.Fatalf("outbound request attempts = %d, want 0", got)
@@ -442,10 +442,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -456,14 +456,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		// propagates with its RequestAttemptError chain intact.
 		res, err := op.Wait(t.Context())
 		if err == nil {
-			t.Fatalf("op.Wait() error = nil, response = %v, want an error", res)
+			t.Fatalf("MessageOperation.Wait() error = nil, response = %v, want an error", res)
 		}
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		var raErr *sip.RequestAttemptError
 		if !errors.As(err, &raErr) {
-			t.Errorf("op.Wait() error = %v, want a *sip.RequestAttemptError in chain", err)
+			t.Errorf("MessageOperation.Wait() error = %v, want a *sip.RequestAttemptError in chain", err)
 		}
 	})
 
@@ -486,10 +486,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -507,10 +507,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		// The final response resolves the operation; it is never a

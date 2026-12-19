@@ -51,7 +51,7 @@ func TestDialog_ConstructorAttemptProducer(t *testing.T) {
 			}
 			snap := dlg.Snapshot()
 			if snap.Role != tt.wantRole || snap.State != dialog.StateConfirmed {
-				t.Errorf("(dlg.Snapshot().Role, dlg.Snapshot().State) = (%v, %v), want (%v, %v)",
+				t.Errorf("(Dialog.Snapshot().Role, Dialog.Snapshot().State) = (%v, %v), want (%v, %v)",
 					snap.Role, snap.State, tt.wantRole, dialog.StateConfirmed)
 			}
 		})
@@ -110,37 +110,37 @@ func TestManager_Registration(t *testing.T) {
 	// different outbound elements share one dialog identity.
 	dlgA, err := dialog.NewUAC(elmA, invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(elm A) error = %v, want nil", err)
+		t.Fatalf("NewUAC(elm A) error = %v, want nil", err)
 	}
 	dlgB, err := dialog.NewUAC(elmB, invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(elm B) error = %v, want nil", err)
+		t.Fatalf("NewUAC(elm B) error = %v, want nil", err)
 	}
 
 	var mng dialog.Manager
 	if err := mng.RegisterDialog(dlgA); err != nil {
-		t.Fatalf("mng.RegisterDialog(dlg A) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(dlg A) error = %v, want nil", err)
 	}
 	if got, ok := mng.LookupDialog(dlgA.ID()); !ok || got != dlgA {
-		t.Fatalf("mng.LookupDialog() = (%v, %v), want (%v, true)", got, ok, dlgA)
+		t.Fatalf("Manager.LookupDialog() = (%v, %v), want (%v, true)", got, ok, dlgA)
 	}
 
 	// A second dialog under the same ID is refused and the original
 	// entry is left intact.
 	if err := mng.RegisterDialog(dlgB); !errors.Is(err, dialog.ErrDuplicateRegistration) {
-		t.Fatalf("mng.RegisterDialog(duplicate ID) error = %v, want %v", err, dialog.ErrDuplicateRegistration)
+		t.Fatalf("Manager.RegisterDialog(duplicate ID) error = %v, want %v", err, dialog.ErrDuplicateRegistration)
 	}
 	if got, ok := mng.LookupDialog(dlgA.ID()); !ok || got != dlgA {
-		t.Fatalf("mng.LookupDialog() after duplicate = (%v, %v), want (%v, true)", got, ok, dlgA)
+		t.Fatalf("Manager.LookupDialog() after duplicate = (%v, %v), want (%v, true)", got, ok, dlgA)
 	}
 
 	// A separate manager accepts the same dialog identity.
 	var other dialog.Manager
 	if err := other.RegisterDialog(dlgB); err != nil {
-		t.Fatalf("other.RegisterDialog(dlg B) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(dlg B) on other error = %v, want nil", err)
 	}
 	if got, ok := other.LookupDialog(dlgB.ID()); !ok || got != dlgB {
-		t.Fatalf("other.LookupDialog() = (%v, %v), want (%v, true)", got, ok, dlgB)
+		t.Fatalf("Manager.LookupDialog() on other = (%v, %v), want (%v, true)", got, ok, dlgB)
 	}
 
 	// The same live instance cannot belong to two managers at once: a
@@ -148,41 +148,41 @@ func TestManager_Registration(t *testing.T) {
 	// after an explicit detach a fresh registration succeeds.
 	var lease dialog.Manager
 	if err := lease.RegisterDialog(dlgA); !errors.Is(err, dialog.ErrDuplicateRegistration) {
-		t.Fatalf("lease.RegisterDialog(owned dlg A) error = %v, want %v", err, dialog.ErrDuplicateRegistration)
+		t.Fatalf("Manager.RegisterDialog(owned dlg A) on lease error = %v, want %v", err, dialog.ErrDuplicateRegistration)
 	}
 	if got, ok := mng.LookupDialog(dlgA.ID()); !ok || got != dlgA {
-		t.Fatalf("mng.LookupDialog() after owned re-register = (%v, %v), want (%v, true)", got, ok, dlgA)
+		t.Fatalf("Manager.LookupDialog() after owned re-register = (%v, %v), want (%v, true)", got, ok, dlgA)
 	}
 	if !mng.UnregisterDialog(dlgA) {
-		t.Fatal("mng.UnregisterDialog(dlg A) = false, want true")
+		t.Fatal("Manager.UnregisterDialog(dlg A) = false, want true")
 	}
 	if err := lease.RegisterDialog(dlgA); err != nil {
-		t.Fatalf("lease.RegisterDialog(detached dlg A) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(detached dlg A) on lease error = %v, want nil", err)
 	}
 	if got, ok := lease.LookupDialog(dlgA.ID()); !ok || got != dlgA {
-		t.Fatalf("lease.LookupDialog() after re-register = (%v, %v), want (%v, true)", got, ok, dlgA)
+		t.Fatalf("Manager.LookupDialog() on lease after re-register = (%v, %v), want (%v, true)", got, ok, dlgA)
 	}
 
 	// Nil, uninitialized, and terminated dialogs are refused without an
 	// entry.
 	if err := mng.RegisterDialog(nil); !errors.Is(err, dialog.ErrInvalidRegistration) {
-		t.Errorf("mng.RegisterDialog(nil) error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		t.Errorf("Manager.RegisterDialog(nil) error = %v, want %v", err, dialog.ErrInvalidRegistration)
 	}
 	if err := mng.RegisterDialog(&dialog.Dialog{}); !errors.Is(err, dialog.ErrInvalidRegistration) {
-		t.Errorf("mng.RegisterDialog(uninitialized) error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		t.Errorf("Manager.RegisterDialog(uninitialized) error = %v, want %v", err, dialog.ErrInvalidRegistration)
 	}
 	term, err := dialog.NewUAC(elmA, invite, res200C)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(fork-c) error = %v, want nil", err)
+		t.Fatalf("NewUAC(fork-c) error = %v, want nil", err)
 	}
 	if err := term.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("term.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() on term error = %v, want nil", err)
 	}
 	if err := mng.RegisterDialog(term); !errors.Is(err, dialog.ErrInvalidRegistration) {
-		t.Errorf("mng.RegisterDialog(terminated) error = %v, want %v", err, dialog.ErrInvalidRegistration)
+		t.Errorf("Manager.RegisterDialog(terminated) error = %v, want %v", err, dialog.ErrInvalidRegistration)
 	}
 	if got, ok := mng.LookupDialog(term.ID()); ok || got != nil {
-		t.Errorf("mng.LookupDialog(terminated ID) = (%v, %v), want (nil, false)", got, ok)
+		t.Errorf("Manager.LookupDialog(terminated ID) = (%v, %v), want (nil, false)", got, ok)
 	}
 }
 
@@ -195,43 +195,43 @@ func TestManager_StaleRegistration(t *testing.T) {
 
 	old, err := dialog.NewUAC(elmA, invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(old) error = %v, want nil", err)
+		t.Fatalf("NewUAC(old) error = %v, want nil", err)
 	}
 	var mng dialog.Manager
 	if err := mng.RegisterDialog(old); err != nil {
-		t.Fatalf("mng.RegisterDialog(old) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(old) error = %v, want nil", err)
 	}
 
 	// An explicit detach detaches once; a repeated call on the same
 	// object reports nothing detached.
 	if !mng.UnregisterDialog(old) {
-		t.Fatal("mng.UnregisterDialog(old) = false, want true")
+		t.Fatal("Manager.UnregisterDialog(old) = false, want true")
 	}
 	if mng.UnregisterDialog(old) {
-		t.Fatal("mng.UnregisterDialog(old) again = true, want false")
+		t.Fatal("Manager.UnregisterDialog(old) again = true, want false")
 	}
 	if got, ok := mng.LookupDialog(old.ID()); ok || got != nil {
-		t.Fatalf("mng.LookupDialog() after detach = (%v, %v), want (nil, false)", got, ok)
+		t.Fatalf("Manager.LookupDialog() after detach = (%v, %v), want (nil, false)", got, ok)
 	}
 
 	// A distinct replacement under the same ID cannot be detached by
 	// the old object, and detaching never terminates either dialog.
 	repl, err := dialog.NewUAC(elmB, invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(replacement) error = %v, want nil", err)
+		t.Fatalf("NewUAC(replacement) error = %v, want nil", err)
 	}
 	if err := mng.RegisterDialog(repl); err != nil {
-		t.Fatalf("mng.RegisterDialog(replacement) error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(replacement) error = %v, want nil", err)
 	}
 	if mng.UnregisterDialog(old) {
-		t.Fatal("mng.UnregisterDialog(stale old) = true, want false")
+		t.Fatal("Manager.UnregisterDialog(stale old) = true, want false")
 	}
 	if got, ok := mng.LookupDialog(repl.ID()); !ok || got != repl {
-		t.Fatalf("mng.LookupDialog() after stale detach = (%v, %v), want (%v, true)", got, ok, repl)
+		t.Fatalf("Manager.LookupDialog() after stale detach = (%v, %v), want (%v, true)", got, ok, repl)
 	}
 	for name, dlg := range map[string]*dialog.Dialog{"old": old, "replacement": repl} {
 		if got := dlg.Snapshot().State; got != dialog.StateConfirmed {
-			t.Errorf("%s.Snapshot().State after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
+			t.Errorf("%s Dialog.Snapshot().State after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
 		}
 	}
 
@@ -239,17 +239,17 @@ func TestManager_StaleRegistration(t *testing.T) {
 	// restores its route; the dialog itself is untouched.
 	before := repl.Snapshot()
 	if !mng.UnregisterDialog(repl) {
-		t.Fatal("mng.UnregisterDialog(replacement) = false, want true")
+		t.Fatal("Manager.UnregisterDialog(replacement) = false, want true")
 	}
 	if err := mng.RegisterDialog(repl); err != nil {
-		t.Fatalf("mng.RegisterDialog(replacement) re-register error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog(replacement) re-register error = %v, want nil", err)
 	}
 	if got, ok := mng.LookupDialog(repl.ID()); !ok || got != repl {
-		t.Fatalf("mng.LookupDialog() after re-register = (%v, %v), want (%v, true)", got, ok, repl)
+		t.Fatalf("Manager.LookupDialog() after re-register = (%v, %v), want (%v, true)", got, ok, repl)
 	}
 	assertSameSnap(t, before, repl.Snapshot())
 
 	if mng.UnregisterDialog(nil) {
-		t.Error("mng.UnregisterDialog(nil) = true, want false")
+		t.Error("Manager.UnregisterDialog(nil) = true, want false")
 	}
 }

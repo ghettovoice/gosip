@@ -644,7 +644,7 @@ func TestPopFirstHeaderValue(t *testing.T) {
 
 		newVia := h.Get("Via")
 		if diff := cmp.Diff(newVia, via); diff != "" {
-			t.Fatalf("hdrs.Get(\"Via\") = %+v, want %+v\ndiff (-got +want):\n%v", newVia, via, diff)
+			t.Fatalf("Headers.Get(\"Via\") = %+v, want %+v\ndiff (-got +want):\n%v", newVia, via, diff)
 		}
 	})
 
@@ -669,7 +669,7 @@ func TestPopFirstHeaderValue(t *testing.T) {
 
 		newSupported := h.Get("Supported")
 		if diff := cmp.Diff(newSupported, supported); diff != "" {
-			t.Fatalf("hdrs.Get(\"Supported\") = %+v, want %+v\ndiff (-got +want):\n%v", newSupported, supported, diff)
+			t.Fatalf("Headers.Get(\"Supported\") = %+v, want %+v\ndiff (-got +want):\n%v", newSupported, supported, diff)
 		}
 	})
 }
@@ -742,7 +742,7 @@ func TestPopLastHeaderValue(t *testing.T) {
 
 		newVia := h.Get("Via")
 		if diff := cmp.Diff(newVia, via); diff != "" {
-			t.Fatalf("hdrs.Get(\"Via\") = %+v, want %+v\ndiff (-got +want):\n%v", newVia, via, diff)
+			t.Fatalf("Headers.Get(\"Via\") = %+v, want %+v\ndiff (-got +want):\n%v", newVia, via, diff)
 		}
 	})
 
@@ -768,7 +768,7 @@ func TestPopLastHeaderValue(t *testing.T) {
 
 		newSupported := h.Get("Supported")
 		if diff := cmp.Diff(newSupported, supported); diff != "" {
-			t.Fatalf("hdrs.Get(\"Supported\") = %+v, want %+v\ndiff (-got +want):\n%v", newSupported, supported, diff)
+			t.Fatalf("Headers.Get(\"Supported\") = %+v, want %+v\ndiff (-got +want):\n%v", newSupported, supported, diff)
 		}
 	})
 }

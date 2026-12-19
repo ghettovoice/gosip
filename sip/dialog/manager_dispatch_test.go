@@ -278,11 +278,11 @@ func managedUAS(
 		Headers:  sip.Headers{"Contact": {header.Contact{{URI: peerURI(peer.addr, "bob")}}}},
 	})
 	if err != nil {
-		tb.Fatalf("inv.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 	dlg, err := dialog.NewUAS(elm, inv, res)
 	if err != nil {
-		tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		tb.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 
 	var tx sip.ServerTransaction
@@ -296,11 +296,11 @@ func managedUAS(
 			Headers:  sip.Headers{"Contact": {header.Contact{{URI: peerURI(peer.addr, "bob")}}}},
 		})
 		if err != nil {
-			tb.Fatalf("invEnv.NewResponse() error = %v, want nil", err)
+			tb.Fatalf("sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
 		}
 		tx, err = elm.SendResponseStateful(tb.Context(), invEnv, resEnv, sip.SendResponseStatefulOptions{Timing: timing})
 		if err != nil {
-			tb.Fatalf("elm.SendResponseStateful() error = %v, want nil", err)
+			tb.Fatalf("sip.Element.SendResponseStateful() error = %v, want nil", err)
 		}
 	}
 	return dlg, tx
@@ -334,14 +334,14 @@ func managedUACRoutes(tb testing.TB, elm *sip.Element, peer *wirePeer, callID st
 		Headers:  sip.Headers{"Contact": {header.Contact{{URI: peerURI(peer.addr, "bob")}}}},
 	})
 	if err != nil {
-		tb.Fatalf("inv.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 	if len(rr) > 0 {
 		res.Headers.Set(rr)
 	}
 	dlg, err := dialog.NewUAC(elm, inv, res)
 	if err != nil {
-		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		tb.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	return dlg
 }
@@ -464,7 +464,7 @@ func TestManager_SharedIngress_Integration(t *testing.T) {
 	// manager; its initial INVITE server transaction lives on A.
 	uas, tx := managedUAS(t, env.elmA, env.addrA, peer, "call-shared@example.test", sip.TimingConfig{}, true)
 	if err := env.mng.RegisterDialog(uas, dialog.RegisterOptions{InitialServerInviteTransaction: tx}); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	id := uas.ID()
 
@@ -500,7 +500,7 @@ func TestManager_SharedIngress_Integration(t *testing.T) {
 		t.Fatalf("term.Error = %v, want nil", term.Error)
 	}
 	if _, ok := env.mng.LookupDialog(id); ok {
-		t.Fatal("mng.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
+		t.Fatal("Manager.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
 	}
 
 	// The BYE's server transaction belongs to B; A carries only the
@@ -536,7 +536,7 @@ func TestManager_TransactionFirst_Integration(t *testing.T) {
 
 	uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-txfirst@example.test", sip.TimingConfig{}, false)
 	if err := env.mng.RegisterDialog(uas); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	id := uas.ID()
 
@@ -645,7 +645,7 @@ func TestManager_TransactionFirst_Integration(t *testing.T) {
 	// Detach the still-live route so the element shutdown drain has
 	// nothing left to close on the wire.
 	if !env.mng.UnregisterDialog(uas) {
-		t.Fatal("mng.UnregisterDialog(uas) = false, want true")
+		t.Fatal("Manager.UnregisterDialog(uas) = false, want true")
 	}
 }
 
@@ -682,7 +682,7 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 		}
 		tp := &observerTransport{Transport: base, responses: make(chan *sip.ResponseEnvelope, 4)}
 		if err := elmB.TrackTransport(tp); err != nil {
-			t.Fatalf("elmB.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() on elmB error = %v, want nil", err)
 		}
 		ingress := sip.InterceptInboundRequest(
 			slices.Collect(base.InboundRequestInterceptors.All()),
@@ -703,22 +703,22 @@ func TestDialog_LifecycleObservers(t *testing.T) {
 
 		uas, _ := managedUAS(t, elmA, loc, &wirePeer{addr: remote}, "call-observe@example.test", sip.TimingConfig{}, false)
 		if err := mng.RegisterDialog(uas); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		id := uas.ID()
 
 		// Sticky protocol signals before the ACK arrives.
 		if got := uas.ReceivedAck(); got != nil {
-			t.Fatalf("uas.ReceivedAck() = %v, want nil before ACK", got)
+			t.Fatalf("Dialog.ReceivedAck() = %v, want nil before ACK", got)
 		}
 		select {
 		case <-uas.Acknowledged():
-			t.Fatal("uas.Acknowledged() closed before ACK, want open")
+			t.Fatal("Dialog.Acknowledged() closed before ACK, want open")
 		default:
 		}
 		select {
 		case <-uas.Done():
-			t.Fatal("uas.Done() closed on a live dialog, want open")
+			t.Fatal("Dialog.Done() closed on a live dialog, want open")
 		default:
 		}
 
@@ -861,7 +861,7 @@ func TestDialog_InboundRequestFallbacks_Integration(t *testing.T) {
 	// A dialog with no observers at all still answers and terminates.
 	uas, _ := managedUAS(t, env.elmA, env.addrA, peer, "call-fallback@example.test", sip.TimingConfig{}, false)
 	if err := env.mng.RegisterDialog(uas); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	id := uas.ID()
 
@@ -894,7 +894,7 @@ func TestDialog_InboundRequestFallbacks_Integration(t *testing.T) {
 	// The route retired with the terminal commit: a further in-dialog
 	// request falls through to the element's own rejection.
 	if _, ok := env.mng.LookupDialog(id); ok {
-		t.Fatal("mng.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
+		t.Fatal("Manager.LookupDialog(terminated) = (_, true), want (_, false): route must retire")
 	}
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodBye, 46, nil), env.addrB)
 	if res = peer.readFinalRes(t, "call-fallback@example.test"); res.Status != sip.ResponseStatusServiceUnavailable {
@@ -966,7 +966,7 @@ func TestDialog_Request_Integration(t *testing.T) {
 	routeURI.Params = make(header.Values).Set("lr", "")
 	uac := managedUACRoutes(t, env.elmA, peer, "call-request@example.test", header.RecordRoute{{URI: routeURI}})
 	if err := env.mng.RegisterDialog(uac); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	id := uac.ID()
 
@@ -1044,10 +1044,10 @@ func TestDialog_Request_Integration(t *testing.T) {
 
 	out := <-outCh
 	if out.err != nil {
-		t.Fatalf("uac.Request(INFO) error = %v, want nil", out.err)
+		t.Fatalf("Dialog.Request(INFO) error = %v, want nil", out.err)
 	}
 	if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-		t.Fatalf("uac.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
+		t.Fatalf("Dialog.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
 	}
 
 	// Only A's transports sent requests; B saw none — the managed send
@@ -1069,10 +1069,10 @@ func TestDialog_Request_Integration(t *testing.T) {
 	// Detach keeps the dialog live but rejects further managed sends
 	// before any sequence number or wire traffic is produced.
 	if !env.mng.UnregisterDialog(uac) {
-		t.Fatal("mng.UnregisterDialog(uac) = false, want true")
+		t.Fatal("Manager.UnregisterDialog(uac) = false, want true")
 	}
 	if _, err := uac.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
-		t.Fatalf("uac.Request() after detach error = %v, want %v", err, dialog.ErrInvalidState)
+		t.Fatalf("Dialog.Request() after detach error = %v, want %v", err, dialog.ErrInvalidState)
 	}
 	// The already settled INFO transaction may still emit lawful
 	// retransmissions on the same branch; a rejected send must add no
@@ -1094,7 +1094,7 @@ func TestDialog_Request_Integration(t *testing.T) {
 	}
 	select {
 	case <-uac.Done():
-		t.Fatal("uac.Done() closed on a live detached dialog, want open")
+		t.Fatal("Dialog.Done() closed on a live detached dialog, want open")
 	default:
 	}
 }
@@ -1125,7 +1125,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 
 		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvite-first@example.test")
 		if err := fx.mng.RegisterDialog(uac); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		before := uac.Snapshot()
 
@@ -1264,7 +1264,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		}
 		fx.reply(t, sentInfo)
 		if err := testutil.WaitResult(t, infoErr, "uac.Request(INFO)"); err != nil {
-			t.Fatalf("uac.Request(INFO) error = %v, want nil", err)
+			t.Fatalf("Dialog.Request(INFO) error = %v, want nil", err)
 		}
 
 		termErr := make(chan error, 1)
@@ -1275,7 +1275,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		}
 		fx.reply(t, sentBye)
 		if err := testutil.WaitResult(t, termErr, "uac.Terminate"); err != nil {
-			t.Fatalf("uac.Terminate() error = %v, want nil", err)
+			t.Fatalf("Dialog.Terminate() error = %v, want nil", err)
 		}
 
 		// The re-INVITE transaction never saw a final response yet was
@@ -1314,7 +1314,7 @@ func TestManagedReInviteDispatch_Request(t *testing.T) {
 		// receiving element, and the server transaction must belong to B.
 		uas, _ := managedUAS(t, fx.elmA, fx.addrA, fx.peer, "call-reinvin@example.test", sip.TimingConfig{}, false)
 		if err := fx.mng.RegisterDialog(uas); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		id := uas.ID()
 
@@ -1379,7 +1379,7 @@ func TestManagedReInviteDispatch_Request(t *testing.T) {
 		}
 		snap, err := snapshotter.Snapshot()
 		if err != nil {
-			t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+			t.Fatalf("sip.ServerTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 		}
 		if snap.Timing != timing {
 			t.Errorf("tx timing = %+v, want configured %+v", snap.Timing, timing)
@@ -1448,7 +1448,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 
 		uas, _ := managedUAS(t, fx.elmB, fx.addrB, fx.peer, "call-reinvack@example.test", sip.TimingConfig{}, false)
 		if err := fx.mng.RegisterDialog(uas); err != nil {
-			t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		id := uas.ID()
 		before := uas.Snapshot()
@@ -1470,7 +1470,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		}
 		select {
 		case <-uas.Acknowledged():
-			t.Fatal("uas.Acknowledged() closed by a re-INVITE ACK, want open")
+			t.Fatal("Dialog.Acknowledged() on uas closed by a re-INVITE ACK, want open")
 		default:
 		}
 
@@ -1530,7 +1530,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		// closes.
 		uac := managedUAC(t, fx.elmA, fx.peer, "call-reinvack-uac@example.test")
 		if err := fx.mng.RegisterDialog(uac); err != nil {
-			t.Fatalf("mng.RegisterDialog(uac) error = %v, want nil", err)
+			t.Fatalf("Manager.RegisterDialog(uac) error = %v, want nil", err)
 		}
 		uacID := uac.ID()
 		ackedU, releaseU := dialogcore.TrackReInviteAck(uac, 200)

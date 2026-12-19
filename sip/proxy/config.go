@@ -654,10 +654,8 @@ func (prx *Proxy) bindDelivery(ctx context.Context, ref DeliveryRef) (BoundDeliv
 	if ref == (DeliveryRef{}) {
 		return BoundDelivery{}, nil
 	}
-
 	if prx.opts.ResolveDelivery == nil {
 		return BoundDelivery{}, errors.PrefixWrap(errNoDeliveryResolver, "kind %q key %q", ref.Kind, ref.Key)
 	}
-
 	return errors.Wrap2(prx.opts.ResolveDelivery(ctx, ref))
 }

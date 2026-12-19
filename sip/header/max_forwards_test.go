@@ -27,7 +27,7 @@ func TestMaxForwards_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("MaxForwards.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -53,10 +53,10 @@ func TestMaxForwards_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("MaxForwards.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -84,7 +84,7 @@ func TestMaxForwards_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("MaxForwards.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -107,7 +107,7 @@ func TestMaxForwards_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("MaxForwards.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -129,7 +129,7 @@ func TestMaxForwards_Clone(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Clone(); got != tt.hdr {
-				t.Errorf("hdr.Clone() = %+v, want %+v", got, tt.hdr)
+				t.Errorf("MaxForwards.Clone() = %+v, want %+v", got, tt.hdr)
 			}
 		})
 	}

@@ -108,7 +108,7 @@ func mustClnTxSnap(
 
 	snap, err := tx.Snapshot()
 	if err != nil {
-		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 	return snap
 }
@@ -123,7 +123,7 @@ func mustSrvTxSnap(
 
 	snap, err := tx.Snapshot()
 	if err != nil {
-		tb.Fatalf("tx.Snapshot() error = %v, want nil", err)
+		tb.Fatalf("sip.ServerTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 	}
 	return snap
 }

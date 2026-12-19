@@ -19,17 +19,17 @@ func TestTransactionManager_RegisterClientTransaction_RejectsStartedBeforeReady(
 	}
 
 	if !tx.admitStart(t.Context()) {
-		t.Fatal("tx.admitStart() = false, want true")
+		t.Fatal("InviteClientTransaction.admitStart() = false, want true")
 	}
 	if tx.isActive() {
-		t.Fatal("tx.isActive() = true, want false (ready must stay closed)")
+		t.Fatal("InviteClientTransaction.isActive() = true, want false (ready must stay closed)")
 	}
 
 	txm := &TransactionManager{}
 	t.Cleanup(func() { _ = txm.Close() })
 
 	if err := txm.RegisterClientTransaction(t.Context(), tx); !errors.Is(err, ErrTransactionActionNotAllowed) {
-		t.Fatalf("txm.RegisterClientTransaction(ctx) error = %v, want %v", err, ErrTransactionActionNotAllowed)
+		t.Fatalf("TransactionManager.RegisterClientTransaction(ctx) error = %v, want %v", err, ErrTransactionActionNotAllowed)
 	}
 }
 

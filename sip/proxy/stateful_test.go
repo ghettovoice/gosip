@@ -94,7 +94,7 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 		wg.Wait()
 		for i, err := range errs {
 			if err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() [%d] error = %v, want nil", i, err)
+				t.Fatalf("Proxy.InterceptInboundRequest() [%d] error = %v, want nil", i, err)
 			}
 		}
 		synctest.Wait()
@@ -136,7 +136,7 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 
 		// Reentrant transaction callbacks must not deadlock the coordinator.
 		if err := clnTx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("clnTx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() on clnTx error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := probe.Load(); got != 1 {
@@ -155,13 +155,13 @@ func TestProxy_StatefulAdmission(t *testing.T) {
 		})
 		frnTx, err := elm.NewServerTransaction(ctx, frnReq, tp)
 		if err != nil {
-			t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewServerTransaction() error = %v, want nil", err)
 		}
 		if err := frnTx.Start(ctx); err != nil {
-			t.Fatalf("frnTx.Start() error = %v, want nil", err)
+			t.Fatalf("sip.ServerTransaction.Start() error = %v, want nil", err)
 		}
 		if err := frnTx.SendResponse(ctx, newInRes(t, frnReq, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("frnTx.SendResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ServerTransaction.SendResponse() error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -255,7 +255,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			return nil
 		})
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-			tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 	}
 	forkRoute := func(name string, plan proxy.TargetPlan, sel func(context.Context, proxy.Selection) ([]string, error)) *proxy.Route {
@@ -308,7 +308,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// A provisional response settles nothing and opens no next group.
 			txA := clnTxFor(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -321,7 +321,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// One final response leaves the sibling active: the next group is
 			// still gated on the whole group settling.
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if cStarted.Load() {
@@ -331,7 +331,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// The last sibling's final response opens the next group.
 			txB := clnTxFor(t, elm, sends[1])
 			if err := txB.RecvResponse(ctx, newInRes(t, sends[1], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -349,7 +349,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// A settled plan never restarts a completed target.
 			txC := clnTxFor(t, elm, nextSends[0])
 			if err := txC.RecvResponse(ctx, newInRes(t, nextSends[0], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -379,7 +379,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 
 			txA := clnTxFor(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -409,7 +409,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 
 			txA := clnTxFor(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusBusyEverywhere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(600) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(600) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -448,7 +448,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// selection means wait: no new branch starts.
 			txA := clnTxFor(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -459,7 +459,7 @@ func TestProxy_ForkScheduling(t *testing.T) {
 			// declines the remaining targets and completes scheduling.
 			txB := clnTxFor(t, elm, sends[1])
 			if err := txB.RecvResponse(ctx, newInRes(t, sends[1], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(inviteSends(drainReqs(tp))); got != 0 {
@@ -545,14 +545,14 @@ func TestProxy_RestoreStart(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), f.snap, bindings)
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			if err := rq.Start(ctx); !errors.Is(err, proxy.ErrRequestStarted) {
-				t.Fatalf("second rq.Start() error = %v, want %v", err, proxy.ErrRequestStarted)
+				t.Fatalf("second Request.Start() error = %v, want %v", err, proxy.ErrRequestStarted)
 			}
 			synctest.Wait()
 
@@ -569,7 +569,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			// transactions started: a response on the restored attempt is
 			// attributed to the coordinator.
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnB.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -608,10 +608,10 @@ func TestProxy_RestoreStart(t *testing.T) {
 			})
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), snap, f.dormantBindings(t, elm, tp))
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			synctest.Wait()
 
@@ -632,7 +632,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			}
 			rsnap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if !rsnap.Completed {
 				t.Fatal("restored request did not complete after the expired deadline")
@@ -661,10 +661,10 @@ func TestProxy_RestoreStart(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), snap, bindings)
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			synctest.Wait()
 
@@ -675,7 +675,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			}
 
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnB.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -711,13 +711,13 @@ func TestProxy_RestoreStart(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), snap, bindings)
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnB.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -766,13 +766,13 @@ func TestProxy_RestoreStart(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), snap, bindings)
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnB.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -831,13 +831,13 @@ func TestProxy_RestoreStart(t *testing.T) {
 				ServerTransaction: srvTx,
 			})
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			if err := rq.Start(ctx); !errors.Is(err, proxy.ErrRequestStarted) {
-				t.Fatalf("second rq.Start() error = %v, want %v", err, proxy.ErrRequestStarted)
+				t.Fatalf("second Request.Start() error = %v, want %v", err, proxy.ErrRequestStarted)
 			}
 			synctest.Wait()
 
@@ -846,7 +846,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			}
 			rsnap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if !rsnap.Completed || rsnap.Outcome != proxy.OutcomeResponse {
 				t.Fatalf("restored terminal state=(completed=%t, %v), want (true, response)", rsnap.Completed, rsnap.Outcome)
@@ -891,11 +891,11 @@ func TestProxy_RestoreStart(t *testing.T) {
 			}
 			rq1, ok := prx1.LookupRequest(elm1, srvKey)
 			if !ok {
-				t.Fatal("prx1.LookupRequest(elm1, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm1, ) on prx1 found no owned request")
 			}
 			snap, err := rq1.Snapshot()
 			if err != nil {
-				t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 			}
 			srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 			if !ok {
@@ -930,10 +930,10 @@ func TestProxy_RestoreStart(t *testing.T) {
 				ServerTransaction: srvTx2,
 			})
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() on prx2 error = %v, want nil", err)
 			}
 			if err := rq2.Start(ctx); err != nil {
-				t.Fatalf("first rq2.Start(): %v", err)
+				t.Fatalf("first Request.Start() on rq2: %v", err)
 			}
 			synctest.Wait()
 
@@ -957,7 +957,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 			// The preserved generation deadline bounds the resumed attempt.
 			rsnap, err := rq2.Snapshot()
 			if err != nil {
-				t.Fatalf("rq2.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() on rq2 error = %v, want nil", err)
 			}
 			if att := attemptOfTarget(rsnap, "A"); att == nil || att.TimerCDeadline.IsZero() {
 				t.Fatal("resumed attempt lost the preserved generation deadline")
@@ -965,7 +965,7 @@ func TestProxy_RestoreStart(t *testing.T) {
 
 			txA2 := attemptClnTx(t, elm2, sends[0])
 			if err := txA2.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			var final int
@@ -994,13 +994,13 @@ func TestProxy_RestoreStart(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), f.snap, bindings)
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq.Start(ctx); err != nil {
-				t.Fatalf("first rq.Start(): %v", err)
+				t.Fatalf("first Request.Start(): %v", err)
 			}
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("clnB.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

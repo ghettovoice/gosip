@@ -31,16 +31,16 @@ func TestUserAgent_Lifecycle(t *testing.T) {
 
 	ua, err := useragent.New(useragent.Options{AOR: testAOR(t)})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	if err := ua.Close(); err != nil {
-		t.Fatalf("ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 	if err := ua.Close(); err != nil {
-		t.Fatalf("second ua.Close() error = %v, want nil", err)
+		t.Fatalf("second UserAgent.Close() error = %v, want nil", err)
 	}
 }

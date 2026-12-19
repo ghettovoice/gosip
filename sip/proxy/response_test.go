@@ -91,7 +91,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 				}
 				rq, ok := prx.LookupRequest(elm, key)
 				if !ok {
-					t.Fatal("proxy.LookupRequest() missing admitted request")
+					t.Fatal("Proxy.LookupRequest() missing admitted request")
 				}
 				sends := drainReqs(tp)
 				if len(sends) != len(ids) {
@@ -134,7 +134,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 					want.WithMessage(func(msg *sip.Response) { msg.Headers.PopFirstVia() })
 					wantMsgs = append(wantMsgs, want.Render())
 					if err := fwdClnTx(t, elm, sends[0]).RecvResponse(t.Context(), res); err != nil {
-						t.Fatalf("clnTx.RecvResponse(retained 200) error = %v, want nil", err)
+						t.Fatalf("sip.ClientTransaction.RecvResponse(retained 200) error = %v, want nil", err)
 					}
 					synctest.Wait()
 				}
@@ -156,7 +156,7 @@ func TestProxy_FinalResponseResolver_Bypass(t *testing.T) {
 				}
 				snap, err := rq.Snapshot()
 				if err != nil {
-					t.Fatalf("proxy.Request.Snapshot() error = %v, want nil", err)
+					t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 				}
 				if !snap.Completed || snap.Outcome != tt.wantResult || snap.FinalStatus != tt.wantFinal {
 					t.Errorf("proxy bypass completed/outcome/final = %t/%v/%d, want true/%v/%d",
@@ -218,7 +218,7 @@ func TestProxy_FinalResponseResolver_NonInvite408(t *testing.T) {
 				}
 				for i, status := range []sip.ResponseStatus{408, 486} {
 					if err := fwdClnTx(t, elm, sends[i]).RecvResponse(t.Context(), newInRes(t, sends[i], status)); err != nil {
-						t.Fatalf("clnTx.RecvResponse(%d) error = %v, want nil", status, err)
+						t.Fatalf("sip.ClientTransaction.RecvResponse(%d) error = %v, want nil", status, err)
 					}
 					synctest.Wait()
 					if i == 0 {
@@ -498,7 +498,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 					res.WithMessage(mutate)
 				}
 				if err := tx.RecvResponse(ctx, res); err != nil {
-					t.Fatalf("clnTx.RecvResponse(%s) error = %v, want nil", sts, err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(%s) error = %v, want nil", sts, err)
 				}
 				synctest.Wait()
 				return res
@@ -522,7 +522,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			var cachedBefore string
 			cachedRes.WithMessage(func(msg *sip.Response) { cachedBefore = msg.Render() })
 			if err := txA.RecvResponse(ctx, cachedRes); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			var cachedAfter string
@@ -657,7 +657,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			// A non-success final is not immediately forwardable while a
 			// sibling branch stays active.
 			if err := txOf["A"].RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(drainRess(tp)); got != 0 {
@@ -670,7 +670,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			// Once every branch settled, the single committed final is
 			// forwarded through the upstream transaction exactly once.
 			if err := txOf["B"].RecvResponse(ctx, newInRes(t, sends[1], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -717,13 +717,13 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			if err := txOf["A"].RecvResponse(
 				ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusBusyHere),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txOf["B"].RecvResponse(
 				ctx, newInRes(t, txOf["B"].Request(), sip.ResponseStatusUnauthorized),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(401) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(401) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -765,13 +765,13 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			if err := txOf["A"].RecvResponse(
 				ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusNotFound),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txOf["B"].RecvResponse(
 				ctx, newInRes(t, txOf["B"].Request(), sip.ResponseStatusBusyEverywhere),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(600) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(600) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -819,13 +819,13 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			if err := txOf["A"].RecvResponse(
 				ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusBusyEverywhere),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(600) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(600) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txOf["B"].RecvResponse(
 				ctx, newInRes(t, txOf["B"].Request(), sip.ResponseStatusOK),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -868,7 +868,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			if err := tx.RecvResponse(
 				ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -923,7 +923,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			if err := tx.RecvResponse(
 				ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -978,13 +978,13 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			resA := newInRes(t, txOf["A"].Request(), sip.ResponseStatusUnauthorized)
 			resA.WithMessage(func(msg *sip.Response) { msg.Headers.Append(wwwA) })
 			if err := txOf["A"].RecvResponse(ctx, resA); err != nil {
-				t.Fatalf("clnTx.RecvResponse(401) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(401) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			resB := newInRes(t, txOf["B"].Request(), sip.ResponseStatusProxyAuthenticationRequired)
 			resB.WithMessage(func(msg *sip.Response) { msg.Headers.Append(prxAuth) })
 			if err := txOf["B"].RecvResponse(ctx, resB); err != nil {
-				t.Fatalf("clnTx.RecvResponse(407) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(407) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1040,13 +1040,13 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 			resA := newInRes(t, txOf["A"].Request(), sip.ResponseStatusMovedTemporarily)
 			resA.WithMessage(func(msg *sip.Response) { msg.Headers.Append(contact) })
 			if err := txOf["A"].RecvResponse(ctx, resA); err != nil {
-				t.Fatalf("clnTx.RecvResponse(302) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(302) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txOf["B"].RecvResponse(
 				ctx, newInRes(t, txOf["B"].Request(), sip.ResponseStatusBusyHere),
 			); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1105,7 +1105,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 				// A downstream non-INVITE provisional is suppressed in either
 				// behavior mode, before any upstream send is attempted.
 				if err := tx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusSessionProgress)); err != nil {
-					t.Fatalf("clnTx.RecvResponse(183) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(183) error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if got := len(drainRess(tp)); got != 0 {
@@ -1115,7 +1115,7 @@ func TestProxy_ResponseForwarding(t *testing.T) {
 				// A downstream non-INVITE 408 never crosses upstream, not
 				// even as the request's committed final response.
 				if err := tx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRequestTimeout)); err != nil {
-					t.Fatalf("clnTx.RecvResponse(408) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(408) error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if got := len(drainRess(tp)); got != 0 {
@@ -1159,7 +1159,7 @@ func TestProxy_ResponseForwarding_SuccessAfterLogicalCompletion(t *testing.T) {
 	) {
 		tb.Helper()
 		if err := tx.RecvResponse(ctx, res); err != nil {
-			tb.Fatalf("clnTx.RecvResponse(%s) error = %v, want nil", res.Status(), err)
+			tb.Fatalf("sip.ClientTransaction.RecvResponse(%s) error = %v, want nil", res.Status(), err)
 		}
 		synctest.Wait()
 	}
@@ -1384,7 +1384,7 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				if err := txOf["A"].RecvResponse(
 					ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusRequestTimeout),
 				); err != nil {
-					t.Fatalf("clnTx.RecvResponse(408) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(408) error = %v, want nil", err)
 				}
 				synctest.Wait()
 
@@ -1436,7 +1436,7 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				if err := txOf["A"].RecvResponse(
 					ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusUnauthorized),
 				); err != nil {
-					t.Fatalf("clnTx.RecvResponse(401) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(401) error = %v, want nil", err)
 				}
 				synctest.Wait()
 
@@ -1449,13 +1449,13 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 					t.Fatal("admitted server transaction not registered")
 				}
 				if err := srvTx.Terminate(ctx, errors.ErrorWrap("upstream gone")); err != nil {
-					t.Fatalf("srvTx.Terminate() error = %v, want nil", err)
+					t.Fatalf("sip.ServerTransaction.Terminate() error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if err := txOf["B"].RecvResponse(
 					ctx, newInRes(t, txOf["B"].Request(), sip.ResponseStatusNotFound),
 				); err != nil {
-					t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 				}
 				synctest.Wait()
 
@@ -1494,10 +1494,10 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				}
 				snapBefore, err := snapper.Snapshot()
 				if err != nil {
-					t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 				}
 				if snapBefore == nil || snapBefore.TimerF == nil {
-					t.Fatalf("tx.Snapshot() = %+v, want a running Timer F", snapBefore)
+					t.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() = %+v, want a running Timer F", snapBefore)
 				}
 				deadline := snapBefore.TimerF.StartTime.Add(snapBefore.TimerF.Duration)
 
@@ -1506,16 +1506,16 @@ func TestProxy_NonInviteSuppression(t *testing.T) {
 				if err := txOf["A"].RecvResponse(
 					ctx, newInRes(t, txOf["A"].Request(), sip.ResponseStatusUnauthorized),
 				); err != nil {
-					t.Fatalf("clnTx.RecvResponse(401) error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(401) error = %v, want nil", err)
 				}
 				synctest.Wait()
 
 				snapAfter, err := snapper.Snapshot()
 				if err != nil {
-					t.Fatalf("tx.Snapshot() error = %v, want nil", err)
+					t.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 				}
 				if snapAfter == nil || snapAfter.TimerF == nil {
-					t.Fatalf("tx.Snapshot() after sibling 401 = %+v, want a running Timer F", snapAfter)
+					t.Fatalf("sip.ClientTransactionSnapshotter.Snapshot() after sibling 401 = %+v, want a running Timer F", snapAfter)
 				}
 				if got := snapAfter.TimerF.StartTime.Add(snapAfter.TimerF.Duration); !got.Equal(deadline) {
 					t.Fatalf("Timer F deadline after sibling 401 = %v, want unchanged %v", got, deadline)
@@ -1676,7 +1676,7 @@ func TestProxy_AcceptedLifetime(t *testing.T) {
 	) {
 		tb.Helper()
 		if err := tx.RecvResponse(ctx, newInRes(tb, tx.Request(), sts)); err != nil {
-			tb.Fatalf("clnTx.RecvResponse(%s) error = %v, want nil", sts, err)
+			tb.Fatalf("sip.ClientTransaction.RecvResponse(%s) error = %v, want nil", sts, err)
 		}
 		synctest.Wait()
 	}
@@ -1857,7 +1857,7 @@ func TestProxy_AcceptedLifetime(t *testing.T) {
 			if err := srvTxOf(t, elm, inReq).Terminate(
 				ctx, errors.ErrorWrap("upstream gone"),
 			); err != nil {
-				t.Fatalf("srvTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("sip.ServerTransaction.Terminate() error = %v, want nil", err)
 			}
 			synctest.Wait()
 

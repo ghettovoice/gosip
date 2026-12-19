@@ -50,7 +50,7 @@ func TestErrorInfo_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("ErrorInfo.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -85,10 +85,10 @@ func TestErrorInfo_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("ErrorInfo.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -119,7 +119,7 @@ func TestErrorInfo_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("ErrorInfo.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -243,7 +243,7 @@ func TestErrorInfo_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("ErrorInfo.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -285,7 +285,7 @@ func TestErrorInfo_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("ErrorInfo.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -315,7 +315,7 @@ func TestErrorInfo_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("ErrorInfo.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}

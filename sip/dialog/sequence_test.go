@@ -30,24 +30,24 @@ func TestDialog_NewRequest_LocalCSeq(t *testing.T) {
 
 	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 
 	// The UAC's local counter seeds from the sent INVITE; the remote side
 	// is unset until the first inbound request.
 	if got, want := uac.Snapshot().LocalCSeq, uint(testInviteSeq); got != want {
-		t.Fatalf("uac.Snapshot().LocalCSeq = %d, want %d", got, want)
+		t.Fatalf("uac Dialog.Snapshot().LocalCSeq = %d, want %d", got, want)
 	}
 	if got := uac.Snapshot().RemoteCSeq; got != 0 {
-		t.Fatalf("uac.Snapshot().RemoteCSeq = %d, want 0 (unset)", got)
+		t.Fatalf("uac Dialog.Snapshot().RemoteCSeq = %d, want 0 (unset)", got)
 	}
 	out, err := uac.NewRequest(sip.RequestMethodBye)
 	if err != nil {
-		t.Fatalf("uac.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) on uac error = %v, want nil", err)
 	}
 	cseq, seq := reqCSeqNum(t, out)
 	if seq != testInviteSeq+1 || cseq.Method != sip.RequestMethodBye {
@@ -57,15 +57,15 @@ func TestDialog_NewRequest_LocalCSeq(t *testing.T) {
 	// The UAS holds the INVITE number as its remote baseline but numbers
 	// its own requests from 1, independently.
 	if got := uas.Snapshot().LocalCSeq; got != 0 {
-		t.Fatalf("uas.Snapshot().LocalCSeq = %d, want 0 (unset)", got)
+		t.Fatalf("uas Dialog.Snapshot().LocalCSeq = %d, want 0 (unset)", got)
 	}
 	if got, want := uas.Snapshot().RemoteCSeq, uint(testInviteSeq); got != want {
-		t.Fatalf("uas.Snapshot().RemoteCSeq = %d, want %d", got, want)
+		t.Fatalf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 	for want := uint(1); want <= 2; want++ {
 		out, err := uas.NewRequest(sip.RequestMethodBye)
 		if err != nil {
-			t.Fatalf("uas.NewRequest(BYE) error = %v, want nil", err)
+			t.Fatalf("Dialog.NewRequest(BYE) on uas error = %v, want nil", err)
 		}
 		if cseq, seq := reqCSeqNum(t, out); seq != want || cseq.Method != sip.RequestMethodBye {
 			t.Errorf("uas request CSeq = %d %v, want %d BYE", seq, cseq.Method, want)
@@ -74,22 +74,22 @@ func TestDialog_NewRequest_LocalCSeq(t *testing.T) {
 
 	// Failed and refused builds consume no number.
 	if _, err := uac.NewRequest(sip.RequestMethodBye, dialog.RequestOptions{Body: []byte("x")}); !errors.Is(err, dialog.ErrInvalidMessage) {
-		t.Errorf("uac.NewRequest(body w/o Content-Type) error = %v, want %v", err, dialog.ErrInvalidMessage)
+		t.Errorf("Dialog.NewRequest(body w/o Content-Type) on uac error = %v, want %v", err, dialog.ErrInvalidMessage)
 	}
 	if _, err := uac.NewRequest(sip.RequestMethodAck); !errors.Is(err, dialog.ErrUnsupportedMethod) {
-		t.Errorf("uac.NewRequest(ACK) error = %v, want %v", err, dialog.ErrUnsupportedMethod)
+		t.Errorf("Dialog.NewRequest(ACK) on uac error = %v, want %v", err, dialog.ErrUnsupportedMethod)
 	}
 	if got := uac.Snapshot().LocalCSeq; got != testInviteSeq+1 {
-		t.Errorf("uac.Snapshot().LocalCSeq = %d, want 43 (refused builds consume nothing)", got)
+		t.Errorf("uac Dialog.Snapshot().LocalCSeq = %d, want 43 (refused builds consume nothing)", got)
 	}
 	if err := uac.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("uac.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() on uac error = %v, want nil", err)
 	}
 	if _, err := uac.NewRequest(sip.RequestMethodBye); !errors.Is(err, dialog.ErrTerminated) {
-		t.Errorf("uac.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
+		t.Errorf("Dialog.NewRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}
 	if got := uac.Snapshot().LocalCSeq; got != testInviteSeq+1 {
-		t.Errorf("uac.Snapshot().LocalCSeq after termination = %d, want 43", got)
+		t.Errorf("uac Dialog.Snapshot().LocalCSeq after termination = %d, want 43", got)
 	}
 }
 
@@ -99,7 +99,7 @@ func TestDialog_NewRequest_ConcurrentCSeq(t *testing.T) {
 	invite, _ := newInvite(t)
 	dlg, err := dialog.NewUAC(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b"))
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 
 	const n = 16
@@ -118,7 +118,7 @@ func TestDialog_NewRequest_ConcurrentCSeq(t *testing.T) {
 		wg.Go(func() {
 			env, err := dlg.NewRequest(methods[i%len(methods)])
 			if err != nil {
-				t.Errorf("dlg.NewRequest(%v) error = %v, want nil", methods[i%len(methods)], err)
+				t.Errorf("Dialog.NewRequest(%v) error = %v, want nil", methods[i%len(methods)], err)
 				return
 			}
 			mu.Lock()
@@ -154,7 +154,7 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	res200B := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
 	uas, err := dialog.NewUAS(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 
 	// The remote baseline seeds from the INVITE; a greater number
@@ -163,32 +163,32 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	stale49 := newDiagReq(t, uas.ID(), sip.RequestMethodBye, 49)
 	bye50 := newDiagReq(t, uas.ID(), sip.RequestMethodBye, 50)
 	if err := uas.ValidateRequest(bye50); err != nil {
-		t.Fatalf("uas.ValidateRequest(seq 50) error = %v, want nil", err)
+		t.Fatalf("Dialog.ValidateRequest(seq 50) on uas error = %v, want nil", err)
 	}
 	if got, want := uas.Snapshot().RemoteCSeq, uint(50); got != want {
-		t.Fatalf("uas.Snapshot().RemoteCSeq = %d, want %d", got, want)
+		t.Fatalf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 	if err := uas.ValidateRequest(bye50); err != nil {
-		t.Fatalf("uas.ValidateRequest(equal 50) error = %v, want nil", err)
+		t.Fatalf("Dialog.ValidateRequest(equal 50) on uas error = %v, want nil", err)
 	}
 	if err := uas.ValidateRequest(stale49); !errors.Is(err, dialog.ErrCSeqOutOfOrder) {
-		t.Errorf("uas.ValidateRequest(stale 49) error = %v, want %v", err, dialog.ErrCSeqOutOfOrder)
+		t.Errorf("Dialog.ValidateRequest(stale 49) on uas error = %v, want %v", err, dialog.ErrCSeqOutOfOrder)
 	}
 	if got, want := uas.Snapshot().RemoteCSeq, uint(50); got != want {
-		t.Errorf("uas.Snapshot().RemoteCSeq = %d, want %d", got, want)
+		t.Errorf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 
 	// On a UAC dialog the remote baseline starts unset.
 	uac, err := dialog.NewUAC(newElem(t), invite, res200B)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	// A CSeq method that does not exactly match the request line is
 	// malformed, not a sequence event.
 	badMethod := newDiagReq(t, uac.ID(), sip.RequestMethodBye, 900)
 	badMethod.Headers.Set(&header.CSeq{SeqNum: 900, Method: sip.RequestMethodInfo})
 	if err := uac.ValidateRequest(badMethod); !errors.Is(err, dialog.ErrInvalidMessage) {
-		t.Errorf("uac.ValidateRequest(mismatched CSeq method) error = %v, want %v", err, dialog.ErrInvalidMessage)
+		t.Errorf("Dialog.ValidateRequest(mismatched CSeq method) on uac error = %v, want %v", err, dialog.ErrInvalidMessage)
 	}
 	// A well-formed request from another fork is not ours.
 	if err := uac.ValidateRequest(newDiagReq(t, dialog.ID{
@@ -196,14 +196,14 @@ func TestDialog_ValidateRequest(t *testing.T) {
 		LocalTag:  "alice",
 		RemoteTag: "fork-x",
 	}, sip.RequestMethodBye, 900)); !errors.Is(err, dialog.ErrMismatch) {
-		t.Errorf("uac.ValidateRequest(foreign tag) error = %v, want %v", err, dialog.ErrMismatch)
+		t.Errorf("Dialog.ValidateRequest(foreign tag) on uac error = %v, want %v", err, dialog.ErrMismatch)
 	}
 	// The first valid matched number initializes the baseline.
 	if err := uac.ValidateRequest(newDiagReq(t, uac.ID(), sip.RequestMethodBye, 5)); err != nil {
-		t.Fatalf("uac.ValidateRequest(seq 5) error = %v, want nil", err)
+		t.Fatalf("Dialog.ValidateRequest(seq 5) on uac error = %v, want nil", err)
 	}
 	if got, want := uac.Snapshot().RemoteCSeq, uint(5); got != want {
-		t.Fatalf("uac.Snapshot().RemoteCSeq = %d, want %d", got, want)
+		t.Fatalf("uac Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 
 	malformed := map[string]*sip.Request{
@@ -231,7 +231,7 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	}
 	for name, req := range malformed {
 		if err := uac.ValidateRequest(req); !errors.Is(err, dialog.ErrInvalidMessage) {
-			t.Errorf("uac.ValidateRequest(%s) error = %v, want %v", name, err, dialog.ErrInvalidMessage)
+			t.Errorf("Dialog.ValidateRequest(%s) on uac error = %v, want %v", name, err, dialog.ErrInvalidMessage)
 		}
 	}
 
@@ -240,18 +240,18 @@ func TestDialog_ValidateRequest(t *testing.T) {
 	for _, mtd := range []sip.RequestMethod{sip.RequestMethodAck, "ack", sip.RequestMethodCancel, "Cancel"} {
 		req := newDiagReq(t, uac.ID(), mtd, 6)
 		if err := uac.ValidateRequest(req); !errors.Is(err, dialog.ErrUnsupportedMethod) {
-			t.Errorf("uac.ValidateRequest(%v) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
+			t.Errorf("Dialog.ValidateRequest(%v) on uac error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
 		}
 	}
 	if got := uac.Snapshot().RemoteCSeq; got != 5 {
-		t.Errorf("uac.Snapshot().RemoteCSeq = %d, want 5 (ACK/CANCEL and malformed requests consume nothing)", got)
+		t.Errorf("uac Dialog.Snapshot().RemoteCSeq = %d, want 5 (ACK/CANCEL and malformed requests consume nothing)", got)
 	}
 
 	// A valid matched request after termination is refused.
 	if err := uac.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("uac.Terminate() error = %v, want nil", err)
+		t.Fatalf("Dialog.Terminate() on uac error = %v, want nil", err)
 	}
 	if err := uac.ValidateRequest(newDiagReq(t, uac.ID(), sip.RequestMethodBye, 6)); !errors.Is(err, dialog.ErrTerminated) {
-		t.Errorf("uac.ValidateRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
+		t.Errorf("Dialog.ValidateRequest() on terminated dialog error = %v, want %v", err, dialog.ErrTerminated)
 	}
 }

@@ -65,7 +65,7 @@ func (s *Session) recvReInvite(
 	snapshot := req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
 	in := &IncomingReInvite{
 		sess: s, offer: offer, req: snapshot,
-		tx: tx, slot: slot, seq: seq, target: target,
+		tx: tx, slot: slot, seq: seq, trgt: target,
 		ctx: appCtx, cancel: cancel, decided: make(chan struct{}),
 		wireCtx: wireCtx, endWire: endWire, finished: make(chan struct{}), stop: make(chan context.Context, 1),
 		replayCtx: replayCtx, stopReplay: stopReplay,
@@ -285,7 +285,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 	var acked <-chan struct{}
 	var untrack, unbindAck func()
 	var atSend uint
-	refreshed, err := dialogcore.SendReInviteSuccess(sendCtx, dlg, in.target, func(ctx context.Context) error {
+	refreshed, err := dialogcore.SendReInviteSuccess(sendCtx, dlg, in.trgt, func(ctx context.Context) error {
 		acked, untrack = dialogcore.TrackReInviteAck(dlg, in.seq)
 		trackAck(acked)
 		unbindAck = in.bindLegacyAck(dlg)
@@ -348,7 +348,7 @@ func (in *IncomingReInvite) finishRejected(
 
 func (in *IncomingReInvite) bindLegacyAck(dlg *dialogcore.Dialog) func() {
 	tx, ok := in.tx.(interface {
-		BindAckHandler(handler sip.InboundRequestHandler) func()
+		BindAckHandler(h sip.InboundRequestHandler) func()
 	})
 	if !ok {
 		return func() {}
@@ -368,13 +368,13 @@ func (in *IncomingReInvite) watchRejected(ctx context.Context) {
 	defer unbind()
 
 	timing := in.sess.branch.Load().ownerUA().opts.InviteServerTiming
-	timer := time.NewTimer(timing.TimeH())
-	defer timer.Stop()
+	tmr := time.NewTimer(timing.TimeH())
+	defer tmr.Stop()
 	select {
 	case <-txDone:
 	case <-dialogcore.CloseStarted(in.sess.Dialog()):
 	case <-ctx.Done():
-	case <-timer.C:
+	case <-tmr.C:
 	}
 }
 
@@ -559,7 +559,7 @@ func sendReInviteRes(
 	defer unbindErr()
 
 	if err := tx.SendResponse(wireCtx, res); err != nil {
-		return preferObservedSendErr(slot, errors.Wrap(err))
+		return errors.Wrap(preferObservedSendErr(slot, errors.Wrap(err)))
 	}
 	var sendErr error
 	select {

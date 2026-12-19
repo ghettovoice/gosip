@@ -34,12 +34,12 @@ func newTestUAC(tb testing.TB) *Dialog {
 		Headers:  make(sip.Headers).Set(header.Contact{{URI: calleeURI}}),
 	})
 	if err != nil {
-		tb.Fatalf("inv.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 
 	dlg, err := NewUAC(&sip.Element{}, inv, res)
 	if err != nil {
-		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		tb.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	return dlg
 }
@@ -53,11 +53,11 @@ func TestManager_DrainSkipsDetachedRegistration(t *testing.T) {
 	var old Manager
 	dlg := newTestUAC(t)
 	if err := old.RegisterDialog(dlg); err != nil {
-		t.Fatalf("old.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	entry := old.regs[dlg.ID()]
 	if !old.UnregisterDialog(dlg) {
-		t.Fatal("old.UnregisterDialog() = false, want true")
+		t.Fatal("Manager.UnregisterDialog() = false, want true")
 	}
 
 	old.drained = make(chan struct{})
@@ -66,11 +66,11 @@ func TestManager_DrainSkipsDetachedRegistration(t *testing.T) {
 	old.drain(ctx, []regEntry{entry})
 
 	if got := dlg.Snapshot().State; got != StateConfirmed {
-		t.Fatalf("dlg.Snapshot().State = %v, want %v (a detached entry must not be finished)", got, StateConfirmed)
+		t.Fatalf("Dialog.Snapshot().State = %v, want %v (a detached entry must not be finished)", got, StateConfirmed)
 	}
 	select {
 	case <-dlg.Done():
-		t.Fatal("dlg.Done() closed, want open for a detached entry")
+		t.Fatal("Dialog.Done() closed, want open for a detached entry")
 	default:
 	}
 }
@@ -85,27 +85,27 @@ func TestManager_ShutdownAlreadyCanceled(t *testing.T) {
 	var mng Manager
 	dlg := newTestUAC(t)
 	if err := mng.RegisterDialog(dlg); err != nil {
-		t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 	}
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := mng.Shutdown(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatalf("mng.Shutdown(canceled ctx) error = %v, want %v", err, context.Canceled)
+		t.Fatalf("Manager.Shutdown(canceled ctx) error = %v, want %v", err, context.Canceled)
 	}
 
 	live, cancelLive := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancelLive)
 	if err := mng.Shutdown(live); err != nil {
-		t.Fatalf("mng.Shutdown(live ctx) error = %v, want nil", err)
+		t.Fatalf("Manager.Shutdown(live ctx) error = %v, want nil", err)
 	}
 
 	select {
 	case <-dlg.Done():
 	default:
-		t.Fatal("dlg.Done() open after the drain settled, want closed")
+		t.Fatal("Dialog.Done() open after the drain settled, want closed")
 	}
 	if _, ok := mng.LookupDialog(dlg.ID()); ok {
-		t.Fatal("mng.LookupDialog() hit after the drain settled, want miss")
+		t.Fatal("Manager.LookupDialog() hit after the drain settled, want miss")
 	}
 }

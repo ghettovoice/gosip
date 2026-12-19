@@ -142,26 +142,26 @@ func TestIncomingReInvite_Dispatch(t *testing.T) {
 				if tt.action != "" {
 					call := testutil.WaitResult(t, calls, "OnReInvite")
 					if got := call.in.Session(); got != sess {
-						t.Fatalf("in.Session() = %p, want established session %p", got, sess)
+						t.Fatalf("IncomingReInvite.Session() = %p, want established session %p", got, sess)
 					}
 					view := call.in.Request()
 					if view == nil || view.Method() != sip.RequestMethodInvite {
-						t.Fatalf("in.Request() = %v, want inbound re-INVITE", view)
+						t.Fatalf("IncomingReInvite.Request() = %v, want inbound re-INVITE", view)
 					}
 					view.WithMessage(func(req *sip.Request) { req.Headers.Delete("To") })
 					if got := call.in.Request().Headers().Get("To"); len(got) != 1 || got[0].RenderValue() != req.Headers.Get("To")[0].RenderValue() {
-						t.Fatalf("in.Request() To after mutating the first copy = %v, want original To", got)
+						t.Fatalf("IncomingReInvite.Request() To after mutating the first copy = %v, want original To", got)
 					}
 					offer := call.in.Offer()
 					offer.Data[0] = '!'
 					env.WithMessage(func(req *sip.Request) { req.Body[0] = '?' })
 					if got := call.in.Offer(); !bytes.Equal(got.Data, memOffer.Data) || got.ContentType != memOffer.ContentType {
-						t.Fatalf("in.Offer() after mutation = %+v, want %+v", got, memOffer)
+						t.Fatalf("IncomingReInvite.Offer() after mutation = %+v, want %+v", got, memOffer)
 					}
 					if tt.action == "decline" {
 						proceed <- struct{}{}
 						if err := testutil.WaitResult(t, results, "Decline"); err != nil {
-							t.Fatalf("in.Decline() error = %v, want nil", err)
+							t.Fatalf("IncomingReInvite.Decline() error = %v, want nil", err)
 						}
 					}
 					if tt.action == "timeout" {
@@ -251,7 +251,7 @@ func TestIncomingReInvite_Overlap(t *testing.T) {
 			t.Error("duplicate or overlapping request reached OnReInvite")
 		}
 		if err := in.Decline(t.Context()); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingReInvite.Decline() on in error = %v, want nil", err)
 		}
 		reInviteFinal(t, responses, sip.ResponseStatusNotAcceptableHere)
 	})
@@ -332,13 +332,13 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 	in := testutil.WaitResult(t, calls, "OnReInvite")
 	for _, invalid := range []Body{{}, {Data: []byte("bad"), ContentType: "not mime"}} {
 		if err := in.Accept(t.Context(), invalid); !errors.Is(err, ErrInvalidRequest) {
-			t.Fatalf("in.Accept(invalid) error = %v, want %v", err, ErrInvalidRequest)
+			t.Fatalf("IncomingReInvite.Accept(invalid) on in error = %v, want %v", err, ErrInvalidRequest)
 		}
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := in.Accept(canceled, memAnswer); !errors.Is(err, context.Canceled) {
-		t.Fatalf("in.Accept(canceled) error = %v, want cancellation", err)
+		t.Fatalf("IncomingReInvite.Accept(canceled) on in error = %v, want cancellation", err)
 	}
 
 	// The automatic 100 owns the FSM pump. A nil SendResponse while
@@ -352,7 +352,7 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 	synctest.Wait()
 	select {
 	case err := <-accepted:
-		t.Fatalf("in.Accept() already returned %v before 2xx send", err)
+		t.Fatalf("IncomingReInvite.Accept() on in already returned %v before 2xx send", err)
 	default:
 	}
 	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != before {
@@ -366,10 +366,10 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 		release.Do(func() { close(releaseTrying) })
 	}
 	if err := testutil.WaitResult(t, accepted, "Accept without ACK"); !errors.Is(err, wantErr) {
-		t.Fatalf("in.Accept() error = %v, want %v", err, wantErr)
+		t.Fatalf("IncomingReInvite.Accept() on in error = %v, want %v", err, wantErr)
 	}
 	if elapsed := time.Since(beforeSend); elapsed != 0 {
-		t.Errorf("in.Accept() took %v after the pending send resolved, want no ACK or timer wait", elapsed)
+		t.Errorf("IncomingReInvite.Accept() on in took %v after the pending send resolved, want no ACK or timer wait", elapsed)
 	}
 	release.Do(func() { close(releaseTrying) })
 	wantTarget := before
@@ -392,13 +392,13 @@ func testIncomingReInviteAcceptSend(t *testing.T, wantErr error, cancelQueued, b
 		}
 	}
 	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != wantTarget {
-		t.Errorf("target after in.Accept() = %s, want %s", got, wantTarget)
+		t.Errorf("target after IncomingReInvite.Accept() on in = %s, want %s", got, wantTarget)
 	}
 	if wantErr != nil {
 		checkLocalReInviteReady(t, sess)
 	}
 	if err := in.Decline(t.Context()); !errors.Is(err, ErrResponseFinal) {
-		t.Errorf("Decline() after in.Accept() error = %v, want %v", err, ErrResponseFinal)
+		t.Errorf("Decline() after IncomingReInvite.Accept() on in error = %v, want %v", err, ErrResponseFinal)
 	}
 }
 
@@ -457,7 +457,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 	synctest.Wait()
 	select {
 	case err := <-accepted:
-		t.Fatalf("in.Accept() returned %v while the 2xx transport result was pending", err)
+		t.Fatalf("IncomingReInvite.Accept() on in returned %v while the 2xx transport result was pending", err)
 	default:
 	}
 	fx.quiet(t, "while the accepting send holds the dialog gate")
@@ -467,11 +467,11 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 
 	unblockSend()
 	if err := testutil.WaitResult(t, accepted, "Accept after successful send"); err != nil {
-		t.Fatalf("in.Accept() error = %v, want nil after successful send", err)
+		t.Fatalf("IncomingReInvite.Accept() on in error = %v, want nil after successful send", err)
 	}
 	wantTarget := sessPeerURI(memPeerAddr, "refreshed")
 	if got := sess.Dialog().Snapshot().RemoteTarget.String(); got != wantTarget.String() {
-		t.Errorf("target after in.Accept() = %s, want %s", got, wantTarget)
+		t.Errorf("target after IncomingReInvite.Accept() on in = %s, want %s", got, wantTarget)
 	}
 	info := fx.next(t, sip.RequestMethodInfo, sess.Dialog().ID().RemoteTag)
 	if got := info.env.Message().URI; !got.Equal(wantTarget) {
@@ -479,7 +479,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 	}
 	feed(t, info, resOK(t, info))
 	if err := testutil.WaitResult(t, infoResult, "INFO result"); err != nil {
-		t.Errorf("sess.Request(INFO) error = %v, want nil", err)
+		t.Errorf("Session.Request(INFO) error = %v, want nil", err)
 	}
 }
 
@@ -504,7 +504,7 @@ func acceptReInvite(t *testing.T, calls <-chan *IncomingReInvite) *IncomingReInv
 	t.Helper()
 	in := testutil.WaitResult(t, calls, "OnReInvite")
 	if err := in.Accept(t.Context(), memAnswer); err != nil {
-		t.Fatalf("in.Accept() error = %v, want nil", err)
+		t.Fatalf("IncomingReInvite.Accept() error = %v, want nil", err)
 	}
 	return in
 }
@@ -662,7 +662,7 @@ func TestIncomingReInvite_AckTimeout(t *testing.T) {
 						t.Error("overlapping offer reached OnReInvite")
 					}
 					if err := in.Accept(t.Context(), memAnswer); err != nil {
-						t.Fatalf("in.Accept() error = %v, want nil", err)
+						t.Fatalf("IncomingReInvite.Accept() on in error = %v, want nil", err)
 					}
 				} else {
 					in = acceptReInvite(t, calls)
@@ -733,7 +733,7 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		expectPending := func() {
 			t.Helper()
 			if _, err := sess.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrReInvitePending) {
-				t.Errorf("sess.ReInvite() while awaiting ACK error = %v, want %v", err, ErrReInvitePending)
+				t.Errorf("Session.ReInvite() while awaiting ACK error = %v, want %v", err, ErrReInvitePending)
 			}
 		}
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 1)))
@@ -746,7 +746,7 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 3)))
 		declined := testutil.WaitResult(t, calls, "offer to decline")
 		if err := declined.Decline(t.Context()); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingReInvite.Decline() error = %v, want nil", err)
 		}
 		expectPending()
 
@@ -762,7 +762,7 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		legacyAck := sessDiagReq(t, id, sip.RequestMethodAck, 2)
 		legacyAck.Headers.Set(header.Via{via.Clone()})
 		if err := next.tx.RecvRequest(t.Context(), inReInviteEnvelope(legacyAck)); err != nil {
-			t.Fatalf("transaction tx.RecvRequest(legacy ACK) error = %v, want nil", err)
+			t.Fatalf("sip.ServerTransaction.RecvRequest(legacy ACK) error = %v, want nil", err)
 		}
 		synctest.Wait()
 		expectPending()
@@ -781,7 +781,7 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		}
 		feed(t, wire, reInviteAnswer(t, wire, sip.ResponseStatusOK, memAnswer))
 		if result := testutil.WaitResult(t, local, "local re-INVITE"); result.err != nil {
-			t.Fatalf("sess.ReInvite() error = %v, want nil", result.err)
+			t.Fatalf("Session.ReInvite() error = %v, want nil", result.err)
 		}
 	})
 }

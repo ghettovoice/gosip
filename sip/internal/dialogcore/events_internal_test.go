@@ -33,7 +33,7 @@ func TestDialog_BindEventHandler_ReplaysThenDeliversLive(t *testing.T) {
 			ack.WithMessage(func(req *sip.Request) { req.Method = sip.RequestMethodBye })
 			return nil
 		}); err != nil {
-			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want nil", err)
+			t.Fatalf("ConfirmUAS() error = %v, want nil", err)
 		}
 		Finish(dlg, TerminationReasonExplicit, nil, nil)
 		synctest.Wait()
@@ -44,7 +44,7 @@ func TestDialog_BindEventHandler_ReplaysThenDeliversLive(t *testing.T) {
 			t.Fatalf("delivered ACK = %#v, want detached ACK method %v", got[1], sip.RequestMethodAck)
 		}
 		if ack := dlg.ReceivedAck(); ack == nil || ack.Method() != sip.RequestMethodAck {
-			t.Fatalf("dlg.ReceivedAck() = %v, want detached ACK method %v", ack, sip.RequestMethodAck)
+			t.Fatalf("Dialog.ReceivedAck() = %v, want detached ACK method %v", ack, sip.RequestMethodAck)
 		}
 
 		got = nil
@@ -89,7 +89,7 @@ func TestDialog_BindEventHandler_UnbindStopsReplayAndLive(t *testing.T) {
 			return nil
 		})
 		if err != nil {
-			t.Fatalf("dialogcore.WithBranchSetup() error = %v, want nil", err)
+			t.Fatalf("WithBranchSetup() error = %v, want nil", err)
 		}
 
 		synctest.Wait()

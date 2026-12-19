@@ -48,7 +48,7 @@ func startTestDNSServer(t *testing.T, handler ...mdns.Handler) string {
 	case err := <-done:
 		_ = pktConn.Close()
 
-		t.Fatalf("dnsSrv.ListenAndServe() error = %v, want nil", err)
+		t.Fatalf("mdns.Server.ListenAndServe() error = %v, want nil", err)
 	case <-time.After(time.Second):
 		_ = pktConn.Close()
 
@@ -66,7 +66,7 @@ func startTestDNSServer(t *testing.T, handler ...mdns.Handler) string {
 		select {
 		case err := <-done:
 			if err != nil {
-				t.Errorf("dnsSrv.ListenAndServe() error = %v, want nil", err)
+				t.Errorf("mdns.Server.ListenAndServe() error = %v, want nil", err)
 			}
 		case <-time.After(time.Second):
 			t.Error("DNS server shutdown timeout")
@@ -152,7 +152,7 @@ func TestResolver_LookupIP_Integration(t *testing.T) {
 	rslvr := newTestResolver(t, startTestDNSServer(t))
 	got, err := rslvr.LookupIP(t.Context(), "ip", "host.example.test")
 	if err != nil {
-		t.Fatalf("rslvr.LookupIP(ctx, %q, %q) error = %v, want nil", "ip", "host.example.test", err)
+		t.Fatalf("Resolver.LookupIP(ctx, %q, %q) error = %v, want nil", "ip", "host.example.test", err)
 	}
 
 	var (
@@ -177,11 +177,11 @@ func TestResolver_LookupIP_Integration(t *testing.T) {
 	}
 
 	if !hasIPv4 {
-		t.Fatalf("rslvr.LookupIP() missing IPv4 record in %v", got)
+		t.Fatalf("Resolver.LookupIP() missing IPv4 record in %v", got)
 	}
 
 	if !hasIPv6 {
-		t.Fatalf("rslvr.LookupIP() missing IPv6 record in %v", got)
+		t.Fatalf("Resolver.LookupIP() missing IPv6 record in %v", got)
 	}
 }
 
@@ -191,7 +191,7 @@ func TestResolver_LookupSRV_Integration(t *testing.T) {
 	rslvr := newTestResolver(t, startTestDNSServer(t))
 	got, err := rslvr.LookupSRV(t.Context(), "sip", "udp", "example.test")
 	if err != nil {
-		t.Fatalf("rslvr.LookupSRV(ctx, %q, %q, %q) error = %v, want nil", "sip", "udp", "example.test", err)
+		t.Fatalf("Resolver.LookupSRV(ctx, %q, %q, %q) error = %v, want nil", "sip", "udp", "example.test", err)
 	}
 
 	want := []*gdns.SRV{
@@ -203,7 +203,7 @@ func TestResolver_LookupSRV_Integration(t *testing.T) {
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rslvr.LookupSRV(ctx, %q, %q, %q) mismatch (-want +got):\n%s", "sip", "udp", "example.test", diff)
+		t.Errorf("Resolver.LookupSRV(ctx, %q, %q, %q) mismatch (-want +got):\n%s", "sip", "udp", "example.test", diff)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestResolver_LookupNAPTR_Integration(t *testing.T) {
 
 		got, err := rslvr.LookupNAPTR(t.Context(), "example.test")
 		if err != nil {
-			t.Fatalf("rslvr.LookupNAPTR(ctx, %q) error = %v, want nil", "example.test", err)
+			t.Fatalf("Resolver.LookupNAPTR(ctx, %q) error = %v, want nil", "example.test", err)
 		}
 
 		want := []*gdns.NAPTR{
@@ -240,7 +240,7 @@ func TestResolver_LookupNAPTR_Integration(t *testing.T) {
 		}
 
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("rslvr.LookupNAPTR(ctx, %q) mismatch (-want +got):\n%s", "example.test", diff)
+			t.Errorf("Resolver.LookupNAPTR(ctx, %q) mismatch (-want +got):\n%s", "example.test", diff)
 		}
 	})
 
@@ -249,12 +249,12 @@ func TestResolver_LookupNAPTR_Integration(t *testing.T) {
 
 		_, err := rslvr.LookupNAPTR(t.Context(), "missing.example.test")
 		if err == nil {
-			t.Fatalf("rslvr.LookupNAPTR(ctx, %q) error = nil, want error", "missing.example.test")
+			t.Fatalf("Resolver.LookupNAPTR(ctx, %q) error = nil, want error", "missing.example.test")
 		}
 
 		var dnsErr *net.DNSError
 		if !errors.As(err, &dnsErr) {
-			t.Fatalf("rslvr.LookupNAPTR(ctx, %q) error type = %T, want *net.DNSError", "missing.example.test", err)
+			t.Fatalf("Resolver.LookupNAPTR(ctx, %q) error type = %T, want *net.DNSError", "missing.example.test", err)
 		}
 
 		if !dnsErr.IsNotFound {
@@ -304,10 +304,10 @@ func TestResolver_LookupNAPTR_Cancel_Integration(t *testing.T) {
 		select {
 		case err := <-done:
 			if !errors.Is(err, context.Canceled) {
-				t.Errorf("rslvr.LookupNAPTR(ctx, %q) error = %v, want %v", "example.test", err, context.Canceled)
+				t.Errorf("Resolver.LookupNAPTR(ctx, %q) error = %v, want %v", "example.test", err, context.Canceled)
 			}
 		case <-time.After(5 * time.Second):
-			t.Error("rslvr.LookupNAPTR(ctx) did not return after context cancellation")
+			t.Error("Resolver.LookupNAPTR(ctx) did not return after context cancellation")
 		}
 	})
 
@@ -319,7 +319,7 @@ func TestResolver_LookupNAPTR_Cancel_Integration(t *testing.T) {
 
 		_, err := rslvr.LookupNAPTR(ctx, "example.test")
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("rslvr.LookupNAPTR(ctx, %q) error = %v, want %v", "example.test", err, context.DeadlineExceeded)
+			t.Errorf("Resolver.LookupNAPTR(ctx, %q) error = %v, want %v", "example.test", err, context.DeadlineExceeded)
 		}
 	})
 }

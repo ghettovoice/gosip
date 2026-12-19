@@ -240,7 +240,7 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 			t.Fatalf("180 To tag = %q, want the dialog local tag %q", tag, dlgID.LocalTag)
 		}
 		if err := waitResCh(t, ringErr, "Ringing() result"); err != nil {
-			t.Fatalf("in.Ringing() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 		}
 
 		// The early route answers in-dialog requests for the exposed tag.
@@ -252,7 +252,7 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 
 		// A second 180 carries the same generated tag.
 		if err := in.Ringing(t.Context()); err != nil {
-			t.Fatalf("in.Ringing() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusRinging {
@@ -264,7 +264,7 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 
 		// Decline commits the single final with the same tag.
 		if err := in.Decline(t.Context(), sip.ResponseStatusBusyHere); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Decline() on in error = %v, want nil", err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusBusyHere {
@@ -287,10 +287,10 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 
 		mark := len(tap.getOutRess())
 		if err := in.Ringing(t.Context()); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Ringing() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 		if err := in.Progress(t.Context()); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Progress() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 		tapDrain(t, tap, mark, sip.ResponseStatusBusyHere)
 	})
@@ -329,14 +329,14 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 			case errors.Is(err, useragent.ErrResponseFinal):
 				gotGate++
 			default:
-				t.Fatalf("in.Decline() error = %v, want nil or %v", err, useragent.ErrResponseFinal)
+				t.Fatalf("IncomingInvite.Decline() on in error = %v, want nil or %v", err, useragent.ErrResponseFinal)
 			}
 		}
 		if gotFinal != 1 || gotGate != 1 {
 			t.Fatalf("concurrent Decline results = (%d ok, %d final), want (1, 1)", gotFinal, gotGate)
 		}
 		if err := in.Decline(t.Context(), sip.ResponseStatusBusyHere); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Decline() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingInvite.Decline() on in error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 		// From the start only the automatic Trying and the observed winner
 		// (plus its same-status retries) may appear; the loser's status
@@ -409,10 +409,10 @@ func TestIncomingInvite_RingingDecline_Integration(t *testing.T) {
 			t.Fatalf("second response status = %v, want %v", got, sip.ResponseStatusBusyHere)
 		}
 		if err := waitResCh(t, ringErr, "Ringing() result"); err != nil {
-			t.Fatalf("in.Ringing() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 		}
 		if err := waitResCh(t, decErr, "Decline() result"); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Decline() on in error = %v, want nil", err)
 		}
 		tapDrain(t, tap, mark, sip.ResponseStatusTrying, sip.ResponseStatusBusyHere)
 	})
@@ -529,7 +529,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 		in := waitIncoming(t, gotIn)
 
 		if err := in.Decline(t.Context(), sip.ResponseStatusBusyHere); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Decline() on in error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusBusyHere {
@@ -623,7 +623,7 @@ func TestIncomingInvite_Progress_Integration(t *testing.T) {
 		in := waitIncoming(t, gotIn)
 
 		if err := in.Ringing(t.Context()); err != nil {
-			t.Fatalf("in.Ringing() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusRinging {
@@ -638,7 +638,7 @@ func TestIncomingInvite_Progress_Integration(t *testing.T) {
 
 		// Progress carries the answer on the same dialog and tag.
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err != nil {
-			t.Fatalf("in.Progress() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusSessionProgress {
@@ -668,25 +668,25 @@ func TestIncomingInvite_Progress_Integration(t *testing.T) {
 		// A duplicate identical preview is legal; a conflicting second
 		// preview is rejected before the wire.
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err != nil {
-			t.Fatalf("in.Progress() duplicate error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in duplicate error = %v, want nil", err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusSessionProgress {
 			t.Fatalf("provisional status = %v, want %v", got, sip.ResponseStatusSessionProgress)
 		}
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswerAlt}); !errors.Is(err, useragent.ErrInvalidRequest) {
-			t.Fatalf("in.Progress() conflicting error = %v, want %v", err, useragent.ErrInvalidRequest)
+			t.Fatalf("IncomingInvite.Progress() on in conflicting error = %v, want %v", err, useragent.ErrInvalidRequest)
 		}
 
 		if err := in.Decline(t.Context(), sip.ResponseStatusBusyHere); err != nil {
-			t.Fatalf("in.Decline() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Decline() on in error = %v, want nil", err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusBusyHere {
 			t.Fatalf("final status = %v, want %v", got, sip.ResponseStatusBusyHere)
 		}
 		if err := in.Progress(t.Context()); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Progress() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 	})
 
@@ -703,11 +703,11 @@ func TestIncomingInvite_Progress_Integration(t *testing.T) {
 		in := waitIncoming(t, gotIn)
 
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); !errors.Is(err, useragent.ErrInvalidRequest) {
-			t.Fatalf("in.Progress() error = %v, want %v", err, useragent.ErrInvalidRequest)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want %v", err, useragent.ErrInvalidRequest)
 		}
 		// A bodyless Progress stays a plain informational provisional.
 		if err := in.Progress(t.Context()); err != nil {
-			t.Fatalf("in.Progress() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusSessionProgress {
@@ -792,7 +792,7 @@ func TestIncomingInvite_Require100rel_Integration(t *testing.T) {
 
 		in := waitIncoming(t, gotIn)
 		if err := in.Ringing(t.Context()); err != nil {
-			t.Fatalf("in.Ringing() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusRinging {

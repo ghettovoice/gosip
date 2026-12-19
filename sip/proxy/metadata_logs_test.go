@@ -210,7 +210,7 @@ func mustClaimMD(tb testing.TB, req *sip.RequestEnvelope) proxy.Metadata {
 
 	md, ok := proxy.MetadataFrom(req.Metadata())
 	if !ok || md.Stage != proxy.StageClaim {
-		tb.Fatalf("proxy.MetadataFrom(req) = (%+v, %t), want a claim stamp", md, ok)
+		tb.Fatalf("MetadataFrom(req) = (%+v, %t), want a claim stamp", md, ok)
 	}
 	return md
 }
@@ -257,7 +257,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			req,
 		)
 		if err != nil {
-			tb.Fatalf("prx.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
+			tb.Fatalf("Proxy.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
 		}
 	}
 
@@ -379,7 +379,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			}
 			fwd, ok := proxy.MetadataFrom(sends[0].Metadata())
 			if !ok || fwd.Stage != proxy.StageForward {
-				t.Fatalf("proxy.MetadataFrom(outbound copy) = (%+v, %t), want a forward stamp", fwd, ok)
+				t.Fatalf("MetadataFrom(outbound copy) = (%+v, %t), want a forward stamp", fwd, ok)
 			}
 
 			key, err := sip.MakeClientTransactionKey(sends[0])
@@ -399,7 +399,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			res180 := newInRes(t, sends[0], sip.ResponseStatusRinging)
 			mangleSecondVia(t, res180)
 			if err := txA.RecvResponse(ctx, res180); err != nil {
-				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -410,7 +410,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			res503 := newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable)
 			mangleSecondVia(t, res503)
 			if err := txA.RecvResponse(ctx, res503); err != nil {
-				t.Fatalf("txA.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

@@ -49,7 +49,7 @@ func TestProxy_Configuration(t *testing.T) {
 			sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }),
 			req,
 		); err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want no-targets rejection")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want no-targets rejection")
 		}
 
 		key, err := sip.MakeServerTransactionKey(req)
@@ -142,7 +142,7 @@ func TestProxy_Configuration(t *testing.T) {
 				t.Cleanup(func() { elm.Close() })
 
 				if _, err := proxy.New(tt.routes, tt.opts); err == nil {
-					t.Fatalf("proxy.New() error = nil, want error")
+					t.Fatalf("New() error = nil, want error")
 				}
 			})
 		}
@@ -191,10 +191,10 @@ func TestProxy_Configuration(t *testing.T) {
 
 				prx, err := proxy.New(tt.routes, tt.opts)
 				if err != nil {
-					t.Fatalf("proxy.New() error = %v, want nil", err)
+					t.Fatalf("New() error = %v, want nil", err)
 				}
 				if prx == nil {
-					t.Fatal("proxy.New() returned nil proxy")
+					t.Fatal("New() returned nil proxy")
 				}
 			})
 		}
@@ -217,15 +217,15 @@ func TestProxy_Configuration(t *testing.T) {
 		elm := &sip.Element{}
 		t.Cleanup(func() { elm.Close() })
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 
 		prx, err := proxy.New(routes, opts)
 		if err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if prx == nil {
-			t.Fatal("proxy.New() returned nil proxy")
+			t.Fatal("New() returned nil proxy")
 		}
 
 		// Mutating the caller's slices must not change the owned configuration.
@@ -251,7 +251,7 @@ func TestProxy_Configuration(t *testing.T) {
 			t.Fatalf("route claim stamp = (%+v, %t), want route name %q", md, ok, "r")
 		}
 		if got := resolved.Load(); got == 0 {
-			t.Fatal("route.ResolveRequestTargets not called, owned served domain must remain responsible")
+			t.Fatal("resolve request targets hook not called, owned served domain must remain responsible")
 		}
 	})
 
@@ -262,14 +262,14 @@ func TestProxy_Configuration(t *testing.T) {
 		elm := &sip.Element{}
 		t.Cleanup(func() { elm.Close() })
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 
 		before := tp.InboundRequestInterceptors.Len()
 
 		_, err := proxy.New([]proxy.Route{{Name: "bad", ForwardMode: proxy.ForwardMode(255)}})
 		if err == nil {
-			t.Fatal("proxy.New() error = nil, want error")
+			t.Fatal("New() error = nil, want error")
 		}
 
 		if got := tp.InboundRequestInterceptors.Len(); got != before {
@@ -280,7 +280,7 @@ func TestProxy_Configuration(t *testing.T) {
 		// explicit UseComponent registration attaches the proxy.
 		prx, err := proxy.New([]proxy.Route{{Name: "good"}})
 		if err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if got := tp.InboundRequestInterceptors.Len(); got != before {
 			t.Fatalf("inbound request interceptors after New = %d, want unchanged %d", got, before)
@@ -317,7 +317,7 @@ func TestDefaultTargetSelector(t *testing.T) {
 
 			got, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: tt.groups})
 			if err != nil {
-				t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
+				t.Fatalf("DefaultTargetSelector() error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Fatalf("selected IDs (-want +got):\n%s", diff)
@@ -333,13 +333,13 @@ func TestDefaultTargetSelector(t *testing.T) {
 
 		got, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: groups})
 		if err != nil {
-			t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
+			t.Fatalf("DefaultTargetSelector() error = %v, want nil", err)
 		}
 		got[0] = "mutated"
 
 		again, err := proxy.DefaultTargetSelector(t.Context(), proxy.Selection{RemainingGroups: groups})
 		if err != nil {
-			t.Fatalf("proxy.DefaultTargetSelector() error = %v, want nil", err)
+			t.Fatalf("DefaultTargetSelector() error = %v, want nil", err)
 		}
 		if diff := cmp.Diff([]string{"b", "a"}, again); diff != "" {
 			t.Fatalf("re-selected IDs (-want +got):\n%s", diff)

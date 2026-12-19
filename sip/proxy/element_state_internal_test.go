@@ -18,7 +18,7 @@ func TestProxy_getElemState(t *testing.T) {
 
 		prx, err := New([]Route{{Name: "scope"}}, Options{StatelessKey: key})
 		if err != nil {
-			tb.Fatalf("proxy.New() error = %v, want nil", err)
+			tb.Fatalf("New() error = %v, want nil", err)
 		}
 		return prx
 	}
@@ -28,10 +28,10 @@ func TestProxy_getElemState(t *testing.T) {
 
 		prx := newScopeProxy(t, nil)
 		if got := prx.getElemState(nil, true); got != nil {
-			t.Fatalf("prx.getElemState(nil, true) = %v, want nil", got)
+			t.Fatalf("Proxy.getElemState(nil, true) = %v, want nil", got)
 		}
 		if got := prx.getElemState(nil, false); got != nil {
-			t.Fatalf("prx.getElemState(nil, false) = %v, want nil", got)
+			t.Fatalf("Proxy.getElemState(nil, false) = %v, want nil", got)
 		}
 		if got := len(prx.elms); got != 0 {
 			t.Fatalf("len(prx.elms) = %d, want 0", got)
@@ -44,7 +44,7 @@ func TestProxy_getElemState(t *testing.T) {
 		prx := newScopeProxy(t, nil)
 		elm := &sip.Element{}
 		if got := prx.getElemState(elm, false); got != nil {
-			t.Fatalf("prx.getElemState(elm, false) = %v, want nil for an unseen element", got)
+			t.Fatalf("Proxy.getElemState(elm, false) = %v, want nil for an unseen element", got)
 		}
 		if got := len(prx.elms); got != 0 {
 			t.Fatalf("len(prx.elms) = %d, want 0 (no scope allocated by a lookup)", got)
@@ -61,18 +61,18 @@ func TestProxy_getElemState(t *testing.T) {
 
 		esA := prx.getElemState(elmA, true)
 		if esA == nil {
-			t.Fatal("prx.getElemState(elmA, true) = nil, want a scope")
+			t.Fatal("Proxy.getElemState(elmA, true) = nil, want a scope")
 		}
 		if got := prx.getElemState(elmA, false); got != esA {
-			t.Fatalf("prx.getElemState(elmA, false) = %v, want the created scope %v", got, esA)
+			t.Fatalf("Proxy.getElemState(elmA, false) = %v, want the created scope %v", got, esA)
 		}
 		if got := prx.getElemState(elmA, true); got != esA {
-			t.Fatalf("prx.getElemState(elmA, true) = %v, want the same scope %v", got, esA)
+			t.Fatalf("Proxy.getElemState(elmA, true) = %v, want the same scope %v", got, esA)
 		}
 
 		esB := prx.getElemState(elmB, true)
 		if esB == nil || esB == esA {
-			t.Fatalf("prx.getElemState(elmB, true) = %v, want a distinct scope", esB)
+			t.Fatalf("Proxy.getElemState(elmB, true) = %v, want a distinct scope", esB)
 		}
 		if got := len(prx.elms); got != 2 {
 			t.Fatalf("len(prx.elms) = %d, want 2", got)
@@ -108,37 +108,37 @@ func TestProxy_LookupRequest_scope(t *testing.T) {
 
 	prx, err := New([]Route{{Name: "lookup-scope"}})
 	if err != nil {
-		t.Fatalf("proxy.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 
 	elm := &sip.Element{}
 	key := sip.ServerTransactionKey{Branch: "z9hG4bK.unseen"}
 
 	if rq, ok := prx.LookupRequest(elm, key); rq != nil || ok {
-		t.Fatalf("prx.LookupRequest(elm, key) = (%v, %v), want (nil, false)", rq, ok)
+		t.Fatalf("Proxy.LookupRequest(elm, key) = (%v, %v), want (nil, false)", rq, ok)
 	}
 	if got := len(prx.elms); got != 0 {
 		t.Fatalf("len(prx.elms) = %d, want 0 (a lookup allocates no scope)", got)
 	}
 
 	if es := prx.getElemState(elm, true); es == nil {
-		t.Fatal("prx.getElemState(elm, true) = nil, want a scope")
+		t.Fatal("Proxy.getElemState(elm, true) = nil, want a scope")
 	}
 	if rq, ok := prx.LookupRequest(elm, key); rq != nil || ok {
-		t.Fatalf("prx.LookupRequest(elm, key) = (%v, %v), want (nil, false)", rq, ok)
+		t.Fatalf("Proxy.LookupRequest(elm, key) = (%v, %v), want (nil, false)", rq, ok)
 	}
 	if got := len(prx.elms); got != 1 {
 		t.Fatalf("len(prx.elms) = %d, want 1 (a lookup keeps the map size)", got)
 	}
 
 	if err := prx.Close(); err != nil {
-		t.Fatalf("prx.Close() error = %v, want nil", err)
+		t.Fatalf("Proxy.Close() error = %v, want nil", err)
 	}
 	if got := len(prx.elms); got != 0 {
 		t.Fatalf("len(prx.elms) after close = %d, want 0", got)
 	}
 	if es := prx.getElemState(elm, true); es != nil {
-		t.Fatalf("prx.getElemState(elm, true) after close = %v, want nil", es)
+		t.Fatalf("Proxy.getElemState(elm, true) after close = %v, want nil", es)
 	}
 	if got := len(prx.elms); got != 0 {
 		t.Fatalf("len(prx.elms) after closed create = %d, want 0", got)

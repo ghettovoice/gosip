@@ -239,8 +239,8 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 	}
 
 	err := dialogcore.WithBranchSetup(dlg, func() error {
-		for _, handler := range setup {
-			handler.HandleDialog(ctx, dlg)
+		for _, h := range setup {
+			h.HandleDialog(ctx, dlg)
 		}
 		if err := ua.dlgMng.RegisterDialog(dlg); err != nil {
 			return errors.Wrap(err)

@@ -61,18 +61,18 @@ func TestUserAgent_Capabilities(t *testing.T) {
 
 			ua, err := New(tt.opts)
 			if err != nil {
-				t.Fatalf("useragent.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			caps := ua.capabils()
 			if diff := cmp.Diff(tt.want, caps.Methods); diff != "" {
-				t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
+				t.Fatalf("UserAgent.capabils().Methods mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 
 	ua, err := New(Options{AOR: aor, OnMessage: noopCapabilitiesReqHandler})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	caps := ua.capabils()
 	caps.Methods[0] = sip.RequestMethodInvite
@@ -80,12 +80,12 @@ func TestUserAgent_Capabilities(t *testing.T) {
 		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		ua.capabils().Methods,
 	); diff != "" {
-		t.Fatalf("ua.capabilities().Methods after mutation mismatch (-want +got):\n%s", diff)
+		t.Fatalf("UserAgent.capabils().Methods after mutation mismatch (-want +got):\n%s", diff)
 	}
 
 	var zero UserAgent
 	if got := zero.capabils().Methods; len(got) != 0 {
-		t.Fatalf("zero.capabilities().Methods = %v, want empty", got)
+		t.Fatalf("zero UserAgent.capabils().Methods = %v, want empty", got)
 	}
 }
 
@@ -112,7 +112,7 @@ func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 		sip.RequestMethodInvite,
 	} {
 		if !caps.SupportsMethod(method) {
-			t.Errorf("elm.Capabilities() does not support %s, want supported", method)
+			t.Errorf("sip.Element.Capabilities() does not support %s, want supported", method)
 		}
 	}
 
@@ -120,6 +120,6 @@ func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 		[]sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		ua.capabils().Methods,
 	); diff != "" {
-		t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
+		t.Fatalf("UserAgent.capabils().Methods mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -207,7 +207,7 @@ func (m *Manager) LookupDialog(id ID) (*Dialog, bool) {
 	tkn := entry.tkn
 	m.mu.Unlock()
 
-	if _, terminated := dialogcore.TerminalResult(dlg); terminated {
+	if _, term := dialogcore.TerminalResult(dlg); term {
 		m.retireEntry(id, tkn)
 		return nil, false
 	}

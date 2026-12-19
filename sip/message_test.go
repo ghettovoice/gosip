@@ -250,16 +250,16 @@ func TestParseMessage(t *testing.T) {
 			if tt.wantErr == nil {
 				if diff := cmp.Diff(gotMsg, tt.wantMsg); diff != "" {
 					t.Errorf(
-						"sip.ParseMessage(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
+						"ParseMessage(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
 						input, gotMsg, tt.wantMsg, diff,
 					)
 				}
 				if gotErr != nil {
-					t.Errorf("sip.ParseMessage(%q) error = %v, want nil", input, gotErr)
+					t.Errorf("ParseMessage(%q) error = %v, want nil", input, gotErr)
 				}
 			} else {
 				if got, want := gotErr, tt.wantErr; !errors.Is(got, want) {
-					t.Errorf("sip.ParseMessage(%q) error = %v, want %v", input, got, want)
+					t.Errorf("ParseMessage(%q) error = %v, want %v", input, got, want)
 				}
 			}
 		})
@@ -290,7 +290,7 @@ func TestParseMessage_BodyOwnership(t *testing.T) {
 
 			first, err := sip.ParseMessage(input)
 			if err != nil {
-				t.Fatalf("sip.ParseMessage(buffer) error = %v", err)
+				t.Fatalf("ParseMessage(buffer) error = %v", err)
 			}
 
 			input[len(input)-1] = '!'
@@ -307,7 +307,7 @@ func TestParseMessage_BodyOwnership(t *testing.T) {
 
 			second, err := sip.ParseMessage(wire)
 			if err != nil {
-				t.Fatalf("sip.ParseMessage(string) after mutation error = %v", err)
+				t.Fatalf("ParseMessage(string) after mutation error = %v", err)
 			}
 
 			secondBody, _ := sip.GetMessageBody(second)

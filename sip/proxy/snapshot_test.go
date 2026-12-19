@@ -105,11 +105,11 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 				}
 				rq, ok := prx.LookupRequest(elm, srvKey)
 				if !ok {
-					t.Fatal("proxy.LookupRequest() found no owned request")
+					t.Fatal("Proxy.LookupRequest() found no owned request")
 				}
 				initial, err := rq.Snapshot()
 				if err != nil {
-					t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+					t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 				}
 				targetIDs := make(map[sip.ClientTransactionKey]string)
 				for _, attempt := range initial.Attempts {
@@ -139,7 +139,7 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 						msg.Headers.Append(&header.Any{Name: "X-Resolver-Choice", Value: id})
 					})
 					if err := fwdClnTx(t, elm, out).RecvResponse(ctx, res); err != nil {
-						t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+						t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 					}
 					synctest.Wait()
 				}
@@ -154,7 +154,7 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 
 				snap, err := rq.Snapshot()
 				if err != nil {
-					t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+					t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 				}
 				srvTx, ok := elm.LookupServerTransaction(srvKey)
 				if !ok {
@@ -203,12 +203,12 @@ func TestProxy_FinalResponseResolutionRecovery_Public(t *testing.T) {
 					ServerTransaction: restoredSrv,
 				})
 				if err != nil {
-					t.Fatalf("proxy.RestoreRequest() error = %v, want nil", err)
+					t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 				}
 				for _, phase := range []string{"restore", "Start"} {
 					if phase == "Start" {
 						if err := restored.Start(ctx); err != nil {
-							t.Fatalf("restored.Start() error = %v, want nil", err)
+							t.Fatalf("Request.Start() on restored error = %v, want nil", err)
 						}
 					}
 					synctest.Wait()
@@ -246,19 +246,19 @@ func TestRequestSnapshot_FinalCandidateIndexJSON(t *testing.T) {
 		}
 		rq, ok := prx.LookupRequest(elm, key)
 		if !ok {
-			t.Fatal("proxy.LookupRequest() found no owned request")
+			t.Fatal("Proxy.LookupRequest() found no owned request")
 		}
 		sends := drainReqs(tp)
 		if len(sends) != 1 {
 			t.Fatalf("proxy outbound sends = %d, want 1", len(sends))
 		}
 		if err := fwdClnTx(t, elm, sends[0]).RecvResponse(ctx, newInRes(t, sends[0], 200)); err != nil {
-			t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 		}
 		synctest.Wait()
 		snap, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		if snap.Version != 1 || !snap.Completed || snap.Outcome != proxy.OutcomeResponse ||
 			snap.FinalStatus != 200 || len(snap.Candidates) != 1 {
@@ -308,7 +308,7 @@ func TestRequestSnapshot_FinalCandidateIndexIsolation(t *testing.T) {
 		}
 		rq, ok := prx.LookupRequest(elm, key)
 		if !ok {
-			t.Fatal("proxy.LookupRequest() found no owned request")
+			t.Fatal("Proxy.LookupRequest() found no owned request")
 		}
 		sends := drainReqs(tp)
 		if len(sends) != 2 {
@@ -316,13 +316,13 @@ func TestRequestSnapshot_FinalCandidateIndexIsolation(t *testing.T) {
 		}
 		for _, out := range sends {
 			if err := fwdClnTx(t, elm, out).RecvResponse(t.Context(), newInRes(t, out, 486)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 		}
 		snap, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		if !snap.Completed || snap.Outcome != proxy.OutcomeResponse || snap.FinalCandidateIndex == nil ||
 			*snap.FinalCandidateIndex != 1 || len(snap.Candidates) != 2 ||
@@ -342,7 +342,7 @@ func TestRequestSnapshot_FinalCandidateIndexIsolation(t *testing.T) {
 		}
 		later, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		if later.FinalCandidateIndex == nil || *later.FinalCandidateIndex != 1 ||
 			later.FinalCandidateIndex == snap.FinalCandidateIndex || later.FinalCandidateIndex == other.FinalCandidateIndex ||
@@ -419,7 +419,7 @@ func TestProxy_Snapshot(t *testing.T) {
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".snap-states", laddr, raddr)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -443,7 +443,7 @@ func TestProxy_Snapshot(t *testing.T) {
 				t.Fatal("forwarding client transaction of target A not registered")
 			}
 			if err := txA.RecvResponse(ctx, newInRes(t, sends["A"], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -453,12 +453,12 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok || rq == nil {
-				t.Fatal("prx.LookupRequest(elm, srvKey) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, srvKey) found no owned request")
 			}
 
 			snap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if snap.Version != 1 {
 				t.Fatalf("snapshot version=%d, want 1", snap.Version)
@@ -580,7 +580,7 @@ func TestProxy_Snapshot(t *testing.T) {
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".snap-clone", laddr, raddr)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -594,7 +594,7 @@ func TestProxy_Snapshot(t *testing.T) {
 				t.Fatal("forwarding client transaction not registered")
 			}
 			if err := clnTx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -604,16 +604,16 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok {
-				t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 			}
 
 			first, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			before, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 
 			// Mutate every cloned container of the first snapshot: target
@@ -690,7 +690,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".snap-meta", laddr, raddr)
 			req.Metadata().Set("opaque", make(chan int))
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -700,10 +700,10 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok {
-				t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 			}
 			if _, err := rq.Snapshot(); !errors.Is(err, proxy.ErrSnapshotUnsupported) {
-				t.Fatalf("rq.Snapshot() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
+				t.Fatalf("Request.Snapshot() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
 			}
 		})
 	})
@@ -739,7 +739,7 @@ func TestProxy_Snapshot(t *testing.T) {
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".snap-nosnap", laddr, raddr)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -756,7 +756,7 @@ func TestProxy_Snapshot(t *testing.T) {
 				t.Fatal("forwarding client transaction not registered")
 			}
 			if err := clnTx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -776,10 +776,10 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok {
-				t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 			}
 			if _, err := rq.Snapshot(); !errors.Is(err, proxy.ErrSnapshotUnsupported) {
-				t.Fatalf("rq.Snapshot() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
+				t.Fatalf("Request.Snapshot() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
 			}
 		})
 	})
@@ -814,7 +814,7 @@ func TestProxy_Snapshot(t *testing.T) {
 
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".snap-rev", laddr, raddr)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -833,7 +833,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok {
-				t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 			}
 
 			mu.Lock()
@@ -846,7 +846,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			// A handler bound now observes only revisions after the bind.
 			cur, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			var got2Mx sync.Mutex
 			var got2 []*proxy.RequestSnapshot
@@ -870,7 +870,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			))
 
 			if err := clnTx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -894,7 +894,7 @@ func TestProxy_Snapshot(t *testing.T) {
 			got2Mx.Unlock()
 
 			if err := clnTx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			got2Mx.Lock()
@@ -1006,7 +1006,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 		req = markReqNonInvite(req)
 	}
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-		t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 	synctest.Wait()
 
@@ -1031,7 +1031,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 		t.Fatal("client transaction of target A not registered")
 	}
 	if err := txA.RecvResponse(ctx, newInRes(t, sends["A"], sip.ResponseStatusNotFound)); err != nil {
-		t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+		t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 	}
 	synctest.Wait()
 
@@ -1041,11 +1041,11 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 	}
 	rq, ok := prx.LookupRequest(elm, srvKey)
 	if !ok {
-		t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+		t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 	}
 	snap, err := rq.Snapshot()
 	if err != nil {
-		t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+		t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 	}
 
 	srvTx, ok := elm.LookupServerTransaction(srvKey)
@@ -1066,7 +1066,7 @@ func newRestoreFixture(t *testing.T, method sip.RequestMethod) *restoreInviteFix
 	// only pollute the stub channel and are drained away.
 	foreign := newInInviteReq(t, "UDP", sip.MagicCookie+".rest-foreign", laddr, raddr)
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, foreign); err != nil {
-		t.Fatalf("prx.InterceptInboundRequest(foreign) error = %v, want nil", err)
+		t.Fatalf("Proxy.InterceptInboundRequest(foreign) error = %v, want nil", err)
 	}
 	synctest.Wait()
 	drainReqs(tp)
@@ -1177,11 +1177,11 @@ func testRestoredRetransmissionMetadata(t *testing.T, method sip.RequestMethod) 
 		prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
 		rq, err := prx.RestoreRequest(t.Context(), snap, f.dormantBindings(t, elm, tp))
 		if err != nil {
-			t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 		}
 		rebuilt, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		attB := attemptOfTarget(rebuilt, "B")
 		if attB == nil || attB.Request == nil {
@@ -1207,7 +1207,7 @@ func testRestoredRetransmissionMetadata(t *testing.T, method sip.RequestMethod) 
 		}
 
 		if err := rq.Start(t.Context()); err != nil {
-			t.Fatalf("rq.Start() error = %v, want nil", err)
+			t.Fatalf("Request.Start() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		before := rec.get()
@@ -1254,7 +1254,7 @@ func testRestoredRetransmissionMetadata(t *testing.T, method sip.RequestMethod) 
 
 		snapAfter, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("post-start rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("post-start Request.Snapshot() error = %v, want nil", err)
 		}
 		if len(snapAfter.Attempts) != len(rebuilt.Attempts) {
 			t.Errorf("attempts after retransmission = %d, want unchanged %d (no new logical attempt)", len(snapAfter.Attempts), len(rebuilt.Attempts))
@@ -1287,10 +1287,10 @@ func TestProxy_RestoreDormant(t *testing.T) {
 
 			rq, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), f.snap, f.dormantBindings(t, elm, tp))
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if rq == nil {
-				t.Fatal("prx.RestoreRequest() returned no request")
+				t.Fatal("Proxy.RestoreRequest() returned no request")
 			}
 			if got, ok := prx.LookupRequest(elm, f.srvKey); !ok || got != rq {
 				t.Fatal("restored request not indexed by its upstream key")
@@ -1311,7 +1311,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			// request snapshot contract.
 			rsnap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 			}
 			attB := attemptOfTarget(rsnap, "B")
 			if attB == nil || attB.Completed || attB.State != sip.TransactionStateCalling {
@@ -1527,7 +1527,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".rest-info", laddr, raddr)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), noopNext, req); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1542,17 +1542,17 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			// Move the transaction to Proceeding so an RFC4320-mode
 			// mutation restores without its pending Trying deadline.
 			if err := srvTx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("srvTx.SendResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ServerTransaction.SendResponse(180) on srvTx error = %v, want nil", err)
 			}
 			synctest.Wait()
 
 			rq, ok := prx.LookupRequest(elm, srvKey)
 			if !ok {
-				t.Fatal("prx.LookupRequest(elm, ) found no owned request")
+				t.Fatal("Proxy.LookupRequest(elm, ) found no owned request")
 			}
 			snap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() on rq error = %v, want nil", err)
 			}
 			if snap.NonInviteServerTransactionBehavior != sip.NonInviteServerTransactionBehaviorLegacy {
 				t.Fatalf("saved non-INVITE behavior=%v, want Legacy", snap.NonInviteServerTransactionBehavior)
@@ -1611,7 +1611,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 				ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{clnKey: cln2},
 			}
 			if _, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, bindings); err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil (saved mode wins)", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil (saved mode wins)", err)
 			}
 
 			// A binding whose dormant mode disagrees with the checkpoint
@@ -1624,14 +1624,14 @@ func TestProxy_RestoreDormant(t *testing.T) {
 			}
 			bindings.ServerTransaction = rfcTx
 			if _, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, bindings); !errors.Is(err, proxy.ErrInvalidSnapshot) {
-				t.Fatalf("prx.RestoreRequest() error = %v, want %v", err, proxy.ErrInvalidSnapshot)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want %v", err, proxy.ErrInvalidSnapshot)
 			}
 
 			// A binding that cannot report its mode fails explicitly
 			// unsupported.
 			bindings.ServerTransaction = &noSnapSrvTransact{legacyTx}
 			if _, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, bindings); !errors.Is(err, proxy.ErrSnapshotUnsupported) {
-				t.Fatalf("prx.RestoreRequest() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want %v", err, proxy.ErrSnapshotUnsupported)
 			}
 
 			// Cancellation is INVITE-only: it can never land on a
@@ -1663,7 +1663,7 @@ func TestProxy_RestoreDormant(t *testing.T) {
 
 			rq1, err := prx.RestoreRequest(sip.ContextWithElement(ctx, elm), f.snap, f.dormantBindings(t, elm, tp))
 			if err != nil {
-				t.Fatalf("prx.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 
 			// A second restore of the same upstream identity stages its
@@ -1723,7 +1723,7 @@ func TestProxy_RestoreMissingFlow(t *testing.T) {
 			t.Fatal("missing bound flow accepted")
 		}
 		if !errors.Is(err, proxy.ErrInvalidSnapshot) {
-			t.Fatalf("prx.RestoreRequest() error = %v, want %v", err, proxy.ErrInvalidSnapshot)
+			t.Fatalf("Proxy.RestoreRequest() error = %v, want %v", err, proxy.ErrInvalidSnapshot)
 		}
 		if got := dialCalls.Load(); got != 0 {
 			t.Fatalf("dial calls=%d, want 0", got)
@@ -1768,7 +1768,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 			}
 		})
 		if err := prx1.InterceptInboundRequest(sip.ContextWithElement(ctx, elm1), noopNext, req); err != nil {
-			t.Fatalf("prx1.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() on prx1 error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -1796,7 +1796,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 			}
 		})
 		if err := clnTx1.RecvResponse(ctx, ringRes); err != nil {
-			t.Fatalf("clnTx1.RecvResponse(180) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(180) on clnTx1 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		fwd := drainRess(tp1)
@@ -1816,11 +1816,11 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		}
 		rq1, ok := prx1.LookupRequest(elm1, srvKey)
 		if !ok {
-			t.Fatal("prx1.LookupRequest(elm1, ) found no owned request")
+			t.Fatal("Proxy.LookupRequest(elm1, ) on prx1 found no owned request")
 		}
 		snap, err := rq1.Snapshot()
 		if err != nil {
-			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 		}
 		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
@@ -1899,10 +1899,10 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 			ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{clnKey: clnTx2},
 		})
 		if err != nil {
-			t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.RestoreRequest() on prx2 error = %v, want nil", err)
 		}
 		if err := rq2.Start(ctx); err != nil {
-			t.Fatalf("rq2.Start() error = %v, want nil", err)
+			t.Fatalf("Request.Start() on rq2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := len(drainReqs(tp2)) + len(drainRess(tp2)); got != 0 {
@@ -1913,10 +1913,10 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		// tagless 180: no To tag may be invented for the re-sent copy.
 		dup, ok := rqJSON.OriginalRequest.Clone().(*sip.RequestEnvelope)
 		if !ok {
-			t.Fatal("rqJSON.OriginalRequest.Clone() is not a *sip.RequestEnvelope")
+			t.Fatal("sip.RequestEnvelope.Clone() is not a *sip.RequestEnvelope")
 		}
 		if err := srvTx2.RecvRequest(ctx, dup); err != nil {
-			t.Fatalf("srvTx2.RecvRequest() error = %v, want nil", err)
+			t.Fatalf("sip.ServerTransaction.RecvRequest() on srvTx2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		resent := drainRess(tp2)
@@ -1939,7 +1939,7 @@ func TestProxy_RestoreCachedResponse(t *testing.T) {
 		// Settling the restored attempt retires the rebuilt lazy address
 		// runner together with the target.
 		if err := clnTx2.RecvResponse(ctx, newInRes(t, clnTx2.Request(), sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("clnTx2.RecvResponse(486) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(486) on clnTx2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		drainRess(tp2)
@@ -1991,7 +1991,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		}
 		snap, err := rq1.Snapshot()
 		if err != nil {
-			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 		}
 		if snap.Version != 1 || snap.Mode != proxy.ForwardModeStateful || f.route.ForwardMode != proxy.ForwardModeStateless {
 			t.Fatalf("snapshot version/mode = %d/%v, configured mode = %v, want 1/stateful/stateless",
@@ -2054,7 +2054,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 			ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{clnKey: clnTx2},
 		})
 		if err != nil {
-			t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.RestoreRequest() on prx2 error = %v, want nil", err)
 		}
 		if got, ok := prx2.LookupRequest(elm2, srvKey); !ok || got != rq2 {
 			t.Fatal("restored promotion lost original upstream key")
@@ -2072,14 +2072,14 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 			t.Fatal("dormant restore emitted effects or historical observations")
 		}
 		if err := rq2.Start(ctx); err != nil {
-			t.Fatalf("rq2.Start() error = %v, want nil", err)
+			t.Fatalf("Request.Start() on rq2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if len(rec.get()) != 0 || len(drainReqs(tp2))+len(drainRess(tp2)) != 0 {
 			t.Fatal("activation replayed historical sends or observations")
 		}
 		if err := clnTx2.RecvResponse(ctx, newInRes(t, clnTx2.Request(), sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("clnTx2.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() on clnTx2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		var failover []*sip.RequestEnvelope
@@ -2094,7 +2094,7 @@ func TestProxy_promotion_snapshot_continuation(t *testing.T) {
 		assertPromotionWorking(t, failover[0])
 		after, err := rq2.Snapshot()
 		if err != nil {
-			t.Fatalf("rq2.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() on rq2 error = %v, want nil", err)
 		}
 		if after.OriginalRequest.Message().Render() != original || after.Mode != proxy.ForwardModeStateful {
 			t.Fatal("restored continuation lost original request or promoted mode")
@@ -2166,7 +2166,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".work-rt", laddr, raddr)
 		if err := prx1.InterceptInboundRequest(sip.ContextWithElement(ctx, elm1), noopNext, req); err != nil {
-			t.Fatalf("prx1.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() on prx1 error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -2185,11 +2185,11 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		}
 		rq1, ok := prx1.LookupRequest(elm1, srvKey)
 		if !ok {
-			t.Fatal("prx1.LookupRequest(elm1, ) found no owned request")
+			t.Fatal("Proxy.LookupRequest(elm1, ) on prx1 found no owned request")
 		}
 		snap, err := rq1.Snapshot()
 		if err != nil {
-			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 		}
 		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
@@ -2248,10 +2248,10 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 			ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{clnKey: clnTx2},
 		})
 		if err != nil {
-			t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.RestoreRequest() on prx2 error = %v, want nil", err)
 		}
 		if err := rq2.Start(ctx); err != nil {
-			t.Fatalf("rq2.Start() error = %v, want nil", err)
+			t.Fatalf("Request.Start() on rq2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := len(drainReqs(tp2)) + len(drainRess(tp2)); got != 0 {
@@ -2262,7 +2262,7 @@ func TestProxy_RestoreRequest_WorkingRequestRoundTrip(t *testing.T) {
 		// group B: its outbound copy must still continue from the
 		// post-preprocess working request.
 		if err := clnTx2.RecvResponse(ctx, newInRes(t, clnTx2.Request(), sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("clnTx2.RecvResponse(486) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(486) on clnTx2 error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -2320,7 +2320,7 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".work-miss", laddr, raddr)
 		if err := prx1.InterceptInboundRequest(sip.ContextWithElement(ctx, elm1), noopNext, req); err != nil {
-			t.Fatalf("prx1.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() on prx1 error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -2339,11 +2339,11 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 		}
 		rq1, ok := prx1.LookupRequest(elm1, srvKey)
 		if !ok {
-			t.Fatal("prx1.LookupRequest(elm1, ) found no owned request")
+			t.Fatal("Proxy.LookupRequest(elm1, ) on prx1 found no owned request")
 		}
 		snap, err := rq1.Snapshot()
 		if err != nil {
-			t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 		}
 		srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 		if !ok {
@@ -2387,7 +2387,7 @@ func TestProxy_RestoreRequest_MissingWorkingRequestRejected(t *testing.T) {
 			ClientTransactions: map[sip.ClientTransactionKey]sip.ClientTransaction{clnKey: clnTx2},
 		})
 		if !errors.Is(err, proxy.ErrInvalidSnapshot) {
-			t.Fatalf("prx2.RestoreRequest() error = %v, want %v", err, proxy.ErrInvalidSnapshot)
+			t.Fatalf("Proxy.RestoreRequest() on prx2 error = %v, want %v", err, proxy.ErrInvalidSnapshot)
 		}
 		if got, ok := prx2.LookupRequest(elm2, srvKey); ok || got != nil {
 			t.Fatal("rejected restore installed an upstream index entry")
@@ -2546,7 +2546,7 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				)
 				noopNext := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil })
 				if err := prx1.InterceptInboundRequest(sip.ContextWithElement(ctx, elm1), noopNext, req); err != nil {
-					t.Fatalf("prx1.InterceptInboundRequest() error = %v, want nil", err)
+					t.Fatalf("Proxy.InterceptInboundRequest() on prx1 error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if got := hookCalls.Load(); got != 1 {
@@ -2573,11 +2573,11 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				}
 				rq1, ok := prx1.LookupRequest(elm1, srvKey)
 				if !ok {
-					t.Fatal("prx1.LookupRequest(elm1, ) found no owned request")
+					t.Fatal("Proxy.LookupRequest(elm1, ) on prx1 found no owned request")
 				}
 				snap, err := rq1.Snapshot()
 				if err != nil {
-					t.Fatalf("rq1.Snapshot() error = %v, want nil", err)
+					t.Fatalf("Request.Snapshot() on rq1 error = %v, want nil", err)
 				}
 				srvTx1, ok := elm1.LookupServerTransaction(srvKey)
 				if !ok {
@@ -2606,10 +2606,10 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				// must reject directly supplied malformed or opaque values.
 				tt.mutate(snap)
 				if err := snap.WorkingRequest.Validate(); (err != nil) != tt.invalidMessage {
-					t.Fatalf("snap.WorkingRequest.Validate() error = %v, want invalid = %t", err, tt.invalidMessage)
+					t.Fatalf("sip.RequestEnvelope.Validate() error = %v, want invalid = %t", err, tt.invalidMessage)
 				}
 				if err := snap.OriginalRequest.Validate(); (err != nil) != tt.invalidOriginalMessage {
-					t.Fatalf("snap.OriginalRequest.Validate() error = %v, want invalid = %t", err, tt.invalidOriginalMessage)
+					t.Fatalf("sip.RequestEnvelope.Validate() error = %v, want invalid = %t", err, tt.invalidOriginalMessage)
 				}
 
 				elm, prx, tp := newConfiguredTestProxy(t, route, opts)
@@ -2639,20 +2639,20 @@ func TestProxy_RestoreRequest_RequestValueValidation(t *testing.T) {
 				rq, err := prx.RestoreRequest(sip.ContextWithElement(t.Context(), elm), snap, bindings)
 				if tt.wantErr != nil {
 					if rq != nil || !errors.Is(err, tt.wantErr) {
-						t.Fatalf("prx.RestoreRequest() = (%v, %v), want (nil, %v)", rq, err, tt.wantErr)
+						t.Fatalf("Proxy.RestoreRequest() = (%v, %v), want (nil, %v)", rq, err, tt.wantErr)
 					}
 					if !errors.Is(err, proxy.ErrClass) {
-						t.Fatalf("prx.RestoreRequest() error = %v, want proxy classification", err)
+						t.Fatalf("Proxy.RestoreRequest() error = %v, want proxy classification", err)
 					}
 					if tt.wantCause != nil && !errors.Is(err, tt.wantCause) {
-						t.Fatalf("prx.RestoreRequest() error = %v, want cause %v", err, tt.wantCause)
+						t.Fatalf("Proxy.RestoreRequest() error = %v, want cause %v", err, tt.wantCause)
 					}
 					if got, ok := prx.LookupRequest(elm, snap.UpstreamKey); ok || got != nil {
 						t.Fatal("rejected restore installed an upstream index entry")
 					}
 				} else {
 					if rq == nil || err != nil {
-						t.Fatalf("prx.RestoreRequest() = (%v, %v), want a dormant request and nil", rq, err)
+						t.Fatalf("Proxy.RestoreRequest() = (%v, %v), want a dormant request and nil", rq, err)
 					}
 					if got, ok := prx.LookupRequest(elm, snap.UpstreamKey); !ok || got != rq {
 						t.Fatal("valid restore did not install its upstream index entry")
@@ -2808,10 +2808,10 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq2.Start(ctx); err != nil {
-				t.Fatalf("rq2.Start() error = %v, want nil", err)
+				t.Fatalf("Request.Start() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -2822,7 +2822,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			// attempt record's correlation.
 			rsnap, err := rq2.Snapshot()
 			if err != nil {
-				t.Fatalf("rq2.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			for name, env := range map[string]*sip.RequestEnvelope{
 				"original": rsnap.OriginalRequest,
@@ -2865,7 +2865,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			// A response on the restored attempt crosses upstream with the
 			// rebuilt attempt correlation.
 			if err := clnTx2.RecvResponse(ctx, newInRes(t, clnTx2.Request(), sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx2.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			prov := drainRess(tp2)
@@ -2888,7 +2888,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			// forwarded final is an unattributed aggregate and invents no
 			// winning attempt.
 			if err := clnTx2.RecvResponse(ctx, newInRes(t, clnTx2.Request(), sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnTx2.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			var final *sip.ResponseEnvelope
@@ -2949,10 +2949,10 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq2, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, bindings)
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq2.Start(ctx); err != nil {
-				t.Fatalf("rq2.Start() error = %v, want nil", err)
+				t.Fatalf("Request.Start() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -2960,7 +2960,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			// saved request ID is adopted, never replaced by a fresh one.
 			rsnap, err := rq2.Snapshot()
 			if err != nil {
-				t.Fatalf("rq2.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if rsnap.RequestID != f.snap.RequestID {
 				t.Fatalf("restored request ID = %q, want the saved %q", rsnap.RequestID, f.snap.RequestID)
@@ -2991,7 +2991,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			}
 
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("clnB.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			drainReqs(tp2)
@@ -3035,13 +3035,13 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			elm2, prx2, tp2 := newConfiguredTestProxy(t, f.route, opts)
 			rq2, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, f.dormantBindings(t, elm2, tp2))
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
 			rsnap, err := rq2.Snapshot()
 			if err != nil {
-				t.Fatalf("rq2.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			for name, env := range map[string]*sip.RequestEnvelope{
 				"original": rsnap.OriginalRequest,
@@ -3116,10 +3116,10 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			clnB := bindings.ClientTransactions[f.keyB]
 			rq2, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, bindings)
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq2.Start(ctx); err != nil {
-				t.Fatalf("rq2.Start() error = %v, want nil", err)
+				t.Fatalf("Request.Start() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -3127,7 +3127,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			// physical attempt mints above every saved suffix, never
 			// aliasing fork#east#12 or restarting at fork#east#1.
 			if err := clnB.RecvResponse(ctx, newInRes(t, clnB.Request(), sip.ResponseStatusServiceUnavailable)); err != nil {
-				t.Fatalf("clnB.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -3187,7 +3187,7 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			defer unbindSnapshots()
 
 			if _, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), f.snap, f.dormantBindings(t, elm2, tp2)); err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			// Deadline re-arming belongs to activation: advancing past
 			// every preserved Timer C bound while dormant still emits
@@ -3250,10 +3250,10 @@ func TestProxy_MetadataRecovery(t *testing.T) {
 			elm2, prx2, tp2 := newConfiguredTestProxy(t, f.route, opts)
 			rq2, err := prx2.RestoreRequest(sip.ContextWithElement(ctx, elm2), snap, f.dormantBindings(t, elm2, tp2))
 			if err != nil {
-				t.Fatalf("prx2.RestoreRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want nil", err)
 			}
 			if err := rq2.Start(ctx); err != nil {
-				t.Fatalf("rq2.Start() error = %v, want nil", err)
+				t.Fatalf("Request.Start() error = %v, want nil", err)
 			}
 			synctest.Wait()
 

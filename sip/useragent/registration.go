@@ -131,7 +131,7 @@ func (op *RegisterOperation) run(
 		err = NewCanceledError(err)
 	}
 	op.mu.Lock()
-	op.result = Result{Response: cloneOpRes(res), Error: errors.Wrap(err)}
+	op.result = Result{Response: cloneOpRes(res), Error: err}
 	op.mu.Unlock()
 	close(op.done)
 }

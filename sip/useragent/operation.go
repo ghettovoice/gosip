@@ -102,9 +102,9 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 	if err := opCtx.Err(); err != nil {
 		// Cancellation observed before the terminal commit suppresses
 		// whatever the runner returned.
-		op.result = Result{Error: errors.Wrap(NewCanceledError(err))}
+		op.result = Result{Error: NewCanceledError(err)}
 	} else {
-		op.result = Result{Response: cloneOpRes(res), Error: errors.Wrap(rerr)}
+		op.result = Result{Response: cloneOpRes(res), Error: rerr}
 	}
 	published := op.result
 	op.mu.Unlock()
@@ -114,7 +114,7 @@ func (op *operation) work(opCtx context.Context, run func(context.Context) (*sip
 	if op.opts.OnComplete != nil {
 		op.opts.OnComplete(opCtx, Result{
 			Response: cloneOpRes(published.Response),
-			Error:    errors.Wrap(published.Error),
+			Error:    published.Error,
 		})
 	}
 }

@@ -45,7 +45,7 @@ func TestProxy_Hooks(t *testing.T) {
 			req,
 		)
 		if err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want rejection")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want rejection")
 		}
 
 		var rej *sip.RequestRejectedError
@@ -56,7 +56,7 @@ func TestProxy_Hooks(t *testing.T) {
 			t.Fatalf("rejection status = %v, want %v", got, want)
 		}
 		if got := authorized.Load(); got != 1 {
-			t.Fatalf("route.AuthorizeRequest called %d times, want 1", got)
+			t.Fatalf("authorize request hook called %d times, want 1", got)
 		}
 	})
 
@@ -84,7 +84,7 @@ func TestProxy_Hooks(t *testing.T) {
 			sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }),
 			req,
 		); err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want duplicate-ID rejection")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want duplicate-ID rejection")
 		}
 	})
 
@@ -116,7 +116,7 @@ func TestProxy_Hooks(t *testing.T) {
 					trgt proxy.Target,
 				) error {
 					if outReq == inReq {
-						t.Error("route.AdjustOutboundRequest() outbound copy aliases the inbound request")
+						t.Error("adjust outbound request hook outbound copy aliases the inbound request")
 					}
 
 					call := adjustCall{TargetID: trgt.ID}
@@ -151,7 +151,7 @@ func TestProxy_Hooks(t *testing.T) {
 				sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }),
 				req,
 			); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -210,7 +210,7 @@ func TestProxy_Hooks(t *testing.T) {
 		elm := &sip.Element{}
 		t.Cleanup(func() { elm.Close() })
 		if _, err := proxy.New([]proxy.Route{*route}); err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 
 		sel := proxy.Selection{
@@ -221,7 +221,7 @@ func TestProxy_Hooks(t *testing.T) {
 		}
 		ids, err := route.SelectTargets(t.Context(), sel)
 		if err != nil {
-			t.Fatalf("route.SelectTargets() error = %v, want nil", err)
+			t.Fatalf("select targets hook error = %v, want nil", err)
 		}
 		if diff := cmp.Diff([]string{"a"}, ids); diff != "" {
 			t.Fatalf("selected IDs (-want +got):\n%s", diff)
@@ -235,10 +235,10 @@ func TestProxy_Hooks(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".hook-fields", laddr, raddr)
 		if err := route.PreprocessRoute(t.Context(), req); err != nil {
-			t.Fatalf("route.PreprocessRoute() error = %v, want nil", err)
+			t.Fatalf("route preprocess hook error = %v, want nil", err)
 		}
 		if prepReq != req {
-			t.Fatal("route.PreprocessRoute() received a different request than supplied")
+			t.Fatal("route preprocess hook received a different request than supplied")
 		}
 	})
 }
@@ -299,7 +299,7 @@ func TestProxy_FinalResponseResolver(t *testing.T) {
 					return
 				}
 				if calls != 1 {
-					t.Fatalf("route.ResolveFinalResponse called %d times, want 1", calls)
+					t.Fatalf("resolve final response hook called %d times, want 1", calls)
 				}
 				if gotSelection.Request == nil {
 					t.Fatal("proxy.FinalResponseSelection.Request = nil, want the inbound request")
@@ -309,7 +309,7 @@ func TestProxy_FinalResponseResolver(t *testing.T) {
 				}
 				claim, ok := proxy.MetadataFrom(req.Metadata())
 				if !ok || claim.RequestID == "" {
-					t.Fatalf("inbound proxy.MetadataFrom() = (%+v, %v), want a claimed request identity", claim, ok)
+					t.Fatalf("inbound MetadataFrom() = (%+v, %v), want a claimed request identity", claim, ok)
 				}
 				requestMD, ok := proxy.MetadataFrom(gotSelection.Request.Metadata())
 				if !ok {
@@ -335,7 +335,7 @@ func TestProxy_FinalResponseResolver(t *testing.T) {
 					attemptIDs[i] = branchMD.AttemptID
 					candidateMD, ok := proxy.MetadataFrom(gotSelection.Candidates[i].Metadata())
 					if !ok {
-						t.Fatalf("candidate %d proxy.MetadataFrom() ok = false, want true", i)
+						t.Fatalf("candidate %d MetadataFrom() ok = false, want true", i)
 					}
 					want := proxy.Metadata{
 						RequestID: claim.RequestID,
@@ -407,7 +407,7 @@ func runFinalResponseResolver(
 			prepare(res)
 		}
 		if err := fwdClnTx(t, elm, branch).RecvResponse(t.Context(), res); err != nil {
-			t.Fatalf("clnTx.RecvResponse(%d) error = %v, want nil", statuses[i], err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(%d) error = %v, want nil", statuses[i], err)
 		}
 		synctest.Wait()
 		if i == 0 {

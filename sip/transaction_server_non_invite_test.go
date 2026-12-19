@@ -31,14 +31,14 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp, sip.ServerTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		ctx := t.Context()
 
 		if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
-			t.Fatalf("tx.Respond(ctx, 180, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 180, nil) error = %v, want nil", err)
 		}
 
 		call := tp.waitSendRes(t)
@@ -47,11 +47,11 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 		}
 
 		if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 		}
 
 		if err := tx.RecvRequest(ctx, req); err != nil {
-			t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 		}
 
 		call = tp.waitSendRes(t)
@@ -60,7 +60,7 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusCallIsBeingForwarded); err != nil {
-			t.Fatalf("tx.Respond(ctx, 181, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 181, nil) error = %v, want nil", err)
 		}
 
 		call = tp.waitSendRes(t)
@@ -69,7 +69,7 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200, nil) error = %v, want nil", err)
 		}
 
 		call = tp.waitSendRes(t)
@@ -78,11 +78,11 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 		}
 
 		if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 		}
 
 		if err := tx.RecvRequest(ctx, req); err != nil {
-			t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 		}
 
 		call = tp.waitSendRes(t)
@@ -91,13 +91,13 @@ func TestNonInviteServerTransaction_LifecycleUnrelTransp(t *testing.T) {
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusTrying); err == nil {
-			t.Fatal("tx.Respond(ctx, 100, nil) error = nil, want error")
+			t.Fatal("NonInviteServerTransaction.Respond(ctx, 100, nil) error = nil, want error")
 		} else if !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
 			t.Fatalf("unexpected error: got %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200, nil) error = %v, want nil", err)
 		}
 
 		tp.ensureNoSendRes(t)
@@ -120,13 +120,13 @@ func TestNonInviteServerTransaction_SendResponse_MismatchCallID(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		res, err := req.NewResponse(sip.ResponseStatusRinging)
 		if err != nil {
-			t.Fatalf("req.NewResponse(180, nil) error = %v, want nil", err)
+			t.Fatalf("RequestEnvelope.NewResponse(180, nil) error = %v, want nil", err)
 		}
 
 		res.WithMessage(func(r *sip.Response) {
@@ -135,7 +135,7 @@ func TestNonInviteServerTransaction_SendResponse_MismatchCallID(t *testing.T) {
 
 		ctx := t.Context()
 		if err := tx.SendResponse(ctx, res); err == nil {
-			t.Fatal("tx.SendResponse(ctx, res, nil) error = nil, want error")
+			t.Fatal("NonInviteServerTransaction.SendResponse(ctx, res, nil) error = nil, want error")
 		} else if !errors.Is(err, sip.ErrMessageNotMatched) {
 			t.Fatalf("unexpected error: got %v, want wrapped %v", err, sip.ErrMessageNotMatched)
 		}
@@ -154,13 +154,13 @@ func TestNonInviteServerTransaction_SendResponse_MismatchVia(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		res, err := req.NewResponse(sip.ResponseStatusRinging)
 		if err != nil {
-			t.Fatalf("req.NewResponse(180, nil) error = %v, want nil", err)
+			t.Fatalf("RequestEnvelope.NewResponse(180, nil) error = %v, want nil", err)
 		}
 
 		res.WithMessage(func(r *sip.Response) {
@@ -171,7 +171,7 @@ func TestNonInviteServerTransaction_SendResponse_MismatchVia(t *testing.T) {
 
 		ctx := t.Context()
 		if err := tx.SendResponse(ctx, res); err == nil {
-			t.Fatal("tx.SendResponse(ctx, res, nil) error = nil, want error")
+			t.Fatal("NonInviteServerTransaction.SendResponse(ctx, res, nil) error = nil, want error")
 		} else if !errors.Is(err, sip.ErrMessageNotMatched) {
 			t.Fatalf("unexpected error: got %v, want wrapped %v", err, sip.ErrMessageNotMatched)
 		}
@@ -190,13 +190,13 @@ func TestNonInviteServerTransaction_SendResponse_MismatchCSeqMethod(t *testing.T
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		res, err := req.NewResponse(sip.ResponseStatusRinging)
 		if err != nil {
-			t.Fatalf("req.NewResponse(180, nil) error = %v, want nil", err)
+			t.Fatalf("RequestEnvelope.NewResponse(180, nil) error = %v, want nil", err)
 		}
 
 		res.WithMessage(func(r *sip.Response) {
@@ -205,7 +205,7 @@ func TestNonInviteServerTransaction_SendResponse_MismatchCSeqMethod(t *testing.T
 
 		ctx := t.Context()
 		if err := tx.SendResponse(ctx, res); err == nil {
-			t.Fatal("tx.SendResponse(ctx, res, nil) error = nil, want error")
+			t.Fatal("NonInviteServerTransaction.SendResponse(ctx, res, nil) error = nil, want error")
 		} else if !errors.Is(err, sip.ErrMessageNotMatched) {
 			t.Fatalf("unexpected error: got %v, want wrapped %v", err, sip.ErrMessageNotMatched)
 		}
@@ -232,7 +232,7 @@ func TestNonInviteServerTransaction_ProceedingTranspErr(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
@@ -253,7 +253,7 @@ func TestNonInviteServerTransaction_ProceedingTranspErr(t *testing.T) {
 		ctx := t.Context()
 
 		if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
-			t.Fatalf("tx.Respond(ctx, 180, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 180, nil) error = %v, want nil", err)
 		}
 
 		call := tp.waitSendRes(t)
@@ -262,14 +262,14 @@ func TestNonInviteServerTransaction_ProceedingTranspErr(t *testing.T) {
 		}
 
 		if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 		}
 		if got, want := len(stateCh), 1; got != want {
 			t.Fatalf("state handler calls after provisional response = %d, want %d", got, want)
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusCallIsBeingForwarded); err != nil {
-			t.Fatalf("tx.Respond(ctx, 181, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 181, nil) error = %v, want nil", err)
 		}
 
 		assertTransportError := func() {
@@ -292,43 +292,43 @@ func TestNonInviteServerTransaction_ProceedingTranspErr(t *testing.T) {
 		assertTransportError()
 
 		if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-			t.Fatalf("tx.State() after failed provisional response = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() after failed provisional response = %q, want %q", got, want)
 		}
 		if lastRes := tx.LastResponse(); lastRes == nil {
-			t.Fatal("tx.LastResponse() after failed provisional response = nil")
+			t.Fatal("NonInviteServerTransaction.LastResponse() after failed provisional response = nil")
 		} else if got, want := lastRes.Status(), sip.ResponseStatusCallIsBeingForwarded; got != want {
-			t.Fatalf("tx.LastResponse().Status() after failed provisional response = %v, want %v", got, want)
+			t.Fatalf("NonInviteServerTransaction.LastResponse().Status() after failed provisional response = %v, want %v", got, want)
 		}
 		if got, want := len(stateCh), 1; got != want {
 			t.Fatalf("state handler calls after transport error = %d, want %d", got, want)
 		}
 		if lastErr := tx.LastError(); !errors.Is(lastErr, sendErr) {
-			t.Fatalf("tx.LastError() = %v, want wrapped %v", lastErr, sendErr)
+			t.Fatalf("NonInviteServerTransaction.LastError() = %v, want wrapped %v", lastErr, sendErr)
 		}
 
 		if err := tx.RecvRequest(ctx, req); err != nil {
-			t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 		}
 		assertTransportError()
 
 		if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-			t.Fatalf("tx.State() after failed provisional retransmission = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() after failed provisional retransmission = %q, want %q", got, want)
 		}
 		if lastRes := tx.LastResponse(); lastRes == nil {
-			t.Fatal("tx.LastResponse() after failed provisional retransmission = nil")
+			t.Fatal("NonInviteServerTransaction.LastResponse() after failed provisional retransmission = nil")
 		} else if got, want := lastRes.Status(), sip.ResponseStatusCallIsBeingForwarded; got != want {
-			t.Fatalf("tx.LastResponse().Status() after failed provisional retransmission = %v, want %v", got, want)
+			t.Fatalf("NonInviteServerTransaction.LastResponse().Status() after failed provisional retransmission = %v, want %v", got, want)
 		}
 		if got, want := len(stateCh), 1; got != want {
 			t.Fatalf("state handler calls after failed retransmission = %d, want %d", got, want)
 		}
 		if lastErr := tx.LastError(); !errors.Is(lastErr, sendErr) {
-			t.Fatalf("tx.LastError() after failed retransmission = %v, want wrapped %v", lastErr, sendErr)
+			t.Fatalf("NonInviteServerTransaction.LastError() after failed retransmission = %v, want wrapped %v", lastErr, sendErr)
 		}
 
 		tp.setSendResHook(nil)
 		if err := tx.RecvRequest(ctx, req); err != nil {
-			t.Fatalf("tx.RecvRequest(ctx, request) after transport recovery error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) after transport recovery error = %v, want nil", err)
 		}
 		call = tp.waitSendRes(t)
 		if got, want := call.res.Status(), sip.ResponseStatusCallIsBeingForwarded; got != want {
@@ -336,14 +336,14 @@ func TestNonInviteServerTransaction_ProceedingTranspErr(t *testing.T) {
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200, nil) error = %v, want nil", err)
 		}
 		call = tp.waitSendRes(t)
 		if got, want := call.res.Status(), sip.ResponseStatusOK; got != want {
 			t.Fatalf("final response = %v, want %v", got, want)
 		}
 		if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("tx.State() after final response = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() after final response = %q, want %q", got, want)
 		}
 		if got, want := len(stateCh), 2; got != want {
 			t.Fatalf("state handler calls after final response = %d, want %d", got, want)
@@ -415,7 +415,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 					sip.ServerTransactionOptions{Timing: timing},
 				)
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				startSrvTx(t, tx)
 
@@ -436,7 +436,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 				ctx := t.Context()
 				if tt.fromProceeding {
 					if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
-						t.Fatalf("tx.Respond(ctx, 180, nil) error = %v, want nil", err)
+						t.Fatalf("NonInviteServerTransaction.Respond(ctx, 180, nil) error = %v, want nil", err)
 					}
 					call := tp.waitSendRes(t)
 					if got, want := call.res.Status(), sip.ResponseStatusRinging; got != want {
@@ -446,14 +446,14 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 
 				if tt.failRetransmission {
 					if err := tx.Respond(ctx, tt.status); err != nil {
-						t.Fatalf("tx.Respond(ctx, %v, nil) error = %v, want nil", tt.status, err)
+						t.Fatalf("NonInviteServerTransaction.Respond(ctx, %v, nil) error = %v, want nil", tt.status, err)
 					}
 					call := tp.waitSendRes(t)
 					if got, want := call.res.Status(), tt.status; got != want {
 						t.Fatalf("final response = %v, want %v", got, want)
 					}
 				} else if err := tx.Respond(ctx, tt.status); err != nil {
-					t.Fatalf("tx.Respond(ctx, %v, nil) error = %v, want nil", tt.status, err)
+					t.Fatalf("NonInviteServerTransaction.Respond(ctx, %v, nil) error = %v, want nil", tt.status, err)
 				}
 
 				wantStateEvents := 1
@@ -461,7 +461,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 					wantStateEvents++
 				}
 				if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-					t.Fatalf("tx.State() after final response = %q, want %q", got, want)
+					t.Fatalf("NonInviteServerTransaction.State() after final response = %q, want %q", got, want)
 				}
 				if got := len(stateCh); got != wantStateEvents {
 					t.Fatalf("state handler calls after final response = %d, want %d", got, wantStateEvents)
@@ -477,7 +477,7 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 					time.Sleep(timing.TimeJ() / 2)
 
 					if err := tx.RecvRequest(ctx, req); err != nil {
-						t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+						t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 					}
 				}
 
@@ -500,18 +500,18 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 				assertTransportError()
 
 				if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-					t.Fatalf("tx.State() after transport error = %q, want %q", got, want)
+					t.Fatalf("NonInviteServerTransaction.State() after transport error = %q, want %q", got, want)
 				}
 				if got := len(stateCh); got != wantStateEvents {
 					t.Fatalf("state handler calls after transport error = %d, want %d", got, wantStateEvents)
 				}
 				if lastErr := tx.LastError(); !errors.Is(lastErr, sendErr) {
-					t.Fatalf("tx.LastError() = %v, want wrapped %v", lastErr, sendErr)
+					t.Fatalf("NonInviteServerTransaction.LastError() = %v, want wrapped %v", lastErr, sendErr)
 				}
 				if lastRes := tx.LastResponse(); lastRes == nil {
-					t.Fatal("tx.LastResponse() = nil after transport error")
+					t.Fatal("NonInviteServerTransaction.LastResponse() = nil after transport error")
 				} else if got, want := lastRes.Status(), tt.status; got != want {
-					t.Fatalf("tx.LastResponse().Status() = %v, want %v", got, want)
+					t.Fatalf("NonInviteServerTransaction.LastResponse().Status() = %v, want %v", got, want)
 				}
 
 				snap := mustSrvTxSnap(t, tx)
@@ -529,19 +529,19 @@ func TestNonInviteServerTransaction_CompletedTranspErr(t *testing.T) {
 
 				tp.setSendResHook(nil)
 				if err := tx.RecvRequest(ctx, req); err != nil {
-					t.Fatalf("tx.RecvRequest(ctx, request) after transport recovery error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) after transport recovery error = %v, want nil", err)
 				}
 				call := tp.waitSendRes(t)
 				if got, want := call.res.Status(), tt.status; got != want {
 					t.Fatalf("retransmitted response = %v, want cached final %v", got, want)
 				}
 				if lastRes := tx.LastResponse(); lastRes == nil {
-					t.Fatal("tx.LastResponse() = nil after recovery")
+					t.Fatal("NonInviteServerTransaction.LastResponse() = nil after recovery")
 				} else if got, want := lastRes.Status(), tt.status; got != want {
-					t.Fatalf("tx.LastResponse().Status() after recovery = %v, want %v", got, want)
+					t.Fatalf("NonInviteServerTransaction.LastResponse().Status() after recovery = %v, want %v", got, want)
 				}
 				if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-					t.Fatalf("tx.State() after recovered retransmission = %q, want %q", got, want)
+					t.Fatalf("NonInviteServerTransaction.State() after recovered retransmission = %q, want %q", got, want)
 				}
 				if got := len(stateCh); got != wantStateEvents {
 					t.Fatalf("state handler calls after recovered retransmission = %d, want %d", got, wantStateEvents)
@@ -583,13 +583,13 @@ func TestNonInviteServerTransaction_RoundTripSnapshot(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, origTP, sip.ServerTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		ctx := t.Context()
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200, nil) error = %v, want nil", err)
 		}
 
 		call := origTP.waitSendRes(t)
@@ -598,7 +598,7 @@ func TestNonInviteServerTransaction_RoundTripSnapshot(t *testing.T) {
 		}
 
 		if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("tx.State() = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 		}
 
 		snap := mustSrvTxSnap(t, tx)
@@ -610,21 +610,21 @@ func TestNonInviteServerTransaction_RoundTripSnapshot(t *testing.T) {
 
 		restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP, sip.ServerTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 		}
 
 		startSrvTx(t, restored)
 
 		if got, want := restored.State(), sip.TransactionStateCompleted; got != want {
-			t.Fatalf("restored.State() = %q, want %q", got, want)
+			t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 		}
 
 		if got, want := restored.Key(), tx.Key(); got != want {
-			t.Fatalf("restored.Key() = %v, want %v", got, want)
+			t.Fatalf("NonInviteServerTransaction.Key() on restored = %v, want %v", got, want)
 		}
 
 		if res := restored.LastResponse(); res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("restored.LastResponse().Status() = %v, want %v", res.Status(), sip.ResponseStatusOK)
+			t.Fatalf("restored NonInviteServerTransaction.LastResponse().Status() = %v, want %v", res.Status(), sip.ResponseStatusOK)
 		}
 
 		waitForTxState(t, restored, sip.TransactionStateTerminated, timing.TimeJ()+200*time.Millisecond)
@@ -643,12 +643,12 @@ func TestNonInviteServerTransaction_Terminate_FromTrying(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		if got := tx.State(); got != sip.TransactionStateTrying {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTrying)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateTrying)
 		}
 
 		stateCh := make(chan sip.TransactionState, 1)
@@ -660,7 +660,7 @@ func TestNonInviteServerTransaction_Terminate_FromTrying(t *testing.T) {
 
 		ctx := t.Context()
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v", err)
 		}
 
 		select {
@@ -670,7 +670,7 @@ func TestNonInviteServerTransaction_Terminate_FromTrying(t *testing.T) {
 		}
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendRes(t)
@@ -689,27 +689,27 @@ func TestNonInviteServerTransaction_Terminate_FromProceeding(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		ctx := t.Context()
 		if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
-			t.Fatalf("tx.Respond(ctx, 180, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 180, nil) error = %v, want nil", err)
 		}
 
 		tp.drainSendRess()
 
 		if got := tx.State(); got != sip.TransactionStateProceeding {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateProceeding)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateProceeding)
 		}
 
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendRes(t)
@@ -728,27 +728,27 @@ func TestNonInviteServerTransaction_Terminate_FromCompleted(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		ctx := t.Context()
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200, nil) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200, nil) error = %v, want nil", err)
 		}
 
 		tp.drainSendRess()
 
 		if got := tx.State(); got != sip.TransactionStateCompleted {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateCompleted)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateCompleted)
 		}
 
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 
 		tp.ensureNoSendRes(t)
@@ -767,22 +767,22 @@ func TestNonInviteServerTransaction_Terminate_Idempotent(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 
 		ctx := t.Context()
 
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 
 		if got := tx.State(); got != sip.TransactionStateTerminated {
-			t.Fatalf("tx.State() = %q, want %q", got, sip.TransactionStateTerminated)
+			t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, sip.TransactionStateTerminated)
 		}
 	})
 }
@@ -800,20 +800,20 @@ func TestNonInviteServerTransaction_SendResponse_BeforeStart(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 
 		if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.SendResponse() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("NonInviteServerTransaction.SendResponse() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("tx.Respond() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("NonInviteServerTransaction.Respond() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 		tp.ensureNoSendRes(t)
 
 		startSrvTx(t, tx)
 		if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("tx.SendResponse() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.SendResponse() error = %v, want nil", err)
 		}
 		if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusOK {
 			t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusOK)
@@ -834,17 +834,17 @@ func TestNonInviteServerTransaction_Start_Repeated(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 
 		startSrvTx(t, tx)
 
 		if err := tx.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-			t.Fatalf("second tx.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+			t.Fatalf("second NonInviteServerTransaction.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 		}
 
 		if err := tx.Terminate(ctx, errors.New("test cleanup")); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 		}
 	})
 }
@@ -861,11 +861,11 @@ func TestRestoreNonInviteServerTransaction_InvalidSnapshot(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp)
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		startSrvTx(t, tx)
 		if err := tx.SendResponse(t.Context(), newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-			t.Fatalf("tx.SendResponse() error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.SendResponse() error = %v, want nil", err)
 		}
 		waitForTxState(t, tx, sip.TransactionStateCompleted, 100*time.Millisecond)
 
@@ -907,7 +907,7 @@ func TestRestoreNonInviteServerTransaction_InvalidSnapshot(t *testing.T) {
 
 			restoredTP := newStubSrvTransp(false)
 			if _, err := sip.RestoreNonInviteServerTransaction(&snap, restoredTP); err == nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction(%s) error = nil, want error", tt.name)
+				t.Fatalf("RestoreNonInviteServerTransaction(%s) error = nil, want error", tt.name)
 			}
 			restoredTP.ensureNoSendRes(t)
 		}
@@ -941,30 +941,30 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorLegacy})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			assertBehavior(t, tx, sip.NonInviteServerTransactionBehaviorLegacy)
 			startSrvTx(t, tx)
 
 			ctx := t.Context()
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 180) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 180) error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusRinging {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusRinging)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusRequestTimeout)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 408) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 408) error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusRequestTimeout {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusRequestTimeout)
 			}
 			if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -982,7 +982,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			assertBehavior(t, tx, sip.NonInviteServerTransactionBehaviorRFC4320)
 			startSrvTx(t, tx)
@@ -994,11 +994,11 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 				before := tx.State()
 				err := tx.SendResponse(ctx, newInRes(t, req, sts))
 				if err == nil || tx.State() != before {
-					t.Fatalf("tx.SendResponse(ctx, %v) changed transaction: err = %v, state = %q",
+					t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, %v) changed transaction: err = %v, state = %q",
 						sts, err, tx.State())
 				}
 				if !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-					t.Fatalf("tx.SendResponse(ctx, %v) error = %v, want %v",
+					t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, %v) error = %v, want %v",
 						sts, err, sip.ErrTransactionActionNotAllowed)
 				}
 				if len(tp.sendResCalls) != 0 {
@@ -1022,30 +1022,30 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 				t.Fatalf("automatic response status = %v, want %v", call.res.Status(), sip.ResponseStatusTrying)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			// A 100 Trying sent after the delayed-Trying deadline is eligible
 			// even over unreliable transport.
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusTrying)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 100) after deadline error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 100) after deadline error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusTrying {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusTrying)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			// A valid final response is unaffected.
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 200) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 200) error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusOK {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusOK)
 			}
 			if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1063,19 +1063,19 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
 			ctx := t.Context()
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusTrying)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 100) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 100) error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusTrying {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusTrying)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1092,7 +1092,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 
 			if _, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehavior(0xff)}); err == nil {
-				t.Fatal("sip.NewNonInviteServerTransaction() with invalid behavior error = nil, want error")
+				t.Fatal("NewNonInviteServerTransaction() with invalid behavior error = nil, want error")
 			}
 		})
 	})
@@ -1110,7 +1110,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 
 			// The selected mode is readable before Start.
@@ -1118,7 +1118,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			startSrvTx(t, tx)
 
 			if err := tx.SendResponse(t.Context(), newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 200) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 200) error = %v, want nil", err)
 			}
 			snap := mustSrvTxSnap(t, tx)
 
@@ -1126,7 +1126,7 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 
 			// A dormant restored transaction reports its mode without Snapshot,
@@ -1148,12 +1148,12 @@ func TestNonInviteServerTransaction_ResponsePolicy(t *testing.T) {
 			tx, err := sip.NewInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
 			if err := tx.SendResponse(t.Context(), newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 180) on INVITE error = %v, want nil", err)
+				t.Fatalf("InviteServerTransaction.SendResponse(ctx, 180) on INVITE error = %v, want nil", err)
 			}
 			if call := tp.waitSendRes(t); call.res.Status() != sip.ResponseStatusRinging {
 				t.Fatalf("sent response status = %v, want %v", call.res.Status(), sip.ResponseStatusRinging)
@@ -1178,7 +1178,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
@@ -1189,7 +1189,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent responses before the deadline = %d, want 0", got)
 			}
 			if got, want := tx.State(), sip.TransactionStateTrying; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			// The timer fires at the deadline and dispatches exactly one 100.
@@ -1199,13 +1199,13 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			// A retransmitted request reuses the cached 100; the timer does
 			// not re-fire or manufacture a new provisional response.
 			if err := tx.RecvRequest(t.Context(), req); err != nil {
-				t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 			}
 			call = tp.waitSendRes(t)
 			if got, want := call.res.Status(), sip.ResponseStatusTrying; got != want {
@@ -1235,7 +1235,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320,
 			})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
@@ -1250,7 +1250,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1270,7 +1270,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320,
 			})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
@@ -1279,7 +1279,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1297,21 +1297,21 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
 			// Reliable transport permits an explicit 100 before the deadline;
 			// the automatic timer then emits no duplicate initial response.
 			if err := tx.SendResponse(t.Context(), newInRes(t, req, sip.ResponseStatusTrying)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 100) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 100) error = %v, want nil", err)
 			}
 			call := tp.waitSendRes(t)
 			if got, want := call.res.Status(), sip.ResponseStatusTrying; got != want {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			time.Sleep(4 * time.Second)
@@ -1334,14 +1334,14 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
 			// An explicit 100 on unreliable transport before the deadline
 			// fails without transmission or suppressing the automatic one.
 			if err := tx.Respond(t.Context(), sip.ResponseStatusTrying); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-				t.Fatalf("tx.Respond(ctx, 100) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+				t.Fatalf("NonInviteServerTransaction.Respond(ctx, 100) error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 			}
 			if got := len(tp.sendResCalls); got != 0 {
 				t.Fatalf("sent responses after rejected 100 = %d, want 0", got)
@@ -1353,7 +1353,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1371,7 +1371,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
@@ -1379,14 +1379,14 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			// the expired timer never emits a provisional after the final.
 			time.Sleep(3500*time.Millisecond - time.Millisecond)
 			if err := tx.Respond(t.Context(), sip.ResponseStatusOK); err != nil {
-				t.Fatalf("tx.Respond(ctx, 200) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200) error = %v, want nil", err)
 			}
 			call := tp.waitSendRes(t)
 			if got, want := call.res.Status(), sip.ResponseStatusOK; got != want {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := tx.State(), sip.TransactionStateCompleted; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 
 			time.Sleep(10 * time.Millisecond)
@@ -1408,7 +1408,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 
 			tx, err := sip.NewNonInviteServerTransaction(req, tp)
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
@@ -1417,7 +1417,7 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 				t.Fatalf("sent responses in legacy mode = %d, want 0", got)
 			}
 			if got, want := tx.State(), sip.TransactionStateTrying; got != want {
-				t.Fatalf("tx.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1435,12 +1435,12 @@ func TestNonInviteServerTransaction_DelayedTrying(t *testing.T) {
 			tx, err := sip.NewNonInviteServerTransaction(req, tp,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 
 			if err := tx.Terminate(t.Context(), nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 
 			time.Sleep(4 * time.Second)
@@ -1476,7 +1476,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 				tx, err := sip.NewNonInviteServerTransaction(req, tp,
 					sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: tt.behavior})
 				if err != nil {
-					t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+					t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 				}
 				startSrvTx(t, tx)
 
@@ -1499,7 +1499,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 				}
 
 				if err := tx.RecvRequest(ctx, req); err != nil {
-					t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 				}
 				tp.ensureNoSendRes(t)
 
@@ -1525,7 +1525,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 				// In Completed a request retransmission resends the cached
 				// final response without restarting Timer J.
 				if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-					t.Fatalf("tx.Respond(ctx, 200) error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200) error = %v, want nil", err)
 				}
 				call := tp.waitSendRes(t)
 				if got, want := call.res.Status(), sip.ResponseStatusOK; got != want {
@@ -1539,7 +1539,7 @@ func TestNonInviteServerTransaction_RecvRequestPreservesTimers(t *testing.T) {
 				tmrJDeadline := completed.TimerJ.StartTime.Add(completed.TimerJ.Duration)
 
 				if err := tx.RecvRequest(ctx, req); err != nil {
-					t.Fatalf("tx.RecvRequest(ctx, request) error = %v, want nil", err)
+					t.Fatalf("NonInviteServerTransaction.RecvRequest(ctx, request) error = %v, want nil", err)
 				}
 				call = tp.waitSendRes(t)
 				if got, want := call.res.Status(), sip.ResponseStatusOK; got != want {
@@ -1573,7 +1573,7 @@ func TestNonInviteServerTransaction_SnapshotNotifications(t *testing.T) {
 
 		tx, err := sip.NewNonInviteServerTransaction(req, tp, sip.ServerTransactionOptions{Timing: timing})
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 
 		rec := &srvTxSnapRecorder{}
@@ -1597,17 +1597,17 @@ func TestNonInviteServerTransaction_SnapshotNotifications(t *testing.T) {
 			t.Fatalf("snapshot notifications after Start = %d, want 1", got)
 		}
 		if snapErr != nil {
-			t.Fatalf("reentrant tx.Snapshot() error = %v, want nil", snapErr)
+			t.Fatalf("reentrant NonInviteServerTransaction.Snapshot() error = %v, want nil", snapErr)
 		}
 		if !startedFlag {
-			t.Fatal("reentrant tx.Started() = false, want true")
+			t.Fatal("reentrant NonInviteServerTransaction.Started() = false, want true")
 		}
 		if ev := rec.at(0); ev.State != sip.TransactionStateTrying || ev.TimerJ != nil || ev.LastResponse != nil {
 			t.Fatalf("first snapshot = %+v, want Trying without timers", ev)
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusRinging); err != nil {
-			t.Fatalf("tx.Respond(ctx, 180) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 180) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 2 {
 			t.Fatalf("snapshot notifications after 180 = %d, want 2", got)
@@ -1618,7 +1618,7 @@ func TestNonInviteServerTransaction_SnapshotNotifications(t *testing.T) {
 		}
 
 		if err := tx.Respond(ctx, sip.ResponseStatusOK); err != nil {
-			t.Fatalf("tx.Respond(ctx, 200) error = %v, want nil", err)
+			t.Fatalf("NonInviteServerTransaction.Respond(ctx, 200) error = %v, want nil", err)
 		}
 		if got := rec.len(); got != 3 {
 			t.Fatalf("snapshot notifications after 200 = %d, want 3", got)
@@ -1640,7 +1640,7 @@ func TestNonInviteServerTransaction_SnapshotNotifications(t *testing.T) {
 		// every published snapshot must be restorable
 		for i := range rec.len() {
 			if _, err := sip.RestoreNonInviteServerTransaction(rec.at(i), newStubSrvTransp(false)); err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction(snapshot[%d]) error = %v, want nil", i, err)
+				t.Fatalf("RestoreNonInviteServerTransaction(snapshot[%d]) error = %v, want nil", i, err)
 			}
 		}
 	})
@@ -1673,7 +1673,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 		tx, err := sip.NewNonInviteServerTransaction(req, tp,
 			sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 		if err != nil {
-			t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+			t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 		}
 		return tx, req
 	}
@@ -1761,7 +1761,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			}
 
 			if err := tx.Terminate(t.Context(), nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 		})
 	})
@@ -1783,7 +1783,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			deadline := snap.TimerTrying.StartTime.Add(snap.TimerTrying.Duration)
 
 			if err := tx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 
 			// Part of the backoff elapses while the snapshot is dormant.
@@ -1793,7 +1793,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorLegacy})
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 
 			// The saved RFC4320 mode wins over the Legacy creation option,
@@ -1818,7 +1818,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("start handler calls while dormant = %d, want 0", got)
 			}
 			if got, want := restored.State(), sip.TransactionStateTrying; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 
 			startSrvTx(t, restored)
@@ -1827,7 +1827,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			// mode; it is not recomputed from a fresh delay.
 			rsnap, err := restored.Snapshot()
 			if err != nil {
-				t.Fatalf("restored.Snapshot() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Snapshot() on restored error = %v, want nil", err)
 			}
 			if got, want := rsnap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("restored snapshot NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -1852,7 +1852,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := restored.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 			if got := len(restoredTP.sendResCalls); got != 0 {
 				t.Fatalf("extra responses after the delayed 100 = %d, want 0", got)
@@ -1877,7 +1877,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			deadline := snap.TimerTrying.StartTime.Add(snap.TimerTrying.Duration)
 
 			if err := tx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 
 			// The deadline passes while the snapshot is dormant.
@@ -1886,7 +1886,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			restoredTP := newStubSrvTransp(false)
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP)
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, restored), sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -1906,7 +1906,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("sent response status = %v, want %v", got, want)
 			}
 			if got, want := restored.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 		})
 	})
@@ -1943,7 +1943,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			restoredTP := newStubSrvTransp(false)
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP)
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, restored), sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -1951,17 +1951,17 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			startSrvTx(t, restored)
 			if got, want := restored.State(), sip.TransactionStateProceeding; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 			if res := restored.LastResponse(); res == nil || res.Status() != sip.ResponseStatusTrying {
-				t.Fatalf("restored.LastResponse() = %v, want cached 100 Trying", res)
+				t.Fatalf("NonInviteServerTransaction.LastResponse() on restored = %v, want cached 100 Trying", res)
 			}
 			restoredTP.ensureNoSendRes(t)
 
 			// A retransmission reuses the cached 100; that is retransmission,
 			// not a replay of the restore.
 			if err := restored.RecvRequest(ctx, req.Clone().(*sip.RequestEnvelope)); err != nil {
-				t.Fatalf("restored.RecvRequest() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.RecvRequest() on restored error = %v, want nil", err)
 			}
 			call = restoredTP.waitSendRes(t)
 			if got, want := call.res.Status(), sip.ResponseStatusTrying; got != want {
@@ -1971,7 +1971,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			// The answered final response is never replayed either, and the
 			// completed mode is not downgraded by completion.
 			if err := tx.SendResponse(ctx, newInRes(t, req, sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 200) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 200) error = %v, want nil", err)
 			}
 			call = origTP.waitSendRes(t)
 			if got, want := call.res.Status(), sip.ResponseStatusOK; got != want {
@@ -1989,7 +1989,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			finalTP := newStubSrvTransp(false)
 			finalRestored, err := sip.RestoreNonInviteServerTransaction(finalSnap, finalTP)
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, finalRestored), sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -1997,7 +1997,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			startSrvTx(t, finalRestored)
 			if got, want := finalRestored.State(), sip.TransactionStateCompleted; got != want {
-				t.Fatalf("final restored.State() = %q, want %q", got, want)
+				t.Fatalf("final NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 			finalTP.ensureNoSendRes(t)
 		})
@@ -2017,7 +2017,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".snap-legacy", local, remote)
 			tx, err := sip.NewNonInviteServerTransaction(req, tp)
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, tx)
 			snap := mustSrvTxSnap(t, tx)
@@ -2038,7 +2038,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			}
 
 			if err := tx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 
 			// The missing field restores as Legacy even when the creation
@@ -2047,7 +2047,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP,
 				sip.ServerTransactionOptions{NonInviteServerTransactionBehavior: sip.NonInviteServerTransactionBehaviorRFC4320})
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, restored), sip.NonInviteServerTransactionBehaviorLegacy; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -2057,7 +2057,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			restoredSnap, err := restored.Snapshot()
 			if err != nil {
-				t.Fatalf("restored.Snapshot() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Snapshot() on restored error = %v, want nil", err)
 			}
 			if got, want := restoredSnap.NonInviteServerTransactionBehavior, sip.NonInviteServerTransactionBehaviorLegacy; got != want {
 				t.Fatalf("behavior=%v, want %v", got, want)
@@ -2069,7 +2069,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				t.Fatalf("sent responses in restored legacy mode = %d, want 0", got)
 			}
 			if got, want := restored.State(), sip.TransactionStateTrying; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 
 			// The same applies at the wire level: stripping the field from an
@@ -2078,7 +2078,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			rfcTx, rfcReq := newRFC4320Tx(t, sip.MagicCookie+".snap-strip-mode", rfcTP)
 			startSrvTx(t, rfcTx)
 			if err := rfcTx.SendResponse(ctx, newInRes(t, rfcReq, sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.SendResponse(ctx, 200) error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.SendResponse(ctx, 200) error = %v, want nil", err)
 			}
 			rfcTP.waitSendRes(t)
 
@@ -2102,7 +2102,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			strippedRestored, err := sip.RestoreNonInviteServerTransaction(&stripped, newStubSrvTransp(false))
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, strippedRestored), sip.NonInviteServerTransactionBehaviorLegacy; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -2168,13 +2168,13 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				restoredTP := newStubSrvTransp(false)
 				restored, err := sip.RestoreNonInviteServerTransaction(&snap, restoredTP)
 				if err == nil {
-					t.Fatalf("sip.RestoreNonInviteServerTransaction(%s) error = nil, want error", tt.name)
+					t.Fatalf("RestoreNonInviteServerTransaction(%s) error = nil, want error", tt.name)
 				}
 				if restored != nil {
-					t.Fatalf("sip.RestoreNonInviteServerTransaction(%s) = %v, want nil transaction", tt.name, restored)
+					t.Fatalf("RestoreNonInviteServerTransaction(%s) = %v, want nil transaction", tt.name, restored)
 				}
 				if tt.wantSentin != nil && !errors.Is(err, tt.wantSentin) {
-					t.Fatalf("sip.RestoreNonInviteServerTransaction(%s) error = %v, want %v", tt.name, err, tt.wantSentin)
+					t.Fatalf("RestoreNonInviteServerTransaction(%s) error = %v, want %v", tt.name, err, tt.wantSentin)
 				}
 				// A rejected snapshot produces no transaction to register or
 				// start, and nothing reaches the transport.
@@ -2193,7 +2193,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			tx, _ := newRFC4320Tx(t, sip.MagicCookie+".snap-trying-terminated", origTP)
 			startSrvTx(t, tx)
 			if err := tx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() error = %v, want nil", err)
 			}
 
 			// Terminated in Trying: no response, no pending timer, but the
@@ -2209,10 +2209,10 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 			restoredTP := newStubSrvTransp(false)
 			restored, err := sip.RestoreNonInviteServerTransaction(snap, restoredTP)
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := restored.State(), sip.TransactionStateTerminated; got != want {
-				t.Fatalf("restored.State() = %q, want %q", got, want)
+				t.Fatalf("NonInviteServerTransaction.State() on restored = %q, want %q", got, want)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, restored), sip.NonInviteServerTransactionBehaviorRFC4320; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)
@@ -2220,7 +2220,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 
 			// A terminated snapshot rehydrates for inspection only.
 			if err := restored.Start(ctx); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-				t.Fatalf("restored.Start() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+				t.Fatalf("NonInviteServerTransaction.Start() on restored error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 			}
 			restoredTP.ensureNoSendRes(t)
 
@@ -2233,11 +2233,11 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				legacyTP,
 			)
 			if err != nil {
-				t.Fatalf("sip.NewNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("NewNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			startSrvTx(t, legacyTx)
 			if err := legacyTx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("legacyTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("NonInviteServerTransaction.Terminate() on legacyTx error = %v, want nil", err)
 			}
 
 			legacyRestored, err := sip.RestoreNonInviteServerTransaction(
@@ -2245,7 +2245,7 @@ func TestNonInviteServerTransaction_RestoreTrying(t *testing.T) {
 				newStubSrvTransp(false),
 			)
 			if err != nil {
-				t.Fatalf("sip.RestoreNonInviteServerTransaction() error = %v, want nil", err)
+				t.Fatalf("RestoreNonInviteServerTransaction() error = %v, want nil", err)
 			}
 			if got, want := nonInviteSrvTxBehaviorOf(t, legacyRestored), sip.NonInviteServerTransactionBehaviorLegacy; got != want {
 				t.Fatalf("restored NonInviteServerTransactionBehavior = %v, want %v", got, want)

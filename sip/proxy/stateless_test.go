@@ -47,7 +47,7 @@ func TestProxy_foreign_via_ownership(t *testing.T) {
 						elm := &sip.Element{}
 						t.Cleanup(func() { _ = elm.Close() })
 						if err := elm.TrackTransport(tp); err != nil {
-							t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+							t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 						}
 						target := statelessLitTarget("same-target", dest.Addr().String())
 						target.Delivery = proxy.DeliveryRef{Kind: "test", Key: "bound"}
@@ -63,7 +63,7 @@ func TestProxy_foreign_via_ownership(t *testing.T) {
 							},
 						})
 						if err != nil {
-							t.Fatalf("proxy.New() error = %v, want nil", err)
+							t.Fatalf("New() error = %v, want nil", err)
 						}
 						elm.UseComponent(prx)
 						return elm, prx, tp
@@ -169,14 +169,14 @@ func TestProxy_StatelessDispatch(t *testing.T) {
 	}
 
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-		t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 
 	if got := nexted.Load(); got != 0 {
 		t.Fatalf("next receiver called %d times, want 0 (route claimed the request)", got)
 	}
 	if got := authorized.Load(); got != 1 {
-		t.Fatalf("route.AuthorizeRequest() called %d times, want 1", got)
+		t.Fatalf("authorize request hook called %d times, want 1", got)
 	}
 	if _, ok := elm.LookupServerTransaction(key); ok {
 		t.Fatal("stateless route created a server transaction, want none")
@@ -188,7 +188,7 @@ func TestProxy_StatelessDispatch(t *testing.T) {
 	// A retransmitted request is another transaction-free stateless
 	// operation.
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-		t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("retransmission Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 	if _, ok := elm.LookupServerTransaction(key); ok {
 		t.Fatal("retransmission created a server transaction, want none")
@@ -450,7 +450,7 @@ func testCardinality(t *testing.T, method sip.RequestMethod, name string) {
 			t.Fatalf("empty plan error = %v, want 480 rejection", err)
 		}
 	} else if err != nil {
-		t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 	sends := drainReqs(tp)
 	wantInitial := 1
@@ -529,7 +529,7 @@ func testCardinalityPromoted(
 	}
 	snap, err := rq.Snapshot()
 	if err != nil {
-		t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+		t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 	}
 	if diff := cmp.Diff(plan, snap.TargetPlan); diff != "" {
 		t.Fatalf("admitted complete plan (-want +got): %s", diff)
@@ -566,7 +566,7 @@ func testCardinalityPromoted(
 			t.Fatal("downstream send has no client transaction")
 		}
 		if err := tx.RecvResponse(t.Context(), newInRes(t, out, sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 		}
 		settled++
 		synctest.Wait()
@@ -897,7 +897,7 @@ func TestProxy_promotion_preserves_routing(t *testing.T) {
 		}
 		snap, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		if diff := cmp.Diff(planBefore, snap.TargetPlan); diff != "" {
 			t.Fatalf("accepted plan (-want +got): %s", diff)
@@ -911,7 +911,7 @@ func TestProxy_promotion_preserves_routing(t *testing.T) {
 			t.Fatal("promoted client transaction not registered")
 		}
 		if err := clnTx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusBusyHere)); err != nil {
-			t.Fatalf("clnTx.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		var invites []*sip.RequestEnvelope
@@ -1078,7 +1078,7 @@ func TestProxy_sips_forwarding(t *testing.T) {
 						tls.md = sip.TLSMetadata()
 						tls.RecordingClientTransport = siptest.NewRecordingClientTransport(true)
 						if err := elm.TrackTransport(tls); err != nil {
-							t.Fatalf("elm.TrackTransport(TLS) error = %v, want nil", err)
+							t.Fatalf("sip.Element.TrackTransport(TLS) error = %v, want nil", err)
 						}
 						rec := &evtRecorder{}
 						prx.BindEventHandler(proxy.EventHandlerFunc(rec.record))
@@ -1114,7 +1114,7 @@ func TestProxy_sips_forwarding(t *testing.T) {
 						counts := rec.counts()
 						if tt.wantSend {
 							if err != nil {
-								t.Errorf("prx.InterceptInboundRequest() error = %v, want nil", err)
+								t.Errorf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 							}
 							if counts[proxy.EventKindRequestForwarded] != 1 {
 								t.Errorf("forwarded events = %d, want 1", counts[proxy.EventKindRequestForwarded])
@@ -1211,7 +1211,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-dest-literal", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, tp.SentRequests(), "stateless outbound request send")
@@ -1232,7 +1232,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		// A retransmission is another deterministic send with the same
 		// branch and destination.
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("retransmission Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		retrans := testutil.WaitResult(t, tp.SentRequests(), "stateless retransmission send")
 		if got := statelessTopBranch(t, retrans.Request); got != branch {
@@ -1259,7 +1259,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		}
 
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		if _, ok := elm.LookupServerTransaction(txKey); !ok {
@@ -1283,7 +1283,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-promote", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		// The promoted send is owned by the stateful client transaction:
@@ -1311,7 +1311,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 			) (proxy.BoundDelivery, error) {
 				resolved.Add(1)
 				if req == nil || trgt.ID != "h1" {
-					t.Errorf("opts.ResolveStatelessDestination() got req=%v target=%v, want request + h1", req, trgt)
+					t.Errorf("resolve stateless destination hook got req=%v target=%v, want request + h1", req, trgt)
 				}
 				return proxy.BoundDelivery{
 					Transport:  bound,
@@ -1322,7 +1322,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-dest-rslv", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, bound.sendReqCalls, "bound stateless send")
@@ -1330,7 +1330,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 			t.Fatalf("bound destination = %v, want %v", got, want)
 		}
 		if got := resolved.Load(); got != 1 {
-			t.Fatalf("opts.ResolveStatelessDestination() calls = %d, want 1", got)
+			t.Fatalf("resolve stateless destination hook calls = %d, want 1", got)
 		}
 		if got := len(drainReqs(tp)); got != 0 {
 			t.Fatalf("element transport sends=%d, want 0 (bound transport owns the send)", got)
@@ -1361,13 +1361,13 @@ func TestProxy_StatelessDestination(t *testing.T) {
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-dest-fail", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want send failure")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want send failure")
 		}
 		if got := bound.sends.Load(); got != 1 {
 			t.Fatalf("send attempts=%d, want 1 (no alternate-destination retry)", got)
 		}
 		if got := resolved.Load(); got != 1 {
-			t.Fatalf("opts.ResolveStatelessDestination() calls = %d, want 1", got)
+			t.Fatalf("resolve stateless destination hook calls = %d, want 1", got)
 		}
 		if got := len(drainReqs(tp)); got != 0 {
 			t.Fatalf("element transport sends=%d, want 0", got)
@@ -1389,7 +1389,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		// An unroutable ACK is consumed silently: it never gains a
 		// transaction and never reaches a destination.
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil (silent consumption)", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil (silent consumption)", err)
 		}
 		if got := countAllTxs(elm); got != 0 {
 			t.Fatalf("transactions=%d, want 0 (ACK is never promoted)", got)
@@ -1415,7 +1415,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		}
 
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, cancel); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, tp.SentRequests(), "stateless CANCEL send")
@@ -1446,7 +1446,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		}
 
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, cancel); err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want routing failure")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want routing failure")
 		}
 		if got := len(drainReqs(tp)); got != 0 {
 			t.Fatalf("sends=%d, want 0", got)
@@ -1476,7 +1476,7 @@ func TestProxy_StatelessDestination(t *testing.T) {
 		}
 
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, cancel); err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want bound-flow failure")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want bound-flow failure")
 		}
 		if got := bound.sends.Load(); got != 0 {
 			t.Fatalf("bound transport sends=%d, want 0 (missing flow fails without dial)", got)
@@ -1569,7 +1569,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 
 		req := newInInviteReq(tb, "UDP", branch, laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		return testutil.WaitResult(tb, tp.SentRequests(), "stateless outbound send").Request
 	}
@@ -1588,7 +1588,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		res := newInRes(t, out, sip.ResponseStatusNotFound)
 
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, tp.sendResCalls, "stateless response send").res
@@ -1627,7 +1627,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		res := newInRes(t, out, sip.ResponseStatusRinging)
 
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 
 		sent := testutil.WaitResult(t, tp.sendResCalls, "forwarded provisional").res
@@ -1658,7 +1658,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		res := newInRes(t, in, sip.ResponseStatusBusyHere)
 
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Fatalf("foreign next calls=%d, want 1", got)
@@ -1689,7 +1689,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			prependMarkedVia(res, "proxy-stateful")
 
 			if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-				t.Fatalf("prx.InterceptInboundResponse(%v) error = %v, want nil", sts, err)
+				t.Fatalf("Proxy.InterceptInboundResponse(%v) error = %v, want nil", sts, err)
 			}
 		}
 
@@ -1717,7 +1717,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		res := newInRes(t, out, sip.ResponseStatusNotFound)
 		rejCtx := sip.ContextWithTransport(ctx, statelessSentByRejecter{tp})
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(rejCtx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 
 		// A syntactically invalid claimed Via is consumed the same way.
@@ -1734,7 +1734,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			})
 		})
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res2); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 
 		if got := nextCalls.Load(); got != 0 {
@@ -1774,7 +1774,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		})
 
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 0 {
 			t.Fatalf("next calls=%d, want 0", got)
@@ -1805,7 +1805,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 		})
 
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 0 {
 			t.Fatalf("next calls=%d, want 0", got)
@@ -1829,7 +1829,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			elm := &sip.Element{}
 			t.Cleanup(func() { elm.Close() })
 			if err := elm.TrackTransport(tp); err != nil {
-				t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 			}
 
 			// One element owns both forwarding modes: the stateful route
@@ -1853,7 +1853,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 				*statelessPlanRoute(statelessPlan(statelessLitTarget("t1", "198.51.100.10"))),
 			}, proxy.Options{StatelessKey: key, ServedDomains: served})
 			if err != nil {
-				t.Fatalf("proxy.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			elm.UseComponent(prx)
 
@@ -1864,7 +1864,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 				r.URI = &sip.URI{User: sip.MakeUserInfo("st"), Addr: sip.MakeHostAddr("alice.voip.com")}
 			})
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, stReq); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1882,7 +1882,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			// stateless relay: it continues down the receiver chain.
 			stRes := newInRes(t, stOut, sip.ResponseStatusBusyHere)
 			if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, stRes); err != nil {
-				t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 			}
 			if got := nextCalls.Load(); got != 1 {
 				t.Fatalf("stateful response next calls=%d, want 1", got)
@@ -1895,7 +1895,7 @@ func TestProxy_ResponseOwnership(t *testing.T) {
 			slOut := emitStateless(t, elm, prx, tp, sip.MagicCookie+".mixed-sl")
 			slRes := newInRes(t, slOut, sip.ResponseStatusNotFound)
 			if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, slRes); err != nil {
-				t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 			}
 			sent := testutil.WaitResult(t, tp.sendResCalls, "stateless response send").res
 			if got := resViaCount(sent); got != 1 {
@@ -2005,7 +2005,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 							t.Fatalf("%s sip.MakeServerTransactionKey() error = %v, want nil", incoming.name, err)
 						}
 						if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, incoming.req); err != nil {
-							t.Fatalf("%s prx.InterceptInboundRequest() error = %v, want nil", incoming.name, err)
+							t.Fatalf("%s Proxy.InterceptInboundRequest() error = %v, want nil", incoming.name, err)
 						}
 						sent := testutil.WaitResult(t, tp.SentRequests(), "stateless "+incoming.name+" send").Request
 						branch := statelessTopBranch(t, sent)
@@ -2027,7 +2027,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 							t.Fatalf("transactions = %d, want 0", got)
 						}
 						if req, ok := prx.LookupRequest(elm, txKey); req != nil || ok {
-							t.Fatalf("%s prx.LookupRequest(elm, ) = (%v, %v), want (nil, false)", incoming.name, req, ok)
+							t.Fatalf("%s Proxy.LookupRequest(elm, ) = (%v, %v), want (nil, false)", incoming.name, req, ok)
 						}
 						if got := tp.countSendRes(); got != 0 {
 							t.Fatalf("upstream responses = %d, want 0 (no provisional on the stateless path)", got)
@@ -2048,7 +2048,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 
 					invite := newInInviteReq(t, "UDP", family.branchPrefix+".dist-inv", laddr, raddr)
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, invite); err != nil {
-						t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+						t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 					}
 					invBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.SentRequests(), "stateless INVITE send").Request)
 					if got := countAllTxs(elm); got != 0 {
@@ -2069,7 +2069,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 						t.Fatalf("ACK upstream branch = %q, want different from INVITE", got)
 					}
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, ack); err != nil {
-						t.Fatalf("ACK prx.InterceptInboundRequest() error = %v, want nil", err)
+						t.Fatalf("ACK Proxy.InterceptInboundRequest() error = %v, want nil", err)
 					}
 					ackBranch := statelessTopBranch(t, testutil.WaitResult(t, tp.SentRequests(), "stateless ACK send").Request)
 					if ackBranch == invBranch {
@@ -2094,7 +2094,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 
 					invite := newInInviteReq(t, "UDP", family.branchPrefix+".loop-inv", laddr, raddr)
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, invite); err != nil {
-						t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+						t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 					}
 					out := testutil.WaitResult(t, tp.SentRequests(), "stateless INVITE send").Request
 					if got := countAllTxs(elm); got != 0 {
@@ -2111,11 +2111,11 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 						SetRemoteAddr(raddr)
 					err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, loop)
 					if err == nil {
-						t.Fatal("prx.InterceptInboundRequest() error = nil, want loop rejection")
+						t.Fatal("Proxy.InterceptInboundRequest() error = nil, want loop rejection")
 					}
 					var rej *sip.RequestRejectedError
 					if !errors.As(err, &rej) {
-						t.Fatalf("prx.InterceptInboundRequest() error = %v, want *sip.RequestRejectedError", err)
+						t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want *sip.RequestRejectedError", err)
 					}
 					if got, want := rej.ResponseStatus(), sip.ResponseStatusLoopDetected; got != want {
 						t.Fatalf("rejection status = %v, want %v", got, want)
@@ -2141,7 +2141,7 @@ func TestProxy_StatelessForwarding_RelatedMethodBranch(t *testing.T) {
 						}})
 					})
 					if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, spiral); err != nil {
-						t.Fatalf("spiral prx.InterceptInboundRequest() error = %v, want nil", err)
+						t.Fatalf("spiral Proxy.InterceptInboundRequest() error = %v, want nil", err)
 					}
 					sent := testutil.WaitResult(t, tp.SentRequests(), "spiral forward send").Request
 					if got, want := sent.RemoteAddr(), netip.MustParseAddrPort("192.0.2.55:5060"); got != want {
@@ -2195,7 +2195,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		tb.Helper()
 		req := newInInviteReq(tb, "UDP", branch, laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		return testutil.WaitResult(tb, tp.SentRequests(), "stateless outbound send").Request
 	}
@@ -2203,7 +2203,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
 		}
 		return md
 	}
@@ -2211,7 +2211,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
 		}
 		return md
 	}
@@ -2222,7 +2222,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		elm, prx, tp := newSlsProxy(t, "slmd-claim")
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-md-claim", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		in := reqStamp(t, req)
@@ -2244,7 +2244,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		elm, prx, tp := newSlsProxy(t, "slmd-fwd")
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-md-fwd", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		in := reqStamp(t, req)
@@ -2291,7 +2291,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 			return nil
 		})
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 
 		wantRes := proxy.Metadata{Mode: proxy.ForwardModeStateless, Stage: proxy.StageResponse}
@@ -2323,7 +2323,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 			SetLocalAddr(laddr).
 			SetRemoteAddr(raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, loop); err != nil {
-			t.Fatalf("loopback prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("loopback Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		re := reqStamp(t, loop)
 		if re.RequestID == "" || re.RequestID == first.RequestID ||
@@ -2342,7 +2342,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		elm, prx, tp := newSlsProxy(t, "slmd-branch")
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-md-branch", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		sent1 := testutil.WaitResult(t, tp.SentRequests(), "first stateless send").Request
 		md1 := reqStamp(t, req)
@@ -2350,7 +2350,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		// A retransmission mints a distinct operation identity, but the
 		// correlation ID never enters the wire branch or the destination.
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("retransmission prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("retransmission Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		sent2 := testutil.WaitResult(t, tp.SentRequests(), "stateless retransmission send").Request
 		md2 := reqStamp(t, req)
@@ -2394,7 +2394,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		)
 		proxy.SetMetadata(foreign.Metadata(), forged)
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, foreign); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Fatalf("foreign response next calls=%d, want 1", got)
@@ -2411,7 +2411,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		proxy.SetMetadata(claimed.Metadata(), forged)
 		rejCtx := sip.ContextWithTransport(ctx, statelessSentByRejecter{tp})
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(rejCtx, elm), next, claimed); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Fatalf("claimed-invalid response next calls=%d, want 1 (consumed, never chained)", got)
@@ -2433,7 +2433,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 			Stage:     proxy.StageResponse,
 		})
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		md := reqStamp(t, req)
@@ -2448,14 +2448,14 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 		elm, prx, tp := newSlsProxy(t, "slmd-store")
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".sls-md-store", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		out := testutil.WaitResult(t, tp.SentRequests(), "stateless outbound send").Request
 
 		res := newInRes(t, out, sip.ResponseStatusNotFound)
 		next := sip.ResponseReceiverFunc(func(context.Context, *sip.ResponseEnvelope) error { return nil })
 		if err := prx.InterceptInboundResponse(sip.ContextWithElement(ctx, elm), next, res); err != nil {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want nil", err)
 		}
 		testutil.WaitResult(t, tp.sendResCalls, "stateless response send")
 
@@ -2467,7 +2467,7 @@ func TestProxy_StatelessMetadata(t *testing.T) {
 			t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 		}
 		if rq, ok := prx.LookupRequest(elm, key); ok {
-			t.Fatalf("prx.LookupRequest() = (%v, %v), want no entry after a stateless traversal", rq, ok)
+			t.Fatalf("Proxy.LookupRequest() = (%v, %v), want no entry after a stateless traversal", rq, ok)
 		}
 		if got := countAllTxs(elm); got != 0 {
 			t.Fatalf("transactions=%d, want 0", got)

@@ -37,7 +37,7 @@ func TestConn_Close_DisposesIdleWatchdog(t *testing.T) {
 		}
 		c, err := NewConn(base, sip.TCPMetadata(), ConnOptions{IdleTimeout: -time.Second})
 		if err != nil {
-			t.Fatalf("transport.NewConn() error = %v, want nil", err)
+			t.Fatalf("NewConn() error = %v, want nil", err)
 		}
 
 		c.idleTmr.Close()
@@ -47,7 +47,7 @@ func TestConn_Close_DisposesIdleWatchdog(t *testing.T) {
 		wd.Start()
 
 		if err := c.Close(); err != nil {
-			t.Fatalf("c.Close() error = %v, want nil", err)
+			t.Fatalf("Conn.Close() error = %v, want nil", err)
 		}
 		c.resetIdleTmr()
 
@@ -103,13 +103,13 @@ func TestConnOptions_Timeouts(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.opts.readTimeout(); got != tt.wantRead {
-				t.Errorf("opts.readTimeout() = %v, want %v", got, tt.wantRead)
+				t.Errorf("ConnOptions.readTimeout() = %v, want %v", got, tt.wantRead)
 			}
 			if got := tt.opts.writeTimeout(); got != tt.wantWrite {
-				t.Errorf("opts.writeTimeout() = %v, want %v", got, tt.wantWrite)
+				t.Errorf("ConnOptions.writeTimeout() = %v, want %v", got, tt.wantWrite)
 			}
 			if got := tt.opts.idleTimeout(); got != tt.wantIdle {
-				t.Errorf("opts.idleTimeout() = %v, want %v", got, tt.wantIdle)
+				t.Errorf("ConnOptions.idleTimeout() = %v, want %v", got, tt.wantIdle)
 			}
 		})
 	}
@@ -256,7 +256,7 @@ func TestConn_ReadWriteTimeouts(t *testing.T) {
 					IdleTimeout:  -time.Second,
 				})
 				if err != nil {
-					t.Fatalf("transport.NewConn() error = %v, want nil", err)
+					t.Fatalf("NewConn() error = %v, want nil", err)
 				}
 				t.Cleanup(func() { _ = c.Close() })
 
@@ -277,9 +277,9 @@ func TestConn_ReadWriteTimeouts(t *testing.T) {
 				}
 
 				if n, err := c.Read(ctx, buf); err != nil {
-					t.Fatalf("c.Read() error = %v, want nil", err)
+					t.Fatalf("Conn.Read() error = %v, want nil", err)
 				} else if n != len(buf) {
-					t.Fatalf("c.Read() = %d, want %d", n, len(buf))
+					t.Fatalf("Conn.Read() = %d, want %d", n, len(buf))
 				}
 				checkDeadlineCalls(t, "read", base.readDL, wantReadDL, tt.wantDL)
 
@@ -290,9 +290,9 @@ func TestConn_ReadWriteTimeouts(t *testing.T) {
 				}
 
 				if n, err := c.Write(ctx, buf); err != nil {
-					t.Fatalf("c.Write() error = %v, want nil", err)
+					t.Fatalf("Conn.Write() error = %v, want nil", err)
 				} else if n != len(buf) {
-					t.Fatalf("c.Write() = %d, want %d", n, len(buf))
+					t.Fatalf("Conn.Write() = %d, want %d", n, len(buf))
 				}
 				checkDeadlineCalls(t, "write", base.writeDL, wantWriteDL, tt.wantDL)
 			})

@@ -47,7 +47,7 @@ func TestError(t *testing.T) {
 	const want = "boom"
 	got := errors.Error(want).Error()
 	if got != want {
-		t.Errorf("err.Error() = %q, want %q", got, want)
+		t.Errorf("Error.Error() = %q, want %q", got, want)
 	}
 }
 
@@ -57,7 +57,7 @@ func TestNew(t *testing.T) {
 	const msg = "boom"
 	err := errors.New(msg)
 	if err == nil {
-		t.Fatal("errors.New() = nil, want error")
+		t.Fatal("New() = nil, want error")
 	}
 	assertErrContains(t, err, msg)
 	assertErrIs(t, err, errors.Error(msg))
@@ -68,7 +68,7 @@ func TestErrorf(t *testing.T) {
 
 	err := errors.Errorf("value %d", 3)
 	if err == nil {
-		t.Fatal("errors.Errorf() = nil, want error")
+		t.Fatal("Errorf() = nil, want error")
 	}
 	assertErrContains(t, err, "value 3")
 }
@@ -101,7 +101,7 @@ func TestPrefix(t *testing.T) {
 
 			err := errors.Prefix(sentinel, tt.args...)
 			if err == nil {
-				t.Fatal("errors.Prefix() = nil, want error")
+				t.Fatal("Prefix() = nil, want error")
 			}
 			assertErrContains(t, err, tt.wantMsg)
 			if tt.wantIsPrefix {
@@ -110,7 +110,7 @@ func TestPrefix(t *testing.T) {
 			if tt.wantIsBase {
 				assertErrIs(t, err, base)
 			} else if errors.Is(err, base) {
-				t.Fatalf("errors.Prefix() unexpectedly matched base error")
+				t.Fatalf("Prefix() unexpectedly matched base error")
 			}
 		})
 	}

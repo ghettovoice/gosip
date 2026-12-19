@@ -34,7 +34,7 @@ type OptionsOperation struct{ *operation }
 // The returned handle resolves through [operation.Wait]: an ordinary final
 // response — success or failure — resolves the response outcome, while a
 // send failure, cancellation, or shutdown resolves the classified error.
-func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...OptionsOperationOptions) (*OptionsOperation, error) {
+func (ua *UserAgent) Options(ctx context.Context, trgt sip.AnyURI, opts ...OptionsOperationOptions) (*OptionsOperation, error) {
 	// A pre-canceled caller never reaches a worker.
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
@@ -50,12 +50,12 @@ func (ua *UserAgent) Options(ctx context.Context, target sip.AnyURI, opts ...Opt
 
 	// The URI scheme is deliberately not checked: the element's
 	// URIConverter owns non-SIP target conversion.
-	if util.IsNil(target) || !target.IsValid() {
-		return nil, errors.Wrap(NewInvalidRequestError("invalid target URI %q", target))
+	if util.IsNil(trgt) || !trgt.IsValid() {
+		return nil, errors.Wrap(NewInvalidRequestError("invalid target URI %q", trgt))
 	}
-	target = target.Clone()
+	trgt = trgt.Clone()
 
-	req, err := ua.buildReq(sip.RequestMethodOptions, target, nil, "")
+	req, err := ua.buildReq(sip.RequestMethodOptions, trgt, nil, "")
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}

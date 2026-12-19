@@ -326,17 +326,17 @@ func TestParsePacket(t *testing.T) {
 			if tt.wantErr == nil {
 				if diff := cmp.Diff(msg, tt.wantMsg); diff != "" {
 					t.Errorf(
-						"sip.ParsePacket(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
+						"ParsePacket(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
 						input, msg, tt.wantMsg, diff,
 					)
 				}
 				if err != nil {
-					t.Errorf("sip.ParsePacket(%q) error = %v, want nil", input, err)
+					t.Errorf("ParsePacket(%q) error = %v, want nil", input, err)
 				}
 			} else {
 				if got, want := err, tt.wantErr; !compareParseErrs(got, want) {
 					t.Errorf(
-						"sip.ParsePacket(%q) error = %v, want %v\ndiff (-got +want):\n%v",
+						"ParsePacket(%q) error = %v, want %v\ndiff (-got +want):\n%v",
 						input, got, want,
 						cmp.Diff(got, want, cmpopts.EquateErrors()),
 					)
@@ -357,7 +357,7 @@ func TestParsePacket_ContentLengthTooLarge(t *testing.T) {
 
 	msg, err := sip.ParsePacket(input)
 	if msg != nil {
-		t.Fatalf("sip.ParsePacket(input) msg = %+v, want nil", msg)
+		t.Fatalf("ParsePacket(input) msg = %+v, want nil", msg)
 	}
 
 	want := &sip.ParseError{
@@ -384,7 +384,7 @@ func TestParsePacket_ContentLengthTooLarge(t *testing.T) {
 	}
 	if !compareParseErrs(err, want) {
 		t.Fatalf(
-			"sip.ParsePacket(input) error = %v, want %v\ndiff (-got +want):\n%v",
+			"ParsePacket(input) error = %v, want %v\ndiff (-got +want):\n%v",
 			err, want,
 			cmp.Diff(err, want, cmpopts.EquateErrors()),
 		)
@@ -418,10 +418,10 @@ func TestStdParser_ParsePacket_MessageSizeTooLarge(t *testing.T) {
 			parser := &sip.StdParser{MaxMessageSize: uint(len(tt.input) - 1)}
 			msg, err := parser.ParsePacket(tt.input)
 			if msg != nil {
-				t.Errorf("parser.ParsePacket(input) msg = %+v, want nil", msg)
+				t.Errorf("StdParser.ParsePacket(input) msg = %+v, want nil", msg)
 			}
 			if !errors.Is(err, tt.wantErr) {
-				t.Errorf("parser.ParsePacket(input) error = %v, want wraps %v", err, tt.wantErr)
+				t.Errorf("StdParser.ParsePacket(input) error = %v, want wraps %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -558,7 +558,7 @@ func TestParseStream(t *testing.T) {
 	wg.Go(func() {
 		for _, in := range inputs {
 			if _, err := pw.Write(in); err != nil {
-				t.Errorf("pw.Write(buf) error = %v, want nil", err)
+				t.Errorf("io.PipeWriter.Write(buf) error = %v, want nil", err)
 			}
 		}
 		pw.Close()
@@ -579,7 +579,7 @@ func TestParseStream(t *testing.T) {
 		cmp.Comparer(compareParseErrs),
 	}
 	if diff := cmp.Diff(gotResults, wantResults, cmpOpts...); diff != "" {
-		t.Errorf("sip.ParseStream() = %+v, want %+v\ndiff (-got +want):\n%v", gotResults, wantResults, diff)
+		t.Errorf("ParseStream() = %+v, want %+v\ndiff (-got +want):\n%v", gotResults, wantResults, diff)
 	}
 }
 
@@ -602,7 +602,7 @@ func TestParseStream_ContentLengthTooLarge(t *testing.T) {
 		break
 	}
 	if msg != nil {
-		t.Fatalf("sip.ParseStream(input) first msg = %+v, want nil", msg)
+		t.Fatalf("ParseStream(input) first msg = %+v, want nil", msg)
 	}
 
 	want := &sip.ParseError{
@@ -629,7 +629,7 @@ func TestParseStream_ContentLengthTooLarge(t *testing.T) {
 	}
 	if !compareParseErrs(err, want) {
 		t.Fatalf(
-			"sip.ParseStream(input) first error = %v, want %v\ndiff (-got +want):\n%v",
+			"ParseStream(input) first error = %v, want %v\ndiff (-got +want):\n%v",
 			err, want,
 			cmp.Diff(err, want, cmpopts.EquateErrors()),
 		)

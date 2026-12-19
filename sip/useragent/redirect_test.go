@@ -92,7 +92,7 @@ func replyPeerRedirect(
 	}
 	res, err := captured.NewResponse(sts, sip.ResponseOptions{Headers: hdrs})
 	if err != nil {
-		tb.Fatalf("captured.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	sendPeerRes(tb, peer, src, res)
 }
@@ -158,10 +158,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("ua.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("ua.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.Message() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -189,10 +189,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 				res, err := op.Wait(t.Context())
 				if err != nil {
-					t.Fatalf("op.Wait() error = %v, want nil", err)
+					t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 				}
 				if got := res.Status(); got != sip.ResponseStatusOK {
-					t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+					t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 				}
 				if len(gateCalls) != 1 || !gateCalls[0].Equal(wantTarget) {
 					t.Fatalf("gate targets = %v, want one call for %v", gateCalls, wantTarget)
@@ -214,10 +214,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -229,10 +229,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got := len(tap.getReqs()); got != 1 {
 			t.Fatalf("outbound request attempts = %d, want 1", got)
@@ -263,10 +263,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("ua.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("ua.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.Message() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -277,10 +277,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				defer stopWait()
 				res, err := op.Wait(waitCtx)
 				if err != nil {
-					t.Fatalf("op.Wait() error = %v, want nil", err)
+					t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 				}
 				if got := res.Status(); got != sts {
-					t.Fatalf("op.Wait() status = %v, want %v", got, sts)
+					t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sts)
 				}
 				if len(gateCalls) != 0 {
 					t.Errorf("gate calls = %v, want none for an unsupported status", gateCalls)
@@ -316,10 +316,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("ua.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("ua.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.Message() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -341,10 +341,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				defer stopWait()
 				res, err := op.Wait(waitCtx)
 				if err != nil {
-					t.Fatalf("op.Wait() error = %v, want nil", err)
+					t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 				}
 				if got := res.Status(); got != sts {
-					t.Fatalf("op.Wait() status = %v, want %v", got, sts)
+					t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sts)
 				}
 				if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 					t.Errorf("gate targets = %v, want %v", got, want)
@@ -373,10 +373,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -386,10 +386,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if len(gateCalls) != 0 {
 			t.Errorf("gate calls = %v, want none for a wildcard contact", gateCalls)
@@ -417,10 +417,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -443,10 +443,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		contacts := slices.Collect(res.Headers().Contacts())
 		if len(contacts) != 1 || !contacts[0].URI.Equal(peerURI(t, peer, "dave")) {
@@ -478,10 +478,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -501,10 +501,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
@@ -532,10 +532,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -558,10 +558,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
@@ -597,10 +597,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -618,10 +618,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v (the last redirect)", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v (the last redirect)", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got := stub.calls.Load(); got != 0 {
 			t.Fatalf("authenticator calls = %d, want 0", got)
@@ -656,10 +656,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -686,10 +686,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
@@ -717,10 +717,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -739,10 +739,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrRedirectLoop) {
-			t.Fatalf("op.Wait() err = %v, want %v", err, useragent.ErrRedirectLoop)
+			t.Fatalf("MessageOperation.Wait() err = %v, want %v", err, useragent.ErrRedirectLoop)
 		}
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		if got := len(tap.getReqs()); got != 2 {
 			t.Fatalf("outbound request attempts = %d, want 2", got)
@@ -769,10 +769,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -785,10 +785,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol", "dave"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
@@ -817,10 +817,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -846,10 +846,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if len(gateCalls) != 1 || !gateCalls[0].Secured {
 			t.Fatalf("gate targets = %v, want only the secured contact", gateCalls)
@@ -877,10 +877,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -892,10 +892,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, errGate) {
-			t.Fatalf("op.Wait() error = %v, want wrapped %v", err, errGate)
+			t.Fatalf("MessageOperation.Wait() error = %v, want wrapped %v", err, errGate)
 		}
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		if got := len(gateCalls); got != 1 {
 			t.Fatalf("gate calls = %d, want 1", got)
@@ -928,10 +928,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// Two hops run under the same entry-time deadline: a per-hop
@@ -947,10 +947,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if len(deadlines) != 2 {
 			t.Fatalf("gate calls = %d, want 2", len(deadlines))
@@ -982,17 +982,17 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("one"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		op2, err := fx.ua.Message(ctx, peerURI(t, peer, "i2"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("two"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op1 == nil || op2 == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// Both operations redirect to the same contact: a shared visited
@@ -1016,10 +1016,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		for i, op := range []*useragent.MessageOperation{op1, op2} {
 			res, err := op.Wait(t.Context())
 			if err != nil {
-				t.Fatalf("op%d.Wait() error = %v, want nil", i+1, err)
+				t.Fatalf("operation %d: MessageOperation.Wait() error = %v, want nil", i+1, err)
 			}
 			if got := res.Status(); got != sip.ResponseStatusOK {
-				t.Fatalf("op%d.Wait() status = %v, want %v", i+1, got, sip.ResponseStatusOK)
+				t.Fatalf("operation %d: MessageOperation.Wait() status = %v, want %v", i+1, got, sip.ResponseStatusOK)
 			}
 		}
 		gateMu.Lock()
@@ -1045,10 +1045,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1073,10 +1073,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol", "dave"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
@@ -1100,10 +1100,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1124,10 +1124,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusDecline {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusDecline)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusDecline)
 		}
 		if got, want := gateUsers(gateCalls), []string{"carol"}; !slices.Equal(got, want) {
 			t.Errorf("gate targets = %v, want %v", got, want)
@@ -1165,10 +1165,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1184,10 +1184,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if gateTarget == nil || !gateTarget.Equal(contact) {
 			t.Errorf("gate target = %v, want %v", gateTarget, contact)
@@ -1224,10 +1224,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1257,10 +1257,10 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		want := []string{"gate:carol", "auth"}
@@ -1332,10 +1332,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// A challenges the anonymous initial request; the authenticator
@@ -1377,10 +1377,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		traceMu.Lock()
@@ -1430,10 +1430,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		capturedA, srcA := readReq(t, peerA)
@@ -1451,10 +1451,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusMovedTemporarily)
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
@@ -1504,10 +1504,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		capturedA, srcA := readReq(t, peerA)
@@ -1523,10 +1523,10 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("op.Wait() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("MessageOperation.Wait() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if !errors.Is(gateErr, context.Canceled) {
 			t.Errorf("gate context error = %v, want %v", gateErr, context.Canceled)

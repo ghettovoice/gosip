@@ -29,7 +29,7 @@ func TestCallID_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(tt.opts...); got != tt.want {
-				t.Errorf("hdr.Render(opts...) = %q, want %q", got, tt.want)
+				t.Errorf("CallID.Render(opts...) = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -55,10 +55,10 @@ func TestCallID_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("CallID.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got, want := sb.String(), tt.wantRes; got != want {
-				t.Errorf("sb.String() = %q, want %q", got, want)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, want)
 			}
 		})
 	}
@@ -86,7 +86,7 @@ func TestCallID_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("CallID.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -109,7 +109,7 @@ func TestCallID_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("CallID.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -131,7 +131,7 @@ func TestCallID_Clone(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Clone(); got != tt.hdr {
-				t.Errorf("hdr.Clone() = %+v, want %+v", got, tt.hdr)
+				t.Errorf("CallID.Clone() = %+v, want %+v", got, tt.hdr)
 			}
 		})
 	}

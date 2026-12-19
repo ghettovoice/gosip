@@ -40,7 +40,7 @@ func TestElement_UseComponent_PreservesRegistrationOrder(t *testing.T) {
 		},
 	}
 	if diff := cmp.Diff(want, elm.Capabilities()); diff != "" {
-		t.Errorf("elm.Capabilities() mismatch (-want +got):\n%s", diff)
+		t.Errorf("Element.Capabilities() mismatch (-want +got):\n%s", diff)
 	}
 
 	removeSecond()
@@ -49,7 +49,7 @@ func TestElement_UseComponent_PreservesRegistrationOrder(t *testing.T) {
 		sip.RequestMethodCancel,
 	}
 	if diff := cmp.Diff(want, elm.Capabilities()); diff != "" {
-		t.Errorf("elm.Capabilities() after component removal mismatch (-want +got):\n%s", diff)
+		t.Errorf("Element.Capabilities() after component removal mismatch (-want +got):\n%s", diff)
 	}
 
 	removeFirst()

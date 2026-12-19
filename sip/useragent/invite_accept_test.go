@@ -295,7 +295,7 @@ func respondUDP(tb testing.TB, pc *net.UDPConn, req *sip.Request, src netip.Addr
 
 	res, err := req.NewResponse(sts)
 	if err != nil {
-		tb.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.Request.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	if _, err := pc.WriteTo([]byte(shared.Render(res)), net.UDPAddrFromAddrPort(src)); err != nil {
 		tb.Fatalf("respond %v error = %v, want nil", sts, err)
@@ -336,7 +336,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 
 				if tc.early {
 					if err := in.Ringing(t.Context()); err != nil {
-						t.Fatalf("in.Ringing() error = %v, want nil", err)
+						t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 					}
 					res := readNonTrying(t, fx.peer)
 					if res.Message().Status != sip.ResponseStatusRinging {
@@ -359,10 +359,10 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				got := testutil.WaitResult(t, acceptCh, "Accept result")
 				if got.err != nil {
-					t.Fatalf("in.Accept() error = %v, want nil", got.err)
+					t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 				}
 				if got.sess == nil || got.sess.Dialog() == nil {
-					t.Fatal("in.Accept() session = nil, want a routable session")
+					t.Fatal("IncomingInvite.Accept() on in session = nil, want a routable session")
 				}
 				sess := got.sess
 				dlg := sess.Dialog()
@@ -429,7 +429,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				respondUDP(t, fx.peer, gotBye.req.Message(), gotBye.src, sip.ResponseStatusOK)
 				if err := <-termErr; err != nil {
-					t.Fatalf("sess.Terminate() error = %v, want nil", err)
+					t.Fatalf("Session.Terminate() error = %v, want nil", err)
 				}
 				waitChan(t, sess.Done(), "sess.Done()")
 			})
@@ -477,7 +477,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 
 				if early {
 					if err := in.Ringing(t.Context()); err != nil {
-						t.Fatalf("in.Ringing() error = %v, want nil", err)
+						t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 					}
 					res := peer.readNonTrying(t)
 					if res.Status != sip.ResponseStatusRinging {
@@ -499,10 +499,10 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				got := testutil.WaitResult(t, acceptCh, "Accept result")
 				if got.err != nil {
-					t.Fatalf("in.Accept() error = %v, want nil", got.err)
+					t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 				}
 				if got.sess == nil || got.sess.Dialog() == nil {
-					t.Fatal("in.Accept() session = nil, want a routable session")
+					t.Fatal("IncomingInvite.Accept() on in session = nil, want a routable session")
 				}
 				sess := got.sess
 				dlg := sess.Dialog()
@@ -562,7 +562,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				peer.respond(t, byeRes)
 				if err := <-termErr; err != nil {
-					t.Fatalf("sess.Terminate() error = %v, want nil", err)
+					t.Fatalf("Session.Terminate() error = %v, want nil", err)
 				}
 				waitChan(t, sess.Done(), "sess.Done()")
 			})
@@ -634,13 +634,13 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	}()
 	got := testutil.WaitResult(t, provisionalCh, "provisional results")
 	if !errors.Is(got[0], useragent.ErrResponseFinal) || !errors.Is(got[1], useragent.ErrResponseFinal) {
-		t.Fatalf("in.Ringing()/in.Progress() errors = %v, want useragent.ErrResponseFinal for both", got)
+		t.Fatalf("IncomingInvite.Ringing() on in/IncomingInvite.Progress() on in errors = %v, want useragent.ErrResponseFinal for both", got)
 	}
 
 	openSend()
 	acc := testutil.WaitResult(t, acceptCh, "Accept result")
 	if acc.err != nil || acc.sess == nil {
-		t.Fatalf("in.Accept() session = %p, error = %v; want non-nil, nil", acc.sess, acc.err)
+		t.Fatalf("IncomingInvite.Accept() on in session = %p, error = %v; want non-nil, nil", acc.sess, acc.err)
 	}
 	if got := setups.Load(); got != 1 {
 		t.Fatalf("dialog setups = %d, want 1", got)
@@ -717,10 +717,10 @@ func TestIncomingInvite_CancelWinsAgainstAccept_Integration(t *testing.T) {
 	openAnswer()
 	got := testutil.WaitResult(t, acceptCh, "Accept result")
 	if got.err == nil {
-		t.Fatal("in.Accept() error = nil after lost CANCEL race, want an error")
+		t.Fatal("IncomingInvite.Accept() on in error = nil after lost CANCEL race, want an error")
 	}
 	if got.sess != nil {
-		t.Fatal("in.Accept() session = non-nil after lost CANCEL race, want nil")
+		t.Fatal("IncomingInvite.Accept() on in session = non-nil after lost CANCEL race, want nil")
 	}
 	if got := cancels.Load(); got != 1 {
 		t.Fatalf("opts.OnCancel notifications = %d, want 1", got)
@@ -776,7 +776,7 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 		in := waitIncoming(t, invCh)
 
 		if err := in.Progress(t.Context(), useragent.ProgressOptions{Body: inviteAnswer}); err != nil {
-			t.Fatalf("in.Progress() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 		}
 		res := readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusSessionProgress {
@@ -789,17 +789,17 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 			Body:       inviteAnswerAlt,
 			Negotiator: neg,
 		}); err == nil {
-			t.Fatal("in.Accept() conflicting body error = nil, want an error")
+			t.Fatal("IncomingInvite.Accept() on in conflicting body error = nil, want an error")
 		}
 
 		// An accepting body omission reuses the committed preview and
 		// never calls MakeAnswer.
 		sess, err := in.Accept(t.Context(), useragent.AcceptOptions{Negotiator: neg})
 		if err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", err)
 		}
 		if sess == nil {
-			t.Fatal("in.Accept() session = nil, want a session")
+			t.Fatal("IncomingInvite.Accept() on in session = nil, want a session")
 		}
 		res = readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
@@ -870,11 +870,11 @@ func TestIncomingInvite_AcceptReusesPreview_Integration(t *testing.T) {
 
 		openSend()
 		if err := <-progCh; err != nil {
-			t.Fatalf("in.Progress() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", got.err)
+			t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 		}
 		res = readNonTrying(t, fx.peer)
 		if res.Message().Status != sip.ResponseStatusOK {
@@ -950,7 +950,7 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			var dlg *dialog.Dialog
 			if tc.early {
 				if err := in.Ringing(t.Context()); err != nil {
-					t.Fatalf("in.Ringing() error = %v, want nil", err)
+					t.Fatalf("IncomingInvite.Ringing() on in error = %v, want nil", err)
 				}
 				if res := readNonTrying(t, fx.peer); res.Message().Status != sip.ResponseStatusRinging {
 					t.Fatalf("provisional status = %v, want 180", res.Message().Status)
@@ -984,10 +984,10 @@ func TestIncomingInvite_AcceptSendFailure_Integration(t *testing.T) {
 			openSend()
 			got := testutil.WaitResult(t, acceptCh, "Accept result")
 			if !errors.Is(got.err, sendErr) {
-				t.Fatalf("in.Accept() error = %v, want %v", got.err, sendErr)
+				t.Fatalf("IncomingInvite.Accept() on in error = %v, want %v", got.err, sendErr)
 			}
 			if got.sess != nil {
-				t.Fatal("in.Accept() session = non-nil on send failure, want nil")
+				t.Fatal("IncomingInvite.Accept() on in session = non-nil on send failure, want nil")
 			}
 			if err := testutil.WaitResult(t, termCh, "staged Terminate result"); !errors.Is(err, sendErr) {
 				t.Fatalf("staged Terminate() error = %v, want %v", err, sendErr)
@@ -1059,7 +1059,7 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", got.err)
+			t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 		}
 		dlg := got.sess.Dialog()
 		id := dlg.ID()
@@ -1125,7 +1125,7 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		}
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil {
-			t.Fatalf("in.Accept() error = %v, want nil", got.err)
+			t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 		}
 		d := got.sess.Dialog()
 		id := d.ID()

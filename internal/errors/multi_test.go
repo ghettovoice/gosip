@@ -14,7 +14,7 @@ func TestJoin(t *testing.T) {
 
 		err := errors.Join()
 		if err != nil {
-			t.Fatalf("errors.Join() = %v, want nil", err)
+			t.Fatalf("Join() = %v, want nil", err)
 		}
 	})
 
@@ -24,7 +24,7 @@ func TestJoin(t *testing.T) {
 		base := errors.New("boom")
 		err := errors.Join(base)
 		if err == nil {
-			t.Fatal("errors.Join() = nil, want error")
+			t.Fatal("Join() = nil, want error")
 		}
 		assertErrIs(t, err, base)
 		assertErrContains(t, err, "boom")
@@ -37,22 +37,22 @@ func TestJoin(t *testing.T) {
 		err2 := errors.New("two")
 		err := errors.Join(err1, err2)
 		if err == nil {
-			t.Fatal("errors.Join() = nil, want error")
+			t.Fatal("Join() = nil, want error")
 		}
 		assertErrIs(t, err, err1)
 		assertErrIs(t, err, err2)
 
 		const want = "\n  - one\n  - two"
 		if err.Error() != want {
-			t.Fatalf("errors.Join() = %q, want %q", err.Error(), want)
+			t.Fatalf("Join() = %q, want %q", err.Error(), want)
 		}
 
 		unwrapped := unwrapErrs(t, err)
 		if len(unwrapped) != 2 {
-			t.Fatalf("errors.Join() unwrap length = %d, want 2", len(unwrapped))
+			t.Fatalf("Join() unwrap length = %d, want 2", len(unwrapped))
 		}
 		if !errors.Is(unwrapped[0], err1) || !errors.Is(unwrapped[1], err2) {
-			t.Fatalf("errors.Join() unwrap = %#v, want [%v %v]", unwrapped, err1, err2)
+			t.Fatalf("Join() unwrap = %#v, want [%v %v]", unwrapped, err1, err2)
 		}
 	})
 
@@ -63,12 +63,12 @@ func TestJoin(t *testing.T) {
 		err2 := errors.New("two")
 		err := errors.Join(err1, err2)
 		if err == nil {
-			t.Fatal("errors.Join() = nil, want error")
+			t.Fatal("Join() = nil, want error")
 		}
 
 		const want = "\n  - line1\n    line2\n  - two"
 		if err.Error() != want {
-			t.Fatalf("errors.Join() = %q, want %q", err.Error(), want)
+			t.Fatalf("Join() = %q, want %q", err.Error(), want)
 		}
 	})
 }
@@ -81,7 +81,7 @@ func TestJoinPrefix(t *testing.T) {
 
 		err := errors.JoinPrefix("root")
 		if err != nil {
-			t.Fatalf("errors.JoinPrefix() = %v, want nil", err)
+			t.Fatalf("JoinPrefix() = %v, want nil", err)
 		}
 	})
 
@@ -91,7 +91,7 @@ func TestJoinPrefix(t *testing.T) {
 		base := errors.New("boom")
 		err := errors.JoinPrefix("root:", base)
 		if err == nil {
-			t.Fatal("errors.JoinPrefix() = nil, want error")
+			t.Fatal("JoinPrefix() = nil, want error")
 		}
 		assertErrIs(t, err, base)
 		assertErrContains(t, err, "root: boom")
@@ -104,22 +104,22 @@ func TestJoinPrefix(t *testing.T) {
 		err2 := errors.New("two")
 		err := errors.JoinPrefix("root:", err1, err2)
 		if err == nil {
-			t.Fatal("errors.JoinPrefix() = nil, want error")
+			t.Fatal("JoinPrefix() = nil, want error")
 		}
 		assertErrIs(t, err, err1)
 		assertErrIs(t, err, err2)
 
 		const want = "root:\n  - one\n  - two"
 		if err.Error() != want {
-			t.Fatalf("errors.JoinPrefix() = %q, want %q", err.Error(), want)
+			t.Fatalf("JoinPrefix() = %q, want %q", err.Error(), want)
 		}
 
 		unwrapped := unwrapErrs(t, err)
 		if len(unwrapped) != 2 {
-			t.Fatalf("errors.JoinPrefix() unwrap length = %d, want 2", len(unwrapped))
+			t.Fatalf("JoinPrefix() unwrap length = %d, want 2", len(unwrapped))
 		}
 		if !errors.Is(unwrapped[0], err1) || !errors.Is(unwrapped[1], err2) {
-			t.Fatalf("errors.JoinPrefix() unwrap = %#v, want [%v %v]", unwrapped, err1, err2)
+			t.Fatalf("JoinPrefix() unwrap = %#v, want [%v %v]", unwrapped, err1, err2)
 		}
 	})
 }

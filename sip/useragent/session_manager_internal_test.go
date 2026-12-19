@@ -87,7 +87,7 @@ func sessInviteRes(tb testing.TB, invite *sip.Request, sts sip.ResponseStatus) *
 		}),
 	})
 	if err != nil {
-		tb.Fatalf("invite.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.Request.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	return res
 }
@@ -312,7 +312,7 @@ func TestSessionManager_Association(t *testing.T) {
 
 	close(unblock)
 	if err := <-regDone; err != nil {
-		t.Fatalf("ua.registerBranch() error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
 
 	// After setup the route is visible, and the confirmation committed
@@ -351,7 +351,7 @@ func TestSessionManager_Association(t *testing.T) {
 	orphan, _ := newSessDiag(t, elm, "call-assoc@example.test", sip.ResponseStatusOK)
 	ob := newSessBranch(orphan, nil)
 	if err := ua.registerBranch(t.Context(), ob, true); !errors.Is(err, dialog.ErrDuplicateRegistration) {
-		t.Fatalf("ua.registerBranch() duplicate error = %v, want %v", err, dialog.ErrDuplicateRegistration)
+		t.Fatalf("UserAgent.registerBranch() duplicate error = %v, want %v", err, dialog.ErrDuplicateRegistration)
 	}
 	if got := setupCalls.Load(); got != 4 {
 		t.Fatalf("setup handler calls after failed setup = %d, want 4", got)
@@ -374,7 +374,7 @@ func TestSessionManager_Association(t *testing.T) {
 		t.Fatal("early branch carries a session, want none")
 	}
 	if err := ua.registerBranch(t.Context(), eb, true); err != nil {
-		t.Fatalf("ua.registerBranch() early error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch() early error = %v, want nil", err)
 	}
 	if got := setupCalls.Load(); got != 6 {
 		t.Fatalf("setup handler calls after early registration = %d, want 6", got)
@@ -382,7 +382,7 @@ func TestSessionManager_Association(t *testing.T) {
 
 	res := sessInviteRes(t, earlyInv, sip.ResponseStatusOK)
 	if ok, err := earlyD.Confirm(res); err != nil || !ok {
-		t.Fatalf("earlyD.Confirm() = %v, %v, want true, nil", ok, err)
+		t.Fatalf("dialog.Dialog.Confirm() on earlyD = %v, %v, want true, nil", ok, err)
 	}
 	if got := setupCalls.Load(); got != 6 {
 		t.Fatalf("setup handler calls after promotion = %d, want 6", got)
@@ -402,17 +402,17 @@ func TestSessionManager_Association(t *testing.T) {
 	// A session owned by one branch attaches nowhere else.
 	shared := &Session{}
 	if !eb.attachSess(shared) {
-		t.Fatal("eb.attachSess() on the promoted branch = false, want true")
+		t.Fatal("sessBranch.attachSess() on the promoted branch = false, want true")
 	}
 	other, _ := newSessDiag(t, elm, "call-other@example.test", sip.ResponseStatusOK)
 	xb := newSessBranch(other, nil)
 	if xb.attachSess(shared) {
-		t.Fatal("xb.attachSess() of an owned session on another branch = true, want false")
+		t.Fatal("sessBranch.attachSess() on xb of an owned session on another branch = true, want false")
 	}
 
 	// Each confirmed branch admits exactly one session attachment.
 	if !b.attachSess(&Session{}) {
-		t.Fatal("b.attachSess() on a confirmed branch = false, want true")
+		t.Fatal("sessBranch.attachSess() on a confirmed branch = false, want true")
 	}
 	if b.attachSess(&Session{}) {
 		t.Fatal("duplicate attachSess = true, want false")
@@ -422,17 +422,17 @@ func TestSessionManager_Association(t *testing.T) {
 	dead, _ := newSessDiag(t, elm, "call-dead@example.test", sip.ResponseStatusOK)
 	db := newSessBranch(dead, nil)
 	if err := dead.Terminate(t.Context(), nil); err != nil {
-		t.Fatalf("dead.Terminate() error = %v, want nil", err)
+		t.Fatalf("dialog.Dialog.Terminate() on dead error = %v, want nil", err)
 	}
 	if db.attachSess(&Session{}) {
-		t.Fatal("db.attachSess() on a terminated branch = true, want false")
+		t.Fatal("sessBranch.attachSess() on a terminated branch = true, want false")
 	}
 
 	// A cleanup-only registration skips the bound setup handlers: only
 	// the route publishes.
 	clean, _ := newSessDiag(t, elm, "call-clean@example.test", sip.ResponseStatusOK)
 	if err := ua.registerBranch(t.Context(), newSessBranch(clean, nil), false); err != nil {
-		t.Fatalf("ua.registerBranch() cleanup error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch() cleanup error = %v, want nil", err)
 	}
 	if got := setupCalls.Load(); got != 6 {
 		t.Fatalf("setup handler calls after cleanup registration = %d, want 6", got)
@@ -449,7 +449,7 @@ func TestSessionManager_Association(t *testing.T) {
 	unbindBlock()
 	fresh, _ := newSessDiag(t, elm, "call-fresh@example.test", sip.ResponseStatusOK)
 	if err := ua.registerBranch(t.Context(), newSessBranch(fresh, nil), true); err != nil {
-		t.Fatalf("ua.registerBranch() after unbind error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch() after unbind error = %v, want nil", err)
 	}
 	if got := setupCalls.Load(); got != 6 {
 		t.Fatalf("setup handler calls after unbind = %d, want 6", got)
@@ -462,7 +462,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 	t.Cleanup(func() { _ = ua.Close() })
 	early, _ := newSessDiag(t, ua.elm, "lookup-early@example.test", sip.ResponseStatusRinging)
 	if err := ua.registerBranch(t.Context(), newSessBranch(early, nil), true); err != nil {
-		t.Fatalf("ua.registerBranch(early) error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch(early) on ua error = %v, want nil", err)
 	}
 	id := early.ID()
 	for _, agent := range []*UserAgent{nil, {}, ua} {
@@ -474,7 +474,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 		}
 	}
 	if err := ua.Start(t.Context()); err != nil {
-		t.Fatalf("ua.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on ua error = %v, want nil", err)
 	}
 	if got, ok := ua.LookupDialog(id); got != early || !ok {
 		t.Errorf("LookupDialog(early) = %p, %t, want %p, true", got, ok, early)
@@ -489,7 +489,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 	}
 	cleanup, _ := newSessDiag(t, ua.elm, "lookup-cleanup@example.test", sip.ResponseStatusOK)
 	if err := ua.registerBranch(t.Context(), newSessBranch(cleanup, nil), false); err != nil {
-		t.Fatalf("ua.registerBranch(cleanup) error = %v, want nil", err)
+		t.Fatalf("UserAgent.registerBranch(cleanup) on ua error = %v, want nil", err)
 	}
 	if got, ok := ua.LookupDialog(cleanup.ID()); got != nil || ok {
 		t.Errorf("LookupDialog(cleanup only) = %p, %t, want nil, false", got, ok)
@@ -508,11 +508,11 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	// attaches nothing to any element.
 	ua1, err := New(Options{AOR: aor})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	ua2, err := New(Options{AOR: aor})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	if ua1.dlgMng == nil || ua2.dlgMng == nil {
 		t.Fatal("constructed user agent has no private manager, want non-nil")
@@ -580,15 +580,15 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 
 			ua, err := New(tt.opts)
 			if err != nil {
-				t.Fatalf("useragent.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			caps := ua.capabils()
 			if diff := cmp.Diff(tt.want, sortedMethods(caps)); diff != "" {
-				t.Fatalf("ua.capabilities().Methods mismatch (-want +got):\n%s", diff)
+				t.Fatalf("UserAgent.capabils().Methods mismatch (-want +got):\n%s", diff)
 			}
 			for _, mtd := range []sip.RequestMethod{sip.RequestMethodPrack, sip.RequestMethodUpdate} {
 				if caps.SupportsMethod(mtd) {
-					t.Errorf("ua.capabilities() supports %s, want not advertised", mtd)
+					t.Errorf("UserAgent.capabils() supports %s, want not advertised", mtd)
 				}
 			}
 		})
@@ -598,7 +598,7 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	// phase 1 method.
 	var zero UserAgent
 	if got := zero.capabils(); len(got.Methods) != 0 {
-		t.Fatalf("zero.capabilities().Methods = %v, want empty", got.Methods)
+		t.Fatalf("zero UserAgent.capabils().Methods = %v, want empty", got.Methods)
 	}
 }
 
@@ -625,11 +625,11 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = ua.Close() })
 	if unbind := elm.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
-		t.Fatal("elm.UseComponent() unbind = nil, want non-nil")
+		t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
 	}
 	// Whatever the user agent chain passes through is recorded and
 	// claimed by the sink mounted behind it on the same element.
@@ -646,7 +646,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 	if err := ua.dlgMng.RegisterDialog(d); err != nil {
-		t.Fatalf("ua.dlgMng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	id := d.ID()
 

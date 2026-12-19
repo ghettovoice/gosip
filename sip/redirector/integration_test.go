@@ -45,7 +45,7 @@ func newWireRedirector(tb testing.TB, routes []redirector.Route) *wireRedirector
 
 	rdr, err := redirector.New(routes)
 	if err != nil {
-		tb.Fatalf("redirector.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	elm.UseComponent(rdr)
 
@@ -58,7 +58,7 @@ func sendReq(tb testing.TB, pc net.PacketConn, addr netip.AddrPort, req *sip.Req
 
 	wire := []byte(shared.Render(req.Message()))
 	if _, err := pc.WriteTo(wire, net.UDPAddrFromAddrPort(addr)); err != nil {
-		tb.Fatalf("pc.WriteTo() error = %v, want nil", err)
+		tb.Fatalf("net.PacketConn.WriteTo() error = %v, want nil", err)
 	}
 }
 
@@ -80,12 +80,12 @@ func readResFrom(tb testing.TB, pc net.PacketConn) (*sip.ResponseEnvelope, netip
 
 	buf := make([]byte, 64*1024)
 	if err := pc.SetReadDeadline(time.Now().Add(wireReadTimeout)); err != nil {
-		tb.Fatalf("pc.SetReadDeadline() error = %v, want nil", err)
+		tb.Fatalf("net.PacketConn.SetReadDeadline() error = %v, want nil", err)
 	}
 	for {
 		n, src, err := pc.ReadFrom(buf)
 		if err != nil {
-			tb.Fatalf("pc.ReadFrom() error = %v, want one wire response", err)
+			tb.Fatalf("net.PacketConn.ReadFrom() error = %v, want one wire response", err)
 		}
 		srcAddr, ok := src.(*net.UDPAddr)
 		if !ok {
@@ -166,10 +166,10 @@ func TestReadResFrom_SkipsProvisional_Integration(t *testing.T) {
 	for _, sts := range []sip.ResponseStatus{sip.ResponseStatusTrying, sip.ResponseStatusMovedTemporarily} {
 		res, err := req.Message().NewResponse(sts)
 		if err != nil {
-			t.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
+			t.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", sts, err)
 		}
 		if _, err := from.WriteTo([]byte(shared.Render(res)), peer.LocalAddr()); err != nil {
-			t.Fatalf("from.WriteTo(%v) error = %v, want nil", sts, err)
+			t.Fatalf("net.UDPConn.WriteTo(%v) on from error = %v, want nil", sts, err)
 		}
 	}
 
@@ -644,7 +644,7 @@ func newAckFrom(tb testing.TB, invite *sip.RequestEnvelope, res *sip.ResponseEnv
 
 	ack, ok := invite.Clone().(*sip.RequestEnvelope)
 	if !ok {
-		tb.Fatalf("invite.Clone() = %T, want *sip.RequestEnvelope", invite.Clone())
+		tb.Fatalf("sip.RequestEnvelope.Clone() = %T, want *sip.RequestEnvelope", invite.Clone())
 	}
 	to, ok := res.Headers().To()
 	if !ok {
@@ -674,7 +674,7 @@ func newCancelFrom(tb testing.TB, invite *sip.RequestEnvelope) *sip.RequestEnvel
 
 	cnc, ok := invite.Clone().(*sip.RequestEnvelope)
 	if !ok {
-		tb.Fatalf("invite.Clone() = %T, want *sip.RequestEnvelope", invite.Clone())
+		tb.Fatalf("sip.RequestEnvelope.Clone() = %T, want *sip.RequestEnvelope", invite.Clone())
 	}
 	cnc.WithMessage(func(m *sip.Request) {
 		m.Method = sip.RequestMethodCancel
@@ -1013,7 +1013,7 @@ func TestRedirector_MultipleElements_Integration(t *testing.T) {
 		},
 	}})
 	if err != nil {
-		t.Fatalf("redirector.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 
 	// Each harness builds and registers its own redirector from the given

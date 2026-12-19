@@ -92,7 +92,7 @@ func TestIsClosed_StandardErrors(t *testing.T) {
 
 	for _, err := range []error{net.ErrClosed, io.ErrClosedPipe, io.EOF, os.ErrClosed} {
 		if !errclass.IsClosed(fmt.Errorf("wrapped: %w", err)) {
-			t.Errorf("errclass.IsClosed(%v) = false, want true", err)
+			t.Errorf("IsClosed(%v) = false, want true", err)
 		}
 	}
 }
@@ -101,7 +101,7 @@ func TestIsCanceled(t *testing.T) {
 	t.Parallel()
 
 	if !errclass.IsCanceled(fmt.Errorf("wrapped: %w", context.Canceled)) {
-		t.Fatalf("errclass.IsCanceled(context.Canceled) = false, want true")
+		t.Fatalf("IsCanceled(context.Canceled) = false, want true")
 	}
 }
 
@@ -110,7 +110,7 @@ func TestIsDeadline(t *testing.T) {
 
 	for _, err := range []error{context.DeadlineExceeded, os.ErrDeadlineExceeded} {
 		if !errclass.IsDeadline(fmt.Errorf("wrapped: %w", err)) {
-			t.Errorf("errclass.IsDeadline(%v) = false, want true", err)
+			t.Errorf("IsDeadline(%v) = false, want true", err)
 		}
 	}
 }
@@ -120,6 +120,6 @@ func TestIsNetwork(t *testing.T) {
 
 	err := &net.OpError{Op: "dial", Net: "udp", Err: errTest}
 	if !errclass.IsNetwork(fmt.Errorf("wrapped: %w", err)) {
-		t.Fatalf("errclass.IsNetwork(*net.OpError) = false, want true")
+		t.Fatalf("IsNetwork(*net.OpError) = false, want true")
 	}
 }

@@ -59,7 +59,7 @@ func (r *UnhandledRequest) ensureTxLocked(ctx context.Context) error {
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}
-	tx, err := startInboundTx(ctx, r.elm, r.req, tp, sip.ServerTransactionOptions{})
+	tx, err := startInTx(ctx, r.elm, r.req, tp, sip.ServerTransactionOptions{})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -126,8 +126,7 @@ func (r *UnhandledRequest) Respond(ctx context.Context, status sip.ResponseStatu
 	}
 	if !r.observed {
 		unbindErr := r.tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
-			wrapped := errors.Wrap(err)
-			r.sendErr.Store(&wrapped)
+			r.sendErr.Store(&err)
 		}))
 		r.tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(ctx context.Context, _, to sip.TransactionState) {
 			if to == sip.TransactionStateTerminated {
@@ -199,9 +198,9 @@ func (ua *UserAgent) handleUnhandled(
 		if txErr != nil {
 			return errors.Wrap(txErr)
 		}
-		rejection, _ := errors.AsType[*sip.RequestRejectedError](hookErr)
-		status := rejection.ResponseStatus()
-		if !status.IsFinal() || (req.Method().Equal(sip.RequestMethodInvite) && status.IsSuccessful()) {
+		rej, _ := errors.AsType[*sip.RequestRejectedError](hookErr)
+		sts := rej.ResponseStatus()
+		if !sts.IsFinal() || (req.Method().Equal(sip.RequestMethodInvite) && sts.IsSuccessful()) {
 			hookErr = sip.NewRequestRejectedError(hookErr, slog.LevelWarn, sip.ResponseStatusServerInternalError)
 		}
 		return errors.Wrap(hookErr)

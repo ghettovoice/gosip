@@ -112,7 +112,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		other.tp.sendRes = fx.tp.sendRes
 		sd, _ := newSessDiag(t, other.elm, "shutdown-standalone@example.test", sip.ResponseStatusOK)
 		if err := sepMng.RegisterDialog(sd); err != nil {
-			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
 			t.Fatal("foreign manager route missing before shutdown")
@@ -121,7 +121,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		startInvite := func() (*InviteOperation, inviteWireReq) {
 			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			return op, fx.next(t, sip.RequestMethodInvite, "")
 		}
@@ -134,7 +134,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		synctest.Wait()
 		sessA, err := op1.First(ctx)
 		if err != nil {
-			t.Fatalf("op1.First() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.First() on op1 error = %v, want nil", err)
 		}
 
 		// A pending outbound INVITE whose only answer so far is a
@@ -188,7 +188,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		}
 		select {
 		case err := <-shutDone:
-			t.Fatalf("ua.Shutdown() settled before the crossed BYE with %v", err)
+			t.Fatalf("UserAgent.Shutdown() settled before the crossed BYE with %v", err)
 		default:
 		}
 
@@ -207,10 +207,10 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		// The retained responder is sealed: the 480 won and any
 		// further responder work reports ErrClosed.
 		if err := in.Ringing(ctx); !errors.Is(err, ErrClosed) {
-			t.Fatalf("in.Ringing() after seal error = %v, want ErrClosed", err)
+			t.Fatalf("IncomingInvite.Ringing() on in after seal error = %v, want ErrClosed", err)
 		}
 		if err := in.Decline(ctx, sip.ResponseStatusBusyHere); !errors.Is(err, ErrClosed) {
-			t.Fatalf("in.Decline() after seal error = %v, want ErrClosed", err)
+			t.Fatalf("IncomingInvite.Decline() on in after seal error = %v, want ErrClosed", err)
 		}
 
 		// A late successful fork on the canceled operation is still
@@ -221,10 +221,10 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		byeC := fx.next(t, sip.RequestMethodBye, "tagC")
 		feed(t, byeC, resOK(t, byeC))
 		if _, err := op2.Wait(ctx); !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op2.Wait() error = %v, want ErrCanceled", err)
+			t.Fatalf("InviteOperation.Wait() on op2 error = %v, want ErrCanceled", err)
 		}
 		if got := len(op2.Sessions()); got != 0 {
-			t.Fatalf("op2.Sessions() len = %d, want 0 — a canceled operation publishes nothing", got)
+			t.Fatalf("InviteOperation.Sessions() on op2 len = %d, want 0 — a canceled operation publishes nothing", got)
 		}
 
 		// The drain settles once the exchanges' retained observation
@@ -233,7 +233,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		time.Sleep(timing.TimeM() + time.Millisecond)
 		synctest.Wait()
 		if err := testutil.WaitResult(t, shutDone, "graceful shutdown"); err != nil {
-			t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 		}
 
 		// Nothing but the unanswered local BYE's retransmissions may
@@ -261,7 +261,7 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 			SetRemoteAddr(memPeerAddr))
 		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
 		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
-			t.Fatalf("ua.Invite() after shutdown error = %v, want ErrClosed", err)
+			t.Fatalf("UserAgent.Invite() after shutdown error = %v, want ErrClosed", err)
 		}
 	})
 }
@@ -311,7 +311,7 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		other.tp.sendRes = fx.tp.sendRes
 		sd, _ := newSessDiag(t, other.elm, "forced-close-standalone@example.test", sip.ResponseStatusOK)
 		if err := sepMng.RegisterDialog(sd); err != nil {
-			t.Fatalf("sepMng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		if got, ok := sepMng.LookupDialog(sd.ID()); !ok || got != sd {
 			t.Fatal("foreign manager route missing before Close")
@@ -320,7 +320,7 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		startInvite := func() (*InviteOperation, inviteWireReq) {
 			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			return op, fx.next(t, sip.RequestMethodInvite, "")
 		}
@@ -333,7 +333,7 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		synctest.Wait()
 		sessA, err := op1.First(ctx)
 		if err != nil {
-			t.Fatalf("op1.First() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.First() on op1 error = %v, want nil", err)
 		}
 
 		// A pending outbound INVITE admitted before the seal, answered
@@ -348,7 +348,7 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		}
 		dlgB, ok := fx.ua.dlgMng.LookupDialog(id)
 		if !ok {
-			t.Fatalf("fx.ua.dlgMng.LookupDialog(%v) = (_, false), want the early branch", id)
+			t.Fatalf("dialog.Manager.LookupDialog(%v) = (_, false), want the early branch", id)
 		}
 
 		// The claimed inbound runs the callback-triggered forced seal:
@@ -356,7 +356,7 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		deliver(sip.NewRequestEnvelope(sessInvite(t, "forced-close@example.test")))
 		in := testutil.WaitResult(t, gotIn, "inbound INVITE")
 		if err := fx.ua.Close(); err != nil {
-			t.Fatalf("ua.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 		}
 
 		// Owned dialogs terminate locally: the published session, its
@@ -400,19 +400,19 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 
 		// Responder and operation work fail post-seal.
 		if err := in.Ringing(ctx); !errors.Is(err, ErrClosed) {
-			t.Fatalf("in.Ringing() after seal error = %v, want ErrClosed", err)
+			t.Fatalf("IncomingInvite.Ringing() on in after seal error = %v, want ErrClosed", err)
 		}
 		if err := in.Decline(ctx, sip.ResponseStatusBusyHere); !errors.Is(err, ErrClosed) {
-			t.Fatalf("in.Decline() after seal error = %v, want ErrClosed", err)
+			t.Fatalf("IncomingInvite.Decline() on in after seal error = %v, want ErrClosed", err)
 		}
 		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
-			t.Fatalf("ua.Invite() after seal error = %v, want ErrClosed", err)
+			t.Fatalf("UserAgent.Invite() after seal error = %v, want ErrClosed", err)
 		}
 		if _, err := op2.Wait(ctx); !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op2.Wait() error = %v, want ErrCanceled", err)
+			t.Fatalf("InviteOperation.Wait() on op2 error = %v, want ErrCanceled", err)
 		}
 		if got := len(op2.Sessions()); got != 0 {
-			t.Fatalf("op2.Sessions() len = %d, want 0 — a forced seal publishes nothing", got)
+			t.Fatalf("InviteOperation.Sessions() on op2 len = %d, want 0 — a forced seal publishes nothing", got)
 		}
 
 		// The separate endpoint route still answers after the first endpoint

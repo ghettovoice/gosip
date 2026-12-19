@@ -74,7 +74,7 @@ func initialBinding(tb testing.TB, reg *Registration) *Binding {
 	tb.Helper()
 	bindings := reg.Bindings()
 	if len(bindings) != 1 {
-		tb.Fatalf("reg.Bindings() len = %d, want initial 1", len(bindings))
+		tb.Fatalf("Registration.Bindings() len = %d, want initial 1", len(bindings))
 	}
 	return bindings[0]
 }
@@ -167,10 +167,10 @@ func TestBinding_Unregister_Registrar(t *testing.T) {
 			}
 			refreshResult := awaitBindingControl(t, refreshed)
 			if refreshResult.err != nil {
-				t.Fatalf("bnd.Refresh() error = %v, want ordinary 302 outcome", refreshResult.err)
+				t.Fatalf("Binding.Refresh() error = %v, want ordinary 302 outcome", refreshResult.err)
 			}
 			if refreshResult.res == nil || refreshResult.res.Status() != sip.ResponseStatusMovedTemporarily {
-				t.Fatalf("bnd.Refresh() response = %+v, want final 302", refreshResult.res)
+				t.Fatalf("Binding.Refresh() response = %+v, want final 302", refreshResult.res)
 			}
 
 			unregistered := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -179,14 +179,14 @@ func TestBinding_Unregister_Registrar(t *testing.T) {
 			})
 			removalWire := fx.next(t)
 			if !configured.Equal(removalWire.env.URI()) {
-				t.Errorf("bnd.Unregister() Request-URI = %v, want confirmed registrar %v", removalWire.env.URI(), configured)
+				t.Errorf("Binding.Unregister() Request-URI = %v, want confirmed registrar %v", removalWire.env.URI(), configured)
 			}
 			respond(t, removalWire, sip.ResponseStatusOK)
 			if got := awaitBindingControl(t, unregistered); got.err != nil {
-				t.Fatalf("bnd.Unregister() error = %v, want nil", got.err)
+				t.Fatalf("Binding.Unregister() error = %v, want nil", got.err)
 			}
 			if slices.Contains(reg.Bindings(), initial) {
-				t.Error("bnd.Bindings() still contains handle after confirmed removal")
+				t.Error("Registration.Bindings() still contains handle after confirmed removal")
 			}
 		})
 	})
@@ -270,16 +270,16 @@ func TestBinding_Unregister_Registrar(t *testing.T) {
 					startedResult := awaitStart(t, started)
 					if tt.secondDNS {
 						if startedResult.err != nil {
-							t.Fatalf("reg.Start() error = %v, want ordinary final 503 with nil error", startedResult.err)
+							t.Fatalf("Registration.Start() error = %v, want ordinary final 503 with nil error", startedResult.err)
 						}
 						if startedResult.res == nil || startedResult.res.Status() != sip.ResponseStatusServiceUnavailable {
-							t.Fatalf("reg.Start() response = %+v, want final 503", startedResult.res)
+							t.Fatalf("Registration.Start() response = %+v, want final 503", startedResult.res)
 						}
 					} else if !errors.Is(startedResult.err, syscall.ECONNRESET) {
-						t.Fatalf("reg.Start() error = %v, want retransmission connection reset", startedResult.err)
+						t.Fatalf("Registration.Start() error = %v, want retransmission connection reset", startedResult.err)
 					}
 					if initial.Snapshot().Active {
-						t.Fatal("bnd.Snapshot().Active = true after failed initial registration")
+						t.Fatal("Binding.Snapshot().Active = true after failed initial registration")
 					}
 
 					unregistered := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -288,14 +288,14 @@ func TestBinding_Unregister_Registrar(t *testing.T) {
 					})
 					removalWire := fx.next(t)
 					if !redirected.Equal(removalWire.env.URI()) {
-						t.Errorf("bnd.Unregister() Request-URI = %v, want redirected registrar %v", removalWire.env.URI(), redirected)
+						t.Errorf("Binding.Unregister() Request-URI = %v, want redirected registrar %v", removalWire.env.URI(), redirected)
 					}
 					respond(t, removalWire, sip.ResponseStatusOK)
 					if got := awaitBindingControl(t, unregistered); got.err != nil {
-						t.Fatalf("bnd.Unregister() error = %v, want nil", got.err)
+						t.Fatalf("Binding.Unregister() error = %v, want nil", got.err)
 					}
 					if slices.Contains(reg.Bindings(), initial) {
-						t.Error("bnd.Bindings() still contains handle after confirmed removal")
+						t.Error("Registration.Bindings() still contains handle after confirmed removal")
 					}
 				})
 			})
@@ -326,18 +326,18 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 			}, 300*time.Second)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 
 			snap := initial.Snapshot()
 			if !snap.Active {
-				t.Error("bnd.Snapshot().Active = false, want confirmed active binding")
+				t.Error("Binding.Snapshot().Active = false, want confirmed active binding")
 			}
 			if gotTTL := snap.ExpiresAt.Sub(snap.ConfirmedAt); gotTTL != 120*time.Second {
-				t.Errorf("bnd.Snapshot() confirmed TTL = %v, want %v", gotTTL, 120*time.Second)
+				t.Errorf("Binding.Snapshot() confirmed TTL = %v, want %v", gotTTL, 120*time.Second)
 			}
 			if !match.Equal(snap.Contact) {
-				t.Errorf("bnd.Snapshot().Contact = %v, want %v", snap.Contact, opts.Contact)
+				t.Errorf("Binding.Snapshot().Contact = %v, want %v", snap.Contact, opts.Contact)
 			}
 
 			snap.Contact.User = sip.MakeUserInfo("mutated")
@@ -346,10 +346,10 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 			})
 			next := initial.Snapshot()
 			if user := next.Contact.User.String(); user != "alice" {
-				t.Errorf("next bnd.Snapshot().Contact user = %q after mutation, want %q", user, "alice")
+				t.Errorf("next Binding.Snapshot().Contact user = %q after mutation, want %q", user, "alice")
 			}
 			if len(next.Response.Headers().Get("Contact")) == 0 {
-				t.Error("next bnd.Snapshot().Response lost Contact after prior snapshot mutation")
+				t.Error("next Binding.Snapshot().Response lost Contact after prior snapshot mutation")
 			}
 		})
 	})
@@ -369,11 +369,11 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 			}, 75*time.Second)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 			snap := initial.Snapshot()
 			if gotTTL := snap.ExpiresAt.Sub(snap.ConfirmedAt); gotTTL != 75*time.Second {
-				t.Errorf("bnd.Snapshot() fallback TTL = %v, want %v", gotTTL, 75*time.Second)
+				t.Errorf("Binding.Snapshot() fallback TTL = %v, want %v", gotTTL, 75*time.Second)
 			}
 		})
 	})
@@ -392,7 +392,7 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 			bindingContactAddr(opts.Contact, new("600")),
 		}, 0)
 		if got := awaitStart(t, started); got.err != nil {
-			t.Fatalf("reg.Start() error = %v, want nil", got.err)
+			t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 		}
 
 		refreshed := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -419,17 +419,17 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 
 		got := awaitBindingControl(t, refreshed)
 		if got.err != nil {
-			t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
+			t.Fatalf("Binding.Refresh() error = %v, want nil", got.err)
 		}
 		if got.res == nil {
-			t.Fatal("bnd.Refresh() response = nil, want final response")
+			t.Fatal("Binding.Refresh() response = nil, want final response")
 		}
 		snap := initial.Snapshot()
 		if !snap.ConfirmedAt.Equal(got.res.MessageTime()) {
-			t.Errorf("bnd.Snapshot().ConfirmedAt = %v, want response MessageTime %v", snap.ConfirmedAt, got.res.MessageTime())
+			t.Errorf("Binding.Snapshot().ConfirmedAt = %v, want response MessageTime %v", snap.ConfirmedAt, got.res.MessageTime())
 		}
 		if snap.ConfirmedAt.Equal(refreshWire.env.MessageTime()) {
-			t.Errorf("bnd.Snapshot().ConfirmedAt = %v, must not substitute request MessageTime", snap.ConfirmedAt)
+			t.Errorf("Binding.Snapshot().ConfirmedAt = %v, must not substitute request MessageTime", snap.ConfirmedAt)
 		}
 	})
 
@@ -470,20 +470,20 @@ func TestBinding_GrantedExpiry(t *testing.T) {
 					}, tt.response)
 					got := awaitStart(t, done)
 					if got.err == nil {
-						t.Fatal("reg.Start() error = nil, want ErrUnconfirmed")
+						t.Fatal("Registration.Start() error = nil, want ErrUnconfirmed")
 					}
 					if !errors.Is(got.err, ErrUnconfirmed) {
-						t.Errorf("reg.Start() error = %v, want ErrUnconfirmed", got.err)
+						t.Errorf("Registration.Start() error = %v, want ErrUnconfirmed", got.err)
 					}
 					if got.res == nil || got.res.Status() != sip.ResponseStatusOK {
-						t.Errorf("reg.Start() response = %+v, want final 200 evidence", got.res)
+						t.Errorf("Registration.Start() response = %+v, want final 200 evidence", got.res)
 					}
 					snap := initial.Snapshot()
 					if snap.Active || !snap.ExpiresAt.IsZero() {
-						t.Errorf("bnd.Snapshot() after unconfirmed response = %+v, want inactive with no expiration", snap)
+						t.Errorf("Binding.Snapshot() after unconfirmed response = %+v, want inactive with no expiration", snap)
 					}
 					if !errors.Is(snap.Error, ErrUnconfirmed) {
-						t.Errorf("bnd.Snapshot().Error = %v, want ErrUnconfirmed", snap.Error)
+						t.Errorf("Binding.Snapshot().Error = %v, want ErrUnconfirmed", snap.Error)
 					}
 				})
 			})
@@ -509,10 +509,10 @@ func TestBindingContactConfirmation_MalformedOrWildcard(t *testing.T) {
 			hdrs := make(sip.Headers)
 			hdrs.Append(tt.hdr, header.Contact{bindingContactAddr(contact, new("120"))})
 			if _, ok := confirmedBindingTTL(hdrs, contact); ok {
-				t.Error("registration.confirmedBindingTTL() = true, want malformed or wildcard Contact data unconfirmed")
+				t.Error("confirmedBindingTTL() = true, want malformed or wildcard Contact data unconfirmed")
 			}
 			if bindingRemovalConfirmed(hdrs, contact) {
-				t.Error("registration.bindingRemovalConfirmed() = true, want malformed or wildcard Contact data unconfirmed")
+				t.Error("bindingRemovalConfirmed() = true, want malformed or wildcard Contact data unconfirmed")
 			}
 		})
 	}
@@ -536,7 +536,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("600")),
 			}, 0)
 			if got := awaitStart(t, started); got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 			priorDeadline := initial.Snapshot().ExpiresAt
 
@@ -569,13 +569,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 
 			got := awaitBindingControl(t, refreshed)
 			if !errors.Is(got.err, context.Canceled) {
-				t.Errorf("bnd.Refresh(canceled before commit) error = %v, want context.Canceled", got.err)
+				t.Errorf("Binding.Refresh(canceled before commit) error = %v, want context.Canceled", got.err)
 			}
 			if got.res == nil || got.res.Status() != sip.ResponseStatusOK {
-				t.Errorf("bnd.Refresh(canceled before commit) response = %+v, want final 200 evidence", got.res)
+				t.Errorf("Binding.Refresh(canceled before commit) response = %+v, want final 200 evidence", got.res)
 			}
 			if deadline := initial.Snapshot().ExpiresAt; !deadline.Equal(priorDeadline) {
-				t.Errorf("bnd.Snapshot().ExpiresAt = %v after canceled commit, want unchanged %v", deadline, priorDeadline)
+				t.Errorf("Binding.Snapshot().ExpiresAt = %v after canceled commit, want unchanged %v", deadline, priorDeadline)
 			}
 		})
 	})
@@ -599,13 +599,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 			started := startAsync(t.Context(), reg)
 			initialWire := fx.next(t)
 			if !opts.Registrar.Equal(initialWire.env.URI()) {
-				t.Fatalf("reg.Start() Request-URI = %v, want configured registrar %v", initialWire.env.URI(), opts.Registrar)
+				t.Fatalf("Registration.Start() Request-URI = %v, want configured registrar %v", initialWire.env.URI(), opts.Registrar)
 			}
 			respondBindingContacts(t, initialWire, header.Contact{
 				bindingContactAddr(opts.Contact, new("600")),
 			}, 0)
 			if got := awaitStart(t, started); got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 
 			secondContact := bindingTestURI(t, "sip:second@example.test")
@@ -614,19 +614,19 @@ func TestBinding_IndependentControls(t *testing.T) {
 			})
 			addWire := fx.next(t)
 			if !opts.Registrar.Equal(addWire.env.URI()) {
-				t.Fatalf("reg.AddBinding() Request-URI = %v, want configured registrar %v", addWire.env.URI(), opts.Registrar)
+				t.Fatalf("Registration.AddBinding() Request-URI = %v, want configured registrar %v", addWire.env.URI(), opts.Registrar)
 			}
 			respondRedirect(t, addWire, redirected)
 			redirectedWire := fx.next(t)
 			if !redirected.Equal(redirectedWire.env.URI()) {
-				t.Fatalf("redirected reg.AddBinding() Request-URI = %v, want %v", redirectedWire.env.URI(), redirected)
+				t.Fatalf("redirected Registration.AddBinding() Request-URI = %v, want %v", redirectedWire.env.URI(), redirected)
 			}
 			respondBindingContacts(t, redirectedWire, header.Contact{
 				bindingContactAddr(secondContact, new("300")),
 			}, 0)
 			add := awaitBindingControl(t, added)
 			if add.err != nil {
-				t.Fatalf("reg.AddBinding() error = %v, want nil", add.err)
+				t.Fatalf("Registration.AddBinding() error = %v, want nil", add.err)
 			}
 			second := add.binding
 
@@ -637,24 +637,24 @@ func TestBinding_IndependentControls(t *testing.T) {
 				})
 				wire := fx.next(t)
 				if !opts.Registrar.Equal(wire.env.URI()) {
-					t.Fatalf("bnd.Unregister() Request-URI = %v, want original registrar %v", wire.env.URI(), opts.Registrar)
+					t.Fatalf("Binding.Unregister() Request-URI = %v, want original registrar %v", wire.env.URI(), opts.Registrar)
 				}
 				contacts := requestContactAddrs(t, wire)
 				if len(contacts) != 1 || !opts.Contact.Equal(contacts[0].URI) || contactExpiresParam(t, contacts[0]) != "0" {
-					t.Fatalf("bnd.Unregister() Contacts = %+v, want first Contact at zero", contacts)
+					t.Fatalf("Binding.Unregister() Contacts = %+v, want first Contact at zero", contacts)
 				}
 				respondRedirect(t, wire, redirected)
 				return awaitBindingControl(t, done)
 			}
 			redirectedRemoval := unregister()
 			if redirectedRemoval.err != nil {
-				t.Fatalf("bnd.Unregister() redirect error = %v, want ordinary SIP outcome", redirectedRemoval.err)
+				t.Fatalf("Binding.Unregister() redirect error = %v, want ordinary SIP outcome", redirectedRemoval.err)
 			}
 			if redirectedRemoval.res == nil || redirectedRemoval.res.Status() != sip.ResponseStatusMovedTemporarily {
-				t.Fatalf("bnd.Unregister() redirect response = %+v, want final 302", redirectedRemoval.res)
+				t.Fatalf("Binding.Unregister() redirect response = %+v, want final 302", redirectedRemoval.res)
 			}
 			if !slices.Contains(reg.Bindings(), first) {
-				t.Fatal("reg.Bindings() lost first handle after redirected removal")
+				t.Fatal("Registration.Bindings() lost first handle after redirected removal")
 			}
 			fx.quiet(t, "after redirected removal")
 
@@ -664,11 +664,11 @@ func TestBinding_IndependentControls(t *testing.T) {
 			})
 			removalWire := fx.next(t)
 			if !opts.Registrar.Equal(removalWire.env.URI()) {
-				t.Fatalf("second bnd.Unregister() Request-URI = %v, want original registrar %v", removalWire.env.URI(), opts.Registrar)
+				t.Fatalf("second Binding.Unregister() Request-URI = %v, want original registrar %v", removalWire.env.URI(), opts.Registrar)
 			}
 			respond(t, removalWire, sip.ResponseStatusOK)
 			if got := awaitBindingControl(t, removed); got.err != nil {
-				t.Fatalf("second bnd.Unregister() error = %v, want nil", got.err)
+				t.Fatalf("second Binding.Unregister() error = %v, want nil", got.err)
 			}
 
 			refreshed := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -677,13 +677,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 			})
 			refreshWire := fx.next(t)
 			if !redirected.Equal(refreshWire.env.URI()) {
-				t.Fatalf("second bnd.Refresh() Request-URI = %v, want redirected registrar %v", refreshWire.env.URI(), redirected)
+				t.Fatalf("second Binding.Refresh() Request-URI = %v, want redirected registrar %v", refreshWire.env.URI(), redirected)
 			}
 			respondBindingContacts(t, refreshWire, header.Contact{
 				bindingContactAddr(secondContact, new("300")),
 			}, 0)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("second bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("second Binding.Refresh() error = %v, want nil", got.err)
 			}
 		})
 	})
@@ -729,7 +729,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 					if tt.failRedirectedWrite {
 						got := awaitStart(t, started)
 						if !errors.Is(got.err, context.DeadlineExceeded) {
-							t.Fatalf("reg.Start() error = %v, want redirected write deadline", got.err)
+							t.Fatalf("Registration.Start() error = %v, want redirected write deadline", got.err)
 						}
 					} else {
 						redirectedWire := fx.next(t)
@@ -739,11 +739,11 @@ func TestBinding_IndependentControls(t *testing.T) {
 						respond(t, redirectedWire, sip.ResponseStatusOK)
 						got := awaitStart(t, started)
 						if !errors.Is(got.err, ErrUnconfirmed) {
-							t.Fatalf("reg.Start() error = %v, want ErrUnconfirmed", got.err)
+							t.Fatalf("Registration.Start() error = %v, want ErrUnconfirmed", got.err)
 						}
 					}
 					if first.Snapshot().Active {
-						t.Fatal("bnd.Snapshot().Active = true after unconfirmed start")
+						t.Fatal("Binding.Snapshot().Active = true after unconfirmed start")
 					}
 
 					unregistered := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -752,18 +752,18 @@ func TestBinding_IndependentControls(t *testing.T) {
 					})
 					removalWire := fx.next(t)
 					if !redirected.Equal(removalWire.env.URI()) {
-						t.Fatalf("bnd.Unregister() Request-URI = %v, want unconfirmed registrar %v", removalWire.env.URI(), redirected)
+						t.Fatalf("Binding.Unregister() Request-URI = %v, want unconfirmed registrar %v", removalWire.env.URI(), redirected)
 					}
 					respondRedirect(t, removalWire, third)
 					redirectedRemoval := awaitBindingControl(t, unregistered)
 					if redirectedRemoval.err != nil {
-						t.Fatalf("bnd.Unregister() redirect error = %v, want ordinary SIP outcome", redirectedRemoval.err)
+						t.Fatalf("Binding.Unregister() redirect error = %v, want ordinary SIP outcome", redirectedRemoval.err)
 					}
 					if redirectedRemoval.res == nil || redirectedRemoval.res.Status() != sip.ResponseStatusMovedTemporarily {
-						t.Fatalf("bnd.Unregister() redirect response = %+v, want final 302", redirectedRemoval.res)
+						t.Fatalf("Binding.Unregister() redirect response = %+v, want final 302", redirectedRemoval.res)
 					}
 					if !slices.Contains(reg.Bindings(), first) {
-						t.Fatal("reg.Bindings() lost unconfirmed handle after redirected removal")
+						t.Fatal("Registration.Bindings() lost unconfirmed handle after redirected removal")
 					}
 					fx.quiet(t, "after redirected unconfirmed removal")
 
@@ -773,11 +773,11 @@ func TestBinding_IndependentControls(t *testing.T) {
 					})
 					retryWire := fx.next(t)
 					if !redirected.Equal(retryWire.env.URI()) {
-						t.Fatalf("retry bnd.Unregister() Request-URI = %v, want unconfirmed registrar %v", retryWire.env.URI(), redirected)
+						t.Fatalf("retry Binding.Unregister() Request-URI = %v, want unconfirmed registrar %v", retryWire.env.URI(), redirected)
 					}
 					respond(t, retryWire, sip.ResponseStatusOK)
 					if got := awaitBindingControl(t, removed); got.err != nil {
-						t.Fatalf("retry bnd.Unregister() error = %v, want nil", got.err)
+						t.Fatalf("retry Binding.Unregister() error = %v, want nil", got.err)
 					}
 				})
 			})
@@ -801,7 +801,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 			return initial, res, err
 		})
 		if got := awaitBindingControl(t, prestart); got.err == nil {
-			t.Fatal("initial bnd.Refresh() before Start error = nil, want rejection")
+			t.Fatal("initial Binding.Refresh() before Start error = nil, want rejection")
 		}
 		fx.quiet(t, "after pre-start refresh rejection")
 
@@ -814,17 +814,17 @@ func TestBinding_IndependentControls(t *testing.T) {
 		}, 0)
 		start := awaitStart(t, started)
 		if start.err != nil {
-			t.Fatalf("reg.Start() error = %v, want nil", start.err)
+			t.Fatalf("Registration.Start() error = %v, want nil", start.err)
 		}
 		initialSnapshot := initial.Snapshot()
 		if !initialSnapshot.Active {
-			t.Fatal("initial bnd.Snapshot().Active = false after confirmed Start")
+			t.Fatal("initial Binding.Snapshot().Active = false after confirmed Start")
 		}
 		duplicate := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
 			return reg.AddBinding(ctx, opts.Contact)
 		})
 		if got := awaitBindingControl(t, duplicate); got.err == nil || got.binding != nil {
-			t.Errorf("reg.AddBinding(duplicate) = (%v, %v), want nil handle and error", got.binding, got.err)
+			t.Errorf("Registration.AddBinding(duplicate) = (%v, %v), want nil handle and error", got.binding, got.err)
 		}
 		fx.quiet(t, "after duplicate AddBinding rejection")
 
@@ -834,29 +834,29 @@ func TestBinding_IndependentControls(t *testing.T) {
 		})
 		addWire := fx.next(t)
 		if !opts.Registrar.Equal(addWire.env.URI()) {
-			t.Errorf("reg.AddBinding() Request-URI = %v, want configured registrar %v", addWire.env.URI(), opts.Registrar)
+			t.Errorf("Registration.AddBinding() Request-URI = %v, want configured registrar %v", addWire.env.URI(), opts.Registrar)
 		}
 		if got := addWire.env.RemoteAddr(); got != wirePeerAddr {
-			t.Errorf("reg.AddBinding() remote addr = %v, want saved route %v", got, wirePeerAddr)
+			t.Errorf("Registration.AddBinding() remote addr = %v, want saved route %v", got, wirePeerAddr)
 		}
 		addContacts := requestContactAddrs(t, addWire)
 		if len(addContacts) != 1 || !secondContact.Equal(addContacts[0].URI) {
-			t.Fatalf("reg.AddBinding() Contacts = %+v, want only %v", addContacts, secondContact)
+			t.Fatalf("Registration.AddBinding() Contacts = %+v, want only %v", addContacts, secondContact)
 		}
 		if got := contactExpiresParam(t, addContacts[0]); got != "600" {
-			t.Errorf("reg.AddBinding() Contact expires = %q, want inherited default %q", got, "600")
+			t.Errorf("Registration.AddBinding() Contact expires = %q, want inherited default %q", got, "600")
 		}
 		respondBindingContacts(t, addWire, header.Contact{
 			bindingContactAddr(secondContact, new("300")),
 		}, 0)
 		add := awaitBindingControl(t, added)
 		if add.err != nil {
-			t.Fatalf("reg.AddBinding() error = %v, want nil", add.err)
+			t.Fatalf("Registration.AddBinding() error = %v, want nil", add.err)
 		}
 		second := add.binding
 		fx.elm.ServerLocator = emptyLocator{}
 		if second == nil || second == initial {
-			t.Fatalf("reg.AddBinding() handle = %v, want distinct non-nil handle", second)
+			t.Fatalf("Registration.AddBinding() handle = %v, want distinct non-nil handle", second)
 		}
 		firstDeadline := initial.Snapshot().ExpiresAt
 		secondDeadline := second.Snapshot().ExpiresAt
@@ -873,20 +873,20 @@ func TestBinding_IndependentControls(t *testing.T) {
 			t.Errorf("Refresh Request-URI = %v, want confirmed redirected target %v", refreshWire.env.URI(), redirected)
 		}
 		if got := refreshWire.env.RemoteAddr(); got != wirePeerAddr {
-			t.Errorf("bnd.Refresh() remote addr = %v, want saved route %v", got, wirePeerAddr)
+			t.Errorf("Binding.Refresh() remote addr = %v, want saved route %v", got, wirePeerAddr)
 		}
 		refreshContacts := requestContactAddrs(t, refreshWire)
 		if len(refreshContacts) != 1 || !opts.Contact.Equal(refreshContacts[0].URI) {
-			t.Fatalf("bnd.Refresh() Contacts = %+v, want only initial Contact", refreshContacts)
+			t.Fatalf("Binding.Refresh() Contacts = %+v, want only initial Contact", refreshContacts)
 		}
 		respondBindingContacts(t, refreshWire, header.Contact{
 			bindingContactAddr(opts.Contact, new("120")),
 		}, 0)
 		if got := awaitBindingControl(t, refreshed); got.err != nil {
-			t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
+			t.Fatalf("Binding.Refresh() error = %v, want nil", got.err)
 		}
 		if got := second.Snapshot().ExpiresAt; !got.Equal(secondDeadline) {
-			t.Errorf("sibling bnd.Snapshot().ExpiresAt = %v after first refresh, want unchanged %v", got, secondDeadline)
+			t.Errorf("sibling Binding.Snapshot().ExpiresAt = %v after first refresh, want unchanged %v", got, secondDeadline)
 		}
 
 		replacement := bindingTestURI(t, "sip:replacement@example.test")
@@ -898,13 +898,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 			wire := fx.next(t)
 			contacts := requestContactAddrs(t, wire)
 			if len(contacts) != 2 {
-				t.Fatalf("bnd.Replace() Contacts len = %d, want old removal and new addition", len(contacts))
+				t.Fatalf("Binding.Replace() Contacts len = %d, want old removal and new addition", len(contacts))
 			}
 			if !opts.Contact.Equal(contacts[0].URI) || contactExpiresParam(t, contacts[0]) != "0" {
-				t.Errorf("bnd.Replace() old Contact = %+v, want original Contact with expires=0", contacts[0])
+				t.Errorf("Binding.Replace() old Contact = %+v, want original Contact with expires=0", contacts[0])
 			}
 			if !replacement.Equal(contacts[1].URI) || contactExpiresParam(t, contacts[1]) != "600" {
-				t.Errorf("bnd.Replace() new Contact = %+v, want replacement with positive expires=600", contacts[1])
+				t.Errorf("Binding.Replace() new Contact = %+v, want replacement with positive expires=600", contacts[1])
 			}
 			respond(wire)
 			return awaitBindingControl(t, done)
@@ -915,16 +915,16 @@ func TestBinding_IndependentControls(t *testing.T) {
 			t.Helper()
 			snap := initial.Snapshot()
 			if !beforeReplaceContact.Equal(snap.Contact) {
-				t.Errorf("bnd.Snapshot().Contact = %v after failed replacement, want unchanged %v", snap.Contact, beforeReplaceContact)
+				t.Errorf("Binding.Snapshot().Contact = %v after failed replacement, want unchanged %v", snap.Contact, beforeReplaceContact)
 			}
 			if !snap.ExpiresAt.Equal(beforeReplaceDeadline) {
-				t.Errorf("bnd.Snapshot().ExpiresAt = %v after failed replacement, want unchanged %v", snap.ExpiresAt, beforeReplaceDeadline)
+				t.Errorf("Binding.Snapshot().ExpiresAt = %v after failed replacement, want unchanged %v", snap.ExpiresAt, beforeReplaceDeadline)
 			}
 		}
 
 		got403 := replaceOnce(func(wire wireRequest) { respond(t, wire, sip.ResponseStatusForbidden) })
 		if got403.err != nil {
-			t.Errorf("bnd.Replace() 403 error = %v, want nil ordinary SIP outcome", got403.err)
+			t.Errorf("Binding.Replace() 403 error = %v, want nil ordinary SIP outcome", got403.err)
 		}
 		assertReplaceUnchanged()
 
@@ -934,7 +934,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 			}, 0)
 		})
 		if !errors.Is(missingNew.err, ErrUnconfirmed) {
-			t.Errorf("bnd.Replace() missing-new error = %v, want ErrUnconfirmed", missingNew.err)
+			t.Errorf("Binding.Replace() missing-new error = %v, want ErrUnconfirmed", missingNew.err)
 		}
 		assertReplaceUnchanged()
 
@@ -945,7 +945,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 			}, 0)
 		})
 		if !errors.Is(oldActive.err, ErrUnconfirmed) {
-			t.Errorf("bnd.Replace() old-active error = %v, want ErrUnconfirmed", oldActive.err)
+			t.Errorf("Binding.Replace() old-active error = %v, want ErrUnconfirmed", oldActive.err)
 		}
 		assertReplaceUnchanged()
 
@@ -956,13 +956,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 			}, 0)
 		})
 		if confirmed.err != nil {
-			t.Fatalf("bnd.Replace() confirming error = %v, want nil", confirmed.err)
+			t.Fatalf("Binding.Replace() confirming error = %v, want nil", confirmed.err)
 		}
 		if !replacement.Equal(initial.Snapshot().Contact) {
-			t.Errorf("bnd.Snapshot().Contact = %v after confirmed replacement, want %v", initial.Snapshot().Contact, replacement)
+			t.Errorf("Binding.Snapshot().Contact = %v after confirmed replacement, want %v", initial.Snapshot().Contact, replacement)
 		}
 		if got := second.Snapshot().ExpiresAt; !got.Equal(secondDeadline) {
-			t.Errorf("sibling bnd.Snapshot().ExpiresAt = %v after replacement, want unchanged %v", got, secondDeadline)
+			t.Errorf("sibling Binding.Snapshot().ExpiresAt = %v after replacement, want unchanged %v", got, secondDeadline)
 		}
 
 		unregisterOnce := func(respond func(wireRequest)) bindingControlResult {
@@ -981,13 +981,13 @@ func TestBinding_IndependentControls(t *testing.T) {
 		assertHandleRetained := func() {
 			t.Helper()
 			if !slices.Contains(reg.Bindings(), initial) {
-				t.Error("reg.Bindings() no longer contains handle after failed or indeterminate unregister")
+				t.Error("Registration.Bindings() no longer contains handle after failed or indeterminate unregister")
 			}
 		}
 
 		unregister403 := unregisterOnce(func(wire wireRequest) { respond(t, wire, sip.ResponseStatusForbidden) })
 		if unregister403.err != nil {
-			t.Errorf("bnd.Unregister() 403 error = %v, want nil ordinary SIP outcome", unregister403.err)
+			t.Errorf("Binding.Unregister() 403 error = %v, want nil ordinary SIP outcome", unregister403.err)
 		}
 		assertHandleRetained()
 
@@ -997,7 +997,7 @@ func TestBinding_IndependentControls(t *testing.T) {
 			}, 0)
 		})
 		if !errors.Is(indeterminate.err, ErrUnconfirmed) {
-			t.Errorf("bnd.Unregister() active-contact error = %v, want ErrUnconfirmed", indeterminate.err)
+			t.Errorf("Binding.Unregister() active-contact error = %v, want ErrUnconfirmed", indeterminate.err)
 		}
 		assertHandleRetained()
 
@@ -1007,28 +1007,28 @@ func TestBinding_IndependentControls(t *testing.T) {
 			}, 0)
 		})
 		if confirmedRemoval.err != nil {
-			t.Fatalf("bnd.Unregister() confirming error = %v, want nil", confirmedRemoval.err)
+			t.Fatalf("Binding.Unregister() confirming error = %v, want nil", confirmedRemoval.err)
 		}
 		for _, binding := range reg.Bindings() {
 			if binding == initial {
-				t.Fatal("reg.Bindings() contains removed handle after confirmed unregister")
+				t.Fatal("Registration.Bindings() contains removed handle after confirmed unregister")
 			}
 		}
 		removedSnapshot := initial.Snapshot()
 		if !replacement.Equal(removedSnapshot.Contact) || removedSnapshot.Response == nil {
-			t.Errorf("removed bnd.Snapshot() = %+v, want retained Contact and final response", removedSnapshot)
+			t.Errorf("removed Binding.Snapshot() = %+v, want retained Contact and final response", removedSnapshot)
 		}
 		if _, err := initial.Refresh(t.Context()); err == nil {
-			t.Error("bnd.Refresh() on removed binding error = nil, want rejection")
+			t.Error("Binding.Refresh() on removed binding error = nil, want rejection")
 		}
 		if _, err := initial.Replace(t.Context(), secondContact); err == nil {
-			t.Error("bnd.Replace() on removed binding error = nil, want rejection")
+			t.Error("Binding.Replace() on removed binding error = nil, want rejection")
 		}
 		if _, err := initial.Unregister(t.Context()); err == nil {
-			t.Error("bnd.Unregister() on removed binding error = nil, want rejection")
+			t.Error("Binding.Unregister() on removed binding error = nil, want rejection")
 		}
 		if bindings := reg.Bindings(); len(bindings) != 1 || bindings[0] != second {
-			t.Errorf("reg.Bindings() after removal = %v, want only second handle", bindings)
+			t.Errorf("Registration.Bindings() after removal = %v, want only second handle", bindings)
 		}
 	})
 }

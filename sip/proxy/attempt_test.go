@@ -186,7 +186,7 @@ func admitAttemptReq(ctx context.Context, tb testing.TB, elm *sip.Element, prx *
 		return nil
 	})
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		tb.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 }
 
@@ -234,7 +234,7 @@ func TestProxy_FinalResponseResolver_AddressRetry(t *testing.T) {
 			}
 			attempts[i] = sends[0]
 			if err := attemptClnTx(t, elm, sends[0]).RecvResponse(t.Context(), newInRes(t, sends[0], status)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(%d) error = %v, want nil", status, err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(%d) error = %v, want nil", status, err)
 			}
 			synctest.Wait()
 			if i == 0 {
@@ -354,7 +354,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			tx := attemptClnTx(t, elm, sends[0])
 			if err := tx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -447,7 +447,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			tx3 := attemptClnTx(t, elm, req3)
 			if err := tx3.Terminate(ctx, sip.NewTransactionTimedOutError()); err != nil {
-				t.Fatalf("clnTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -489,10 +489,10 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			tx4 := attemptClnTx(t, elm, req4)
 			if err := tx4.RecvResponse(ctx, newInRes(t, req4, sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			if err := tx4.Terminate(ctx, sip.NewTransactionTimedOutError()); err != nil {
-				t.Fatalf("clnTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if diff := cmp.Diff(want, log.get()); diff != "" {
@@ -656,7 +656,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			}
 			txA1 := attemptClnTx(t, elm, sends[0])
 			if err := txA1.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable)); err != nil {
-				t.Fatalf("txA1.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) on txA1 error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -671,7 +671,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			txA2 := attemptClnTx(t, elm, sends[0])
 			if err := txA2.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusServiceUnavailable)); err != nil {
-				t.Fatalf("txA2.RecvResponse(503) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(503) on txA2 error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -719,7 +719,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 			tcp := newStubTransp()
 			tcp.md = sip.TCPMetadata()
 			if err := elm.TrackTransport(tcp); err != nil {
-				t.Fatalf("elm.TrackTransport(tcp) error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport(tcp) error = %v, want nil", err)
 			}
 
 			var sentMu sync.Mutex
@@ -794,7 +794,7 @@ func TestProxy_AttemptFailover(t *testing.T) {
 
 			txTCP := attemptClnTx(t, elm, tcpSends[0])
 			if err := txTCP.RecvResponse(ctx, newInRes(t, tcpSends[0], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("txTCP.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

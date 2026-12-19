@@ -113,7 +113,6 @@ func exhaustedHopsRejection(req *sip.Request, cpb sip.ElementCapabilities) *sip.
 			},
 		)
 	}
-
 	return sip.NewRequestRejectedError(errTooManyHops, slog.LevelDebug, sip.ResponseStatusTooManyHops)
 }
 

@@ -34,7 +34,7 @@ func newStubRedirector(tb testing.TB, resolveCalls *atomic.Int32) *redirector.Re
 		},
 	}})
 	if err != nil {
-		tb.Fatalf("redirector.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { rdr.Close() })
 	return rdr
@@ -136,25 +136,25 @@ func TestRedirector_Claiming(t *testing.T) {
 
 			rdr, err := redirector.New([]redirector.Route{route})
 			if err != nil {
-				t.Fatalf("redirector.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			t.Cleanup(func() { rdr.Close() })
 			if tt.closed {
 				if err := rdr.Close(); err != nil {
-					t.Fatalf("rdr.Close() error = %v, want nil", err)
+					t.Fatalf("Redirector.Close() error = %v, want nil", err)
 				}
 			}
 
 			err = rdr.InterceptInboundRequest(t.Context(), next, newTestReq(tt.method))
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("rdr.InterceptInboundRequest() error = %v, want %v", err, tt.wantErr)
+					t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want %v", err, tt.wantErr)
 				}
 				if !errors.Is(err, sip.ErrClassElement) {
-					t.Fatalf("rdr.InterceptInboundRequest() error = %v, want classified as %v", err, sip.ErrClassElement)
+					t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want classified as %v", err, sip.ErrClassElement)
 				}
 			} else if err != nil {
-				t.Fatalf("rdr.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			if got := nextCalls.Load(); got != tt.wantNext {
 				t.Errorf("next calls = %d, want %d", got, tt.wantNext)
@@ -190,7 +190,7 @@ func TestRedirector_Claiming(t *testing.T) {
 		}
 		rdr, err := redirector.New(routes)
 		if err != nil {
-			t.Fatalf("redirector.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { rdr.Close() })
 
@@ -212,10 +212,10 @@ func TestRedirector_Claiming(t *testing.T) {
 
 		err = rdr.InterceptInboundRequest(t.Context(), next, newTestReq(sip.RequestMethodMessage))
 		if !errors.Is(err, redirector.ErrMissingElement) {
-			t.Fatalf("rdr.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
+			t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
 		}
 		if !errors.Is(err, sip.ErrClassElement) {
-			t.Fatalf("rdr.InterceptInboundRequest() error = %v, want classified as %v", err, sip.ErrClassElement)
+			t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want classified as %v", err, sip.ErrClassElement)
 		}
 		if got := resolveCalls.Load(); got != 1 {
 			t.Fatalf("resolver calls = %d, want 1", got)
@@ -243,7 +243,7 @@ func TestRedirector_Close(t *testing.T) {
 		// next is skipped.
 		err := rdr.InterceptInboundRequest(t.Context(), next, newTestReq(sip.RequestMethodInvite))
 		if !errors.Is(err, redirector.ErrMissingElement) {
-			t.Fatalf("rdr.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
+			t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want %v", err, redirector.ErrMissingElement)
 		}
 		if got := resolveCalls.Load(); got != 1 {
 			t.Fatalf("resolver calls = %d, want 1", got)
@@ -253,14 +253,14 @@ func TestRedirector_Close(t *testing.T) {
 		}
 
 		if err := rdr.Close(); err != nil {
-			t.Fatalf("rdr.Close() error = %v, want nil", err)
+			t.Fatalf("Redirector.Close() error = %v, want nil", err)
 		}
 
 		// A matched request after Close is not claimed: it passes through
 		// to next and never reaches the resolver.
 		err = rdr.InterceptInboundRequest(t.Context(), next, newTestReq(sip.RequestMethodInvite))
 		if err != nil {
-			t.Fatalf("rdr.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Redirector.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := nextCalls.Load(); got != 1 {
 			t.Errorf("next calls = %d, want 1", got)
@@ -277,10 +277,10 @@ func TestRedirector_Close(t *testing.T) {
 		rdr := newStubRedirector(t, &resolveCalls)
 
 		if err := rdr.Close(); err != nil {
-			t.Fatalf("rdr.Close() error = %v, want nil", err)
+			t.Fatalf("Redirector.Close() error = %v, want nil", err)
 		}
 		if err := rdr.Close(); err != nil {
-			t.Fatalf("second rdr.Close() error = %v, want nil", err)
+			t.Fatalf("second Redirector.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -328,7 +328,7 @@ func TestRedirector_Close(t *testing.T) {
 		wg.Wait()
 
 		if got := closeErrs.Load(); got != 0 {
-			t.Errorf("rdr.Close() errors = %d, want 0", got)
+			t.Errorf("Redirector.Close() errors = %d, want 0", got)
 		}
 		if got := unexpected.Load(); got != 0 {
 			t.Errorf("unexpected dispatch errors = %d, want 0", got)

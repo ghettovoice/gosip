@@ -132,7 +132,7 @@ func TestTransport_ContextPropagation(t *testing.T) {
 			parentCtx := sip.ContextWithTransaction(t.Context(), tx)
 
 			if err := tp.SendRequest(parentCtx, req); err != nil {
-				t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+				t.Fatalf("sip.Transport.SendRequest() error = %v, want nil", err)
 			}
 
 			assertTpInceptCtx(t,
@@ -142,10 +142,10 @@ func TestTransport_ContextPropagation(t *testing.T) {
 
 			res, err := req.NewResponse(sip.ResponseStatusOK)
 			if err != nil {
-				t.Fatalf("req.NewResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.RequestEnvelope.NewResponse(200) error = %v, want nil", err)
 			}
 			if err := tp.SendResponse(parentCtx, res); err != nil {
-				t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+				t.Fatalf("sip.Transport.SendResponse() error = %v, want nil", err)
 			}
 
 			assertTpInceptCtx(t,
@@ -324,7 +324,7 @@ func TestTransportOptions_pubAddr_DynamicHost(t *testing.T) {
 
 			got := tt.opts.pubAddr()
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("transport.TransportOptions.pubAddr() = %+v, want %+v\ndiff (-want +got):\n%s", got, tt.want, diff)
+				t.Errorf("TransportOptions.pubAddr() = %+v, want %+v\ndiff (-want +got):\n%s", got, tt.want, diff)
 			}
 		})
 	}
@@ -415,10 +415,10 @@ func TestTranspBase_UntrackListener_PreservesReplacement(t *testing.T) {
 
 	got, ok := tb.lisMap.Load(addr)
 	if !ok {
-		t.Fatal("tb.lisMap.Load() found = false, want true")
+		t.Fatal("listenerMap.Load() found = false, want true")
 	}
 	if got != newLis {
-		t.Fatalf("tb.lisMap.Load() = %p, want %p", got, newLis)
+		t.Fatalf("listenerMap.Load() = %p, want %p", got, newLis)
 	}
 }
 
@@ -443,10 +443,10 @@ func TestTranspBase_UntrackConn_PreservesReplacement(t *testing.T) {
 
 	got, ok := bucket.Load(l)
 	if !ok || got != replacement {
-		t.Fatalf("bucket.Load() = %p, %v, want replacement %p, true", got, ok, replacement)
+		t.Fatalf("connBucket.Load() on bucket = %p, %v, want replacement %p, true", got, ok, replacement)
 	}
 	if b, ok := tb.connMap.Load(r); !ok || b != bucket {
-		t.Fatalf("tb.connMap.Load() = %p, %v, want bucket %p, true", b, ok, bucket)
+		t.Fatalf("connMap.Load() = %p, %v, want bucket %p, true", b, ok, bucket)
 	}
 }
 
@@ -539,19 +539,19 @@ func TestTranspBase_UntrackConn(t *testing.T) {
 			tb.untrackConn(t.Context(), target)
 
 			if _, ok := bucket.Load(target.laddr); ok {
-				t.Fatalf("bucket.Load(%v) found removed connection", target.laddr)
+				t.Fatalf("connBucket.Load(%v) on bucket found removed connection", target.laddr)
 			}
 
 			gotSibling, ok := bucket.Load(l2)
 			if ok != tt.wantSibling {
-				t.Fatalf("bucket.Load(%v) found = %v, want %v", l2, ok, tt.wantSibling)
+				t.Fatalf("connBucket.Load(%v) on bucket found = %v, want %v", l2, ok, tt.wantSibling)
 			}
 			if ok && sibling != nil && gotSibling != sibling {
-				t.Fatalf("bucket.Load(%v) = %p, want sibling %p", l2, gotSibling, sibling)
+				t.Fatalf("connBucket.Load(%v) on bucket = %p, want sibling %p", l2, gotSibling, sibling)
 			}
 
 			if _, ok := tb.connMap.Load(r); ok != tt.wantBucketReg {
-				t.Fatalf("tb.connMap.Load(%v) found = %v, want %v", r, ok, tt.wantBucketReg)
+				t.Fatalf("connMap.Load(%v) found = %v, want %v", r, ok, tt.wantBucketReg)
 			}
 		})
 	}
@@ -583,7 +583,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 			case "UDP":
 				tp, err := NewConnLessTransport(sip.UDPMetadata())
 				if err != nil {
-					t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+					t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 				}
 				tt.listen = tp.Listen
 				tt.load = tp.lisMap.Load
@@ -591,7 +591,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 			case "TCP":
 				tp, err := NewConnOrientedTransport(sip.TCPMetadata())
 				if err != nil {
-					t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+					t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 				}
 				tt.listen = tp.Listen
 				tt.load = tp.lisMap.Load
@@ -603,7 +603,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 
 			lis, err := tt.listen(ctx, "127.0.0.1:0")
 			if err != nil {
-				t.Fatalf("tp.Listen() error = %v, want nil", err)
+				t.Fatalf("sip.Transport.Listen() error = %v, want nil", err)
 			}
 
 			laddr := lis.LocalAddr()
@@ -611,7 +611,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 				t.Fatal("listener not tracked after Listen")
 			}
 			if err := lis.Close(); err != nil {
-				t.Fatalf("lis.Close() error = %v, want nil", err)
+				t.Fatalf("sip.TransportListener.Close() on lis error = %v, want nil", err)
 			}
 			if _, ok := tt.load(laddr); ok {
 				t.Fatal("closed listener still tracked, want removed from the registry")
@@ -621,7 +621,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 			// Close of the discarded wrapper.
 			lis2, err := tt.listen(ctx, laddr.String())
 			if err != nil {
-				t.Fatalf("rebind tp.Listen() error = %v, want nil", err)
+				t.Fatalf("rebind sip.Transport.Listen() error = %v, want nil", err)
 			}
 			t.Cleanup(func() { _ = lis2.Close() })
 
@@ -630,7 +630,7 @@ func TestTrackedListener_Close_UntracksRecord_Integration(t *testing.T) {
 				t.Fatalf("rebound listener record = (%p, %v), want %p, true", got, ok, lis2)
 			}
 			if err := lis.Close(); err != nil {
-				t.Fatalf("repeated lis.Close() error = %v, want nil", err)
+				t.Fatalf("repeated sip.TransportListener.Close() on lis error = %v, want nil", err)
 			}
 
 			got, ok = tt.load(laddr)
@@ -821,7 +821,7 @@ func TestTransport_Dial_SeparatesOperationAndInboundContexts_Integration(t *test
 				},
 			)
 			if err != nil {
-				t.Fatalf("tp.AcquireConn() error = %v, want nil", err)
+				t.Fatalf("ctxDialableTransp.AcquireConn() error = %v, want nil", err)
 			}
 
 			actualDialCtx := testutil.WaitResult(t, dialer.contexts, "transport dial context")
@@ -835,18 +835,18 @@ func TestTransport_Dial_SeparatesOperationAndInboundContexts_Integration(t *test
 				}
 			}
 			if got := srvFactoryCalls.Load(); got != wantFactoryCalls {
-				t.Errorf("opts.ServeContext() factory calls after dial = %d, want %d", got, wantFactoryCalls)
+				t.Errorf("serve context factory calls after dial = %d, want %d", got, wantFactoryCalls)
 			}
 
 			var writeInbound func([]byte) error
 			if meta.Streamed() {
 				if err := tcpLis.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-					t.Fatalf("tcpLis.SetDeadline() error = %v, want nil", errors.Wrap(err))
+					t.Fatalf("net.TCPListener.SetDeadline() error = %v, want nil", errors.Wrap(err))
 				}
 
 				peer, acceptErr := tcpLis.AcceptTCP()
 				if acceptErr != nil {
-					t.Fatalf("tcpLis.AcceptTCP() error = %v, want nil", errors.Wrap(acceptErr))
+					t.Fatalf("net.TCPListener.AcceptTCP() error = %v, want nil", errors.Wrap(acceptErr))
 				}
 				t.Cleanup(func() { _ = peer.Close() })
 
@@ -893,7 +893,7 @@ func TestTransport_Dial_SeparatesOperationAndInboundContexts_Integration(t *test
 				},
 			)
 			if err != nil {
-				t.Fatalf("tp.AcquireConn(reuse) error = %v, want nil", err)
+				t.Fatalf("ctxDialableTransp.AcquireConn(reuse) error = %v, want nil", err)
 			}
 			if reused != conn {
 				t.Errorf("reused connection = %v, want same instance %v", reused, conn)
@@ -924,10 +924,10 @@ func TestTransport_Dial_SeparatesOperationAndInboundContexts_Integration(t *test
 				testutil.WaitClosed(t, servingConn.closed, "custom serve context cancellation")
 			}
 			if err := tp.Close(); err != nil {
-				t.Fatalf("tp.Close() error = %v, want nil", err)
+				t.Fatalf("ctxDialableTransp.Close() error = %v, want nil", err)
 			}
 			if err := conn.WriteMessage(t.Context(), req.Message(), rmtAddr); err == nil {
-				t.Fatal("conn.WriteMessage() after transport close error = nil, want error")
+				t.Fatal("sip.TransportConn.WriteMessage() on conn after transport close error = nil, want error")
 			}
 		})
 	}
@@ -1087,29 +1087,29 @@ func TestTransport_AcquireConn_ServeContextErrors(t *testing.T) {
 					switch {
 					case tt.wantErr != nil:
 						if !errors.Is(err, tt.wantErr) {
-							t.Fatalf("tp.AcquireConn() error = %v, want %v", errors.Wrap(err), tt.wantErr)
+							t.Fatalf("ctxDialableTransp.AcquireConn() error = %v, want %v", errors.Wrap(err), tt.wantErr)
 						}
 					case tt.wantAnyErr:
 						if err == nil {
-							t.Fatal("tp.AcquireConn() error = nil, want nil serve context error")
+							t.Fatal("ctxDialableTransp.AcquireConn() error = nil, want nil serve context error")
 						}
 					default:
 						if err != nil {
-							t.Fatalf("tp.AcquireConn() error = %v, want nil", errors.Wrap(err))
+							t.Fatalf("ctxDialableTransp.AcquireConn() error = %v, want nil", errors.Wrap(err))
 						}
 					}
 					if conn != nil {
-						t.Fatalf("tp.AcquireConn() connection = %v, want nil", conn)
+						t.Fatalf("ctxDialableTransp.AcquireConn() connection = %v, want nil", conn)
 					}
 					if got := dialer.calls.Load(); got != tt.wantDialCalls {
 						t.Errorf("Dial calls = %d, want %d", got, tt.wantDialCalls)
 					}
 					if got := serveFactoryCalls.Load(); got != tt.wantFactory {
-						t.Errorf("opts.ServeContext() factory calls = %d, want %d", got, tt.wantFactory)
+						t.Errorf("serve context factory calls = %d, want %d", got, tt.wantFactory)
 					}
 					if tt.withConn {
 						if got := successfulCallsAtFactory.Load(); got != 1 {
-							t.Errorf("successful dial calls when opts.ServeContext() ran = %d, want 1", got)
+							t.Errorf("successful dial calls when serve context factory ran = %d, want 1", got)
 						}
 						if got := idleConn.closes.Load(); got != tt.wantCloseCalls {
 							t.Errorf("dialed socket Close calls = %d, want %d", got, tt.wantCloseCalls)
@@ -1117,7 +1117,7 @@ func TestTransport_AcquireConn_ServeContextErrors(t *testing.T) {
 					}
 
 					if err := tp.Close(); err != nil {
-						t.Fatalf("tp.Close() error = %v, want nil", errors.Wrap(err))
+						t.Fatalf("ctxDialableTransp.Close() error = %v, want nil", errors.Wrap(err))
 					}
 					if tt.withConn && idleConn.closes.Load() != tt.wantCloseCalls {
 						t.Errorf("dialed socket Close calls after transport close = %d, want %d",
@@ -1174,7 +1174,7 @@ func TestTranspBase_ServeConn_StopsCancellationRegistration_Integration(t *testi
 		ConnIdleTimeout: -1,
 	})
 	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = tp.Close() })
 
@@ -1183,16 +1183,16 @@ func TestTranspBase_ServeConn_StopsCancellationRegistration_Integration(t *testi
 	readConn := &readSignalingConn{Conn: srv, readStarted: make(chan struct{})}
 	conn, done, err := tp.serveConn(ctx, readConn, true)
 	if err != nil {
-		t.Fatalf("tp.serveConn() error = %v, want nil", err)
+		t.Fatalf("ConnOrientedTransport.serveConn() error = %v, want nil", err)
 	}
 	if done == nil {
-		t.Fatal("tp.serveConn() done = nil, want read completion channel")
+		t.Fatal("ConnOrientedTransport.serveConn() done = nil, want read completion channel")
 	}
 	testutil.WaitClosed(t, ctx.registered, "context.AfterFunc registration")
 	testutil.WaitClosed(t, readConn.readStarted, "connection reader start")
 
 	if err := peer.Close(); err != nil {
-		t.Fatalf("peer.Close() error = %v, want nil", err)
+		t.Fatalf("net.Conn.Close() on peer error = %v, want nil", err)
 	}
 	readErr := testutil.WaitResult(t, done, "connection reader result after peer close")
 	if readErr == nil {
@@ -1236,7 +1236,7 @@ func TestTranspBase_ServeConn_CancelClosesOnlyOwnedConns_Integration(t *testing.
 				ConnIdleTimeout: -1,
 			})
 			if err != nil {
-				t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+				t.Fatalf("NewConnOrientedTransport() error = %v, want nil", err)
 			}
 			t.Cleanup(func() { _ = tp.Close() })
 
@@ -1246,7 +1246,7 @@ func TestTranspBase_ServeConn_CancelClosesOnlyOwnedConns_Integration(t *testing.
 			readConn := &readSignalingConn{Conn: srv, readStarted: make(chan struct{})}
 			conn, done, err := tp.serveConn(ctx, readConn, tt.borrowed)
 			if err != nil {
-				t.Fatalf("tp.serveConn() error = %v, want nil", err)
+				t.Fatalf("ConnOrientedTransport.serveConn() error = %v, want nil", err)
 			}
 			testutil.WaitClosed(t, readConn.readStarted, "connection reader start")
 
@@ -1271,7 +1271,7 @@ func TestTranspBase_ServeConn_CancelClosesOnlyOwnedConns_Integration(t *testing.
 			}
 
 			if err := tp.Close(); err != nil {
-				t.Fatalf("tp.Close() error = %v, want nil", err)
+				t.Fatalf("ConnOrientedTransport.Close() error = %v, want nil", err)
 			}
 			if tt.borrowed && conn.isClosed() {
 				t.Error("transport closed caller-owned connection after it was untracked")
@@ -1291,7 +1291,7 @@ func newTestTCPConnPair(tb testing.TB) (peer, srv net.Conn) {
 	tb.Cleanup(func() { _ = lis.Close() })
 
 	if err := lis.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		tb.Fatalf("lis.SetDeadline() error = %v, want nil", errors.Wrap(err))
+		tb.Fatalf("net.TCPListener.SetDeadline() error = %v, want nil", errors.Wrap(err))
 	}
 	peer, err = net.DialTimeout("tcp", lis.Addr().String(), 5*time.Second)
 	if err != nil {
@@ -1301,7 +1301,7 @@ func newTestTCPConnPair(tb testing.TB) (peer, srv net.Conn) {
 
 	srv, err = lis.AcceptTCP()
 	if err != nil {
-		tb.Fatalf("lis.AcceptTCP() error = %v, want nil", errors.Wrap(err))
+		tb.Fatalf("net.TCPListener.AcceptTCP() error = %v, want nil", errors.Wrap(err))
 	}
 	tb.Cleanup(func() { _ = srv.Close() })
 

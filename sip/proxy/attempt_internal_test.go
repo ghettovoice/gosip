@@ -26,7 +26,7 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 			defer rn.stop()
 
 			if got, ok := rn.next(); got != candidate || !ok {
-				t.Fatalf("rn.next() = (%p, %t), want (%p, true)", got, ok, candidate)
+				t.Fatalf("attemptRunner.next() = (%p, %t), want (%p, true)", got, ok, candidate)
 			}
 
 			release := make(chan struct{})
@@ -45,7 +45,7 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 				t.Errorf("iterator cleanups = %d, want 1", got)
 			}
 			if got, ok := rn.next(); got != nil || ok {
-				t.Errorf("rn.next() after stop = (%p, %t), want (nil, false)", got, ok)
+				t.Errorf("attemptRunner.next() after stop = (%p, %t), want (nil, false)", got, ok)
 			}
 		})
 	})
@@ -87,13 +87,13 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 				t.Errorf("iterator cleanups while pull blocked = %d, want 0", got)
 			}
 			if got, ok := rn.next(); got != nil || ok {
-				t.Errorf("rn.next() after stop = (%p, %t), want (nil, false)", got, ok)
+				t.Errorf("attemptRunner.next() after stop = (%p, %t), want (nil, false)", got, ok)
 			}
 
 			close(release)
 			got := <-results
 			if got.attempt != nil || got.ok {
-				t.Errorf("active rn.next() after stop = (%p, %t), want (nil, false)", got.attempt, got.ok)
+				t.Errorf("active attemptRunner.next() after stop = (%p, %t), want (nil, false)", got.attempt, got.ok)
 			}
 			if got := cleanups.Load(); got != 1 {
 				t.Errorf("iterator cleanups after pull returned = %d, want 1", got)
@@ -117,7 +117,7 @@ func TestPrxAttemptRunner_Stop(t *testing.T) {
 
 			rn.stop()
 			if got, ok := rn.next(); got != nil || ok {
-				t.Errorf("rn.next() after stop = (%p, %t), want (nil, false)", got, ok)
+				t.Errorf("attemptRunner.next() after stop = (%p, %t), want (nil, false)", got, ok)
 			}
 			if entered.Load() {
 				t.Error("iterator body entered after stop, want never entered")

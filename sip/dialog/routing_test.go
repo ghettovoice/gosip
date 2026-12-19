@@ -38,31 +38,31 @@ func TestDialog_RouteSet(t *testing.T) {
 	// URI.
 	uac, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
+		t.Fatalf("NewUAC(180) error = %v, want nil", err)
 	}
 	uacSnap := uac.Snapshot()
 	if uacSnap.RemoteTarget == nil {
-		t.Fatal("uac.Snapshot().RemoteTarget = nil, want response Contact URI")
+		t.Fatal("uac Dialog.Snapshot().RemoteTarget = nil, want response Contact URI")
 	}
 	if uacSnap.RemoteTarget.Addr.Host() != "bob.example.test" {
-		t.Fatalf("uac.Snapshot().RemoteTarget host = %q, want %q (peer Contact, not request URI)",
+		t.Fatalf("uac Dialog.Snapshot().RemoteTarget host = %q, want %q (peer Contact, not request URI)",
 			uacSnap.RemoteTarget.Addr.Host(), "bob.example.test",
 		)
 	}
 	assertRoutes(t, uacSnap.RouteSet, wantReversed)
 	if got, _ := uacSnap.RouteSet[2].Params.First("hop"); got != "a" {
-		t.Fatalf("uac.Snapshot().RouteSet[2] param hop = %q, want %q", got, "a")
+		t.Fatalf("uac Dialog.Snapshot().RouteSet[2] param hop = %q, want %q", got, "a")
 	}
 
 	// The callee's dialog keeps the request Record-Route in wire order and
 	// takes the remote target from the request Contact.
 	uas, err := dialog.NewUAS(newElem(t), invite, res200)
 	if err != nil {
-		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 	uasSnap := uas.Snapshot()
 	if uasSnap.RemoteTarget == nil || uasSnap.RemoteTarget.Addr.Host() != "alice.example.test" {
-		t.Fatalf("uas.Snapshot().RemoteTarget = %+v, want request Contact host %q",
+		t.Fatalf("uas Dialog.Snapshot().RemoteTarget = %+v, want request Contact host %q",
 			uasSnap.RemoteTarget, "alice.example.test",
 		)
 	}
@@ -76,7 +76,7 @@ func TestDialog_RouteSet(t *testing.T) {
 		}
 	}
 	if got := uac.Snapshot().RemoteTarget.Addr.Host(); got != "bob.example.test" {
-		t.Fatalf("uac.Snapshot().RemoteTarget host after contact mutation = %q, want %q", got, "bob.example.test")
+		t.Fatalf("uac Dialog.Snapshot().RemoteTarget host after contact mutation = %q, want %q", got, "bob.example.test")
 	}
 	hop, _ := res180.Headers.FirstRecordRoute()
 	if hopURI, ok := hop.URI.(*sip.URI); ok {
@@ -96,10 +96,10 @@ func TestDialog_RouteSet(t *testing.T) {
 	fresh := uac.Snapshot()
 	assertRoutes(t, fresh.RouteSet, wantReversed)
 	if got := fresh.RemoteTarget.Addr.Host(); got != "bob.example.test" {
-		t.Fatalf("uac.Snapshot().RemoteTarget host after snapshot mutation = %q, want %q", got, "bob.example.test")
+		t.Fatalf("uac Dialog.Snapshot().RemoteTarget host after snapshot mutation = %q, want %q", got, "bob.example.test")
 	}
 	if got, _ := fresh.RouteSet[2].Params.First("hop"); got != "a" {
-		t.Fatalf("uac.Snapshot().RouteSet[2] param hop after snapshot mutation = %q, want %q", got, "a")
+		t.Fatalf("uac Dialog.Snapshot().RouteSet[2] param hop after snapshot mutation = %q, want %q", got, "a")
 	}
 
 	// Invalid Record-Route input is rejected without committing state.
@@ -121,14 +121,14 @@ func TestDialog_RouteSet(t *testing.T) {
 			tt.mut(req.Headers)
 			res := newInviteRes(t, req, sip.ResponseStatusOK, "fork-b")
 			if _, err := dialog.NewUAS(newElem(t), req, res); !errors.Is(err, dialog.ErrInvalidMessage) {
-				t.Errorf("dialog.NewUAS() error = %v, want %v", err, dialog.ErrInvalidMessage)
+				t.Errorf("NewUAS() error = %v, want %v", err, dialog.ErrInvalidMessage)
 			}
 
 			good := routedInvite(t)
 			res = newInviteRes(t, good, sip.ResponseStatusOK, "fork-b")
 			tt.mut(res.Headers)
 			if _, err := dialog.NewUAC(newElem(t), good, res); !errors.Is(err, dialog.ErrInvalidMessage) {
-				t.Errorf("dialog.NewUAC() error = %v, want %v", err, dialog.ErrInvalidMessage)
+				t.Errorf("NewUAC() error = %v, want %v", err, dialog.ErrInvalidMessage)
 			}
 		})
 	}
@@ -149,25 +149,25 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 
 	early, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
+		t.Fatalf("NewUAC(180) error = %v, want nil", err)
 	}
 	// Advance both counters through public actions; confirmation must
 	// preserve them.
 	if _, err := early.NewRequest(sip.RequestMethodBye); err != nil {
-		t.Fatalf("early.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) on early error = %v, want nil", err)
 	}
 	if err := early.ValidateRequest(newDiagReq(t, early.ID(), sip.RequestMethodBye, 50)); err != nil {
-		t.Fatalf("early.ValidateRequest() error = %v, want nil", err)
+		t.Fatalf("Dialog.ValidateRequest() on early error = %v, want nil", err)
 	}
 	before := early.Snapshot()
 	if want := uint(testInviteSeq + 1); before.LocalCSeq != want {
-		t.Fatalf("before.Snapshot().LocalCSeq = %d, want %d", before.LocalCSeq, want)
+		t.Fatalf("before Dialog.Snapshot().LocalCSeq = %d, want %d", before.LocalCSeq, want)
 	}
 	if want := uint(50); before.RemoteCSeq != want {
-		t.Fatalf("before.Snapshot().RemoteCSeq = %d, want %d", before.RemoteCSeq, want)
+		t.Fatalf("before Dialog.Snapshot().RemoteCSeq = %d, want %d", before.RemoteCSeq, want)
 	}
 	if before.RemoteTarget == nil || before.RemoteTarget.Addr.Host() != "bob-early.example.test" {
-		t.Fatalf("early.Snapshot().RemoteTarget = %+v, want host %q", before.RemoteTarget, "bob-early.example.test")
+		t.Fatalf("early Dialog.Snapshot().RemoteTarget = %+v, want host %q", before.RemoteTarget, "bob-early.example.test")
 	}
 	assertRoutes(t, before.RouteSet, []wantRoute{
 		{host: "hub.example.test", flags: []string{"lr"}},
@@ -179,7 +179,7 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 	res200Bad := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
 	res200Bad.Headers.Set(header.RecordRoute{{URI: &uri.Tel{Number: "+123456"}}})
 	if changed, err := early.Confirm(res200Bad); changed || !errors.Is(err, dialog.ErrInvalidMessage) {
-		t.Fatalf("early.Confirm(bad routes) = (%v, %v), want (false, %v)", changed, err, dialog.ErrInvalidMessage)
+		t.Fatalf("Dialog.Confirm(bad routes) on early = (%v, %v), want (false, %v)", changed, err, dialog.ErrInvalidMessage)
 	}
 	assertSameSnap(t, before, early.Snapshot())
 
@@ -191,19 +191,19 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 		{URI: &sip.URI{Addr: sip.MakeHostAddr("final.example.test"), Params: make(header.Values).Set("lr", "")}},
 	})
 	if changed, err := early.Confirm(res200); err != nil || !changed {
-		t.Fatalf("early.Confirm(2xx) = (%v, %v), want (true, nil)", changed, err)
+		t.Fatalf("Dialog.Confirm(2xx) on early = (%v, %v), want (true, nil)", changed, err)
 	}
 	confirmed := early.Snapshot()
 	assertRoutes(t, confirmed.RouteSet, []wantRoute{
 		{host: "final.example.test", flags: []string{"lr"}},
 	})
 	if confirmed.RemoteTarget == nil || confirmed.RemoteTarget.Addr.Host() != "bob-early.example.test" {
-		t.Fatalf("confirmed.Snapshot().RemoteTarget = %+v, want early target host %q",
+		t.Fatalf("confirmed Dialog.Snapshot().RemoteTarget = %+v, want early target host %q",
 			confirmed.RemoteTarget, "bob-early.example.test",
 		)
 	}
 	if confirmed.LocalCSeq != before.LocalCSeq || confirmed.RemoteCSeq != before.RemoteCSeq {
-		t.Fatalf("confirmed.Snapshot() CSeq = (%d, %d), want (%d, %d)",
+		t.Fatalf("confirmed Dialog.Snapshot() CSeq = (%d, %d), want (%d, %d)",
 			confirmed.LocalCSeq, confirmed.RemoteCSeq,
 			before.LocalCSeq, before.RemoteCSeq,
 		)
@@ -211,7 +211,7 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 
 	// A replayed 200 leaves the installed routes untouched.
 	if changed, err := early.Confirm(res200); err != nil || changed {
-		t.Fatalf("early.Confirm(replayed 2xx) = (%v, %v), want (false, nil)", changed, err)
+		t.Fatalf("Dialog.Confirm(replayed 2xx) on early = (%v, %v), want (false, nil)", changed, err)
 	}
 	assertSameSnap(t, confirmed, early.Snapshot())
 
@@ -219,11 +219,11 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 	// preserving everything else.
 	early2, err := dialog.NewUAC(newElem(t), invite, res180)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC(180) error = %v, want nil", err)
+		t.Fatalf("NewUAC(180) error = %v, want nil", err)
 	}
 	before2 := early2.Snapshot()
 	if changed, err := early2.Confirm(newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")); err != nil || !changed {
-		t.Fatalf("early2.Confirm(2xx no routes) = (%v, %v), want (true, nil)", changed, err)
+		t.Fatalf("Dialog.Confirm(2xx no routes) on early2 = (%v, %v), want (true, nil)", changed, err)
 	}
 	want := before2
 	want.State, want.RouteSet = dialog.StateConfirmed, nil
@@ -232,18 +232,18 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 		got.RouteSet = nil // nil and non-nil empty are equivalent here
 	}
 	if diff := cmp.Diff(want, got, snapCmpOpts); diff != "" {
-		t.Errorf("early2.Snapshot() mismatch (-want +got):\n%s", diff)
+		t.Errorf("Dialog.Snapshot() on early2 mismatch (-want +got):\n%s", diff)
 	}
 
 	// The callee keeps its request-derived routes when its own response
 	// confirms the dialog, regardless of the response's Record-Route.
 	uasEarly, err := dialog.NewUAS(newElem(t), invite, res180)
 	if err != nil {
-		t.Fatalf("dialog.NewUAS(180) error = %v, want nil", err)
+		t.Fatalf("NewUAS(180) error = %v, want nil", err)
 	}
 	uasBefore := uasEarly.Snapshot()
 	if changed, err := uasEarly.Confirm(res200Bad); changed || !errors.Is(err, dialog.ErrInvalidMessage) {
-		t.Fatalf("uasEarly.Confirm(bad routes) = (%v, %v), want (false, %v)", changed, err, dialog.ErrInvalidMessage)
+		t.Fatalf("Dialog.Confirm(bad routes) on uasEarly = (%v, %v), want (false, %v)", changed, err, dialog.ErrInvalidMessage)
 	}
 	assertSameSnap(t, uasBefore, uasEarly.Snapshot())
 	res200Other := newInviteRes(t, invite, sip.ResponseStatusOK, "fork-b")
@@ -251,11 +251,11 @@ func TestDialog_Confirm_RouteSet(t *testing.T) {
 		{URI: &sip.URI{Addr: sip.MakeHostAddr("unused.example.test"), Params: make(header.Values).Set("lr", "")}},
 	})
 	if changed, err := uasEarly.Confirm(res200Other); err != nil || !changed {
-		t.Fatalf("uasEarly.Confirm(2xx) = (%v, %v), want (true, nil)", changed, err)
+		t.Fatalf("Dialog.Confirm(2xx) on uasEarly = (%v, %v), want (true, nil)", changed, err)
 	}
 	uasSnap := uasEarly.Snapshot()
 	if uasSnap.State != dialog.StateConfirmed {
-		t.Fatalf("uasEarly.Snapshot().State = %v, want %v", uasSnap.State, dialog.StateConfirmed)
+		t.Fatalf("uasEarly Dialog.Snapshot().State = %v, want %v", uasSnap.State, dialog.StateConfirmed)
 	}
 	assertRoutes(t, uasSnap.RouteSet, []wantRoute{
 		{host: "edge.example.test", params: map[string]string{"x": "one"}, flags: []string{"lr"}},
@@ -295,7 +295,7 @@ func TestReInviteTarget_Snapshot(t *testing.T) {
 			dlg, _ := diagWithRoutes(t, tt.resRoutes)
 			m := &dialog.Manager{}
 			if err := m.RegisterDialog(dlg); err != nil {
-				t.Fatalf("m.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}
 
 			before := dlg.Snapshot()
@@ -334,13 +334,13 @@ func TestReInviteTarget_Snapshot(t *testing.T) {
 			// One built request resolves through the refreshed snapshot.
 			out, err := dlg.NewRequest(sip.RequestMethodBye)
 			if err != nil {
-				t.Fatalf("dlg.NewRequest(BYE) error = %v, want nil", err)
+				t.Fatalf("Dialog.NewRequest(BYE) error = %v, want nil", err)
 			}
 			elm := &sip.Element{}
 			t.Cleanup(func() { elm.Close() })
 			trgt, err := elm.ResolveRequestTarget(t.Context(), out)
 			if err != nil {
-				t.Fatalf("elm.ResolveRequestTarget() error = %v, want nil", err)
+				t.Fatalf("sip.Element.ResolveRequestTarget() error = %v, want nil", err)
 			}
 			if got := trgt.Addr.Host(); got != tt.wantNextHop {
 				t.Errorf("resolved next hop host = %q, want %q", got, tt.wantNextHop)

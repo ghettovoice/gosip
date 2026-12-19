@@ -123,7 +123,7 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 
 	inReq := newInInviteReq(t, tpProto, "", localAddr, remoteAddr)
 	if err := rcdr.InterceptInboundRequest(ctx, reqReceiver, inReq); err != nil {
-		t.Fatalf("rcdr.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("Recorder.InterceptInboundRequest() error = %v, want nil", err)
 	}
 
 	outReq := newOutInviteReq(t, tpProto, "", localAddr, remoteAddr)
@@ -131,7 +131,7 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 		req.Headers.Delete("Timestamp")
 	})
 	if err := rcdr.InterceptOutboundRequest(ctx, reqSender, outReq); err != nil {
-		t.Fatalf("rcdr.InterceptOutboundRequest() error = %v, want nil", err)
+		t.Fatalf("Recorder.InterceptOutboundRequest() error = %v, want nil", err)
 	}
 
 	hdrs := outReq.Headers().Get("Timestamp")
@@ -145,15 +145,15 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 
 	inRes := newInRes(t, outReq, sip.ResponseStatusRinging)
 	if err := rcdr.InterceptInboundResponse(ctx, resReceiver, inRes); err != nil {
-		t.Fatalf("rcdr.InterceptInboundResponse() error = %v, want nil", err)
+		t.Fatalf("Recorder.InterceptInboundResponse() error = %v, want nil", err)
 	}
 
 	outRes, err := inReq.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
-		t.Fatalf("inReq.NewResponse() error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse() on inReq error = %v, want nil", err)
 	}
 	if err := rcdr.InterceptOutboundResponse(ctx, resSender, outRes); err != nil {
-		t.Fatalf("rcdr.InterceptOutboundResponse() error = %v, want nil", err)
+		t.Fatalf("Recorder.InterceptOutboundResponse() error = %v, want nil", err)
 	}
 
 	resHdrs := outRes.Headers().Get("Timestamp")
@@ -170,12 +170,12 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 
 	report := rcdr.Report()
 	if report.Time.IsZero() {
-		t.Fatal("rcdr.Report().Time is zero, want non-zero")
+		t.Fatal("Recorder.Report().Time is zero, want non-zero")
 	}
 
 	got, ok := findTpStats(report, tpProto, localAddr)
 	if !ok {
-		t.Fatalf("rcdr.Report() transport rcdr for %s at %s not found", tpProto, localAddr)
+		t.Fatalf("Recorder.Report() transport rcdr for %s at %s not found", tpProto, localAddr)
 	}
 
 	want := stats.Transport{
@@ -188,10 +188,10 @@ func TestRecorder_ReportTransportStats(t *testing.T) {
 		NumRTT:            1,
 	}
 	if diff := cmp.Diff(want, got, cmpopts.IgnoreFields(stats.Transport{}, "AvgRTT")); diff != "" {
-		t.Errorf("rcdr.Report() transport rcdr mismatch (-want +got):\n%s", diff)
+		t.Errorf("Recorder.Report() transport rcdr mismatch (-want +got):\n%s", diff)
 	}
 	if got.AvgRTT < 0 {
-		t.Errorf("rcdr.Report() transport AvgRTT = %v, want >= 0", got.AvgRTT)
+		t.Errorf("Recorder.Report() transport AvgRTT = %v, want >= 0", got.AvgRTT)
 	}
 }
 
@@ -222,7 +222,7 @@ func TestRecorder_ReportTransactionStats(t *testing.T) {
 	}
 	got := rcdr.Report().Transactions
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rcdr.Report() transaction rcdr mismatch (-want +got):\n%s", diff)
+		t.Errorf("Recorder.Report() transaction rcdr mismatch (-want +got):\n%s", diff)
 	}
 
 	for _, tx := range []statsTxState{clientInvite, clientNonInvite, serverInvite, serverNonInvite} {
@@ -237,7 +237,7 @@ func TestRecorder_ReportTransactionStats(t *testing.T) {
 	}
 	got = rcdr.Report().Transactions
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rcdr.Report() transaction rcdr after termination mismatch (-want +got):\n%s", diff)
+		t.Errorf("Recorder.Report() transaction rcdr after termination mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -271,7 +271,7 @@ func TestRecorder_UseComponent_TransportStats(t *testing.T) {
 				unbind = elm.UseComponent(rcdr)
 			}
 			if err := elm.TrackTransport(tp); err != nil {
-				t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 			}
 			if !tt.compBeforeTrack {
 				unbind = elm.UseComponent(rcdr)
@@ -321,7 +321,7 @@ func TestRecorder_UseComponent_TransportStats(t *testing.T) {
 					req.Headers.Delete("Timestamp")
 				})
 				if err := outReqSender.SendRequest(t.Context(), outReq); err != nil {
-					t.Fatalf("outReqSender.SendRequest() error = %v, want nil", err)
+					t.Fatalf("sip.RequestSender.SendRequest() error = %v, want nil", err)
 				}
 
 				tstampHdrs := outReq.Headers().Get("Timestamp")
@@ -339,20 +339,20 @@ func TestRecorder_UseComponent_TransportStats(t *testing.T) {
 
 				inRes := newInRes(t, outReq, sip.ResponseStatusRinging)
 				if err := inResReceiver.RecvResponse(t.Context(), inRes); err != nil {
-					t.Fatalf("inResReceiver.RecvResponse() error = %v, want nil", err)
+					t.Fatalf("sip.ResponseReceiver.RecvResponse() error = %v, want nil", err)
 				}
 
 				inReq := newInInviteReq(t, tpProto, branch+"-in", locAddr, rmtAddr)
 				if err := inReqReceiver.RecvRequest(t.Context(), inReq); err != nil {
-					t.Fatalf("inReqReceiver.RecvRequest() error = %v, want nil", err)
+					t.Fatalf("sip.RequestReceiver.RecvRequest() error = %v, want nil", err)
 				}
 
 				outRes, err := inReq.NewResponse(sip.ResponseStatusOK)
 				if err != nil {
-					t.Fatalf("inReq.NewResponse() error = %v, want nil", err)
+					t.Fatalf("sip.RequestEnvelope.NewResponse() on inReq error = %v, want nil", err)
 				}
 				if err := outResSender.SendResponse(t.Context(), outRes); err != nil {
-					t.Fatalf("outResSender.SendResponse() error = %v, want nil", err)
+					t.Fatalf("sip.ResponseSender.SendResponse() error = %v, want nil", err)
 				}
 
 				wantNextCalls := struct {
@@ -378,14 +378,14 @@ func TestRecorder_UseComponent_TransportStats(t *testing.T) {
 			}
 			report := rcdr.Report()
 			if len(report.Transports) != 1 {
-				t.Fatalf("rcdr.Report() transport entries = %d, want 1", len(report.Transports))
+				t.Fatalf("Recorder.Report() transport entries = %d, want 1", len(report.Transports))
 			}
 			if diff := cmp.Diff(
 				wantTpStats,
 				report.Transports[0],
 				cmpopts.IgnoreFields(stats.Transport{}, "AvgRTT"),
 			); diff != "" {
-				t.Errorf("rcdr.Report() transport rcdr mismatch (-want +got):\n%s", diff)
+				t.Errorf("Recorder.Report() transport rcdr mismatch (-want +got):\n%s", diff)
 			}
 
 			unbind()
@@ -395,14 +395,14 @@ func TestRecorder_UseComponent_TransportStats(t *testing.T) {
 
 			report = rcdr.Report()
 			if len(report.Transports) != 1 {
-				t.Fatalf("rcdr.Report() transport entries after component unbind = %d, want 1", len(report.Transports))
+				t.Fatalf("Recorder.Report() transport entries after component unbind = %d, want 1", len(report.Transports))
 			}
 			if diff := cmp.Diff(
 				wantTpStats,
 				report.Transports[0],
 				cmpopts.IgnoreFields(stats.Transport{}, "AvgRTT"),
 			); diff != "" {
-				t.Errorf("rcdr.Report() transport rcdr after component unbind mismatch (-want +got):\n%s", diff)
+				t.Errorf("Recorder.Report() transport rcdr after component unbind mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -432,7 +432,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("elm.NewClientTransaction() invite error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewClientTransaction() invite error = %v, want nil", err)
 		}
 
 		clnNonInv, err := elm.NewClientTransaction(
@@ -441,7 +441,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("elm.NewClientTransaction() non-invite error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewClientTransaction() non-invite error = %v, want nil", err)
 		}
 
 		srvInv, err := elm.NewServerTransaction(
@@ -450,7 +450,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("elm.NewServerTransaction() invite error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewServerTransaction() invite error = %v, want nil", err)
 		}
 
 		srvNonInv, err := elm.NewServerTransaction(
@@ -459,7 +459,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 			tp,
 		)
 		if err != nil {
-			t.Fatalf("elm.NewServerTransaction() non-invite error = %v, want nil", err)
+			t.Fatalf("sip.Element.NewServerTransaction() non-invite error = %v, want nil", err)
 		}
 
 		return []sip.Transaction{clnInv, clnNonInv, srvInv, srvNonInv}
@@ -469,7 +469,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 
 		got := rcdr.Report().Transactions
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("rcdr.Report() transaction rcdr %s mismatch (-want +got):\n%s", stage, diff)
+			t.Errorf("Recorder.Report() transaction rcdr %s mismatch (-want +got):\n%s", stage, diff)
 		}
 	}
 
@@ -490,7 +490,7 @@ func TestRecorder_UseComponent_TransactionStats(t *testing.T) {
 
 	for _, tx := range initTxs {
 		if err := tx.Terminate(ctx, nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("sip.Transaction.Terminate() error = %v, want nil", err)
 		}
 	}
 
@@ -523,7 +523,7 @@ func TestRecorder_Proxy(t *testing.T) {
 			t.Cleanup(func() { _ = elm.Close() })
 
 			if err := elm.TrackTransport(tp); err != nil {
-				t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 			}
 			// The recorder serves the component role bound ahead of the
 			// proxy, so the inbound request is counted before the route
@@ -604,7 +604,7 @@ func TestRecorder_Proxy(t *testing.T) {
 			for i, outReq := range sends {
 				tx := fwdClnTx(t, elm, outReq)
 				if err := tx.RecvResponse(ctx, newInRes(t, outReq, sip.ResponseStatusForbidden)); err != nil {
-					t.Fatalf("tx.RecvResponse(403) sends[%d] error = %v, want nil", i, err)
+					t.Fatalf("sip.ClientTransaction.RecvResponse(403) sends[%d] error = %v, want nil", i, err)
 				}
 				synctest.Wait()
 			}
@@ -769,12 +769,12 @@ func TestRecorder_ProxyCountsAndJSON(t *testing.T) {
 		RequestsCompleted:        1,
 	}
 	if diff := cmp.Diff(want, rep.Proxy); diff != "" {
-		t.Fatalf("rcdr.Report().Proxy mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Recorder.Report().Proxy mismatch (-want +got):\n%s", diff)
 	}
 
 	raw, err := json.Marshal(rep)
 	if err != nil {
-		t.Fatalf("json.Marshal(rcdr.Report()) error = %v, want nil", err)
+		t.Fatalf("json.Marshal(Recorder.Report()) error = %v, want nil", err)
 	}
 	var keys map[string]any
 	if err := json.Unmarshal(raw, &keys); err != nil {
@@ -788,7 +788,7 @@ func TestRecorder_ProxyCountsAndJSON(t *testing.T) {
 
 	prxRaw, err := json.Marshal(rep.Proxy)
 	if err != nil {
-		t.Fatalf("json.Marshal(rcdr.Report().Proxy) error = %v, want nil", err)
+		t.Fatalf("json.Marshal(Recorder.Report().Proxy) error = %v, want nil", err)
 	}
 	var prxKeys map[string]any
 	if err := json.Unmarshal(prxRaw, &prxKeys); err != nil {
@@ -848,6 +848,6 @@ func TestRecorder_ConcurrentReport(t *testing.T) {
 		RequestsTimedOut:         2000,
 	}
 	if diff := cmp.Diff(want, rcdr.Report().Proxy); diff != "" {
-		t.Fatalf("rcdr.Report().Proxy mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Recorder.Report().Proxy mismatch (-want +got):\n%s", diff)
 	}
 }

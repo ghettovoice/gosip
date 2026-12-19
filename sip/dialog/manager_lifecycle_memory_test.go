@@ -77,10 +77,10 @@ func newCloseMemPair(tb testing.TB) *closeMemPair {
 	mng := &dialog.Manager{}
 	tb.Cleanup(func() {
 		if err := elmA.Close(); err != nil {
-			tb.Errorf("elmA.Close() error = %v, want nil", err)
+			tb.Errorf("sip.Element.Close() error = %v, want nil", err)
 		}
 		if err := elmB.Close(); err != nil {
-			tb.Errorf("elmB.Close() error = %v, want nil", err)
+			tb.Errorf("sip.Element.Close() error = %v, want nil", err)
 		}
 	})
 	elmA.UseComponent(mng)
@@ -102,10 +102,10 @@ func newCloseMemPair(tb testing.TB) *closeMemPair {
 	_, tpA := newSide(addrA)
 	baseB, tpB := newSide(addrB)
 	if err := elmA.TrackTransport(tpA); err != nil {
-		tb.Fatalf("elmA.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() on elmA error = %v, want nil", err)
 	}
 	if err := elmB.TrackTransport(tpB); err != nil {
-		tb.Fatalf("elmB.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() on elmB error = %v, want nil", err)
 	}
 
 	return &closeMemPair{
@@ -152,7 +152,7 @@ func (fx *closeMemPair) reply(tb testing.TB, sent closeMemSend) {
 		tb.Fatalf("NewResponse(200) error = %v, want nil", err)
 	}
 	if err := sent.tx.RecvResponse(tb.Context(), res); err != nil {
-		tb.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 }
 

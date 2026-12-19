@@ -104,7 +104,7 @@ func feedAbsorbed(tb testing.TB, wreq inviteWireReq, res *sip.ResponseEnvelope) 
 		tb.Fatal("captured request carries no client transaction")
 	}
 	if err := wreq.tx.RecvResponse(tb.Context(), res); err != nil && !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-		tb.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 }
 
@@ -174,7 +174,7 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 				},
 			)
 			if err != nil {
-				t.Fatalf("ua.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -183,7 +183,7 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 			testutil.WaitResult(t, medias, "early media preview")
 
 			if err := op.Cancel(ctx); err != nil {
-				t.Fatalf("op.Cancel() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Cancel() error = %v, want nil", err)
 			}
 			cnc := nextStrict(t, fx, sip.RequestMethodCancel, "", inv)
 			feed(t, cnc, resOK(t, cnc))
@@ -194,12 +194,12 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 			synctest.Wait()
 			testutil.WaitClosed(t, op.Done(), "operation terminal outcome")
 			if _, err := op.Wait(ctx); !errors.Is(err, ErrCanceled) {
-				t.Fatalf("op.Wait() error = %v, want ErrCanceled", err)
+				t.Fatalf("InviteOperation.Wait() error = %v, want ErrCanceled", err)
 			}
 			testutil.WaitClosed(t, dlgB.Done(), "early B dialog terminal result")
 			testutil.WaitClosed(t, op.exited, "INVITE operation exit")
 			if got := len(op.Sessions()); got != 0 {
-				t.Fatalf("op.Sessions() len = %d, want 0", got)
+				t.Fatalf("InviteOperation.Sessions() len = %d, want 0", got)
 			}
 			select {
 			case extra := <-sessions:
@@ -244,7 +244,7 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		termCount := countInviteTxTerm(t, inv)
@@ -259,12 +259,12 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 		waiterCtx, waiterCancel := context.WithCancel(ctx)
 		waiterCancel()
 		if _, err := op.Wait(waiterCtx); !errors.Is(err, context.Canceled) {
-			t.Fatalf("op.Wait(canceled waiter ctx) error = %v, want context.Canceled", err)
+			t.Fatalf("InviteOperation.Wait(canceled waiter ctx) error = %v, want context.Canceled", err)
 		}
 		deadCtx, deadCancel := context.WithCancel(ctx)
 		deadCancel()
 		if err := op.Cancel(deadCtx); !errors.Is(err, context.Canceled) {
-			t.Fatalf("op.Cancel(canceled ctx) error = %v, want context.Canceled", err)
+			t.Fatalf("InviteOperation.Cancel(canceled ctx) error = %v, want context.Canceled", err)
 		}
 		drainExcept(t, fx, inv)
 
@@ -274,10 +274,10 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 			stop()
 		} else {
 			if err := op.Cancel(ctx); err != nil {
-				t.Fatalf("op.Cancel() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Cancel() error = %v, want nil", err)
 			}
 			if err := op.Cancel(ctx); err != nil {
-				t.Fatalf("op.Cancel() second call error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Cancel() second call error = %v, want nil", err)
 			}
 		}
 		cnc := nextStrict(t, fx, sip.RequestMethodCancel, "", inv)
@@ -289,7 +289,7 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 		byeC := nextStrict(t, fx, sip.RequestMethodBye, "tagC", inv, cnc)
 		feed(t, byeC, resOK(t, byeC))
 		if got := len(op.Sessions()); got != 0 {
-			t.Fatalf("op.Sessions() len = %d, want 0 — a canceled operation publishes nothing", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 0 — a canceled operation publishes nothing", got)
 		}
 
 		// The element's pending-INVITE CANCEL completed the exchange:
@@ -302,10 +302,10 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 		synctest.Wait()
 		testutil.WaitClosed(t, op.Done(), "operation terminal outcome")
 		if res, err := op.Wait(ctx); !errors.Is(err, ErrCanceled) || res != nil {
-			t.Fatalf("op.Wait() = (%v, %v), want (nil, ErrCanceled)", res, err)
+			t.Fatalf("InviteOperation.Wait() = (%v, %v), want (nil, ErrCanceled)", res, err)
 		}
 		if sess, err := op.First(ctx); sess != nil || !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op.First() = (%v, %v), want (nil, ErrCanceled)", sess, err)
+			t.Fatalf("InviteOperation.First() = (%v, %v), want (nil, ErrCanceled)", sess, err)
 		}
 		testutil.WaitClosed(t, dlgB.Done(), "early B dialog terminal result")
 		testutil.WaitClosed(t, op.exited, "INVITE operation exit")
@@ -368,7 +368,7 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		termCount := countInviteTxTerm(t, inv)
@@ -377,7 +377,7 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 		sessB := testutil.WaitResult(t, sessions, "OnSession B")
 		nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv)
 		if got := op.Sessions(); len(got) != 1 || got[0] != sessB {
-			t.Fatalf("op.Sessions() = %v, want only the published session", got)
+			t.Fatalf("InviteOperation.Sessions() = %v, want only the published session", got)
 		}
 
 		if parentCancel {
@@ -385,10 +385,10 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 			stop()
 		} else {
 			if err := op.Cancel(ctx); err != nil {
-				t.Fatalf("op.Cancel() error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Cancel() error = %v, want nil", err)
 			}
 			if err := op.Cancel(ctx); err != nil {
-				t.Fatalf("op.Cancel() second call error = %v, want nil", err)
+				t.Fatalf("InviteOperation.Cancel() second call error = %v, want nil", err)
 			}
 		}
 
@@ -407,13 +407,13 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 		// First keeps the published handle even after the cancellation
 		// commit; Wait reports the canceled outcome.
 		if sess, err := op.First(ctx); err != nil || sess != sessB {
-			t.Fatalf("op.First() = (%v, %v), want the published session and nil error", sess, err)
+			t.Fatalf("InviteOperation.First() = (%v, %v), want the published session and nil error", sess, err)
 		}
 		if _, err := op.Wait(ctx); !errors.Is(err, ErrCanceled) {
-			t.Fatalf("op.Wait() error = %v, want ErrCanceled", err)
+			t.Fatalf("InviteOperation.Wait() error = %v, want ErrCanceled", err)
 		}
 		if got := op.Sessions(); len(got) != 1 || got[0] != sessB {
-			t.Fatalf("op.Sessions() = %v, want only the published session", got)
+			t.Fatalf("InviteOperation.Sessions() = %v, want only the published session", got)
 		}
 		select {
 		case <-sessB.Done():

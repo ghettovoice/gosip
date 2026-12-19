@@ -78,7 +78,7 @@ func TestRequestEnvelope_PrepareForwarded(t *testing.T) {
 				if tt.endpoint {
 					via, ok := r.Headers.FirstVia()
 					if !ok {
-						t.Fatal("sip.PrepareVia() did not create endpoint Via")
+						t.Fatal("RequestEnvelope.PrepareVia() did not create endpoint Via")
 					}
 					branch, _ := via.Branch()
 					if !sip.IsRFC3261Branch(branch) || via.Transport != "TCP" || !via.Addr.Equal(addr) {
@@ -87,7 +87,7 @@ func TestRequestEnvelope_PrepareForwarded(t *testing.T) {
 					from, _ := r.Headers.From()
 					tag, _ := from.Tag()
 					if tag == "" {
-						t.Error("sip.EnsureFromTag() left endpoint tag absent")
+						t.Error("RequestEnvelope.EnsureFromTag() left endpoint tag absent")
 					}
 					return
 				}
@@ -137,7 +137,7 @@ func TestResponseEnvelope_PrepareForwarded(t *testing.T) {
 				to, _ := r.Headers.To()
 				tag, _ := to.Tag()
 				if tag != tt.want {
-					t.Errorf("sip.EnsureToTag() tag = %q, want %q", tag, tt.want)
+					t.Errorf("ResponseEnvelope.EnsureToTag() tag = %q, want %q", tag, tt.want)
 				}
 				if tt.want == "" {
 					if diff := cmp.Diff(want, r.Headers); diff != "" {
@@ -157,7 +157,7 @@ func TestMessageEnvelope_Provenance(t *testing.T) {
 
 		env := newProvenanceReqEnvelope()
 		if got := env.Forwarded(); got != false {
-			t.Fatalf("env.Forwarded() = %v, want false for absent marker", got)
+			t.Fatalf("RequestEnvelope.Forwarded() = %v, want false for absent marker", got)
 		}
 	})
 
@@ -167,7 +167,7 @@ func TestMessageEnvelope_Provenance(t *testing.T) {
 		env := newProvenanceReqEnvelope()
 		env.MarkForwarded()
 		if got := env.Forwarded(); got != true {
-			t.Errorf("env.Forwarded() = %v, want true after MarkForwarded", got)
+			t.Errorf("RequestEnvelope.Forwarded() = %v, want true after MarkForwarded", got)
 		}
 	})
 
@@ -190,7 +190,7 @@ func TestMessageEnvelope_Provenance(t *testing.T) {
 			env := newProvenanceReqEnvelope()
 			env.Metadata().Set("sip.forwarded", tt.val)
 			if got := env.Forwarded(); got != tt.want {
-				t.Errorf("env.Forwarded() = %v, want %v for marker %#v", got, tt.want, tt.val)
+				t.Errorf("RequestEnvelope.Forwarded() = %v, want %v for marker %#v", got, tt.want, tt.val)
 			}
 		})
 	}
@@ -203,23 +203,23 @@ func TestMessageEnvelope_Provenance(t *testing.T) {
 
 		clone, ok := env.Clone().(*sip.RequestEnvelope)
 		if !ok {
-			t.Fatalf("env.Clone() = %T, want *sip.RequestEnvelope", env.Clone())
+			t.Fatalf("RequestEnvelope.Clone() on env = %T, want *sip.RequestEnvelope", env.Clone())
 		}
 		clone.Metadata().Delete("sip.forwarded")
 
 		if got := env.Forwarded(); got != true {
-			t.Errorf("env.Forwarded() = %v, want true after clone marker delete", got)
+			t.Errorf("RequestEnvelope.Forwarded() on env = %v, want true after clone marker delete", got)
 		}
 		if got := clone.Forwarded(); got != false {
-			t.Errorf("clone.Forwarded() = %v, want false after clone marker delete", got)
+			t.Errorf("RequestEnvelope.Forwarded() on clone = %v, want false after clone marker delete", got)
 		}
 
 		sibling, ok := env.Clone().(*sip.RequestEnvelope)
 		if !ok {
-			t.Fatalf("env.Clone() = %T, want *sip.RequestEnvelope", env.Clone())
+			t.Fatalf("RequestEnvelope.Clone() on env = %T, want *sip.RequestEnvelope", env.Clone())
 		}
 		if got := sibling.Forwarded(); got != true {
-			t.Errorf("sibling.Forwarded() = %v, want true for sibling clone", got)
+			t.Errorf("RequestEnvelope.Forwarded() on sibling = %v, want true for sibling clone", got)
 		}
 	})
 }
@@ -232,7 +232,7 @@ func TestRequestEnvelope_ForwardedViaBranch(t *testing.T) {
 
 		env := newProvenanceReqEnvelope()
 		if got := env.ForwardedViaBranch(); got != "" {
-			t.Fatalf("env.ForwardedViaBranch() = %q, want \"\" for absent branch", got)
+			t.Fatalf("RequestEnvelope.ForwardedViaBranch() = %q, want \"\" for absent branch", got)
 		}
 	})
 
@@ -242,7 +242,7 @@ func TestRequestEnvelope_ForwardedViaBranch(t *testing.T) {
 		env := newProvenanceReqEnvelope()
 		env.SetForwardedViaBranch("z9hG4bK-branch-1")
 		if got := env.ForwardedViaBranch(); got != "z9hG4bK-branch-1" {
-			t.Errorf("env.ForwardedViaBranch() = %q, want %q", got, "z9hG4bK-branch-1")
+			t.Errorf("RequestEnvelope.ForwardedViaBranch() = %q, want %q", got, "z9hG4bK-branch-1")
 		}
 	})
 
@@ -261,7 +261,7 @@ func TestRequestEnvelope_ForwardedViaBranch(t *testing.T) {
 			env := newProvenanceReqEnvelope()
 			env.Metadata().Set("sip.forwarded_via_branch", tt.val)
 			if got := env.ForwardedViaBranch(); got != "" {
-				t.Errorf("env.ForwardedViaBranch() = %q, want \"\" for branch %#v", got, tt.val)
+				t.Errorf("RequestEnvelope.ForwardedViaBranch() = %q, want \"\" for branch %#v", got, tt.val)
 			}
 		})
 	}
@@ -275,7 +275,7 @@ func TestResponseEnvelope_PreserveToTag(t *testing.T) {
 
 		env := newProvenanceResEnvelope()
 		if got := env.PreservesToTag(); got != false {
-			t.Fatalf("env.PreservesToTag() = %v, want false for absent marker", got)
+			t.Fatalf("ResponseEnvelope.PreservesToTag() = %v, want false for absent marker", got)
 		}
 	})
 
@@ -285,7 +285,7 @@ func TestResponseEnvelope_PreserveToTag(t *testing.T) {
 		env := newProvenanceResEnvelope()
 		env.SetPreserveToTag(true)
 		if got := env.PreservesToTag(); got != true {
-			t.Errorf("env.PreservesToTag() = %v, want true after SetPreserveToTag(true)", got)
+			t.Errorf("ResponseEnvelope.PreservesToTag() = %v, want true after SetPreserveToTag(true)", got)
 		}
 	})
 
@@ -296,7 +296,7 @@ func TestResponseEnvelope_PreserveToTag(t *testing.T) {
 		env.SetPreserveToTag(true)
 		env.SetPreserveToTag(false)
 		if got := env.PreservesToTag(); got != false {
-			t.Errorf("env.PreservesToTag() = %v, want false after SetPreserveToTag(false)", got)
+			t.Errorf("ResponseEnvelope.PreservesToTag() = %v, want false after SetPreserveToTag(false)", got)
 		}
 	})
 
@@ -319,7 +319,7 @@ func TestResponseEnvelope_PreserveToTag(t *testing.T) {
 			env := newProvenanceResEnvelope()
 			env.Metadata().Set("sip.preserve_to_tag", tt.val)
 			if got := env.PreservesToTag(); got != tt.want {
-				t.Errorf("env.PreservesToTag() = %v, want %v for marker %#v", got, tt.want, tt.val)
+				t.Errorf("ResponseEnvelope.PreservesToTag() = %v, want %v for marker %#v", got, tt.want, tt.val)
 			}
 		})
 	}
@@ -349,10 +349,10 @@ func TestMessageEnvelope_ProvenanceRoundTrip(t *testing.T) {
 		}
 
 		if v := got.Forwarded(); v != true {
-			t.Errorf("got.Forwarded() = %v, want true after round trip", v)
+			t.Errorf("RequestEnvelope.Forwarded() = %v, want true after round trip", v)
 		}
 		if v := got.ForwardedViaBranch(); v != "z9hG4bK-fwd-1" {
-			t.Errorf("got.ForwardedViaBranch() = %q, want %q after round trip", v, "z9hG4bK-fwd-1")
+			t.Errorf("RequestEnvelope.ForwardedViaBranch() = %q, want %q after round trip", v, "z9hG4bK-fwd-1")
 		}
 	})
 
@@ -376,7 +376,7 @@ func TestMessageEnvelope_ProvenanceRoundTrip(t *testing.T) {
 		}
 
 		if v := got.PreservesToTag(); v != true {
-			t.Errorf("got.PreservesToTag() = %v, want true after round trip", v)
+			t.Errorf("ResponseEnvelope.PreservesToTag() = %v, want true after round trip", v)
 		}
 	})
 
@@ -389,14 +389,14 @@ func TestMessageEnvelope_ProvenanceRoundTrip(t *testing.T) {
 
 		for _, key := range []string{"sip.forwarded", "sip.preserve_to_tag", "sip.forwarded_via_branch"} {
 			if strings.Contains(env.String(), key) {
-				t.Errorf("env.String() contains provenance key %q, want omitted from SIP rendering", key)
+				t.Errorf("RequestEnvelope.String() contains provenance key %q, want omitted from SIP rendering", key)
 			}
 		}
 
 		res := newProvenanceResEnvelope()
 		res.SetPreserveToTag(true)
 		if strings.Contains(res.String(), "sip.preserve_to_tag") {
-			t.Errorf("res.String() contains provenance key %q, want omitted from SIP rendering", "sip.preserve_to_tag")
+			t.Errorf("ResponseEnvelope.String() contains provenance key %q, want omitted from SIP rendering", "sip.preserve_to_tag")
 		}
 	})
 }

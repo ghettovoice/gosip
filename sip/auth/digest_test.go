@@ -33,10 +33,10 @@ func TestDigestHA1(t *testing.T) {
 
 			got, err := auth.DigestHA1(username, realm, password, tt.algorithm)
 			if err != nil {
-				t.Fatalf("auth.DigestHA1() error = %v, want nil", err)
+				t.Fatalf("DigestHA1() error = %v, want nil", err)
 			}
 			if got != tt.want {
-				t.Fatalf("auth.DigestHA1() = %q, want %q", got, tt.want)
+				t.Fatalf("DigestHA1() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -45,7 +45,7 @@ func TestDigestHA1(t *testing.T) {
 		t.Parallel()
 
 		if _, err := auth.DigestHA1(username, realm, "", "SHA-256"); err != nil {
-			t.Fatalf("auth.DigestHA1() error = %v, want nil", err)
+			t.Fatalf("DigestHA1() error = %v, want nil", err)
 		}
 	})
 
@@ -54,7 +54,7 @@ func TestDigestHA1(t *testing.T) {
 
 		for _, algorithm := range []string{"MD5-sess", "SHA-512-256", "CustomHash"} {
 			if _, err := auth.DigestHA1(username, realm, password, algorithm); err == nil {
-				t.Fatalf("auth.DigestHA1(algorithm=%q) error = nil, want non-nil", algorithm)
+				t.Fatalf("DigestHA1(algorithm=%q) error = nil, want non-nil", algorithm)
 			}
 		}
 	})

@@ -86,11 +86,11 @@ func newBoundSess(
 	}
 	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
-		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
 	sess := newSess(branch, timing)
 	if sess.Dialog() != dlg {
-		tb.Fatalf("useragent.newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
+		tb.Fatalf("newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
 	}
 	return sess, dlg
 }
@@ -124,7 +124,7 @@ func newBoundUASSess(
 		Headers:  make(sip.Headers).Set(header.Contact{{URI: sessPeerURI(peer.addr, "bob")}}),
 	})
 	if err != nil {
-		tb.Fatalf("inv.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.Request.NewResponse() error = %v, want nil", err)
 	}
 	dlg, err := dialog.NewUAS(elm, inv, res)
 	if err != nil {
@@ -132,11 +132,11 @@ func newBoundUASSess(
 	}
 	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
-		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
 	sess := newSess(branch, timing)
 	if sess.Dialog() != dlg {
-		tb.Fatalf("useragent.newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
+		tb.Fatalf("newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
 	}
 	return sess, dlg
 }
@@ -258,7 +258,7 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 			}
 		}
 		if err := testutil.WaitResult(t, retryErr, "s1.Terminate() after waiter timeout"); err != nil {
-			t.Fatalf("s1.Terminate() after waiter timeout error = %v, want nil", err)
+			t.Fatalf("Session.Terminate() on s1 after waiter timeout error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, s1.Done(), "s1.Done()")
 
@@ -313,7 +313,7 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 		}
 		feed(t, sibBye, resOK(t, sibBye))
 		if err := testutil.WaitResult(t, sibErr, "sibling s2.Terminate"); err != nil {
-			t.Fatalf("sibling s2.Terminate() error = %v, want nil", err)
+			t.Fatalf("sibling Session.Terminate() on s2 error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, s2.Done(), "s2.Done()")
 		drainSameTx(t, fx, got, sibBye)
@@ -374,7 +374,7 @@ func TestSession_RemoteBye(t *testing.T) {
 		}
 
 		if err := <-termErr; err != nil {
-			t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
+			t.Fatalf("Session.Terminate() error = %v, want nil (committed remote BYE)", err)
 		}
 		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
 		if err := <-termCh; err != nil {
@@ -389,7 +389,7 @@ func TestSession_RemoteBye(t *testing.T) {
 		select {
 		case <-sess.Done():
 		default:
-			t.Fatal("late sess.Done() still open, want closed")
+			t.Fatal("late Session.Done() still open, want closed")
 		}
 		lateCh := make(chan error, 1)
 		sess.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
@@ -458,7 +458,7 @@ func TestSession_CrossedBye(t *testing.T) {
 				t.Fatalf("remote BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
 			}
 			if err := <-termErr; err != nil {
-				t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
+				t.Fatalf("Session.Terminate() error = %v, want nil (committed remote BYE)", err)
 			}
 			if err := <-termCh; err != nil {
 				t.Fatalf("subscriber outcome = %v, want nil", err)
@@ -517,7 +517,7 @@ func TestSession_CrossedBye(t *testing.T) {
 				t.Fatalf("crossed BYE response status = %v, want %v", res.Status(), sip.ResponseStatusOK)
 			}
 			if err := <-termErr; err != nil {
-				t.Fatalf("sess.Terminate() error = %v, want nil (committed remote BYE)", err)
+				t.Fatalf("Session.Terminate() error = %v, want nil (committed remote BYE)", err)
 			}
 			if err := <-termCh; err != nil {
 				t.Fatalf("subscriber outcome = %v, want nil", err)
@@ -661,7 +661,7 @@ func TestSession_BindEventHandler(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(300 * time.Millisecond)
 		if err := testutil.WaitResult(t, waiterErr, "timed out sf.Terminate"); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("timed out sf.Terminate() error = %v, want %v", err, context.DeadlineExceeded)
+			t.Fatalf("timed out Session.Terminate() on sf error = %v, want %v", err, context.DeadlineExceeded)
 		}
 		res, err := got.env.NewResponse(sip.ResponseStatusServerInternalError)
 		if err != nil {
@@ -670,7 +670,7 @@ func TestSession_BindEventHandler(t *testing.T) {
 		feed(t, got, res)
 
 		if err := sf.Terminate(t.Context(), nil); !errors.Is(err, ErrSessionByeFailed) {
-			t.Fatalf("repeated sf.Terminate() error = %v, want %v", err, ErrSessionByeFailed)
+			t.Fatalf("repeated Session.Terminate() on sf error = %v, want %v", err, ErrSessionByeFailed)
 		}
 		lateFail := make(chan SessionEvent, 1)
 		sf.BindEventHandler(SessionEventHandlerFunc(func(ev SessionEvent) {
@@ -731,10 +731,10 @@ func TestSession_ManagerShutdownSharesBye(t *testing.T) {
 		wg.Wait()
 
 		if err := <-termErr; err != nil {
-			t.Fatalf("sess.Terminate() error = %v, want nil", err)
+			t.Fatalf("Session.Terminate() error = %v, want nil", err)
 		}
 		if err := <-shutErr; err != nil {
-			t.Fatalf("ua.dlgMng.Shutdown() error = %v, want nil", err)
+			t.Fatalf("dialog.Manager.Shutdown() error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
 		if err := <-termCh; err != nil {

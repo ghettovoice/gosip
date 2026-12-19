@@ -263,10 +263,10 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 					feed(t, acceptedInv, answer)
 					fx.next(t, sip.RequestMethodAck, accepted.Dialog().ID().RemoteTag)
 					if err := testutil.WaitResult(t, result, "shutdown budget"); !errors.Is(err, context.DeadlineExceeded) {
-						t.Errorf("ua.Shutdown() = %v, want deadline ending accepted observation", err)
+						t.Errorf("UserAgent.Shutdown() = %v, want deadline ending accepted observation", err)
 					}
 				} else if err := fx.ua.Close(); err != nil {
-					t.Fatalf("ua.Close() = %v, want nil", err)
+					t.Fatalf("UserAgent.Close() = %v, want nil", err)
 				}
 
 				synctest.Wait()
@@ -278,7 +278,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				select {
 				case result := <-call:
 					if !errors.Is(result.err, ErrCanceled) && !errors.Is(result.err, ErrClosed) {
-						t.Errorf("pending.ReInvite() = %+v, want canceled or closed", result)
+						t.Errorf("Session.ReInvite() on pending = %+v, want canceled or closed", result)
 					}
 				default:
 					t.Error("shutdown did not settle pending update")
@@ -324,7 +324,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				peer, local := inviteAttemptTarget(memPeerAddr), inviteAttemptTarget(memLocAddr)
 				probe, err := sip.NewRequest(sip.RequestMethodOptions, peer, local, peer)
 				if err != nil {
-					t.Fatalf("req.NewRequest(OPTIONS) = %v, want nil", err)
+					t.Fatalf("sip.NewRequest(OPTIONS) = %v, want nil", err)
 				}
 				if err := fx.elm.SendRequestStateless(t.Context(), sip.NewRequestEnvelope(probe)); !errors.Is(err, sip.ErrElementClosed) {
 					t.Fatalf("owned Element probe = %v, want %v", err, sip.ErrElementClosed)
@@ -358,7 +358,7 @@ func TestReInviteLifecycle_ForcedResponse(t *testing.T) {
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		testutil.WaitClosed(t, started, "first 2xx send")
 		if err := fx.ua.Close(); err != nil {
-			t.Fatalf("ua.Close() = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() = %v, want nil", err)
 		}
 		if err := testutil.WaitResult(t, result, "revoked Accept"); !errors.Is(err, context.Canceled) {
 			t.Errorf("in-flight Accept = %v, want context.Canceled", err)
@@ -402,7 +402,7 @@ func TestReInviteLifecycle_CloseDuringReplay(t *testing.T) {
 		})
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		if err := testutil.WaitResult(t, accepted, "Accept"); err != nil {
-			t.Fatalf("in.Accept() = %v, want nil", err)
+			t.Fatalf("IncomingReInvite.Accept() = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, replaying, "2xx retransmit in the transport")
 		reInviteLifecycleRemoteBye(t, fx, s, 2)
@@ -437,7 +437,7 @@ func TestReInviteLifecycle_ForcedRetainedCancel(t *testing.T) {
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRinging, Body{}))
 		cancel()
 		if result := testutil.WaitResult(t, call, "canceled update"); !errors.Is(result.err, ErrCanceled) {
-			t.Fatalf("s.ReInvite() = %v, want %v", result.err, ErrCanceled)
+			t.Fatalf("Session.ReInvite() = %v, want %v", result.err, ErrCanceled)
 		}
 		fx.next(t, sip.RequestMethodCancel, tag)
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRequestTerminated, Body{}))
@@ -613,10 +613,10 @@ func TestReInviteLifecycle_CompletedReplayAfterClose(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err != nil {
-			t.Fatalf("sess.ReInvite() error = %v, want nil", got.err)
+			t.Fatalf("Session.ReInvite() error = %v, want nil", got.err)
 		}
 		if got.res == nil || got.res.Status() != sip.ResponseStatusNotAcceptableHere {
-			t.Fatalf("sess.ReInvite() response = %v, want the 488", got.res)
+			t.Fatalf("Session.ReInvite() response = %v, want the 488", got.res)
 		}
 		synctest.Wait()
 
@@ -627,7 +627,7 @@ func TestReInviteLifecycle_CompletedReplayAfterClose(t *testing.T) {
 		synctest.Wait()
 
 		if err := fx.ua.Close(); err != nil {
-			t.Fatalf("ua.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if state := inv.tx.State(); state != sip.TransactionStateTerminated {

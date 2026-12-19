@@ -119,7 +119,7 @@ func newWireFixtureWithMetadata(
 			fx.elm = &sip.Element{ServerLocator: locator}
 		}
 		if err := fx.elm.TrackTransport(tp); err != nil {
-			tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 	}
 	tb.Cleanup(func() { _ = fx.elm.Close() })
@@ -174,10 +174,10 @@ func newTestReg(tb testing.TB, fx *wireFixture, opts ...Options) *Registration {
 
 	reg, err := New(fx.elm, opts...)
 	if err != nil {
-		tb.Fatalf("registration.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	if reg == nil {
-		tb.Fatal("registration.New() = nil registration, want non-nil")
+		tb.Fatal("New() = nil registration, want non-nil")
 	}
 	return reg
 }
@@ -203,7 +203,7 @@ func awaitStart(tb testing.TB, done <-chan startResult) startResult {
 	case got := <-done:
 		return got
 	case <-time.After(wireAttemptTimeout):
-		tb.Fatal("reg.Start() did not return")
+		tb.Fatal("Registration.Start() did not return")
 		return startResult{}
 	}
 }
@@ -213,13 +213,13 @@ func respond(tb testing.TB, wire wireRequest, status sip.ResponseStatus) {
 
 	res, err := wire.env.NewResponse(status)
 	if err != nil {
-		tb.Fatalf("env.NewResponse(%v) error = %v, want nil", status, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", status, err)
 	}
 	if wire.tx == nil {
 		tb.Fatal("captured request carries no client transaction")
 	}
 	if err := wire.tx.RecvResponse(tb.Context(), res); err != nil {
-		tb.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 }
 

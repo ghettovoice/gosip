@@ -150,7 +150,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 
 	reg, ok := endpoint.ua.LookupRegistration(registrar)
 	if !ok || reg == nil {
-		t.Fatalf("ua.LookupRegistration() = (%v, %v), want configured handle and true", reg, ok)
+		t.Fatalf("UserAgent.LookupRegistration() = (%v, %v), want configured handle and true", reg, ok)
 	}
 	events := make(chan registration.Event, 8)
 	unbind := reg.BindEventHandler(registration.EventHandlerFunc(func(event registration.Event) {
@@ -186,18 +186,18 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	_, authErr := srv.AuthenticateRequest(authCtx, initial)
 	cancelAuth()
 	if authErr == nil {
-		t.Fatal("srv.AuthenticateRequest(initial) error = nil, want digest challenge")
+		t.Fatal("auth.DigestServer.AuthenticateRequest(initial) error = nil, want digest challenge")
 	}
 	rej, ok := errors.AsType[*sip.RequestRejectedError](authErr)
 	if !ok {
-		t.Fatalf("srv.AuthenticateRequest(initial) error = %T, want *sip.RequestRejectedError", authErr)
+		t.Fatalf("auth.DigestServer.AuthenticateRequest(initial) error = %T, want *sip.RequestRejectedError", authErr)
 	}
 	if got := rej.ResponseStatus(); got != sip.ResponseStatusUnauthorized {
 		t.Fatalf("challenge status = %v, want %v", got, sip.ResponseStatusUnauthorized)
 	}
 	challenge, err := initial.NewResponse(rej.ResponseStatus(), rej.RespondOptions().ResponseOptions)
 	if err != nil {
-		t.Fatalf("initial.NewResponse(challenge) error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse(challenge) on initial error = %v, want nil", err)
 	}
 	sendPeerRes(t, peer, initialSrc, challenge)
 
@@ -220,10 +220,10 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	principal, err := srv.AuthenticateRequest(authCtx, retry)
 	cancelAuth()
 	if err != nil {
-		t.Fatalf("srv.AuthenticateRequest(retry) error = %v, want nil", err)
+		t.Fatalf("auth.DigestServer.AuthenticateRequest(retry) error = %v, want nil", err)
 	}
 	if principal != "alice" {
-		t.Fatalf("srv.AuthenticateRequest(retry) principal = %q, want alice", principal)
+		t.Fatalf("auth.DigestServer.AuthenticateRequest(retry) principal = %q, want alice", principal)
 	}
 
 	grant, err := retry.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
@@ -233,7 +233,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 		}}),
 	})
 	if err != nil {
-		t.Fatalf("retry.NewResponse(grant) error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse(grant) on retry error = %v, want nil", err)
 	}
 	sendPeerRes(t, peer, retrySrc, grant)
 
@@ -254,7 +254,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	optionsOp, err := endpoint.ua.Options(optionsCtx, uriFor(msgPeerAddr(t, optionsPeer)))
 	if err != nil {
 		cancelOptions()
-		t.Fatalf("ua.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 	}
 	optionsReq, optionsSrc := readNext(optionsPeer)
 	if mtd := optionsReq.Method(); !mtd.Equal(sip.RequestMethodOptions) {
@@ -264,10 +264,10 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	optionsRes, err := optionsOp.Wait(optionsCtx)
 	cancelOptions()
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("OptionsOperation.Wait() error = %v, want nil", err)
 	}
 	if optionsRes == nil || optionsRes.Status() != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() response = %+v, want 200 OK", optionsRes)
+		t.Fatalf("OptionsOperation.Wait() response = %+v, want 200 OK", optionsRes)
 	}
 
 	binding := confirmed.Binding
@@ -292,7 +292,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	removedRes, err := unregisterReq.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
 		cancelUnregister()
-		t.Fatalf("req.NewResponse() error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
 	}
 	sendPeerRes(t, peer, unregisterSrc, removedRes)
 
@@ -304,10 +304,10 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	}
 	cancelUnregister()
 	if outcome.err != nil {
-		t.Fatalf("bnd.Unregister() error = %v, want nil", outcome.err)
+		t.Fatalf("registration.Binding.Unregister() error = %v, want nil", outcome.err)
 	}
 	if outcome.res == nil || outcome.res.Status() != sip.ResponseStatusOK {
-		t.Fatalf("bnd.Unregister() response = %+v, want 200 OK", outcome.res)
+		t.Fatalf("registration.Binding.Unregister() response = %+v, want 200 OK", outcome.res)
 	}
 
 	removed := nextRegEvt(t, events, registration.EventKindRemoved)
@@ -315,6 +315,6 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 		t.Fatal("removed snapshot Active = true, want false")
 	}
 	if got := reg.Bindings(); len(got) != 0 {
-		t.Fatalf("reg.Bindings() length after removal = %d, want 0", len(got))
+		t.Fatalf("registration.Registration.Bindings() length after removal = %d, want 0", len(got))
 	}
 }

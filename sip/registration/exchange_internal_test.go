@@ -48,13 +48,13 @@ func respondWithHdrs(tb testing.TB, wire wireRequest, status sip.ResponseStatus,
 	}
 	res, err := wire.env.NewResponse(status, sip.ResponseOptions{Headers: msgHdrs})
 	if err != nil {
-		tb.Fatalf("env.NewResponse(%v) error = %v, want nil", status, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", status, err)
 	}
 	if wire.tx == nil {
 		tb.Fatal("captured request carries no client transaction")
 	}
 	if err := wire.tx.RecvResponse(tb.Context(), res); err != nil {
-		tb.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 }
 
@@ -184,13 +184,13 @@ func TestRegistration_Start_RequestSequence(t *testing.T) {
 		}, 0)
 		got := awaitStart(t, done)
 		if got.err != nil {
-			t.Fatalf("reg.Start() error = %v, want nil", got.err)
+			t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 		}
 		if got.res == nil || got.res.Status() != sip.ResponseStatusOK {
-			t.Errorf("reg.Start() response = %+v, want final 200", got.res)
+			t.Errorf("Registration.Start() response = %+v, want final 200", got.res)
 		}
 		if calls := auth.calls.Load(); calls != 2 {
-			t.Errorf("authr.AuthenticateRequest() calls = %d, want 2 (challenge and saved reapply)", calls)
+			t.Errorf("regAuthenticator.AuthenticateRequest() calls = %d, want 2 (challenge and saved reapply)", calls)
 		}
 		fx.quiet(t, "after REGISTER sequence")
 	})
@@ -232,7 +232,7 @@ func TestRegistration_Start_RequestSequence(t *testing.T) {
 			}, 0)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 			fx.quiet(t, "after sequential challenge REGISTER sequence")
 		})
@@ -261,7 +261,7 @@ func TestRegistration_Start_FinalBeforeSendReturns(t *testing.T) {
 		defer cancel()
 		res, err := reg.Start(ctx)
 		if err != nil || res == nil || res.Status() != sip.ResponseStatusForbidden {
-			t.Fatalf("reg.Start() = (%v, %v), want final 403 response and nil error", res, err)
+			t.Fatalf("Registration.Start() = (%v, %v), want final 403 response and nil error", res, err)
 		}
 	})
 }
@@ -291,7 +291,7 @@ func TestRegistration_Start_Retransmission(t *testing.T) {
 		}, 0)
 		got := awaitStart(t, done)
 		if got.err != nil {
-			t.Fatalf("reg.Start() error = %v, want nil", got.err)
+			t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 		}
 	})
 }
@@ -319,13 +319,13 @@ func TestRegistration_Start_RetryLimits(t *testing.T) {
 			respondWithHdrs(t, second, sip.ResponseStatusUnauthorized, www)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil ordinary final response", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil ordinary final response", got.err)
 			}
 			if got.res == nil || got.res.Status() != sip.ResponseStatusUnauthorized {
-				t.Errorf("reg.Start() response = %+v, want final 401", got.res)
+				t.Errorf("Registration.Start() response = %+v, want final 401", got.res)
 			}
 			if calls := auth.calls.Load(); calls != 1 {
-				t.Errorf("authr.AuthenticateRequest() calls = %d, want bounded 1", calls)
+				t.Errorf("regAuthenticator.AuthenticateRequest() calls = %d, want bounded 1", calls)
 			}
 			fx.quiet(t, "after exhausted authentication budget")
 		})
@@ -386,10 +386,10 @@ func TestRegistration_Start_RetryLimits(t *testing.T) {
 					}
 					got := awaitStart(t, done)
 					if got.err != nil {
-						t.Fatalf("reg.Start() error = %v, want nil ordinary final response", got.err)
+						t.Fatalf("Registration.Start() error = %v, want nil ordinary final response", got.err)
 					}
 					if got.res == nil || got.res.Status() != sip.ResponseStatusIntervalTooBrief {
-						t.Errorf("reg.Start() response = %+v, want final 423", got.res)
+						t.Errorf("Registration.Start() response = %+v, want final 423", got.res)
 					}
 					fx.quiet(t, "after unusable Min-Expires")
 				})
@@ -432,10 +432,10 @@ func TestRegistration_Start_RetryLimits(t *testing.T) {
 					respondWithHdrs(t, first, sip.ResponseStatusIntervalTooBrief, tt.hdrs...)
 					got := awaitStart(t, done)
 					if got.err != nil {
-						t.Fatalf("reg.Start() error = %v, want nil ordinary final response", got.err)
+						t.Fatalf("Registration.Start() error = %v, want nil ordinary final response", got.err)
 					}
 					if got.res == nil || got.res.Status() != sip.ResponseStatusIntervalTooBrief {
-						t.Errorf("reg.Start() response = %+v, want final 423", got.res)
+						t.Errorf("Registration.Start() response = %+v, want final 423", got.res)
 					}
 					fx.quiet(t, "after unusable mixed or duplicate Min-Expires")
 				})
@@ -469,13 +469,13 @@ func TestRegistration_Start_RetryLimits(t *testing.T) {
 			select {
 			case got := <-done:
 				if got.err != nil {
-					t.Fatalf("reg.exchange() error = %v, want nil ordinary final response", got.err)
+					t.Fatalf("Registration.exchange() error = %v, want nil ordinary final response", got.err)
 				}
 				if got.res == nil || got.res.Status() != sip.ResponseStatusIntervalTooBrief {
-					t.Errorf("reg.exchange() response = %+v, want final 423", got.res)
+					t.Errorf("Registration.exchange() response = %+v, want final 423", got.res)
 				}
 			case <-time.After(wireAttemptTimeout):
-				t.Fatal("reg.exchange() did not return")
+				t.Fatal("Registration.exchange() did not return")
 			}
 			fx.quiet(t, "after zero-only removal 423")
 		})
@@ -501,13 +501,13 @@ func TestRegistration_Start_RetryLimits(t *testing.T) {
 			respondWithHdrs(t, first, sip.ResponseStatusUnauthorized, www)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil ordinary final response", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil ordinary final response", got.err)
 			}
 			if got.res == nil || got.res.Status() != sip.ResponseStatusUnauthorized {
-				t.Errorf("reg.Start() response = %+v, want final 401 retained at budget gate", got.res)
+				t.Errorf("Registration.Start() response = %+v, want final 401 retained at budget gate", got.res)
 			}
 			if calls := auth.calls.Load(); calls != 0 {
-				t.Errorf("authr.AuthenticateRequest() calls = %d, want 0 after shared budget exhaustion", calls)
+				t.Errorf("regAuthenticator.AuthenticateRequest() calls = %d, want 0 after shared budget exhaustion", calls)
 			}
 			fx.quiet(t, "after shared budget gate")
 		})
@@ -539,7 +539,7 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 			reg := newTestReg(t, fx, opts)
 			var mng Manager
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
 			done := startAsync(t.Context(), reg)
@@ -564,14 +564,14 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 			}, 0)
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 			if approved.Load() == 0 {
-				t.Error("authr.AllowTarget() was not called, want approved target callback")
+				t.Error("allow target hook was not called, want approved target callback")
 			}
 			aor, _, registrar := testURIs()
 			if looked, ok := mng.LookupRegistration(aor, registrar); !ok || looked != reg {
-				t.Errorf("mng.LookupRegistration(configured registrar) = (%v, %v), want same registration and true", looked, ok)
+				t.Errorf("Manager.LookupRegistration(configured registrar) = (%v, %v), want same registration and true", looked, ok)
 			}
 		})
 	})
@@ -648,10 +648,10 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 					respondRedirect(t, first, tt.target(opts.Registrar))
 					got := awaitStart(t, done)
 					if got.err != nil {
-						t.Fatalf("reg.Start() error = %v, want nil ordinary final redirect", got.err)
+						t.Fatalf("Registration.Start() error = %v, want nil ordinary final redirect", got.err)
 					}
 					if got.res == nil || got.res.Status() != tt.wantStatus {
-						t.Errorf("reg.Start() response = %+v, want final %v", got.res, tt.wantStatus)
+						t.Errorf("Registration.Start() response = %+v, want final %v", got.res, tt.wantStatus)
 					}
 					fx.quiet(t, "after unusable redirect candidate")
 					if got := policyCalls.Load(); got != tt.wantPolicy {
@@ -707,10 +707,10 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 
 			got := awaitStart(t, done)
 			if got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil ordinary final 403", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil ordinary final 403", got.err)
 			}
 			if got.res == nil || got.res.Status() != sip.ResponseStatusForbidden {
-				t.Errorf("reg.Start() response = %+v, want final 403", got.res)
+				t.Errorf("Registration.Start() response = %+v, want final 403", got.res)
 			}
 			if len(offered) != 1 || !secure.Equal(offered[0]) {
 				t.Errorf("AllowTarget targets = %v, want only %v", offered, secure)
@@ -763,7 +763,7 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 						bindingContactAddr(opts.Contact, new("120")),
 					}, 0)
 					if got := awaitStart(t, started); got.err != nil {
-						t.Fatalf("reg.Start() error = %v, want nil", got.err)
+						t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 					}
 					locator.resolved.Store(newAddr)
 
@@ -778,7 +778,7 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 						})
 						wire := fx.next(t)
 						if !redirected.Equal(wire.env.URI()) {
-							t.Fatalf("bnd.Refresh() Request-URI = %v, want redirected target %v", wire.env.URI(), redirected)
+							t.Fatalf("Binding.Refresh() Request-URI = %v, want redirected target %v", wire.env.URI(), redirected)
 						}
 						return refreshResult{wire: wire, done: done}
 					}
@@ -787,7 +787,7 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 						preCtx, preCancel := context.WithCancel(t.Context())
 						preCancel()
 						if _, err := initial.Refresh(preCtx); !errors.Is(err, context.Canceled) {
-							t.Fatalf("bnd.Refresh(already canceled) error = %v, want context canceled", err)
+							t.Fatalf("Binding.Refresh(already canceled) error = %v, want context canceled", err)
 						}
 						fx.quiet(t, "after already-canceled refresh")
 
@@ -795,11 +795,11 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 						defer cancelRefresh()
 						first := refresh(refreshCtx)
 						if got := first.wire.env.RemoteAddr(); got != oldAddr {
-							t.Errorf("first bnd.Refresh() remote addr = %v, want saved next hop %v", got, oldAddr)
+							t.Errorf("first Binding.Refresh() remote addr = %v, want saved next hop %v", got, oldAddr)
 						}
 						firstResult := awaitBindingControl(t, first.done)
 						if !errors.Is(firstResult.err, context.DeadlineExceeded) {
-							t.Fatalf("first bnd.Refresh() error = %v, want context deadline", firstResult.err)
+							t.Fatalf("first Binding.Refresh() error = %v, want context deadline", firstResult.err)
 						}
 
 						time.Sleep(sip.TimingConfig{}.TimeF() + time.Second)
@@ -817,29 +817,29 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 					} else {
 						first := refresh(t.Context())
 						if got := first.wire.env.RemoteAddr(); got != oldAddr {
-							t.Errorf("first bnd.Refresh() remote addr = %v, want saved next hop %v", got, oldAddr)
+							t.Errorf("first Binding.Refresh() remote addr = %v, want saved next hop %v", got, oldAddr)
 						}
 						respond(t, first.wire, sip.ResponseStatusServiceUnavailable)
 						firstResult := awaitBindingControl(t, first.done)
 						if firstResult.err != nil {
-							t.Fatalf("first bnd.Refresh() error = %v, want ordinary 503 outcome", firstResult.err)
+							t.Fatalf("first Binding.Refresh() error = %v, want ordinary 503 outcome", firstResult.err)
 						}
 						if firstResult.res == nil || firstResult.res.Status() != sip.ResponseStatusServiceUnavailable {
-							t.Fatalf("first bnd.Refresh() response = %+v, want final 503", firstResult.res)
+							t.Fatalf("first Binding.Refresh() response = %+v, want final 503", firstResult.res)
 						}
 					}
 
 				drainedRetransmissions:
 					second := refresh(t.Context())
 					if got := second.wire.env.RemoteAddr(); got != newAddr {
-						t.Errorf("second bnd.Refresh() remote addr = %v, want newly resolved next hop %v", got, newAddr)
+						t.Errorf("second Binding.Refresh() remote addr = %v, want newly resolved next hop %v", got, newAddr)
 					}
 					respondBindingContacts(t, second.wire, header.Contact{
 						bindingContactAddr(opts.Contact, new("120")),
 					}, 0)
 					secondResult := awaitBindingControl(t, second.done)
 					if secondResult.err != nil {
-						t.Fatalf("second bnd.Refresh() error = %v, want nil", secondResult.err)
+						t.Fatalf("second Binding.Refresh() error = %v, want nil", secondResult.err)
 					}
 				})
 			})
@@ -881,10 +881,10 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 			respond(t, authenticatedWire, sip.ResponseStatusForbidden)
 			first := awaitStart(t, done)
 			if first.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil ordinary final 403", first.err)
+				t.Fatalf("Registration.Start() error = %v, want nil ordinary final 403", first.err)
 			}
 			if first.res == nil || first.res.Status() != sip.ResponseStatusForbidden {
-				t.Errorf("reg.Start() response = %+v, want final 403", first.res)
+				t.Errorf("Registration.Start() response = %+v, want final 403", first.res)
 			}
 
 			_, contact, registrar := testURIs()
@@ -916,10 +916,10 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 			select {
 			case second := <-secondDone:
 				if second.err != nil {
-					t.Fatalf("second reg.exchange() error = %v, want nil", second.err)
+					t.Fatalf("second Registration.exchange() error = %v, want nil", second.err)
 				}
 			case <-time.After(wireAttemptTimeout):
-				t.Fatal("second reg.exchange() did not return")
+				t.Fatal("second Registration.exchange() did not return")
 			}
 		})
 	})
@@ -944,7 +944,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 				reg := newTestReg(t, fx, validOpts())
 				var mng Manager
 				if err := mng.TrackRegistration(reg); err != nil {
-					t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+					t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 				}
 
 				ctx, cancel := context.WithCancel(t.Context())
@@ -953,22 +953,22 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 				cancel()
 				got := awaitStart(t, done)
 				if got.err == nil {
-					t.Fatal("reg.Start(canceled transaction) error = nil, want cancellation")
+					t.Fatal("Registration.Start(canceled transaction) error = nil, want cancellation")
 				}
 				if !errors.Is(got.err, context.Canceled) {
-					t.Errorf("reg.Start(canceled transaction) error = %v, want context.Canceled", got.err)
+					t.Errorf("Registration.Start(canceled transaction) error = %v, want context.Canceled", got.err)
 				}
 
 				aor, _, registrar := testURIs()
 				if looked, ok := mng.LookupRegistration(aor, registrar); ok || looked != nil {
-					t.Errorf("mng.LookupRegistration(canceled registration) = (%v, %v), want nil and false immediately", looked, ok)
+					t.Errorf("Manager.LookupRegistration(canceled registration) = (%v, %v), want nil and false immediately", looked, ok)
 				}
 
 				replacement := newTestReg(t, fx, validOpts())
 				if err := mng.TrackRegistration(replacement); err == nil {
-					t.Fatal("mng.TrackRegistration(replacement before drain) error = nil, want conflict")
+					t.Fatal("Manager.TrackRegistration(replacement before drain) error = nil, want conflict")
 				} else if !errclass.IsConflict(err) {
-					t.Errorf("mng.TrackRegistration(replacement before drain) error = %v, want conflict class", err)
+					t.Errorf("Manager.TrackRegistration(replacement before drain) error = %v, want conflict class", err)
 				}
 
 				seq, branch := logicalReqIdent(t, wire)
@@ -996,7 +996,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 
 			drainedWire:
 				if err := mng.TrackRegistration(replacement); err != nil {
-					t.Fatalf("mng.TrackRegistration(replacement after drain) error = %v, want nil", err)
+					t.Fatalf("Manager.TrackRegistration(replacement after drain) error = %v, want nil", err)
 				}
 			})
 		})
@@ -1016,7 +1016,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 			reg := newTestReg(t, fx, validOpts())
 			var mng Manager
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -1026,16 +1026,16 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 			seq, branch := logicalReqIdent(t, wire)
 			got := awaitStart(t, done)
 			if !errors.Is(got.err, context.DeadlineExceeded) {
-				t.Fatalf("reg.Start(deadline) error = %v, want context deadline", got.err)
+				t.Fatalf("Registration.Start(deadline) error = %v, want context deadline", got.err)
 			}
 
 			time.Sleep(500 * time.Millisecond)
 			synctest.Wait()
 			replacement := newTestReg(t, fx, validOpts())
 			if err := mng.TrackRegistration(replacement); err == nil {
-				t.Fatal("mng.TrackRegistration(replacement before Timer F) error = nil, want conflict")
+				t.Fatal("Manager.TrackRegistration(replacement before Timer F) error = nil, want conflict")
 			} else if !errclass.IsConflict(err) {
-				t.Fatalf("mng.TrackRegistration(replacement before Timer F) error = %v, want conflict class", err)
+				t.Fatalf("Manager.TrackRegistration(replacement before Timer F) error = %v, want conflict class", err)
 			}
 
 			retransmission := fx.next(t)
@@ -1060,7 +1060,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 
 		drainedWire:
 			if err := mng.TrackRegistration(replacement); err != nil {
-				t.Fatalf("mng.TrackRegistration(replacement after Timer F) error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration(replacement after Timer F) error = %v, want nil", err)
 			}
 		})
 	})
@@ -1092,7 +1092,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 			reg := newTestReg(t, fx, validOpts())
 			var mng Manager
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -1101,7 +1101,7 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 			_ = fx.next(t)
 			got := awaitStart(t, done)
 			if !errors.Is(got.err, context.DeadlineExceeded) {
-				t.Fatalf("reg.Start(deadline) error = %v, want context deadline", got.err)
+				t.Fatalf("Registration.Start(deadline) error = %v, want context deadline", got.err)
 			}
 
 			time.Sleep(400 * time.Millisecond)
@@ -1113,15 +1113,15 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 			}
 			replacement := newTestReg(t, fx, validOpts())
 			if err := mng.TrackRegistration(replacement); err == nil {
-				t.Fatal("mng.TrackRegistration(replacement before Timer F) error = nil, want conflict")
+				t.Fatal("Manager.TrackRegistration(replacement before Timer F) error = nil, want conflict")
 			} else if !errclass.IsConflict(err) {
-				t.Fatalf("mng.TrackRegistration(replacement before Timer F) error = %v, want conflict class", err)
+				t.Fatalf("Manager.TrackRegistration(replacement before Timer F) error = %v, want conflict class", err)
 			}
 
 			time.Sleep(sip.TimingConfig{}.TimeF() - 500*time.Millisecond)
 			synctest.Wait()
 			if err := mng.TrackRegistration(replacement); err != nil {
-				t.Fatalf("mng.TrackRegistration(replacement after Timer F) error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration(replacement after Timer F) error = %v, want nil", err)
 			}
 		})
 	})
@@ -1177,19 +1177,19 @@ func TestBinding_RemembersLateRegistrar(t *testing.T) {
 			t.Fatal("exchange did not return at its bounded deadline")
 		}
 		if !errors.Is(outcome.err, context.DeadlineExceeded) {
-			t.Fatalf("reg.exchange() error = %v, want context deadline", outcome.err)
+			t.Fatalf("Registration.exchange() error = %v, want context deadline", outcome.err)
 		}
 		if outcome.res == nil || outcome.res.Status() != sip.ResponseStatusMovedTemporarily {
-			t.Fatalf("reg.exchange() response = %+v, want earlier 302", outcome.res)
+			t.Fatalf("Registration.exchange() response = %+v, want earlier 302", outcome.res)
 		}
 		attempt := lastReqAttemptErr(outcome.err, nil)
 		if attempt == nil || attempt.Transaction == nil {
-			t.Fatal("reg.exchange() error has no redirected request attempt transaction")
+			t.Fatal("Registration.exchange() error has no redirected request attempt transaction")
 		}
 
 		respond(t, redirectedWire, sip.ResponseStatusOK)
 		synctest.Wait()
-		if finalTxRes(attempt.Transaction) == nil {
+		if finTxRes(attempt.Transaction) == nil {
 			t.Fatal("late 200 was not recorded by the redirected transaction")
 		}
 
@@ -1203,7 +1203,7 @@ func TestBinding_RemembersLateRegistrar(t *testing.T) {
 		target := cloneRegURI(bnd.route.trgt)
 		reg.mu.Unlock()
 		if !errors.Is(commitErr, context.DeadlineExceeded) {
-			t.Fatalf("reg.commitBindLocked() error = %v, want context deadline", commitErr)
+			t.Fatalf("Registration.commitBindLocked() error = %v, want context deadline", commitErr)
 		}
 		if !redirected.Equal(target) {
 			t.Fatalf("binding route target = %v, want late registrar %v", target, redirected)

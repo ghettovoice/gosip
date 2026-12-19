@@ -119,24 +119,24 @@ func TestNew(t *testing.T) {
 			ua, err := useragent.New(tt.opts...)
 			if tt.wantErr {
 				if err == nil {
-					t.Fatal("useragent.New() error = nil, want error")
+					t.Fatal("New() error = nil, want error")
 				}
 				if ua != nil {
-					t.Fatalf("useragent.New() = %v, want nil user agent on error", ua)
+					t.Fatalf("New() = %v, want nil user agent on error", ua)
 				}
 				if !errors.Is(err, useragent.ErrInvalidConfig) {
-					t.Fatalf("useragent.New() error = %v, want %v", err, useragent.ErrInvalidConfig)
+					t.Fatalf("New() error = %v, want %v", err, useragent.ErrInvalidConfig)
 				}
 				if !useragent.IsError(err) {
-					t.Fatalf("useragent.New() error = %v, want a useragent-classified error", err)
+					t.Fatalf("New() error = %v, want a useragent-classified error", err)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("useragent.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			if ua == nil {
-				t.Fatal("useragent.New() = nil, want non-nil user agent")
+				t.Fatal("New() = nil, want non-nil user agent")
 			}
 		})
 	}
@@ -144,13 +144,13 @@ func TestNew(t *testing.T) {
 	// New binds nothing: a fresh element still advertises no methods.
 	ua, err := useragent.New(useragent.Options{AOR: aor})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	if ua == nil {
-		t.Fatal("useragent.New() = nil, want non-nil user agent")
+		t.Fatal("New() = nil, want non-nil user agent")
 	}
 	elm := &sip.Element{}
 	if caps := elm.Capabilities(); len(caps.Methods) != 0 {
-		t.Fatalf("elm.Capabilities().Methods = %v, want empty after New", caps.Methods)
+		t.Fatalf("sip.Element.Capabilities().Methods = %v, want empty after New", caps.Methods)
 	}
 }

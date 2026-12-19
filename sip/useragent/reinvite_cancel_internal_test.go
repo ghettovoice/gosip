@@ -86,11 +86,11 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 					elm := fx.elm
 					if scenario == "retired" {
 						if err := call.in.Decline(t.Context()); err != nil {
-							t.Fatalf("in.Decline() error = %v, want nil", err)
+							t.Fatalf("IncomingReInvite.Decline() error = %v, want nil", err)
 						}
 						wantFinal(sip.RequestMethodInvite, sip.ResponseStatusNotAcceptableHere)
 						if err := call.in.tx.Terminate(t.Context(), nil); err != nil {
-							t.Fatalf("tx.Terminate() error = %v, want nil", err)
+							t.Fatalf("in sip.ServerTransaction.Terminate() error = %v, want nil", err)
 						}
 						fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 2)))
 						call = testutil.WaitResult(t, calls, "new OnReInvite")
@@ -272,7 +272,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 					before := sess.Dialog().Snapshot().LocalCSeq
 					cancel()
 					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, context.Canceled) {
-						t.Errorf("sess.ReInvite() error = %v, want %v", err, context.Canceled)
+						t.Errorf("Session.ReInvite() error = %v, want %v", err, context.Canceled)
 					}
 					synctest.Wait()
 					fx.quiet(t, "canceled before send")
@@ -288,7 +288,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 						registered <- tx
 					})))
 					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, ErrCanceled) {
-						t.Fatalf("sess.ReInvite() error = %v, want %v", err, ErrCanceled)
+						t.Fatalf("Session.ReInvite() error = %v, want %v", err, ErrCanceled)
 					}
 					tx := testutil.WaitResult(t, registered, "registered INVITE")
 					synctest.Wait()
@@ -305,7 +305,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				inv := nextStrict(t, fx, sip.RequestMethodInvite, "tagB")
 				cancel()
 				if got := testutil.WaitResult(t, call, "canceled caller"); got.res != nil || !errors.Is(got.err, context.Canceled) {
-					t.Fatalf("sess.ReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
+					t.Fatalf("Session.ReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
 				}
 				synctest.Wait()
 				fx.quiet(t, "Calling after cancellation")
@@ -368,7 +368,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				nextStrict(t, fx, sip.RequestMethodAck, "tagB")
 				if result := testutil.WaitResult(t, again, "reused session"); result.err != nil ||
 					result.res == nil || result.res.Status() != sip.ResponseStatusOK {
-					t.Fatalf("next sess.ReInvite() = %+v, want success", result)
+					t.Fatalf("next Session.ReInvite() = %+v, want success", result)
 				}
 				drainExcept(t, fx)
 			})

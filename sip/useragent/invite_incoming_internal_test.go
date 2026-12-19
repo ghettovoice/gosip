@@ -36,7 +36,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 		OnInvite: func(_ context.Context, got *IncomingInvite) { in = got },
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = ua.Close() })
 
@@ -66,7 +66,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	ctx := sip.ContextWithElement(t.Context(), elm)
@@ -203,7 +203,7 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 	req := sip.NewRequestEnvelope(sessInvite(t, "unsupported-cancel@example.test")).
 		WithMessage(func(r *sip.Request) { r.Headers.Set(header.Require{header.OptionTag("100rel")}) }).
@@ -223,7 +223,7 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 	}
 	openBind()
 	if err := testutil.WaitResult(t, dispatched, "INVITE dispatch"); err != nil {
-		t.Fatalf("ua.dispatchInvite() error = %v, want nil", err)
+		t.Fatalf("UserAgent.dispatchInvite() error = %v, want nil", err)
 	}
 	if err := in.ctx.Err(); err != nil {
 		t.Errorf("exchange context error = %v, want nil while CANCEL owns final send", err)

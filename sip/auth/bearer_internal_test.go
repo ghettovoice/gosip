@@ -50,7 +50,7 @@ func TestBearerConfiguration(t *testing.T) {
 				t.Parallel()
 
 				if _, err := NewBearerClient(tt.opts); err == nil {
-					t.Fatal("auth.NewBearerClient() error = nil, want non-nil")
+					t.Fatal("NewBearerClient() error = nil, want non-nil")
 				}
 			})
 		}
@@ -73,7 +73,7 @@ func TestBearerConfiguration(t *testing.T) {
 					Token:       bearerTokenProvider,
 				})
 				if err == nil {
-					t.Fatalf("auth.NewBearerClient() accepted %q, want error", tt.as)
+					t.Fatalf("NewBearerClient() accepted %q, want error", tt.as)
 				}
 			})
 		}
@@ -88,7 +88,7 @@ func TestBearerConfiguration(t *testing.T) {
 				Token:       bearerTokenProvider,
 			})
 			if err != nil {
-				t.Fatalf("auth.NewBearerClient() error = %v, want nil", err)
+				t.Fatalf("NewBearerClient() error = %v, want nil", err)
 			}
 			if cln.authzSrv != "https://as.example/token?x=1&y=2" {
 				t.Fatalf("trusted AS = %q, want exact rendered spelling", cln.authzSrv)
@@ -105,7 +105,7 @@ func TestBearerConfiguration(t *testing.T) {
 				Token:       bearerTokenProvider,
 			})
 			if err != nil {
-				t.Fatalf("auth.NewBearerClient() error = %v, want nil", err)
+				t.Fatalf("NewBearerClient() error = %v, want nil", err)
 			}
 			caller.(*uri.Any).Host = "evil.example"
 			if cln.authzSrv != "https://as.example/token" {
@@ -146,7 +146,7 @@ func TestBearerConfiguration(t *testing.T) {
 				t.Parallel()
 
 				if _, err := NewBearerServer(tt.opts); err == nil {
-					t.Fatal("auth.NewBearerServer() error = nil, want non-nil")
+					t.Fatal("NewBearerServer() error = nil, want non-nil")
 				}
 			})
 		}
@@ -162,7 +162,7 @@ func TestBearerConfiguration(t *testing.T) {
 				ValidateToken: validate,
 			})
 			if err != nil {
-				t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
+				t.Fatalf("NewBearerServer() error = %v, want nil", err)
 			}
 			caller.(*uri.Any).Host = "evil.example"
 			if srv.authzSrvURI == nil || shared.Render(srv.authzSrvURI) != "https://as.example/token" {
@@ -185,7 +185,7 @@ func TestBearerConfiguration(t *testing.T) {
 				return "t", nil
 			},
 		}); err != nil {
-			t.Fatalf("auth.NewBearerClient() error = %v, want nil", err)
+			t.Fatalf("NewBearerClient() error = %v, want nil", err)
 		}
 		if _, err := NewBearerServer(BearerServerOptions[bearerTestAccount]{
 			ServerOptions: testServerOpts(), AuthzServer: asURI,
@@ -194,7 +194,7 @@ func TestBearerConfiguration(t *testing.T) {
 				return bearerTestAccount{}, nil
 			},
 		}); err != nil {
-			t.Fatalf("auth.NewBearerServer() error = %v, want nil", err)
+			t.Fatalf("NewBearerServer() error = %v, want nil", err)
 		}
 		if calls != 0 {
 			t.Fatalf("constructors made %d callback calls, want 0", calls)
@@ -260,7 +260,7 @@ func TestBearerConfiguration_SecretsAndRendering(t *testing.T) {
 					Token:       bearerTokenProvider,
 				})
 				if err == nil {
-					t.Fatal("auth.NewBearerClient() error = nil, want rejection")
+					t.Fatal("NewBearerClient() error = nil, want rejection")
 				}
 				for _, secret := range []string{"alice", "s3cret-passw0rd", "q1w2e3r4t5", "%zz"} {
 					if strings.Contains(err.Error(), secret) {
@@ -273,7 +273,7 @@ func TestBearerConfiguration_SecretsAndRendering(t *testing.T) {
 					ValidateToken: validate,
 				})
 				if srvErr == nil {
-					t.Fatal("auth.NewBearerServer() error = nil, want rejection")
+					t.Fatal("NewBearerServer() error = nil, want rejection")
 				}
 				for _, secret := range []string{"alice", "s3cret-passw0rd", "q1w2e3r4t5", "%zz"} {
 					if strings.Contains(srvErr.Error(), secret) {
@@ -303,7 +303,7 @@ func TestBearerConfiguration_SecretsAndRendering(t *testing.T) {
 					AuthzServer: tt.as,
 					Token:       bearerTokenProvider,
 				}); err == nil {
-					t.Fatalf("auth.NewBearerClient() accepted %v, want error", shared.Render(tt.as))
+					t.Fatalf("NewBearerClient() accepted %v, want error", shared.Render(tt.as))
 				}
 			})
 		}
@@ -319,7 +319,7 @@ func TestBearerConfiguration_SecretsAndRendering(t *testing.T) {
 			Token:       bearerTokenProvider,
 		})
 		if !errors.Is(err, errTestSentinel) {
-			t.Fatalf("auth.NewBearerClient() error = %v, want it to identify %v", err, errTestSentinel)
+			t.Fatalf("NewBearerClient() error = %v, want it to identify %v", err, errTestSentinel)
 		}
 		_, err = NewBearerServer(BearerServerOptions[bearerTestAccount]{
 			ServerOptions: testServerOpts(),
@@ -327,7 +327,7 @@ func TestBearerConfiguration_SecretsAndRendering(t *testing.T) {
 			ValidateToken: validate,
 		})
 		if !errors.Is(err, errTestSentinel) {
-			t.Fatalf("auth.NewBearerServer() error = %v, want it to identify %v", err, errTestSentinel)
+			t.Fatalf("NewBearerServer() error = %v, want it to identify %v", err, errTestSentinel)
 		}
 	})
 }
@@ -341,13 +341,13 @@ func TestBearerClient_SelectChallenge_RenderFailure(t *testing.T) {
 		Token:       bearerTokenProvider,
 	})
 	if err != nil {
-		t.Fatalf("auth.NewBearerClient() error = %v, want nil", err)
+		t.Fatalf("NewBearerClient() error = %v, want nil", err)
 	}
 	hdr := &header.WWWAuthenticate{AuthChallenge: &header.BearerChallenge{
 		Realm:       "example.com",
 		AuthzServer: &fakeURI{text: "https://as.example/token", renderErr: errTestSentinel},
 	}}
 	if got := cln.selectChal(make(sip.Headers).Set(hdr), false); got != nil {
-		t.Fatalf("cln.selectChallenge() = %+v, want nil for a failing renderer", got)
+		t.Fatalf("BearerClient.selectChal() = %+v, want nil for a failing renderer", got)
 	}
 }

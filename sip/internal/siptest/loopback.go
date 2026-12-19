@@ -36,7 +36,7 @@ func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Elem
 	}
 	tb.Cleanup(func() {
 		if err := elm.Close(); err != nil {
-			tb.Errorf("elm.Close() error = %v, want nil", err)
+			tb.Errorf("sip.Element.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -47,11 +47,11 @@ func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Elem
 		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 	lis, err := elm.Listen(tb.Context(), "UDP", host+":0")
 	if err != nil {
-		tb.Fatalf("elm.Listen() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.Listen() error = %v, want nil", err)
 	}
 
 	serveDone := make(chan error, 1)
@@ -60,7 +60,7 @@ func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Elem
 	}()
 	tb.Cleanup(func() {
 		if err := lis.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("lis.Close() error = %v, want nil", err)
+			tb.Errorf("sip.TransportListener.Close() error = %v, want nil", err)
 		}
 		select {
 		case err := <-serveDone:
@@ -69,10 +69,10 @@ func NewLoopbackUDPElement(tb testing.TB, meta sip.TransportMetadata) (*sip.Elem
 				!errors.Is(err, context.Canceled) &&
 				!errors.Is(err, transport.ErrTransportClosed) &&
 				!errors.Is(err, transport.ErrNetworkClosed) {
-				tb.Errorf("lis.Serve() error = %v, want transport closed", err)
+				tb.Errorf("sip.TransportListener.Serve() error = %v, want transport closed", err)
 			}
 		case <-time.After(cleanupTimeout):
-			tb.Error("lis.Serve() did not stop within the cleanup timeout")
+			tb.Error("sip.TransportListener.Serve() did not stop within the cleanup timeout")
 		}
 	})
 

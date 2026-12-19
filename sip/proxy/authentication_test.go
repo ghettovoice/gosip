@@ -143,7 +143,7 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			// Missing credentials: challenged without touching the backend.
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-digest-missing", laddr, raddr)
 			if err := authInbound(t, tp).RecvRequest(ctx, req); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			res407 := drainAuthChal(t, tp)
@@ -168,10 +168,10 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			}
 			retry := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-digest-invalid", laddr, raddr)
 			if err := cln.AuthenticateRequest(ctx, retry, res407); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("auth.DigestClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 			if err := authInbound(t, tp).RecvRequest(ctx, retry); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			digestProxyChal(t, drainAuthChal(t, tp))
@@ -215,7 +215,7 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			// backend call.
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-bearer-missing", laddr, raddr)
 			if err := authInbound(t, tp).RecvRequest(ctx, req); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			ch := bearerProxyChal(t, drainAuthChal(t, tp))
@@ -231,7 +231,7 @@ func TestAuthenticationHookChallenge(t *testing.T) {
 			retry := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-bearer-invalid", laddr, raddr)
 			appendBearerCreds(t, retry, "invalid-token")
 			if err := authInbound(t, tp).RecvRequest(ctx, retry); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			ch = bearerProxyChal(t, drainAuthChal(t, tp))
@@ -277,7 +277,7 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 			// outage and must surface it as an ordinary failure.
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-digest-outage", laddr, raddr)
 			if err := authInbound(t, tp).RecvRequest(ctx, req); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			res407 := drainAuthChal(t, tp)
@@ -293,11 +293,11 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 			}
 			retry := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-digest-outage2", laddr, raddr)
 			if err := cln.AuthenticateRequest(ctx, retry, res407); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("auth.DigestClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 			err = authInbound(t, tp).RecvRequest(ctx, retry)
 			if !errors.Is(err, outage) {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want backend outage", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want backend outage", err)
 			}
 			var rej *sip.RequestRejectedError
 			if errors.As(err, &rej) {
@@ -343,7 +343,7 @@ func TestAuthenticationHookBackendFailure(t *testing.T) {
 			appendBearerCreds(t, req, "valid-token")
 			err = authInbound(t, tp).RecvRequest(ctx, req)
 			if !errors.Is(err, outage) {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want backend outage", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want backend outage", err)
 			}
 			var rej *sip.RequestRejectedError
 			if errors.As(err, &rej) {
@@ -408,7 +408,7 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 		// chain.
 		invite := newInInviteReq(t, "UDP", sip.MagicCookie+".auth-rtx-chal", laddr, raddr)
 		if err := authInbound(t, tp).RecvRequest(ctx, invite); err != nil {
-			t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+			t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		res407 := drainAuthChal(t, tp)
@@ -425,12 +425,12 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 		}
 		signed := newInInviteReq(t, "UDP", sip.MagicCookie+".auth-rtx", laddr, raddr)
 		if err := cln.AuthenticateRequest(ctx, signed, res407); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("auth.DigestClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 
 		lookups.Store(0)
 		if err := authInbound(t, tp).RecvRequest(ctx, signed); err != nil {
-			t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+			t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 		}
 		synctest.Wait()
 		sends := drainReqs(tp)
@@ -452,7 +452,7 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 			t.Fatal("forwarding client transaction not registered")
 		}
 		if err := clnTx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRinging)); err != nil {
-			t.Fatalf("clnTx.RecvResponse(180) error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := resStatuses(t, drainRess(tp), sip.RequestMethodInvite); !slices.Equal(got, []int{180}) {
@@ -467,7 +467,7 @@ func TestAuthenticationHookStatefulRetransmission(t *testing.T) {
 			t.Fatal("request envelope clone has unexpected type")
 		}
 		if err := authInbound(t, tp).RecvRequest(ctx, repeat); err != nil {
-			t.Fatalf("proxy.authInbound().RecvRequest(retransmission) error = %v, want nil", err)
+			t.Fatalf("authInbound().RecvRequest(retransmission) error = %v, want nil", err)
 		}
 		synctest.Wait()
 		if got := resStatuses(t, drainRess(tp), sip.RequestMethodInvite); !slices.Equal(got, []int{180}) {
@@ -572,7 +572,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 				t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 			}
 			if err := authInbound(t, tp).RecvRequest(ctx, cancel); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest(CANCEL) error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest(CANCEL) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := resStatuses(t, drainRess(tp), sip.RequestMethodCancel); !slices.Equal(got, []int{200}) {
@@ -593,7 +593,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 				t.Fatalf("sip.NewCancelRequestEnvelope() error = %v, want nil", err)
 			}
 			if err := authInbound(t, tp).RecvRequest(ctx, unmatched); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest(unmatched CANCEL) error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest(unmatched CANCEL) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			for _, res := range drainRess(tp) {
@@ -619,7 +619,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			drainReqs(tp)
 			ack := newInAckReq(t, rejected, newInRes(t, rejected, sip.ResponseStatusNotFound))
 			if err := authInbound(t, tp).RecvRequest(ctx, ack); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest(ACK) error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest(ACK) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(drainRess(tp)); got != 0 {
@@ -641,7 +641,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			drainReqs(tp)
 			ack2 := newInAckReq(t, established, newInRes(t, established, sip.ResponseStatusOK))
 			if err := authInbound(t, tp).RecvRequest(ctx, ack2); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest(2xx ACK) error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest(2xx ACK) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if got := len(drainRess(tp)); got != 0 {
@@ -677,7 +677,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			appendBearerCreds(t, req, "valid-token")
 			err := authInbound(t, tp).RecvRequest(ctx, req)
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
 			}
 			if got := validations.Load(); got != 1 {
 				t.Fatalf("token validations = %d, want 1", got)
@@ -703,7 +703,7 @@ func TestAuthenticationHookMethodsAndPolicy(t *testing.T) {
 			req := newInNonInviteReq(t, "UDP", sip.MagicCookie+".auth-denied", laddr, raddr)
 			appendBearerCreds(t, req, "denied-token")
 			if err := authInbound(t, tp).RecvRequest(ctx, req); err != nil {
-				t.Fatalf("proxy.authInbound().RecvRequest() error = %v, want nil", err)
+				t.Fatalf("authInbound().RecvRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 			ress := drainRess(tp)

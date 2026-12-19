@@ -99,7 +99,7 @@ func replyPeerChal(
 	}
 	res, err := captured.NewResponse(sts, sip.ResponseOptions{Headers: hdrs})
 	if err != nil {
-		tb.Fatalf("captured.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	sendPeerRes(tb, peer, src, res)
 }
@@ -169,10 +169,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// The captured initial send is the pristine snapshot: the
@@ -241,10 +241,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
@@ -273,10 +273,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		initial, src := readReq(t, peer)
@@ -311,10 +311,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 		if got := stub.calls.Load(); got != 2 {
 			t.Fatalf("authenticator calls = %d, want 2", got)
@@ -350,10 +350,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		// The default bound of 3 authentication attempts means the
@@ -372,10 +372,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrAuthenticationLimited) {
-			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
+			t.Fatalf("MessageOperation.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
 		}
 		if res == nil || res.Status() != sip.ResponseStatusUnauthorized {
-			t.Fatalf("op.Wait() response = %v, want last 401 challenge alongside the error", res)
+			t.Fatalf("MessageOperation.Wait() response = %v, want last 401 challenge alongside the error", res)
 		}
 		if got := chalNonce(t, res); got != "n4" {
 			t.Errorf("final challenge nonce = %q, want %q", got, "n4")
@@ -401,10 +401,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -414,10 +414,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := res.Status(); got != sip.ResponseStatusUnauthorized {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusUnauthorized)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusUnauthorized)
 		}
 		if got := len(tap.getReqs()); got != 1 {
 			t.Fatalf("outbound request attempts = %d, want 1", got)
@@ -444,10 +444,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -457,10 +457,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		if !errors.Is(err, errStubAuth) {
-			t.Fatalf("op.Wait() error = %v, want wrapped %v", err, errStubAuth)
+			t.Fatalf("MessageOperation.Wait() error = %v, want wrapped %v", err, errStubAuth)
 		}
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
@@ -493,10 +493,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -508,10 +508,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 
 		res, err := op.Wait(t.Context())
 		if res != nil {
-			t.Errorf("op.Wait() response = %v, want nil", res)
+			t.Errorf("MessageOperation.Wait() response = %v, want nil", res)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("op.Wait() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("MessageOperation.Wait() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if got := len(tap.getReqs()); got != 1 {
 			t.Fatalf("outbound request attempts = %d, want 1", got)
@@ -547,10 +547,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		const sends = 4
@@ -563,10 +563,10 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		defer stopWait()
 		res, err := op.Wait(waitCtx)
 		if !errors.Is(err, useragent.ErrAuthenticationLimited) {
-			t.Fatalf("op.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
+			t.Fatalf("MessageOperation.Wait() error = %v, want %v", err, useragent.ErrAuthenticationLimited)
 		}
 		if res == nil || res.Status() != sip.ResponseStatusUnauthorized {
-			t.Fatalf("op.Wait() response = %v, want last 401 challenge alongside the error", res)
+			t.Fatalf("MessageOperation.Wait() response = %v, want last 401 challenge alongside the error", res)
 		}
 		if got := chalNonce(t, res); got != "n4" {
 			t.Errorf("final challenge nonce = %q, want %q", got, "n4")

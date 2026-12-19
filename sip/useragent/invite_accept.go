@@ -127,7 +127,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	err = dialogcore.ConfirmUAS(in.req.Message(), res.Message(), branch.dlg, func(*dialogcore.Dialog) error {
 		var err error
 		sess, err = in.publishAccepted(ctx, res, branch, registered)
-		return err
+		return errors.Wrap(err)
 	})
 	if err != nil {
 		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
@@ -139,7 +139,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	// A raced remote BYE may already own the terminal result. Publish it
 	// before returning even if the session's watcher has not run yet.
 	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
-		sess.finish(sessOutcome(term))
+		sess.finish(errors.Wrap(sessOutcome(term)))
 		return sess, errors.Wrap(term.Error)
 	}
 	sess.publish()
@@ -171,14 +171,14 @@ func (in *IncomingInvite) acceptBranch(res *sip.ResponseEnvelope) (*sessBranch, 
 // the INVITE's Call-ID and From tag with the exchange's generated local
 // tag.
 func (in *IncomingInvite) acceptDiagID() dialog.ID {
-	var callID, remote string
+	var callID, rmt string
 	if cid, ok := in.req.Message().Headers.CallID(); ok {
 		callID = string(cid)
 	}
 	if from, ok := in.req.Message().Headers.From(); ok && from != nil {
-		remote, _ = from.Tag()
+		rmt, _ = from.Tag()
 	}
-	return dialog.ID{CallID: callID, LocalTag: in.toTag, RemoteTag: remote}
+	return dialog.ID{CallID: callID, LocalTag: in.toTag, RemoteTag: rmt}
 }
 
 // acceptTiming returns the timing the accepted dialog's close exchange
@@ -360,11 +360,11 @@ func (in *IncomingInvite) consumeAcceptAck(dlg *dialogcore.Dialog, neg OfferAnsw
 	if env == nil {
 		return
 	}
-	answer, err := msgBody(env.Message().Body, env.Message().Headers)
+	ans, err := msgBody(env.Message().Body, env.Message().Headers)
 	if err != nil {
 		return
 	}
-	if err := neg.OnAnswer(in.ctx, dlg.ID(), answer); err != nil {
+	if err := neg.OnAnswer(in.ctx, dlg.ID(), ans); err != nil {
 		_ = dlg.Terminate(context.WithoutCancel(in.ctx), nil)
 	}
 }

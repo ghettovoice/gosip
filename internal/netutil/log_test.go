@@ -26,7 +26,7 @@ func TestNewLogConn_MetadataOnly(t *testing.T) {
 	t.Cleanup(func() { a.Close(); b.Close() })
 	for _, conn := range []net.Conn{a, b} {
 		if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-			t.Fatalf("conn.SetDeadline() error = %v, want nil", err)
+			t.Fatalf("net.Conn.SetDeadline() on conn error = %v, want nil", err)
 		}
 	}
 	sender := netutil.NewLogConn(a, logger, slog.LevelDebug)
@@ -42,7 +42,7 @@ func TestNewLogConn_MetadataOnly(t *testing.T) {
 		t.Fatalf("io.ReadFull() error = %v, want nil", err)
 	}
 	if err := <-wrote; err != nil {
-		t.Fatalf("sender.Write() error = %v, want nil", err)
+		t.Fatalf("net.Conn.Write() on sender error = %v, want nil", err)
 	}
 	assertPayloadAndLogs(t, buf, logs.String())
 }
@@ -60,18 +60,18 @@ func TestNewLogPacketConn_MetadataOnly_Integration(t *testing.T) {
 		}
 		t.Cleanup(func() { conn.Close() })
 		if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-			t.Fatalf("conn.SetDeadline() error = %v, want nil", err)
+			t.Fatalf("net.PacketConn.SetDeadline() error = %v, want nil", err)
 		}
 		return netutil.NewLogPacketConn(conn, logger, slog.LevelDebug)
 	}
 	sender, receiver := listen(), listen()
 	if _, err := sender.WriteTo([]byte(logTestPayload), receiver.LocalAddr()); err != nil {
-		t.Fatalf("sender.WriteTo() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo() on sender error = %v, want nil", err)
 	}
 	buf := make([]byte, len(logTestPayload)+1)
 	n, _, err := receiver.ReadFrom(buf)
 	if err != nil {
-		t.Fatalf("receiver.ReadFrom() error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.ReadFrom() on receiver error = %v, want nil", err)
 	}
 	assertPayloadAndLogs(t, buf[:n], logs.String())
 }

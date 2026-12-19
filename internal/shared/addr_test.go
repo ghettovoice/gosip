@@ -28,15 +28,15 @@ func TestMakeHostAddr(t *testing.T) {
 
 			addr := shared.MakeHostAddr(tt.host)
 			if got, want := addr.Host(), tt.host; got != want {
-				t.Errorf("addr.Host() = %q, want %q", got, want)
+				t.Errorf("Addr.Host() = %q, want %q", got, want)
 			}
 			if want := net.ParseIP(tt.host); want != nil {
 				if got := addr.IP(); !got.Equal(want) {
-					t.Errorf("addr.IP() = %v, want %v", got, want)
+					t.Errorf("Addr.IP() = %v, want %v", got, want)
 				}
 			}
 			if got, ok := addr.Port(); ok {
-				t.Errorf("addr.Port() = (%v, %v), want (0, false)", got, ok)
+				t.Errorf("Addr.Port() = (%v, %v), want (0, false)", got, ok)
 			}
 		})
 	}
@@ -62,15 +62,15 @@ func TestMakeHostPortAddr(t *testing.T) {
 
 			addr := shared.MakeHostPortAddr(tt.host, tt.port)
 			if got, want := addr.Host(), tt.host; got != want {
-				t.Errorf("addr.Host() = %q, want %q", got, want)
+				t.Errorf("Addr.Host() = %q, want %q", got, want)
 			}
 			if want := net.ParseIP(tt.host); want != nil {
 				if got := addr.IP(); !got.Equal(want) {
-					t.Errorf("addr.IP() = %v, want %v", got, want)
+					t.Errorf("Addr.IP() = %v, want %v", got, want)
 				}
 			}
 			if got, ok := addr.Port(); !ok || got != tt.port {
-				t.Errorf("addr.Port() = (%v, %v), want (%v, true)", got, ok, tt.port)
+				t.Errorf("Addr.Port() = (%v, %v), want (%v, true)", got, ok, tt.port)
 			}
 		})
 	}
@@ -103,7 +103,7 @@ func TestAddr_String(t *testing.T) {
 			t.Parallel()
 
 			if got, want := tt.addr.String(), tt.want; got != want {
-				t.Errorf("addr.String() = %q, want %q", got, want)
+				t.Errorf("Addr.String() = %q, want %q", got, want)
 			}
 		})
 	}
@@ -144,7 +144,7 @@ func TestAddr_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got, want := tt.addr.Equal(tt.val), tt.want; got != want {
-				t.Errorf("addr.Equal(val) = %v, want %v", got, want)
+				t.Errorf("Addr.Equal(val) = %v, want %v", got, want)
 			}
 		})
 	}
@@ -170,7 +170,7 @@ func TestAddr_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got, want := tt.addr.IsValid(), tt.want; got != want {
-				t.Errorf("addr.IsValid() = %v, want %v", got, want)
+				t.Errorf("Addr.IsValid() = %v, want %v", got, want)
 			}
 		})
 	}
@@ -195,7 +195,7 @@ func TestAddr_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got, want := tt.addr.IsZero(), tt.want; got != want {
-				t.Errorf("addr.IsZero() = %v, want %v", got, want)
+				t.Errorf("Addr.IsZero() = %v, want %v", got, want)
 			}
 		})
 	}
@@ -220,7 +220,7 @@ func TestAddr_Clone(t *testing.T) {
 
 			got := tt.addr.Clone()
 			if diff := cmp.Diff(got, tt.addr, cmp.AllowUnexported(shared.Addr{})); diff != "" {
-				t.Errorf("addr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)
+				t.Errorf("Addr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)
 			}
 		})
 	}
@@ -250,10 +250,10 @@ func TestAddr_MarshalText(t *testing.T) {
 
 			got, err := tt.addr.MarshalText()
 			if err != nil {
-				t.Fatalf("addr.MarshalText() error = %v, want nil", err)
+				t.Fatalf("Addr.MarshalText() error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("addr.MarshalText() = %q, want %q\ndiff (-got +want):\n%s", got, tt.want, diff)
+				t.Errorf("Addr.MarshalText() = %q, want %q\ndiff (-got +want):\n%s", got, tt.want, diff)
 			}
 		})
 	}
@@ -284,10 +284,10 @@ func TestAddr_UnmarshalText(t *testing.T) {
 			var got shared.Addr
 			err := got.UnmarshalText(tt.text)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("addr.UnmarshalText(%q) error = %v, wantErr %v", tt.text, err, tt.wantErr)
+				t.Fatalf("Addr.UnmarshalText(%q) error = %v, wantErr %v", tt.text, err, tt.wantErr)
 			}
 			if diff := cmp.Diff(got, tt.want, cmp.AllowUnexported(shared.Addr{})); diff != "" {
-				t.Errorf("addr.UnmarshalText(%q) = %+v, want %+v\ndiff (-got +want):\n%v", tt.text, got, tt.want, diff)
+				t.Errorf("Addr.UnmarshalText(%q) = %+v, want %+v\ndiff (-got +want):\n%v", tt.text, got, tt.want, diff)
 			}
 		})
 	}
@@ -316,12 +316,12 @@ func TestAddr_RoundTripText(t *testing.T) {
 
 			text, err := tt.addr.MarshalText()
 			if err != nil {
-				t.Fatalf("addr.MarshalText() error = %v, want nil", err)
+				t.Fatalf("Addr.MarshalText() error = %v, want nil", err)
 			}
 
 			var got shared.Addr
 			if err := got.UnmarshalText(text); err != nil {
-				t.Fatalf("addr.UnmarshalText(text) error = %v, want nil", err)
+				t.Fatalf("Addr.UnmarshalText(text) error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(got, tt.addr, cmp.AllowUnexported(shared.Addr{})); diff != "" {
 				t.Errorf("round-trip mismatch: got = %+v, want = %+v\ndiff (-got +want):\n%v", got, tt.addr, diff)

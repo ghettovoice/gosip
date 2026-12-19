@@ -81,14 +81,14 @@ func TestProxy_owned_via_loop_scan(t *testing.T) {
 							sentBy:         sip.MakeHostPortAddr(local.Addr().String(), local.Port()),
 						}
 						if err := elm.TrackTransport(tp); err != nil {
-							t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+							t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 						}
 						prx, err := New([]Route{*route}, Options{
 							DetectLoops: true, StatelessKey: []byte(key),
 							LocalIdentities: []*sip.URI{{Addr: tp.sentBy}},
 						})
 						if err != nil {
-							t.Fatalf("proxy.New() error = %v, want nil", err)
+							t.Fatalf("New() error = %v, want nil", err)
 						}
 						elm.UseComponent(prx)
 						return elm, prx, tp
@@ -96,7 +96,7 @@ func TestProxy_owned_via_loop_scan(t *testing.T) {
 					elmA, prxA, tpA := newProxy(a, "independent-proxy-a-key")
 					elmB, prxB, tpB := newProxy(b, "independent-proxy-b-key")
 					prepare := func(prx *Proxy, in *sip.RequestEnvelope, local netip.AddrPort) *sip.RequestEnvelope {
-						out, err := prx.prepareTargetReq(t.Context(), route, requestInput{original: in, working: in}, target)
+						out, err := prx.prepareTargetReq(t.Context(), route, reqInput{origin: in, working: in}, target)
 						if err != nil {
 							t.Fatalf("prepareTargetReq() error = %v, want nil", err)
 						}
@@ -107,7 +107,7 @@ func TestProxy_owned_via_loop_scan(t *testing.T) {
 					}, header.MaxForwards(70))
 					outA := prepare(prxA, inA, a)
 					if err := prxA.finalizeTargetReq(t.Context(), elmA, route,
-						requestInput{original: inA, working: inA}, outA, "a-token"); err != nil {
+						reqInput{origin: inA, working: inA}, outA, "a-token"); err != nil {
 						t.Fatalf("A finalizeTargetReq() error = %v, want nil", err)
 					}
 					viaA, _ := outA.Message().Headers.FirstVia()
@@ -174,7 +174,7 @@ func TestProxy_owned_via_loop_scan(t *testing.T) {
 						sentBy: sip.MakeHostPortAddr("192.0.2.30", 5060),
 					}
 					if err := elmB.TrackTransport(tcp); err != nil {
-						t.Fatalf("elm.TrackTransport(TCP) error = %v, want nil", err)
+						t.Fatalf("sip.Element.TrackTransport(TCP) error = %v, want nil", err)
 					}
 					inB.WithMessage(func(r *sip.Request) { r.Headers.Set(hops) })
 					ctx := t.Context()
@@ -200,7 +200,7 @@ func TestProxy_owned_via_loop_scan(t *testing.T) {
 						}
 					}
 					assertLoop(prxB.validateReq(ctx, elmB, route, inB))
-					assertLoop(prxB.finalizeTargetReq(ctx, elmB, route, requestInput{original: inB, working: inB}, outB, "b-token"))
+					assertLoop(prxB.finalizeTargetReq(ctx, elmB, route, reqInput{origin: inB, working: inB}, outB, "b-token"))
 					for _, method := range []sip.RequestMethod{sip.RequestMethodAck, sip.RequestMethodCancel} {
 						related := cloneReqEnvelope(inB)
 						related.WithMessage(func(r *sip.Request) {
@@ -255,12 +255,12 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 
 		trgt := Target{ID: "t1", URI: targetURI()}
 
-		out, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, trgt)
+		out, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, trgt)
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 		if out == req {
-			t.Fatal("prx.prepareTargetReq() returned the inbound envelope, want an owned copy")
+			t.Fatal("Proxy.prepareTargetReq() returned the inbound envelope, want an owned copy")
 		}
 
 		out.WithMessage(func(msg *sip.Request) {
@@ -277,9 +277,9 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 
 		// An address retry prepares a fresh copy from the same inbound
 		// request: it must never decrement a second time.
-		retry, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, trgt)
+		retry, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, trgt)
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() retry error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() retry error = %v, want nil", err)
 		}
 		if gotMF, okMF := reqMaxForwards(retry); !okMF || gotMF != 0 {
 			t.Fatalf("retry max-forwards=%d (present=%v), want 0", gotMF, okMF)
@@ -290,7 +290,7 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 			return nil
 		})
 		if err := elm.InterceptOutboundRequest(ctx, sender, out); err != nil {
-			t.Fatalf("elm.InterceptOutboundRequest() error = %v, want nil", err)
+			t.Fatalf("sip.Element.InterceptOutboundRequest() error = %v, want nil", err)
 		}
 		if gotMF, okMF := reqMaxForwards(out); !okMF || gotMF != 0 {
 			t.Fatalf("max-forwards after element send helper = %d (present=%v), want 0", gotMF, okMF)
@@ -308,17 +308,17 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 		req := newValidationReq(sip.RequestMethodInvite, servedURI())
 		trgt := Target{ID: "t1", URI: targetURI()}
 
-		out, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, trgt)
+		out, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, trgt)
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 		if gotMF, okMF := reqMaxForwards(out); !okMF || gotMF != sip.DefaultMaxForwards {
 			t.Fatalf("max-forwards = %d (present=%v), want %d", gotMF, okMF, sip.DefaultMaxForwards)
 		}
 
-		retry, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, trgt)
+		retry, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, trgt)
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() retry error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() retry error = %v, want nil", err)
 		}
 		if gotMF, okMF := reqMaxForwards(retry); !okMF || gotMF != sip.DefaultMaxForwards {
 			t.Fatalf("retry max-forwards = %d (present=%v), want %d", gotMF, okMF, sip.DefaultMaxForwards)
@@ -371,9 +371,9 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 				req := newValidationReq(sip.RequestMethodInvite, servedURI())
 				trgt := Target{ID: "t1", URI: targetURI(), Routes: tt.routes}
 
-				out, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, trgt)
+				out, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, trgt)
 				if err != nil {
-					t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+					t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 				}
 
 				if diff := cmp.Diff(tt.wantURI, out.URI()); diff != "" {
@@ -396,23 +396,23 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 		lrHop := header.RouteHop{
 			URI: &sip.URI{Addr: sip.MakeHostAddr("lr.example.com"), Params: make(sip.Values).Set("lr", "")},
 		}
-		out1, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, Target{
+		out1, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, Target{
 			ID:     "t1",
 			URI:    &sip.URI{User: sip.MakeUserInfo("one"), Addr: sip.MakeHostAddr("198.51.100.1")},
 			Routes: []header.RouteHop{lrHop},
 		})
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq(t1) error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq(t1) error = %v, want nil", err)
 		}
-		out2, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, Target{
+		out2, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, Target{
 			ID:  "t2",
 			URI: &sip.URI{User: sip.MakeUserInfo("two"), Addr: sip.MakeHostAddr("198.51.100.2")},
 		})
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq(t2) error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq(t2) error = %v, want nil", err)
 		}
 		if out1 == out2 || out1 == req || out2 == req {
-			t.Fatal("prx.prepareTargetReq() aliased the inbound or sibling copy")
+			t.Fatal("Proxy.prepareTargetReq() aliased the inbound or sibling copy")
 		}
 
 		out1.WithMessage(func(msg *sip.Request) {
@@ -538,7 +538,7 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 					},
 				)
 				if err := elm.InterceptOutboundResponse(ctx, sender, env); err != nil {
-					t.Fatalf("elm.InterceptOutboundResponse() error = %v, want nil", err)
+					t.Fatalf("sip.Element.InterceptOutboundResponse() error = %v, want nil", err)
 				}
 
 				// Mirror transport preparation without nesting envelope locks.
@@ -576,9 +576,9 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 
 		req := newValidationReq(sip.RequestMethodInvite, servedURI())
 
-		out, err := prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, Target{ID: "t1", URI: targetURI()})
+		out, err := prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, Target{ID: "t1", URI: targetURI()})
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 
 		if !out.Forwarded() {
@@ -595,16 +595,16 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 				from.Params.Delete("tag")
 			}
 		})
-		out, err = prx.prepareTargetReq(ctx, route, requestInput{original: req, working: req}, Target{ID: "t1", URI: targetURI()})
+		out, err = prx.prepareTargetReq(ctx, route, reqInput{origin: req, working: req}, Target{ID: "t1", URI: targetURI()})
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 
 		sender := sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error {
 			return nil
 		})
 		if err := elm.InterceptOutboundRequest(ctx, sender, out); err != nil {
-			t.Fatalf("elm.InterceptOutboundRequest() error = %v, want nil", err)
+			t.Fatalf("sip.Element.InterceptOutboundRequest() error = %v, want nil", err)
 		}
 		out.WithMessage(func(msg *sip.Request) {
 			from, _ := msg.Headers.From()
@@ -615,7 +615,7 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 
 		local := cloneReqEnvelope(req)
 		if err := elm.InterceptOutboundRequest(ctx, sender, local); err != nil {
-			t.Fatalf("elm.InterceptOutboundRequest() error = %v, want nil", err)
+			t.Fatalf("sip.Element.InterceptOutboundRequest() error = %v, want nil", err)
 		}
 		local.WithMessage(func(msg *sip.Request) {
 			from, _ := msg.Headers.From()
@@ -655,19 +655,19 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 
 		invRes, err := invReq.NewResponse(sip.ResponseStatusRinging)
 		if err != nil {
-			t.Fatalf("invReq.NewResponse() error = %v, want nil", err)
+			t.Fatalf("sip.RequestEnvelope.NewResponse() on invReq error = %v, want nil", err)
 		}
 		invRes.SetPreserveToTag(true)
 		if err := invTx.Start(t.Context()); err != nil {
-			t.Fatalf("invTx.Start() error = %v, want nil", err)
+			t.Fatalf("sip.InviteServerTransaction.Start() on invTx error = %v, want nil", err)
 		}
 		if err := invTx.SendResponse(t.Context(), invRes); err != nil {
-			t.Fatalf("invTx.SendResponse() error = %v, want nil", err)
+			t.Fatalf("sip.InviteServerTransaction.SendResponse() on invTx error = %v, want nil", err)
 		}
 
 		snap, err := invTx.Snapshot()
 		if err != nil {
-			t.Fatalf("invTx.Snapshot() error = %v, want nil", err)
+			t.Fatalf("sip.InviteServerTransaction.Snapshot() on invTx error = %v, want nil", err)
 		}
 		if !snap.PreserveResponseToTag {
 			t.Fatal("snapshot PreserveResponseToTag = false, want true")
@@ -692,7 +692,7 @@ func TestProxy_TransparentPreparation(t *testing.T) {
 		}
 		optRes, err := optReq.NewResponse(sip.ResponseStatusOK)
 		if err != nil {
-			t.Fatalf("optReq.NewResponse() error = %v, want nil", err)
+			t.Fatalf("sip.RequestEnvelope.NewResponse() on optReq error = %v, want nil", err)
 		}
 		optRes.SetPreserveToTag(true)
 
@@ -774,7 +774,7 @@ func TestProxy_sips_preparation(t *testing.T) {
 					t.Fatalf("decoded URI schemes = %s/%s, want sips/sip", original.URI().Scheme(), working.URI().Scheme())
 				}
 			}
-			input := requestInput{original: original, working: working}
+			input := reqInput{origin: original, working: working}
 			sibling, err := prx.prepareTargetReq(t.Context(), nil, input, Target{
 				ID: "sibling", URI: &sip.URI{Addr: sip.MakeHostPortAddr("198.51.100.11", 5061), Secured: true},
 			})
@@ -798,7 +798,7 @@ func TestProxy_sips_preparation(t *testing.T) {
 			}
 			_, err = prx.prepareTargetReq(t.Context(), route, input, target)
 			if !errors.Is(err, errSecureDowngrade) {
-				t.Errorf("prx.prepareTargetReq() error = %v, want %v", err, errSecureDowngrade)
+				t.Errorf("Proxy.prepareTargetReq() error = %v, want %v", err, errSecureDowngrade)
 			}
 			if prepared == nil {
 				t.Fatal("adjustment did not receive a prepared request")
@@ -862,9 +862,9 @@ func TestProxy_sips_preparation(t *testing.T) {
 				User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostPortAddr("198.51.100.10", 5060), Secured: tt.secureURI,
 			}).SetTransport(tt.tp)
 			before := out.Message().Render()
-			err := prx.finalizeTargetReq(t.Context(), elm, route, requestInput{original: original, working: working}, out, "sips-attempt")
+			err := prx.finalizeTargetReq(t.Context(), elm, route, reqInput{origin: original, working: working}, out, "sips-attempt")
 			if !errors.Is(err, errSecureDowngrade) {
-				t.Errorf("prx.finalizeTargetReq() error = %v, want %v", err, errSecureDowngrade)
+				t.Errorf("Proxy.finalizeTargetReq() error = %v, want %v", err, errSecureDowngrade)
 			}
 			if got := out.Message().Render(); got != before {
 				t.Errorf("rejected finalization changed Via/Record-Route:\n%s", got)
@@ -906,16 +906,16 @@ func TestProxy_sips_preparation(t *testing.T) {
 			}
 			return &sip.URI{Addr: sip.MakeHostAddr("proxy.example.org"), Secured: true}, nil
 		}
-		input := requestInput{original: original, working: working}
+		input := reqInput{origin: original, working: working}
 		out, err := prx.prepareTargetReq(t.Context(), route, input, Target{
 			ID: "secure", URI: &sip.URI{Addr: sip.MakeHostPortAddr("198.51.100.10", 5061), Secured: true},
 		})
 		if err != nil {
-			t.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 		out.SetTransport(sip.TLSMetadata())
 		if err := prx.finalizeTargetReq(t.Context(), elm, route, input, out, "working-view"); err != nil {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 		}
 		out.WithMessage(func(r *sip.Request) {
 			if got, ok := r.Headers.MaxForwards(); !ok || got != 6 {
@@ -968,16 +968,16 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 		tb.Cleanup(func() { _ = elm.Close() })
 		return elm, &Proxy{
 			opts:        opts.clone(),
-			selfAddrs:   identityAddrs(ids),
+			selfAddrs:   identAddrs(ids),
 			domainAddrs: domainAddrs([]string{"alice.example.com"}),
 		}
 	}
 
 	prepare := func(tb testing.TB, prx *Proxy, in *sip.RequestEnvelope, target Target) *sip.RequestEnvelope {
 		tb.Helper()
-		out, err := prx.prepareTargetReq(ctx, &Route{Name: "test"}, requestInput{original: in, working: in}, target)
+		out, err := prx.prepareTargetReq(ctx, &Route{Name: "test"}, reqInput{origin: in, working: in}, target)
 		if err != nil {
-			tb.Fatalf("prx.prepareTargetReq() error = %v, want nil", err)
+			tb.Fatalf("Proxy.prepareTargetReq() error = %v, want nil", err)
 		}
 		return out
 	}
@@ -1022,7 +1022,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 			got, err := prx.chooseRecRoute(ctx, in, plainOut())
 			if err != nil {
-				t.Fatalf("prx.chooseRecRoute() error = %v, want nil", err)
+				t.Fatalf("Proxy.chooseRecRoute() error = %v, want nil", err)
 			}
 			want := &sip.URI{
 				User:   sip.MakeUserInfo("proxy"),
@@ -1033,7 +1033,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 				t.Fatalf("record-route URI (-want +got): %s", diff)
 			}
 			if hookURI.Params.Has("lr") {
-				t.Fatal("prx.chooseRecRoute() mutated the hook-owned URI")
+				t.Fatal("Proxy.chooseRecRoute() mutated the hook-owned URI")
 			}
 		})
 
@@ -1097,10 +1097,10 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 					_, err := prx.chooseRecRoute(ctx, in, tt.out)
 					if err == nil {
-						t.Fatal("prx.chooseRecRoute() error = nil, want rejection")
+						t.Fatal("Proxy.chooseRecRoute() error = nil, want rejection")
 					}
 					if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
-						t.Fatalf("prx.chooseRecRoute() error = %v, want %v", err, tt.wantErr)
+						t.Fatalf("Proxy.chooseRecRoute() error = %v, want %v", err, tt.wantErr)
 					}
 				})
 			}
@@ -1117,7 +1117,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 				got, err := prx.chooseRecRoute(ctx, in, plainOut())
 				if err != nil {
-					t.Fatalf("prx.chooseRecRoute() error = %v, want nil", err)
+					t.Fatalf("Proxy.chooseRecRoute() error = %v, want nil", err)
 				}
 				want := &sip.URI{
 					Addr:   sip.MakeHostAddr("pxy.example.net"),
@@ -1127,7 +1127,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 					t.Fatalf("record-route URI (-want +got): %s", diff)
 				}
 				if id.Params.Has("lr") {
-					t.Fatal("prx.chooseRecRoute() mutated the configured identity")
+					t.Fatal("Proxy.chooseRecRoute() mutated the configured identity")
 				}
 			})
 
@@ -1139,7 +1139,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 				_, prx := newProxy(t, Options{})
 
 				if _, err := prx.chooseRecRoute(ctx, in, plainOut()); err == nil {
-					t.Fatal("prx.chooseRecRoute() error = nil, want rejection")
+					t.Fatal("Proxy.chooseRecRoute() error = nil, want rejection")
 				}
 			})
 
@@ -1153,7 +1153,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 				_, prx := newProxy(t, Options{LocalIdentities: ids}, ids...)
 
 				if _, err := prx.chooseRecRoute(ctx, in, plainOut()); err == nil {
-					t.Fatal("prx.chooseRecRoute() error = nil, want rejection")
+					t.Fatal("Proxy.chooseRecRoute() error = nil, want rejection")
 				}
 			})
 
@@ -1165,7 +1165,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 				got, err := prx.chooseRecRoute(ctx, in, sipsOut())
 				if err != nil {
-					t.Fatalf("prx.chooseRecRoute() error = %v, want nil", err)
+					t.Fatalf("Proxy.chooseRecRoute() error = %v, want nil", err)
 				}
 				if got, want := got.Scheme(), "sips"; got != want {
 					t.Fatalf("scheme=%q, want %q", got, want)
@@ -1182,7 +1182,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 				_, prx := newProxy(t, Options{LocalIdentities: ids}, ids...)
 
 				if _, err := prx.chooseRecRoute(ctx, in, sipsOut()); err == nil {
-					t.Fatal("prx.chooseRecRoute() error = nil, want rejection")
+					t.Fatal("Proxy.chooseRecRoute() error = nil, want rejection")
 				}
 			})
 
@@ -1194,7 +1194,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 				got, err := prx.chooseRecRoute(ctx, in, sipsOut())
 				if err != nil {
-					t.Fatalf("prx.chooseRecRoute() error = %v, want nil", err)
+					t.Fatalf("Proxy.chooseRecRoute() error = %v, want nil", err)
 				}
 				if got, want := got.Scheme(), "sips"; got != want {
 					t.Fatalf("scheme=%q, want %q", got, want)
@@ -1214,8 +1214,8 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			SetTransport(sip.TLSMetadata()).
 			SetLocalAddr(netip.MustParseAddrPort("192.0.2.10:5061"))
 
-		if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err != nil {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+		if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err != nil {
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 		}
 
 		var recordRoute *sip.URI
@@ -1253,16 +1253,16 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 		out := prepare(t, prx, in, Target{ID: "t1", URI: sipsTargetURI()}).
 			SetTransport(sip.UDPMetadata())
 
-		err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1")
+		err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1")
 		if err == nil {
 			t.Fatal("secure downgrade accepted")
 		}
 		if !errors.Is(err, errSecureDowngrade) {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want %v", err, errSecureDowngrade)
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want %v", err, errSecureDowngrade)
 		}
 		for _, hop := range viaHops(out) {
 			if b, _ := hop.Branch(); isBranch(b) {
-				t.Fatal("prx.finalizeTargetReq() inserted a proxy Via despite the failure")
+				t.Fatal("Proxy.finalizeTargetReq() inserted a proxy Via despite the failure")
 			}
 		}
 	})
@@ -1280,8 +1280,8 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			out := prepare(t, prx, in, Target{ID: "t1", URI: targetURI()}).
 				SetTransport(sip.UDPMetadata())
 
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err != nil {
-				t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err != nil {
+				t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 			}
 
 			hops := viaHops(out)
@@ -1315,7 +1315,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			// The inbound request keeps only the peer's Via.
 			for _, hop := range viaHops(in) {
 				if b, _ := hop.Branch(); isBranch(b) {
-					t.Fatal("prx.finalizeTargetReq() mutated the inbound request")
+					t.Fatal("Proxy.finalizeTargetReq() mutated the inbound request")
 				}
 			}
 		})
@@ -1328,8 +1328,8 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			out := prepare(t, prx, in, Target{ID: "t1", URI: targetURI()}).
 				SetTransport(sip.UDPMetadata())
 
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err != nil {
-				t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err != nil {
+				t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 			}
 			branch, _ := viaHops(out)[0].Branch()
 			mark, _, ok := parseBranch(branch)
@@ -1349,16 +1349,16 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			out := prepare(t, prx, in, Target{ID: "t1", URI: targetURI()}).
 				SetTransport(sip.UDPMetadata())
 
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err != nil {
-				t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err != nil {
+				t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 			}
 			wantRR := rrCount(out)
 			if wantRR != 1 {
 				t.Fatalf("record-route count = %d, want 1", wantRR)
 			}
 
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1b"); err == nil {
-				t.Fatal("second prx.finalizeTargetReq() error = nil, want rejection")
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1b"); err == nil {
+				t.Fatal("second Proxy.finalizeTargetReq() error = nil, want rejection")
 			}
 
 			// A rejected call leaves the copy untouched: no duplicate
@@ -1384,14 +1384,14 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			in := newValidationReq(sip.RequestMethodInvite, servedURI())
 
 			out := prepare(t, prx, in, Target{ID: "t1", URI: targetURI()})
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err == nil {
-				t.Fatal("prx.finalizeTargetReq() without transport error = nil, want rejection")
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err == nil {
+				t.Fatal("Proxy.finalizeTargetReq() without transport error = nil, want rejection")
 			}
 
 			out = prepare(t, prx, in, Target{ID: "t1", URI: targetURI()}).
 				SetTransport(sip.UDPMetadata())
-			if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, ""); err == nil {
-				t.Fatal("prx.finalizeTargetReq() without branch error = nil, want rejection")
+			if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, ""); err == nil {
+				t.Fatal("Proxy.finalizeTargetReq() without branch error = nil, want rejection")
 			}
 		})
 	})
@@ -1422,8 +1422,8 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 		// After finalization the proxy-owned top hop may be filled with the
 		// selected transport and sent-by while its branch stays untouched.
-		if err := prx.finalizeTargetReq(ctx, elm, route, requestInput{original: in, working: in}, out, "attempt-1"); err != nil {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+		if err := prx.finalizeTargetReq(ctx, elm, route, reqInput{origin: in, working: in}, out, "attempt-1"); err != nil {
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 		}
 		origBranch, _ := viaHops(out)[0].Branch()
 		out.PrepareVia("TCP", sip.MakeHostPortAddr("192.0.2.9", 5060))
@@ -1450,15 +1450,15 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			sentBy: sip.MakeHostPortAddr(local.Addr().String(), local.Port()),
 		}
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 		route := &Route{Name: "test"}
 		target := Target{ID: "t1", URI: targetURI()}
 
 		in1 := newValidationReq(sip.RequestMethodInvite, servedURI())
 		out1 := prepare(t, prxLoop, in1, target).SetTransport(sip.UDPMetadata()).SetLocalAddr(local)
-		if err := prxLoop.finalizeTargetReq(ctx, elm, route, requestInput{original: in1, working: in1}, out1, "tok-1"); err != nil {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want nil", err)
+		if err := prxLoop.finalizeTargetReq(ctx, elm, route, reqInput{origin: in1, working: in1}, out1, "tok-1"); err != nil {
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want nil", err)
 		}
 
 		// The emitted copy returns unchanged: a true loop.
@@ -1466,14 +1466,14 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 
 		err := prxLoop.validateReq(ctx, elm, route, in2)
 		if err == nil {
-			t.Fatal("prx.validateReq() accepted a looped request, want 482 rejection")
+			t.Fatal("Proxy.validateReq() accepted a looped request, want 482 rejection")
 		}
 		if !errors.Is(err, errLoopDetected) {
-			t.Fatalf("prx.validateReq() error = %v, want %v", err, errLoopDetected)
+			t.Fatalf("Proxy.validateReq() error = %v, want %v", err, errLoopDetected)
 		}
 		rej, ok := errors.AsType[*sip.RequestRejectedError](err)
 		if !ok {
-			t.Fatalf("prx.validateReq() error = %v, want *sip.RequestRejectedError", err)
+			t.Fatalf("Proxy.validateReq() error = %v, want *sip.RequestRejectedError", err)
 		}
 		if got, want := rej.ResponseStatus(), sip.ResponseStatusLoopDetected; got != want {
 			t.Fatalf("rejection status = %v, want %v", got, want)
@@ -1482,16 +1482,16 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 		// Loop detection is off without DetectLoops: the same request is a
 		// spiral at worst and admission accepts it.
 		if err := prxPlain.validateReq(ctx, elm, route, in2); err != nil {
-			t.Fatalf("prx.validateReq() error = %v, want nil with DetectLoops off", err)
+			t.Fatalf("Proxy.validateReq() error = %v, want nil with DetectLoops off", err)
 		}
 
 		// The copy-level check reports the loop as well and refuses the send.
 		out2 := prepare(t, prxLoop, in2, target).SetTransport(sip.UDPMetadata())
 		if !prxLoop.detectLoop(elm, in2, out2) {
-			t.Fatal("prx.detectLoop() = false, want true for an unchanged returning request")
+			t.Fatal("Proxy.detectLoop() = false, want true for an unchanged returning request")
 		}
-		if err := prxLoop.finalizeTargetReq(ctx, elm, route, requestInput{original: in2, working: in2}, out2, "tok-2"); !errors.Is(err, errLoopDetected) {
-			t.Fatalf("prx.finalizeTargetReq() error = %v, want %v", err, errLoopDetected)
+		if err := prxLoop.finalizeTargetReq(ctx, elm, route, reqInput{origin: in2, working: in2}, out2, "tok-2"); !errors.Is(err, errLoopDetected) {
+			t.Fatalf("Proxy.finalizeTargetReq() error = %v, want %v", err, errLoopDetected)
 		}
 
 		// A request returning with changed routing-relevant data is a
@@ -1501,7 +1501,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			r.URI = &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.org")}
 		})
 		if err := prxLoop.validateReq(ctx, elm, route, in2s); err != nil {
-			t.Fatalf("prx.validateReq() spiral error = %v, want nil", err)
+			t.Fatalf("Proxy.validateReq() spiral error = %v, want nil", err)
 		}
 
 		spiralTarget := Target{ID: "t1", URI: &sip.URI{
@@ -1510,7 +1510,7 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 		}}
 		out2s := prepare(t, prxLoop, in2s, spiralTarget).SetTransport(sip.UDPMetadata())
 		if prxLoop.detectLoop(elm, in2s, out2s) {
-			t.Fatal("prx.detectLoop() = true for a changed-route spiral, want false")
+			t.Fatal("Proxy.detectLoop() = true for a changed-route spiral, want false")
 		}
 
 		// A changed Proxy-Require is routing-relevant data too.
@@ -1519,11 +1519,11 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 			r.Headers.Append(header.ProxyRequire{"timer"})
 		})
 		if err := prxLoop.validateReq(ctx, elm, route, in2p); err != nil {
-			t.Fatalf("prx.validateReq() spiral error = %v, want nil", err)
+			t.Fatalf("Proxy.validateReq() spiral error = %v, want nil", err)
 		}
 		out2p := prepare(t, prxLoop, in2p, target).SetTransport(sip.UDPMetadata())
 		if prxLoop.detectLoop(elm, in2p, out2p) {
-			t.Fatal("prx.detectLoop() = true for a Proxy-Require spiral, want false")
+			t.Fatal("Proxy.detectLoop() = true for a Proxy-Require spiral, want false")
 		}
 	})
 }

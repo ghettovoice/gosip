@@ -522,9 +522,9 @@ func (tx *baseTransact) deliverPendingErrs() {
 }
 
 func (tx *baseTransact) passErr(ctx context.Context, err error) {
-	tx.lastErr.Store(errors.Wrap(err))
+	tx.lastErr.Store(err)
 
-	tx.pendingErrs.Push(pendingTxError{ctx, errors.Wrap(err)})
+	tx.pendingErrs.Push(pendingTxError{ctx, err})
 	if tx.onErr.Len() > 0 {
 		tx.deliverPendingErrs()
 	}

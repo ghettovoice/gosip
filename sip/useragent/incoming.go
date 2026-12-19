@@ -210,7 +210,7 @@ func validateMsgRes(req *sip.RequestEnvelope, sts sip.ResponseStatus, opts sip.R
 // handler claims the method, or the inbound INVITE dispatch with its own
 // retained responder.
 type claimTarget struct {
-	handler  RequestHandler
+	hnd      RequestHandler
 	autoOpts bool
 	invite   bool
 }
@@ -230,12 +230,13 @@ func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.Reque
 		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
 			scoped = dialogcore.WithInboundReInviteDispatch(ctx, ua.dispatchInReInvite)
 		}
-		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(scoped,
+		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(
+			scoped,
 			sip.RequestReceiverFunc(func(_ context.Context, req *sip.RequestEnvelope) error {
 				// Fall through on the original context: the private
 				// dispatch scope belongs to this agent's own dialogs
 				// only and must not leak into unrelated requests.
-				return ua.interceptOwnInReq(ctx, next, req)
+				return errors.Wrap(ua.interceptOwnInReq(ctx, next, req))
 			}),
 			req,
 		))
@@ -266,8 +267,7 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 		}
 		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
 	}
-	if method.Equal(sip.RequestMethodAck) ||
-		(method.Equal(sip.RequestMethodInvite) && inviteToTagged(req.Message().Headers)) {
+	if method.Equal(sip.RequestMethodAck) || (method.Equal(sip.RequestMethodInvite) && inviteToTagged(req.Message().Headers)) {
 		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
 	}
 
@@ -307,9 +307,9 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 func (ua *UserAgent) claim(req *sip.RequestEnvelope) (*claimTarget, bool) {
 	switch {
 	case ua.opts.OnMessage != nil && req.Method().Equal(sip.RequestMethodMessage):
-		return &claimTarget{handler: ua.opts.OnMessage}, true
+		return &claimTarget{hnd: ua.opts.OnMessage}, true
 	case ua.opts.OnOptions != nil && req.Method().Equal(sip.RequestMethodOptions):
-		return &claimTarget{handler: ua.opts.OnOptions}, true
+		return &claimTarget{hnd: ua.opts.OnOptions}, true
 	case !ua.opts.DisableOptionsAutoAnswer && req.Method().Equal(sip.RequestMethodOptions):
 		return &claimTarget{autoOpts: true}, true
 	case ua.opts.OnInvite != nil && req.Method().Equal(sip.RequestMethodInvite) && !inviteToTagged(req.Message().Headers):
@@ -333,9 +333,9 @@ func inviteToTagged(hdrs sip.Headers) bool {
 	return false
 }
 
-// startInboundTx registers and starts a claimed request's transaction. A nil
+// startInTx registers and starts a claimed request's transaction. A nil
 // transaction with no error means an existing transaction owns the request.
-func startInboundTx(
+func startInTx(
 	ctx context.Context,
 	elm *sip.Element,
 	req *sip.RequestEnvelope,
@@ -368,7 +368,7 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}
 
-	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{})
+	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -419,7 +419,7 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 		return errors.Wrap(ua.answerOptions(ctx, in))
 	}
 
-	err = ct.handler(sip.ContextWithTransaction(in.ctx, tx), in) //nolint:contextcheck // the handler runs on the inbound-owned scope, not the caller ctx
+	err = ct.hnd(sip.ContextWithTransaction(in.ctx, tx), in) //nolint:contextcheck // the handler runs on the inbound-owned scope, not the caller ctx
 	if err == nil {
 		return nil
 	}

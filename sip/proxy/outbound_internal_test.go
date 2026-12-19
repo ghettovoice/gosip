@@ -26,11 +26,11 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 	route := &Route{Name: "rest", ForwardMode: ForwardModeStateful}
 	prx, err := New([]Route{*route})
 	if err != nil {
-		t.Fatalf("proxy.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	other, err := New([]Route{*route})
 	if err != nil {
-		t.Fatalf("proxy.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 
 	// A pre-existing foreign stamp plus an unrelated application value must
@@ -77,19 +77,19 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 			elm:   elm,
 			route: route,
 			id:    "rq1",
-			attempts: map[sip.ClientTransactionKey]*attempt{
-				key: {trgtID: "B", attID: "B#1", gen: 3},
+			atts: map[sip.ClientTransactionKey]*attempt{
+				key: {tgtID: "B", attID: "B#1", gen: 3},
 			},
 			closed: closed,
 		}
 	}
 	ownerCtx := func(ctx context.Context, rq *Request, targetID string, gen uint64) context.Context {
-		return ctxWithTxOwner(ctx, &txOwner{rq: rq, trgtID: targetID, gen: gen})
+		return ctxWithTxOwner(ctx, &txOwner{req: rq, tgtID: targetID, gen: gen})
 	}
 
 	base := sip.ContextWithElement(t.Context(), elm)
 	rq := newRq(prx, false)
-	srvOwnerCtx := ctxWithTxOwner(base, &txOwner{rq: rq, srv: true})
+	srvOwnerCtx := ctxWithTxOwner(base, &txOwner{req: rq, srv: true})
 
 	tests := []struct {
 		name      string
@@ -133,7 +133,7 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 			})
 			sendReq := tt.req.Clone().(*sip.RequestEnvelope)
 			if err := prx.InterceptOutboundRequest(tt.ctx, sender, sendReq); err != nil {
-				t.Fatalf("prx.InterceptOutboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptOutboundRequest() error = %v, want nil", err)
 			}
 			if nexted != 1 {
 				t.Fatalf("next calls = %d, want 1", nexted)
@@ -172,7 +172,7 @@ func TestProxy_InterceptOutboundRequest(t *testing.T) {
 		sendReq := req.Clone().(*sip.RequestEnvelope)
 		err := prx.InterceptOutboundRequest(base, sender, sendReq, opts...)
 		if !errors.Is(err, sentinel) {
-			t.Errorf("prx.InterceptOutboundRequest() error = %v, want errors.Is %v", err, sentinel)
+			t.Errorf("Proxy.InterceptOutboundRequest() error = %v, want errors.Is %v", err, sentinel)
 		}
 		if diff := cmp.Diff(opts, gotOpts); diff != "" {
 			t.Errorf("sender options diff (-want +got):\n%s", diff)

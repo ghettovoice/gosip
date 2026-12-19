@@ -38,7 +38,7 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			var mng dialog.Manager
 			if tc.register {
 				if err := mng.RegisterDialog(uac); err != nil {
-					t.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+					t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 				}
 			}
 
@@ -57,13 +57,13 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 				}),
 			})
 			if err != nil {
-				t.Fatalf("inv.NewResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.Request.NewResponse(200) error = %v, want nil", err)
 			}
 			ev := inviteAttemptEvent{req: sip.NewRequestEnvelope(inv)}
 
 			op := &InviteOperation{}
 			if ok := op.prepareAck(branch, ev, bad); ok {
-				t.Fatal("op.prepareAck() = true, want false for a mismatched confirmation")
+				t.Fatal("InviteOperation.prepareAck() = true, want false for a mismatched confirmation")
 			}
 			if !branch.failed.Load() {
 				t.Error("branch.failed = false, want true after a failed ACK build")
@@ -82,7 +82,7 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			}
 			if tc.register {
 				if got, ok := mng.LookupDialog(uac.ID()); ok {
-					t.Fatalf("mng.LookupDialog() = %v, true, want the route retired", got)
+					t.Fatalf("dialog.Manager.LookupDialog() = %v, true, want the route retired", got)
 				}
 			}
 		})

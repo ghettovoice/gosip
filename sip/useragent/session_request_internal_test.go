@@ -59,12 +59,12 @@ func newRoutedBoundSess(
 
 	branch := newSessBranch(dlg, elm)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
-		tb.Fatalf("ua.registerBranch() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
 
 	sess := newSess(branch, timing)
 	if sess.Dialog() != dlg {
-		tb.Fatalf("useragent.newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
+		tb.Fatalf("newSess() attached dialog = %v, want the branch dialog", sess.Dialog())
 	}
 	return sess, dlg
 }
@@ -92,11 +92,11 @@ func TestSession_CustomRequest(t *testing.T) {
 			"ack",
 		} {
 			if _, err := sess.Request(t.Context(), mtd); !errors.Is(err, dialog.ErrUnsupportedMethod) {
-				t.Fatalf("sess.Request(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
+				t.Fatalf("Session.Request(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
 			}
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
-			t.Fatalf("dlg.Snapshot().LocalCSeq after reserved sends = %d, want %d", got, sessInviteSeq)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after reserved sends = %d, want %d", got, sessInviteSeq)
 		}
 
 		// Hold the first managed transport send inside the send hook:
@@ -181,10 +181,10 @@ func TestSession_CustomRequest(t *testing.T) {
 		// While the close exchange is in flight, a further managed send
 		// fails without consuming a sequence number.
 		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
-			t.Fatalf("sess.Request() during close error = %v, want %v", err, dialog.ErrInvalidState)
+			t.Fatalf("Session.Request() during close error = %v, want %v", err, dialog.ErrInvalidState)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dlg.Snapshot().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// The already admitted custom request still settles on its own
@@ -192,10 +192,10 @@ func TestSession_CustomRequest(t *testing.T) {
 		feed(t, infoSend, resOK(t, infoSend))
 		out := testutil.WaitResult(t, infoDone, "custom INFO result")
 		if out.err != nil {
-			t.Fatalf("sess.Request(INFO) error = %v, want nil", out.err)
+			t.Fatalf("Session.Request(INFO) error = %v, want nil", out.err)
 		}
 		if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("sess.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
+			t.Fatalf("Session.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
 		}
 
 		// Answering the BYE commits the close; a terminated session
@@ -206,10 +206,10 @@ func TestSession_CustomRequest(t *testing.T) {
 		}
 		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
 		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrTerminated) {
-			t.Fatalf("sess.Request() after termination error = %v, want %v", err, dialog.ErrTerminated)
+			t.Fatalf("Session.Request() after termination error = %v, want %v", err, dialog.ErrTerminated)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dlg.Snapshot().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// No request may leave after the settled exchanges.
@@ -224,7 +224,7 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 	ua := newSessUA(t)
 	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	if unbind := elmA.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
-		t.Fatal("elmA.UseComponent() unbind = nil, want non-nil")
+		t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
 	}
 	// The sink mounted behind the agent records anything the managed
 	// route lets through: a claimed in-dialog request is answered by the
@@ -284,7 +284,7 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 		t.Fatalf("dialog state after fallbacks = %v, want %v", v.State, dialog.StateConfirmed)
 	}
 	if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
-		t.Fatalf("dlg.Snapshot().LocalCSeq after fallbacks = %d, want %d", got, sessInviteSeq)
+		t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after fallbacks = %d, want %d", got, sessInviteSeq)
 	}
 	if v := testutil.WaitResult(t, confCh, "confirmation replay"); v.State != dialog.StateConfirmed {
 		t.Fatalf("confirmation snapshot state = %v, want %v", v.State, dialog.StateConfirmed)

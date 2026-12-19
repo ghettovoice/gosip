@@ -18,7 +18,7 @@ func TestFirst_ResolveBeforeCancel(t *testing.T) {
 		AddCancel(func() { cancelled.Add(1) })
 
 	if got := <-first.Chan(); got != 42 {
-		t.Fatalf("first.Chan() = %d, want 42", got)
+		t.Fatalf("FirstOf.Chan() = %d, want 42", got)
 	}
 	if got := cancelled.Load(); got != 2 {
 		t.Fatalf("cancelled = %d, want 2", got)
@@ -35,7 +35,7 @@ func TestFirst_CancelBeforeResolve(t *testing.T) {
 		Resolve(7)
 
 	if got := <-first.Chan(); got != 7 {
-		t.Fatalf("first.Chan() = %d, want 7", got)
+		t.Fatalf("FirstOf.Chan() = %d, want 7", got)
 	}
 	if got := cancelled.Load(); got != 2 {
 		t.Fatalf("cancelled = %d, want 2", got)
@@ -75,6 +75,6 @@ func TestFirst_ZeroValue(t *testing.T) {
 	first.Resolve(0).AddCancel(func() {})
 
 	if got := <-first.Chan(); got != 0 {
-		t.Fatalf("first.Chan() = %d, want 0", got)
+		t.Fatalf("FirstOf.Chan() = %d, want 0", got)
 	}
 }

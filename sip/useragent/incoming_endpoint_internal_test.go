@@ -179,7 +179,7 @@ func TestUserAgent_EndpointDispatchDialogBypassesLocalMatch(t *testing.T) {
 	responses := endpointResTap(fx)
 	dlg, _ := newSessDiag(t, fx.elm, "dialog-bypass@example.test", sip.ResponseStatusOK)
 	if err := fx.ua.dlgMng.RegisterDialog(dlg); err != nil {
-		t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
+		t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 	}
 
 	req := sip.NewRequestEnvelope(sessDiagReq(t, dlg.ID(), sip.RequestMethodMessage, 8)).
@@ -234,7 +234,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 			t.Fatal("fallback handle = nil, want retained synchronous handle")
 		}
 		if err := expired.Respond(t.Context(), sip.ResponseStatusNotFound); !errors.Is(err, ErrClosed) {
-			t.Fatalf("expired req.Respond() error = %v, want %v", err, ErrClosed)
+			t.Fatalf("expired IncomingMessage.Respond() error = %v, want %v", err, ErrClosed)
 		}
 	})
 
@@ -256,10 +256,10 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 					view := req.Request()
 					view.WithMessage(func(msg *sip.Request) { msg.Method = sip.RequestMethodNotify })
 					if err := req.Respond(ctx, sip.ResponseStatusNotFound); err != nil {
-						t.Errorf("req.Respond() error = %v, want nil", err)
+						t.Errorf("UnhandledRequest.Respond() error = %v, want nil", err)
 					}
 					if err := req.Respond(ctx, sip.ResponseStatusOK); !errors.Is(err, ErrResponseFinal) {
-						t.Errorf("second req.Respond() error = %v, want %v", err, ErrResponseFinal)
+						t.Errorf("second UnhandledRequest.Respond() error = %v, want %v", err, ErrResponseFinal)
 					}
 					return tc.handled, tc.hookErr
 				},
@@ -329,7 +329,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		fx.deliver(t, endpointDispatchReq(t, sip.RequestMethodMessage, foreign))
 
 		if respondErr != nil {
-			t.Fatalf("req.Respond() error = %v, want nil", respondErr)
+			t.Fatalf("IncomingMessage.Respond() error = %v, want nil", respondErr)
 		}
 		if got := endpointRecvRes(t, responses); got.Status() != sip.ResponseStatusNotFound {
 			t.Fatalf("response status = %v, want %v", got.Status(), sip.ResponseStatusNotFound)
@@ -343,7 +343,7 @@ func TestUserAgent_EndpointFallback(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{
 			OnUnhandledRequest: func(ctx context.Context, req *UnhandledRequest) (bool, error) {
 				if err := req.Respond(ctx, sip.ResponseStatusOK); !errors.Is(err, ErrInvalidRequest) {
-					t.Errorf("ACK req.Respond() error = %v, want %v", err, ErrInvalidRequest)
+					t.Errorf("ACK UnhandledRequest.Respond() error = %v, want %v", err, ErrInvalidRequest)
 				}
 				return false, nil
 			},
@@ -369,7 +369,7 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 			OnUnhandledRequest: func(ctx context.Context, req *UnhandledRequest) (bool, error) {
 				reasons = append(reasons, req.Reason())
 				if err := req.Respond(ctx, sip.ResponseStatusOK); !errors.Is(err, ErrInvalidRequest) {
-					t.Errorf("req.Respond(200) error = %v, want %v", err, ErrInvalidRequest)
+					t.Errorf("UnhandledRequest.Respond(200) error = %v, want %v", err, ErrInvalidRequest)
 				}
 				return true, nil
 			},
@@ -436,7 +436,7 @@ func TestUserAgent_EndpointFallbackRejectsSuccessfulInvite(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{
 			OnUnhandledRequest: func(ctx context.Context, req *UnhandledRequest) (bool, error) {
 				if err := req.Respond(ctx, sip.ResponseStatusNotFound); err != nil {
-					t.Errorf("req.Respond(404) error = %v, want nil", err)
+					t.Errorf("UnhandledRequest.Respond(404) error = %v, want nil", err)
 				}
 				return true, nil
 			},

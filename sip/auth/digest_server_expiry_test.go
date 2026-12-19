@@ -39,7 +39,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := func() *sip.RequestEnvelope {
@@ -117,7 +117,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		authReq = reqWithDigest(t, proofCreds(t,
@@ -157,7 +157,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		blocking.Store(true)
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
@@ -213,7 +213,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+				t.Fatalf("NewDigestServer() error = %v, want nil", err)
 			}
 			nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 			req := reqWithDigest(t, proofCreds(t,
@@ -303,7 +303,7 @@ func TestDigestServer_AuthenticateRequest_ConcurrencyAndExpiry(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := reqWithDigest(t, proofCreds(t,

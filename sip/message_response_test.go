@@ -111,7 +111,7 @@ func TestResponse_Render(t *testing.T) {
 
 			got := tt.res.Render()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("res.Render() = %q, want %q\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("Response.Render() = %q, want %q\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -153,11 +153,11 @@ func TestResponse_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.res.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Fatalf("res.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Fatalf("Response.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			got := sb.String()
 			if diff := cmp.Diff(got, tt.wantRes); diff != "" {
-				t.Fatalf("sb.String() = %q, want %q\ndiff (-got +want):\n%v", got, tt.wantRes, diff)
+				t.Fatalf("strings.Builder.String() = %q, want %q\ndiff (-got +want):\n%v", got, tt.wantRes, diff)
 			}
 		})
 	}
@@ -193,7 +193,7 @@ func TestResponse_String(t *testing.T) {
 
 			got := tt.res.String()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("res.String() = %q, want %q\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("Response.String() = %q, want %q\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -363,7 +363,7 @@ func TestResponse_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.res.Equal(tt.val); got != tt.want {
-				t.Errorf("res.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("Response.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -422,7 +422,7 @@ func TestResponse_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.res.IsValid(); got != tt.want {
-				t.Errorf("res.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("Response.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -480,12 +480,12 @@ func TestResponse_Clone(t *testing.T) {
 			got := tt.res.Clone()
 			if tt.res == nil {
 				if got != nil {
-					t.Errorf("res.Clone() = %+v, want nil", got)
+					t.Errorf("Response.Clone() = %+v, want nil", got)
 				}
 				return
 			}
 			if diff := cmp.Diff(got, tt.res); diff != "" {
-				t.Errorf("res.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.res, diff)
+				t.Errorf("Response.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.res, diff)
 			}
 		})
 	}
@@ -653,35 +653,35 @@ func TestResponseEnvelope_RoundTripJSONWithAddr(t *testing.T) {
 				t.Fatal("json.Unmarshal(data, got) = nil, want non-nil")
 			}
 			if diff := cmp.Diff(got.Message(), tt.env.Message()); diff != "" {
-				t.Errorf("got.Message() = %+v, want %+v\ndiff (-got +want):\n%s", got.Message(), tt.env.Message(), diff)
+				t.Errorf("ResponseEnvelope.Message() = %+v, want %+v\ndiff (-got +want):\n%s", got.Message(), tt.env.Message(), diff)
 			}
 			if diff := cmp.Diff(got.Transport(), tt.env.Transport()); diff != "" {
-				t.Errorf("got.Transport() = %+v, want %+v\ndiff (-got +want):\n%s", got.Transport(), tt.env.Transport(), diff)
+				t.Errorf("ResponseEnvelope.Transport() = %+v, want %+v\ndiff (-got +want):\n%s", got.Transport(), tt.env.Transport(), diff)
 			}
 			if got.LocalAddr() != tt.env.LocalAddr() {
-				t.Errorf("got.LocalAddr() = %v, want %v", got.LocalAddr(), tt.env.LocalAddr())
+				t.Errorf("ResponseEnvelope.LocalAddr() = %v, want %v", got.LocalAddr(), tt.env.LocalAddr())
 			}
 			if got.RemoteAddr() != tt.env.RemoteAddr() {
-				t.Errorf("got.RemoteAddr() = %v, want %v", got.RemoteAddr(), tt.env.RemoteAddr())
+				t.Errorf("ResponseEnvelope.RemoteAddr() = %v, want %v", got.RemoteAddr(), tt.env.RemoteAddr())
 			}
 			if !got.MessageTime().Equal(tt.env.MessageTime()) {
-				t.Errorf("got.MessageTime() = %v, want %v", got.MessageTime(), tt.env.MessageTime())
+				t.Errorf("ResponseEnvelope.MessageTime() = %v, want %v", got.MessageTime(), tt.env.MessageTime())
 			}
 
 			gotMeta := got.Metadata()
 			wantMeta := tt.env.Metadata()
 			if gotMeta == nil || wantMeta == nil {
-				t.Fatalf("got.Metadata() = %v, want non-nil and want.Metadata() = %v", gotMeta, wantMeta)
+				t.Fatalf("ResponseEnvelope.Metadata() = %v, want non-nil and expected metadata = %v", gotMeta, wantMeta)
 			}
 
 			for _, key := range []string{"trace_id", "validated"} {
 				gotVal, gotOK := gotMeta.Get(key)
 				wantVal, wantOK := wantMeta.Get(key)
 				if diff := cmp.Diff(gotOK, wantOK); diff != "" {
-					t.Errorf("got.Metadata().Get(%q) ok = %v, want %v\ndiff (-got +want):\n%s", key, gotOK, wantOK, diff)
+					t.Errorf("ResponseEnvelope.Metadata().Get(%q) ok = %v, want %v\ndiff (-got +want):\n%s", key, gotOK, wantOK, diff)
 				}
 				if diff := cmp.Diff(gotVal, wantVal); diff != "" {
-					t.Errorf("got.Metadata().Get(%q) = %+v, want %+v\ndiff (-got +want):\n%s", key, gotVal, wantVal, diff)
+					t.Errorf("ResponseEnvelope.Metadata().Get(%q) = %+v, want %+v\ndiff (-got +want):\n%s", key, gotVal, wantVal, diff)
 				}
 			}
 
@@ -776,35 +776,35 @@ func TestResponseEnvelope_RoundTripJSON(t *testing.T) {
 				t.Fatalf("json.Unmarshal(data, got) error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(got.Message(), tt.env.Message()); diff != "" {
-				t.Errorf("got.Message() = %+v, want %+v\ndiff (-got +want):\n%s", got.Message(), tt.env.Message(), diff)
+				t.Errorf("ResponseEnvelope.Message() = %+v, want %+v\ndiff (-got +want):\n%s", got.Message(), tt.env.Message(), diff)
 			}
 			if diff := cmp.Diff(got.Transport(), tt.env.Transport()); diff != "" {
-				t.Errorf("got.Transport() = %+v, want %+v\ndiff (-got +want):\n%s", got.Transport(), tt.env.Transport(), diff)
+				t.Errorf("ResponseEnvelope.Transport() = %+v, want %+v\ndiff (-got +want):\n%s", got.Transport(), tt.env.Transport(), diff)
 			}
 			if got.LocalAddr() != tt.env.LocalAddr() {
-				t.Errorf("got.LocalAddr() = %v, want %v", got.LocalAddr(), tt.env.LocalAddr())
+				t.Errorf("ResponseEnvelope.LocalAddr() = %v, want %v", got.LocalAddr(), tt.env.LocalAddr())
 			}
 			if got.RemoteAddr() != tt.env.RemoteAddr() {
-				t.Errorf("got.RemoteAddr() = %v, want %v", got.RemoteAddr(), tt.env.RemoteAddr())
+				t.Errorf("ResponseEnvelope.RemoteAddr() = %v, want %v", got.RemoteAddr(), tt.env.RemoteAddr())
 			}
 			if !got.MessageTime().Equal(tt.env.MessageTime()) {
-				t.Errorf("got.MessageTime() = %v, want %v", got.MessageTime(), tt.env.MessageTime())
+				t.Errorf("ResponseEnvelope.MessageTime() = %v, want %v", got.MessageTime(), tt.env.MessageTime())
 			}
 
 			gotMeta := got.Metadata()
 			wantMeta := tt.env.Metadata()
 			if gotMeta == nil || wantMeta == nil {
-				t.Fatalf("got.Metadata() = %v, want non-nil and want.Metadata() = %v", gotMeta, wantMeta)
+				t.Fatalf("ResponseEnvelope.Metadata() = %v, want non-nil and expected metadata = %v", gotMeta, wantMeta)
 			}
 
 			for _, key := range []string{"trace_id", "retry"} {
 				gotVal, gotOK := gotMeta.Get(key)
 				wantVal, wantOK := wantMeta.Get(key)
 				if diff := cmp.Diff(gotOK, wantOK); diff != "" {
-					t.Errorf("got.Metadata().Get(%q) ok = %v, want %v\ndiff (-got +want):\n%s", key, gotOK, wantOK, diff)
+					t.Errorf("ResponseEnvelope.Metadata().Get(%q) ok = %v, want %v\ndiff (-got +want):\n%s", key, gotOK, wantOK, diff)
 				}
 				if diff := cmp.Diff(gotVal, wantVal); diff != "" {
-					t.Errorf("got.Metadata().Get(%q) = %+v, want %+v\ndiff (-got +want):\n%s", key, gotVal, wantVal, diff)
+					t.Errorf("ResponseEnvelope.Metadata().Get(%q) = %+v, want %+v\ndiff (-got +want):\n%s", key, gotVal, wantVal, diff)
 				}
 			}
 
@@ -849,16 +849,16 @@ func TestResponseEnvelope_UnmarshalJSON_EdgeCases(t *testing.T) {
 
 			msg := env.Message()
 			if msg == nil {
-				t.Fatal("env.Message() = nil, want non-nil pointer")
+				t.Fatal("ResponseEnvelope.Message() = nil, want non-nil pointer")
 			}
 			if diff := cmp.Diff(msg, &sip.Response{}); diff != "" {
-				t.Errorf("env.Message() not zero: diff (-got +want):\n%s", diff)
+				t.Errorf("ResponseEnvelope.Message() not zero: diff (-got +want):\n%s", diff)
 			}
 			if env.MessageTime().IsZero() {
-				t.Errorf("env.MessageTime() is zero, want non-zero")
+				t.Errorf("ResponseEnvelope.MessageTime() is zero, want non-zero")
 			}
 			if env.Metadata() == nil {
-				t.Errorf("env.Metadata() = nil, want non-nil")
+				t.Errorf("ResponseEnvelope.Metadata() = nil, want non-nil")
 			}
 		})
 	}
@@ -897,10 +897,10 @@ func TestResponseEnvelope_RequestTime(t *testing.T) {
 
 			got, ok := tt.env.RequestTime()
 			if ok != tt.ok {
-				t.Fatalf("env.RequestTime() ok = %v, want %v", ok, tt.ok)
+				t.Fatalf("ResponseEnvelope.RequestTime() ok = %v, want %v", ok, tt.ok)
 			}
 			if !got.Equal(tt.want) {
-				t.Errorf("env.RequestTime() = %v, want %v", got, tt.want)
+				t.Errorf("ResponseEnvelope.RequestTime() = %v, want %v", got, tt.want)
 			}
 		})
 	}

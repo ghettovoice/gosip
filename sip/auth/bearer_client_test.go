@@ -34,7 +34,7 @@ func newBearerClient(t *testing.T, token func(context.Context, *sip.Request, *he
 		Token:       token,
 	})
 	if err != nil {
-		t.Fatalf("auth.NewBearerClient() error = %v, want nil", err)
+		t.Fatalf("NewBearerClient() error = %v, want nil", err)
 	}
 	return cln
 }
@@ -99,7 +99,7 @@ func TestBearerClient_AuthenticateRequest_TrustedChallenges(t *testing.T) {
 			beforeRes := res.Message()
 
 			if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 			msg := req.Message()
 			if got := bearerTokenOf(msg.Headers, "Authorization"); len(got) != 1 || got[0] != "uas-token" {
@@ -167,7 +167,7 @@ func TestBearerClient_AuthenticateRequest_TrustedChallenges(t *testing.T) {
 				req := sip.NewRequestEnvelope(newRetryReq(t))
 				err := cln.AuthenticateRequest(t.Context(), req, res)
 				if !errors.Is(err, sip.ErrUnsupportedChallenge) {
-					t.Fatalf("cln.AuthenticateRequest() error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
+					t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want it to identify %v", err, sip.ErrUnsupportedChallenge)
 				}
 				if calls != 0 {
 					t.Fatalf("untrusted challenge reached provider %d times", calls)
@@ -208,7 +208,7 @@ func TestBearerClient_AuthenticateRequest_AtomicFailure(t *testing.T) {
 		before, beforeRes := req.Message(), res.Message()
 		err := cln.AuthenticateRequest(t.Context(), req, res)
 		if !errors.Is(err, outage) {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want it to identify %v", err, outage)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want it to identify %v", err, outage)
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed after provider failure (-want +got):\n%s", diff)
@@ -237,7 +237,7 @@ func TestBearerClient_AuthenticateRequest_AtomicFailure(t *testing.T) {
 			before := req.Message()
 			err := cln.AuthenticateRequest(t.Context(), req, bothLegs(t))
 			if err == nil {
-				t.Fatalf("cln.AuthenticateRequest() accepted token %q, want error", tt.token)
+				t.Fatalf("BearerClient.AuthenticateRequest() accepted token %q, want error", tt.token)
 			}
 			if errors.Is(err, sip.ErrUnsupportedChallenge) {
 				t.Fatalf("error = %v, want ordinary invalid-token error", err)
@@ -268,7 +268,7 @@ func TestBearerClient_AuthenticateRequest_AtomicFailure(t *testing.T) {
 			return "uas-token", nil
 		})
 		if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		msg := req.Message()
 		if got := bearerTokenOf(msg.Headers, "Authorization"); len(got) != 1 || got[0] != "uas-token" {
@@ -318,7 +318,7 @@ func TestBearerClient_AuthenticateRequest_PreservesCredentials(t *testing.T) {
 		req := prepopulated(t)
 		before := req.Message()
 		if err := cln.AuthenticateRequest(t.Context(), req, response(t)); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		msg := req.Message()
 
@@ -370,7 +370,7 @@ func TestBearerClient_AuthenticateRequest_PreservesCredentials(t *testing.T) {
 			Append(&header.ProxyAuthorization{AuthCredentials: (*header.BearerCredentials)(nil)})
 		env := sip.NewRequestEnvelope(req)
 		if err := cln.AuthenticateRequest(t.Context(), env, response(t)); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		msg := env.Message()
 		if got := bearerTokenOf(msg.Headers, "Authorization"); len(got) != 1 || got[0] != "our-token" {
@@ -395,11 +395,11 @@ func TestBearerClient_AuthenticateRequest_PreservesCredentials(t *testing.T) {
 		})
 		req := prepopulated(t)
 		if err := cln.AuthenticateRequest(t.Context(), req, response(t)); err != nil {
-			t.Fatalf("first cln.AuthenticateRequest() error = %v", err)
+			t.Fatalf("first BearerClient.AuthenticateRequest() error = %v", err)
 		}
 		afterFirst := req.Message()
 		if err := cln.AuthenticateRequest(t.Context(), req, response(t)); err != nil {
-			t.Fatalf("second cln.AuthenticateRequest() error = %v", err)
+			t.Fatalf("second BearerClient.AuthenticateRequest() error = %v", err)
 		}
 		afterSecond := req.Message()
 		if diff := cmp.Diff(afterFirst.Headers, afterSecond.Headers); diff != "" {
@@ -416,11 +416,11 @@ func TestBearerClient_AuthenticateRequest_PreservesCredentials(t *testing.T) {
 		})
 		req := prepopulated(t)
 		if err := cln.AuthenticateRequest(t.Context(), req, response(t)); err != nil {
-			t.Fatalf("first cln.AuthenticateRequest() error = %v", err)
+			t.Fatalf("first BearerClient.AuthenticateRequest() error = %v", err)
 		}
 		token = "token-2"
 		if err := cln.AuthenticateRequest(t.Context(), req, response(t)); err != nil {
-			t.Fatalf("second cln.AuthenticateRequest() error = %v", err)
+			t.Fatalf("second BearerClient.AuthenticateRequest() error = %v", err)
 		}
 		got := bearerTokenOf(req.Message().Headers, "Authorization")
 		if diff := cmp.Diff([]string{"token-1", "token-2"}, got); diff != "" {

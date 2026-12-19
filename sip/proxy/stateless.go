@@ -51,14 +51,14 @@ import (
 // A configured [Options.StatelessKey] is required for explicit
 // stateless routes: without one the derivation is not authenticated and the
 // call reports an empty branch, which the finalize step rejects.
-func (prx *Proxy) statelessBranch(req *sip.RequestEnvelope, target Target) string {
-	return prx.statelessBranchWithKey(prx.opts.StatelessKey, req, target)
+func (prx *Proxy) statelessBranch(req *sip.RequestEnvelope, trgt Target) string {
+	return prx.statelessBranchWithKey(prx.opts.StatelessKey, req, trgt)
 }
 
 // statelessBranchWithKey derives the deterministic stateless branch under
 // an explicit key, following the same contract as [Proxy.statelessBranch]:
 // an empty key or nil request produces no token.
-func (*Proxy) statelessBranchWithKey(key []byte, req *sip.RequestEnvelope, target Target) string {
+func (*Proxy) statelessBranchWithKey(key []byte, req *sip.RequestEnvelope, trgt Target) string {
 	if req == nil || len(key) == 0 {
 		return ""
 	}
@@ -72,16 +72,16 @@ func (*Proxy) statelessBranchWithKey(key []byte, req *sip.RequestEnvelope, targe
 
 	write("mark", branchStatelessMark)
 
-	if target.URI != nil {
-		u := target.URI.Clone().(*sip.URI) //nolint:forcetypeassert // the concrete type is fixed by construction
+	if trgt.URI != nil {
+		u := trgt.URI.Clone().(*sip.URI) //nolint:forcetypeassert // the concrete type is fixed by construction
 		write("trgt", util.ToLower(shared.Render(u)))
 	}
-	write("tid", target.ID)
-	for _, hop := range target.Routes {
+	write("tid", trgt.ID)
+	for _, hop := range trgt.Routes {
 		write("tro", hop.Clone().String())
 	}
-	if target.Delivery != (DeliveryRef{}) {
-		write("tdlv", target.Delivery.Kind, target.Delivery.Key)
+	if trgt.Delivery != (DeliveryRef{}) {
+		write("tdlv", trgt.Delivery.Kind, trgt.Delivery.Key)
 	}
 
 	req.WithMessage(func(r *sip.Request) {
@@ -137,13 +137,13 @@ const (
 // CANCEL of RFC 3261 Section 16.10 and the end-to-end ACK. The fallback
 // never authorizes an explicitly configured stateless route: [New]
 // rejects one configured without a key.
-func (prx *Proxy) statelessBranchToken(elm *sip.Element, req *sip.RequestEnvelope, target Target) string {
+func (prx *Proxy) statelessBranchToken(elm *sip.Element, req *sip.RequestEnvelope, trgt Target) string {
 	if len(prx.opts.StatelessKey) > 0 {
-		return prx.statelessBranch(req, target)
+		return prx.statelessBranch(req, trgt)
 	}
 	if req != nil && (req.Method().Equal(sip.RequestMethodCancel) || req.Method().Equal(sip.RequestMethodAck)) {
 		if es := prx.getElemState(elm, true); es != nil {
-			return prx.statelessBranchWithKey(es.slFallbackKey, req, target)
+			return prx.statelessBranchWithKey(es.slFallbackKey, req, trgt)
 		}
 	}
 	return ""
@@ -181,14 +181,14 @@ func (prx *Proxy) statelessDest(
 		return BoundDelivery{}, errors.JoinWrap(errNoStatelessDest, err)
 	}
 
-	var trgtIP net.IP
+	var tgtIP net.IP
 	if maddr, ok := trgt.MAddr(); ok && maddr.IsValid() {
-		trgtIP = maddr.IP()
+		tgtIP = maddr.IP()
 	} else {
-		trgtIP = trgt.Addr.IP()
+		tgtIP = trgt.Addr.IP()
 	}
 
-	if trgtIP == nil {
+	if tgtIP == nil {
 		if prx.opts.ResolveStatelessDestination == nil {
 			return BoundDelivery{}, errors.PrefixWrap(errNoStatelessDest, "target %q requires a stable resolver", target.ID)
 		}
@@ -209,7 +209,8 @@ func (prx *Proxy) statelessDest(
 		return BoundDelivery{}, errors.PrefixWrap(
 			errNoStatelessDest,
 			"no %s transport for target %q",
-			addr.Transport, target.ID,
+			addr.Transport,
+			target.ID,
 		)
 	}
 	return BoundDelivery{Transport: tp, RemoteAddr: addr.Addr}, nil
@@ -229,27 +230,27 @@ func (prx *Proxy) prepareStatelessFwd(
 	ctx context.Context,
 	elm *sip.Element,
 	route *Route,
-	input requestInput,
-	target Target,
+	input reqInput,
+	trgt Target,
 ) (*sip.RequestEnvelope, BoundDelivery, error) {
-	out, err := prx.prepareTargetReq(ctx, route, input, target)
+	out, err := prx.prepareTargetReq(ctx, route, input, trgt)
 	if err != nil {
 		return nil, BoundDelivery{}, errors.Wrap(err)
 	}
 
 	req := input.working
-	bound, err := prx.statelessDest(ctx, elm, req, out, target)
+	bound, err := prx.statelessDest(ctx, elm, req, out, trgt)
 	if err != nil {
 		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req, errors.Wrap(err)))
 	}
 	if bound.Transport == nil {
 		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
-			errors.PrefixWrap(errNoStatelessDest, "no bound transport for target %q", target.ID),
+			errors.PrefixWrap(errNoStatelessDest, "no bound transport for target %q", trgt.ID),
 		))
 	}
 	if !bound.RemoteAddr.IsValid() {
 		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
-			errors.PrefixWrap(errNoStatelessDest, "no bound remote address for target %q", target.ID),
+			errors.PrefixWrap(errNoStatelessDest, "no bound remote address for target %q", trgt.ID),
 		))
 	}
 
@@ -257,7 +258,7 @@ func (prx *Proxy) prepareStatelessFwd(
 		SetLocalAddr(bound.LocalAddr).
 		SetRemoteAddr(bound.RemoteAddr)
 
-	branch := prx.statelessBranchToken(elm, req, target)
+	branch := prx.statelessBranchToken(elm, req, trgt)
 	if branch == "" {
 		return nil, BoundDelivery{}, errors.Wrap(prx.statelessPromoteErr(elm, req,
 			errors.PrefixWrap(errNoStatelessDest, "no stateless branch key"),
@@ -284,13 +285,13 @@ func (prx *Proxy) prepareStatelessFwd(
 	// already replaced any predecessor traversal's record, so nothing
 	// stale survives into the forward record.
 	md := Metadata{
-		TargetID:  target.ID,
-		AttemptID: target.ID,
+		TargetID:  trgt.ID,
+		AttemptID: trgt.ID,
 		Mode:      ForwardModeStateless,
 		Stage:     StageForward,
 	}
-	if input.original != nil {
-		if claim, ok := MetadataFrom(input.original.Metadata()); ok && claim.Stage == StageClaim {
+	if input.origin != nil {
+		if claim, ok := MetadataFrom(input.origin.Metadata()); ok && claim.Stage == StageClaim {
 			md.RequestID = claim.RequestID
 			md.RelatedRequestID = claim.RelatedRequestID
 			md.RouteName = claim.RouteName

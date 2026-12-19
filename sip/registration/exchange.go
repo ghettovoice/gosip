@@ -51,12 +51,12 @@ func (r *Registration) intervalFloor(tgt *sip.URI) time.Duration {
 	return 0
 }
 
-func (r *Registration) rememberIntervalFloor(target *sip.URI, ttl time.Duration) {
+func (r *Registration) rememberIntervalFloor(trgt *sip.URI, ttl time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	for i, floor := range r.intervalFloors {
-		if floor.trgt.Equal(target) {
+		if floor.trgt.Equal(trgt) {
 			if ttl > floor.ttl {
 				r.intervalFloors[i].ttl = ttl
 			}
@@ -64,7 +64,7 @@ func (r *Registration) rememberIntervalFloor(target *sip.URI, ttl time.Duration)
 		}
 	}
 	r.intervalFloors = append(r.intervalFloors, regIntervalFloor{
-		trgt: cloneRegURI(target),
+		trgt: cloneRegURI(trgt),
 		ttl:  ttl,
 	})
 }
@@ -156,7 +156,7 @@ func lastReqAttemptErr(err error, match func(*sip.RequestAttemptError) bool) *si
 	return last
 }
 
-func finalTxRes(tx sip.ClientTransaction) *sip.ResponseEnvelope {
+func finTxRes(tx sip.ClientTransaction) *sip.ResponseEnvelope {
 	if tx == nil {
 		return nil
 	}
@@ -191,11 +191,11 @@ func (r *Registration) commitCSeq(seq uint) error {
 	return nil
 }
 
-func (route regRoute) applyHint(req *sip.RequestEnvelope, tgt *sip.URI) {
-	if route.trgt == nil || !route.trgt.Equal(tgt) || !route.addr.IsValid() || !route.tp.IsValid() {
+func (route regRoute) applyHint(req *sip.RequestEnvelope, trgt *sip.URI) {
+	if route.trgt == nil || !route.trgt.Equal(trgt) || !route.addr.IsValid() || !route.tp.IsValid() {
 		return
 	}
-	if tgt.Secured && !route.tp.Secured() {
+	if trgt.Secured && !route.tp.Secured() {
 		return
 	}
 	req.SetRemoteAddr(route.addr).SetTransport(route.tp)
@@ -248,11 +248,7 @@ func authenticateReq(
 	return nil
 }
 
-func (slots *regChalSlots) apply(
-	ctx context.Context,
-	authr sip.ClientAuthenticator,
-	req *sip.RequestEnvelope,
-) error {
+func (slots *regChalSlots) apply(ctx context.Context, authr sip.ClientAuthenticator, req *sip.RequestEnvelope) error {
 	if authr == nil || slots.www == nil && slots.prx == nil {
 		return nil
 	}
@@ -311,12 +307,12 @@ func (r *Registration) sendReg(
 		BeforeAttempt: r.admitAttempt,
 	})
 	if err != nil {
-		attemptErr := lastReqAttemptErr(errors.Wrap(err), nil)
+		attErr := lastReqAttemptErr(err, nil)
 		var sent *sip.RequestEnvelope
 		var res *sip.ResponseEnvelope
-		if attemptErr != nil {
-			sent = attemptErr.Request
-			res = finalTxRes(attemptErr.Transaction)
+		if attErr != nil {
+			sent = attErr.Request
+			res = finTxRes(attErr.Transaction)
 		}
 		if ctx.Err() != nil {
 			return sent, res, errors.JoinWrap(err, ctxErr(ctx))
@@ -328,7 +324,7 @@ func (r *Registration) sendReg(
 	}
 
 	sent := tx.Request()
-	res := finalTxRes(tx)
+	res := finTxRes(tx)
 	if res == nil {
 		return sent, nil, errors.Wrap(newRegIncompleteErr("missing final response"))
 	}
@@ -336,8 +332,8 @@ func (r *Registration) sendReg(
 }
 
 type regRedirectCandidate struct {
-	target *sip.URI
-	depth  int
+	trgt  *sip.URI
+	depth int
 }
 
 type regRedirectState struct {
@@ -362,11 +358,11 @@ func isRegRedirect(sts sip.ResponseStatus) bool {
 }
 
 func (rs *regRedirectState) collect(res *sip.ResponseEnvelope, requireSIPS bool) {
-	targets := sip.RedirectTargets(res.Headers(), requireSIPS)
+	tgts := sip.RedirectTargets(res.Headers(), requireSIPS)
 	depth := rs.curDepth + 1
-	candidates := make([]regRedirectCandidate, 0, len(targets)+len(rs.pending))
-	for _, tgt := range targets {
-		candidates = append(candidates, regRedirectCandidate{target: tgt, depth: depth})
+	candidates := make([]regRedirectCandidate, 0, len(tgts)+len(rs.pending))
+	for _, tgt := range tgts {
+		candidates = append(candidates, regRedirectCandidate{trgt: tgt, depth: depth})
 	}
 	rs.pending = append(candidates, rs.pending...)
 }
@@ -393,24 +389,24 @@ func (rs *regRedirectState) nextTarget(
 	}
 
 	for len(rs.pending) > 0 {
-		candidate := rs.pending[0]
+		cand := rs.pending[0]
 		rs.pending = rs.pending[1:]
-		if !candidate.target.User.IsZero() {
+		if !cand.trgt.User.IsZero() {
 			continue
 		}
 		visited := false
 		for _, prior := range rs.visited {
-			if candidate.target.Equal(prior) {
+			if cand.trgt.Equal(prior) {
 				visited = true
 				break
 			}
 		}
-		if visited || requireSIPS && !candidate.target.Secured || candidate.depth > rs.policy.MaxDepth || rs.budgetExhausted() {
+		if visited || requireSIPS && !cand.trgt.Secured || cand.depth > rs.policy.MaxDepth || rs.budgetExhausted() {
 			continue
 		}
 
-		detachedReq := sent.Clone().(*sip.RequestEnvelope)    //nolint:forcetypeassert // Clone preserves the concrete envelope type
-		detachedTarget := candidate.target.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
+		detachedReq := sent.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete envelope type
+		detachedTarget := cand.trgt.Clone().(*sip.URI)     //nolint:forcetypeassert // Clone preserves the concrete type
 		ok, err := rs.policy.AllowTarget(ctx, detachedReq, detachedTarget)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -425,21 +421,21 @@ func (rs *regRedirectState) nextTarget(
 			continue
 		}
 
-		rs.curDepth = candidate.depth
-		rs.visited = append(rs.visited, candidate.target.Clone().(*sip.URI)) //nolint:forcetypeassert // Clone preserves the concrete type
-		return candidate.target, nil
+		rs.curDepth = cand.depth
+		rs.visited = append(rs.visited, cand.trgt.Clone().(*sip.URI)) //nolint:forcetypeassert // Clone preserves the concrete type
+		return cand.trgt, nil
 	}
 	return nil, nil //nolint:nilnil // nil target means the response ends traversal
 }
 
 func positiveRequestedExpiry(changes []contactChange) time.Duration {
-	var positive time.Duration
+	var pos time.Duration
 	for _, change := range changes {
-		if change.ttl > positive {
-			positive = change.ttl
+		if change.ttl > pos {
+			pos = change.ttl
 		}
 	}
-	return positive
+	return pos
 }
 
 func resMinExpires(res *sip.ResponseEnvelope) (time.Duration, bool) {
@@ -529,16 +525,16 @@ func (r *Registration) exchange(
 		if redirects != nil {
 			redirects.sends++
 		}
-		attemptReq, attemptRes, sendErr := r.sendReg(exchangeCtx, trgt, route, changes, chals)
-		sent, res = cmp.Or(attemptReq, sent), cmp.Or(attemptRes, res)
+		attReq, attRes, sendErr := r.sendReg(exchangeCtx, trgt, route, changes, chals)
+		sent, res = cmp.Or(attReq, sent), cmp.Or(attRes, res)
 		if sendErr != nil {
-			if exchangeCtx.Err() != nil || attemptRes == nil || attemptRes.Status() != sip.ResponseStatusServiceUnavailable {
+			if exchangeCtx.Err() != nil || attRes == nil || attRes.Status() != sip.ResponseStatusServiceUnavailable {
 				return sent, res, errors.Wrap(sendErr)
 			}
 			// Keep any earlier attempt that may have applied before treating the 503 as an ordinary response.
 			if canRedirect {
 				r.mu.Lock()
-				bnd.rememberPossibleDestLocked(attemptReq, attemptRes, errors.Wrap(sendErr))
+				bnd.rememberPossibleDestLocked(attReq, attRes, errors.Wrap(sendErr))
 				canRedirect = bnd.route.trgt == nil
 				r.mu.Unlock()
 			}
@@ -580,11 +576,11 @@ func (r *Registration) exchange(
 
 func (b *Binding) rememberPossibleDestLocked(sent *sip.RequestEnvelope, res *sip.ResponseEnvelope, err error) {
 	if res == nil || !res.Status().IsSuccessful() {
-		att := lastReqAttemptErr(errors.Wrap(err), func(att *sip.RequestAttemptError) bool {
+		att := lastReqAttemptErr(err, func(att *sip.RequestAttemptError) bool {
 			if att.Transaction == nil {
 				return false
 			}
-			if final := finalTxRes(att.Transaction); final != nil {
+			if final := finTxRes(att.Transaction); final != nil {
 				return final.Status().IsSuccessful()
 			}
 			return att.Sent || errclass.IsDeadline(att.Cause) || errclass.IsCanceled(att.Cause) || errors.Is(att.Cause, sip.ErrTransactionTimedOut)
@@ -638,7 +634,7 @@ func (r *Registration) releaseExchange(done chan struct{}) {
 }
 
 func (r *Registration) finishExchange(done chan struct{}, err error) {
-	tx := lastReqAttemptErr(errors.Wrap(err), nil)
+	tx := lastReqAttemptErr(err, nil)
 	var transaction sip.ClientTransaction
 	if tx != nil {
 		transaction = tx.Transaction

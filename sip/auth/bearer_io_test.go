@@ -48,7 +48,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 				t.Parallel()
 
 				if err := cln.AuthenticateRequest(t.Context(), tt.req, res); err == nil {
-					t.Fatal("cln.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("BearerClient.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -57,7 +57,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 			req := sip.NewRequestEnvelope(newRetryReq(t))
 			req.WithMessage(func(msg *sip.Request) { msg.Method = method })
 			if err := cln.AuthenticateRequest(t.Context(), req, res); !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
-				t.Fatalf("cln.AuthenticateRequest(%s) error = %v, want %v", method, err, sip.ErrRequestMethodNotAllowed)
+				t.Fatalf("BearerClient.AuthenticateRequest(%s) on cln error = %v, want %v", method, err, sip.ErrRequestMethodNotAllowed)
 			}
 		}
 
@@ -66,7 +66,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 
 			ok := chalRes(sip.ResponseStatusOK, nil)
 			if err := cln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), ok); err == nil {
-				t.Fatal("cln.AuthenticateRequest() on 200 error = nil, want non-nil")
+				t.Fatal("BearerClient.AuthenticateRequest() on 200 error = nil, want non-nil")
 			}
 		})
 
@@ -75,11 +75,11 @@ func TestBearerInputAndCancellation(t *testing.T) {
 
 			var zero auth.BearerClient
 			if err := zero.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-				t.Fatal("zero.AuthenticateRequest() error = nil, want non-nil")
+				t.Fatal("BearerClient.AuthenticateRequest() on zero error = nil, want non-nil")
 			}
 			var nilCln *auth.BearerClient
 			if err := nilCln.AuthenticateRequest(t.Context(), sip.NewRequestEnvelope(newRetryReq(t)), res); err == nil {
-				t.Fatal("nilCln.AuthenticateRequest() error = nil, want non-nil")
+				t.Fatal("BearerClient.AuthenticateRequest() on nilCln error = nil, want non-nil")
 			}
 		})
 
@@ -91,7 +91,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 				URI:    &uri.SIP{User: uri.MakeUserInfo("alice"), Addr: uri.MakeHostAddr("example.com")},
 			})
 			if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 			if got := bearerTokenOf(req.Message().Headers, "Authorization"); len(got) != 1 || got[0] != "token" {
 				t.Fatalf("Authorization tokens = %v, want [token]", got)
@@ -123,7 +123,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 		cancel()
 		close(release)
 		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want context.Canceled", err)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want context.Canceled", err)
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed after cancellation (-want +got):\n%s", diff)
@@ -193,7 +193,7 @@ func TestBearerInputAndCancellation(t *testing.T) {
 				t.Parallel()
 
 				if _, err := srv.AuthenticateRequest(t.Context(), tc.req); err == nil {
-					t.Fatal("srv.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("BearerServer.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -257,7 +257,7 @@ func TestBearerReentrantCallbacks(t *testing.T) {
 		)
 		reqEnv = sip.NewRequestEnvelope(newRetryReq(t))
 		if err := cln.AuthenticateRequest(t.Context(), reqEnv, resEnv); err != nil {
-			t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+			t.Fatalf("BearerClient.AuthenticateRequest() error = %v, want nil", err)
 		}
 		if v := envErr.Load(); v != nil {
 			t.Fatalf("envelope read inside provider: %v", v)

@@ -107,7 +107,7 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			}, 0)
 			add := awaitBindingControl(t, added)
 			if add.err != nil {
-				t.Fatalf("reg.AddBinding() error = %v, want nil", add.err)
+				t.Fatalf("Registration.AddBinding() error = %v, want nil", add.err)
 			}
 
 			events, handler := captureEvts()
@@ -138,7 +138,7 @@ func TestRegistration_BindEventHandler_Replay(t *testing.T) {
 			done := startAsync(t.Context(), reg)
 			respond(t, fx.next(t), sip.ResponseStatusForbidden)
 			if got := awaitStart(t, done); got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil for final 403", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil for final 403", got.err)
 			}
 
 			events, handler := captureEvts()
@@ -197,7 +197,7 @@ func TestRegistration_BindEventHandler_CommitRace(t *testing.T) {
 		<-bound
 
 		if got := awaitStart(t, done); got.err != nil {
-			t.Fatalf("reg.Start() error = %v, want nil", got.err)
+			t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 		}
 		first := nextEvt(t, events)
 		if first.Kind != EventKindReplay {
@@ -285,7 +285,7 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 			})
 			respond(t, fx.next(t), sip.ResponseStatusServerInternalError)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("bnd.Refresh() error = %v, want nil for final 500", got.err)
+				t.Fatalf("Binding.Refresh() error = %v, want nil for final 500", got.err)
 			}
 			failed := nextEvt(t, events)
 			if failed.Kind != EventKindExchangeFailed {
@@ -333,7 +333,7 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, first); got.err == nil {
-				t.Fatal("first bnd.Unregister() error = nil, want unconfirmed")
+				t.Fatal("first Binding.Unregister() error = nil, want unconfirmed")
 			}
 			if event := nextEvt(t, events); event.Kind != EventKindExchangeFailed {
 				t.Fatalf("unconfirmed removal event kind = %v, want %v", event.Kind, EventKindExchangeFailed)
@@ -347,7 +347,7 @@ func TestRegistration_BindEventHandler_Lifecycle(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("0")),
 			}, 0)
 			if got := awaitBindingControl(t, second); got.err != nil {
-				t.Fatalf("confirmed bnd.Unregister() error = %v, want nil", got.err)
+				t.Fatalf("confirmed Binding.Unregister() error = %v, want nil", got.err)
 			}
 			removed := nextEvt(t, events)
 			if removed.Kind != EventKindRemoved {
@@ -403,7 +403,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("Binding.Refresh() error = %v, want nil", got.err)
 			}
 			if event := nextEvt(t, peerEvents); event.Kind != EventKindConfirmed {
 				t.Fatalf("peer commit event kind = %v, want %v", event.Kind, EventKindConfirmed)
@@ -423,7 +423,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, secondRefresh); got.err != nil {
-				t.Fatalf("second bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("second Binding.Refresh() error = %v, want nil", got.err)
 			}
 			if event := nextEvt(t, peerEvents); event.Kind != EventKindConfirmed {
 				t.Fatalf("peer later commit event kind = %v, want %v", event.Kind, EventKindConfirmed)
@@ -485,7 +485,7 @@ func TestRegistration_BindEventHandler_Unbind(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, refreshed); got.err != nil {
-				t.Fatalf("bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("Binding.Refresh() error = %v, want nil", got.err)
 			}
 			reg.Stop()
 			close(release)

@@ -43,7 +43,7 @@ func TestCanonicName(t *testing.T) {
 			t.Parallel()
 
 			if got, want := header.CanonicName(tt.in), tt.out; got != want {
-				t.Errorf("header.CanonicName(%q) = %q, want %q", tt.in, got, want)
+				t.Errorf("CanonicName(%q) = %q, want %q", tt.in, got, want)
 			}
 		})
 	}
@@ -1037,17 +1037,17 @@ func TestParse(t *testing.T) {
 			if tt.wantErr == nil {
 				if diff := cmp.Diff(gotHdr, tt.wantHdr, cmpopts.EquateEmpty()); diff != "" {
 					t.Errorf(
-						"header.Parse(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
+						"Parse(%q) = %+v, want %+v\ndiff (-got +want):\n%v",
 						fmt.Sprintf("%v", tt.src), gotHdr, tt.wantHdr, diff,
 					)
 				}
 				if gotErr != nil {
-					t.Errorf("header.Parse(%q) error = %v, want nil", fmt.Sprintf("%v", tt.src), gotErr)
+					t.Errorf("Parse(%q) error = %v, want nil", fmt.Sprintf("%v", tt.src), gotErr)
 				}
 			} else {
 				if diff := cmp.Diff(gotErr, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
 					t.Errorf(
-						"header.Parse(%q) error = %v, want %q\ndiff (-got +want):\n%v",
+						"Parse(%q) error = %v, want %q\ndiff (-got +want):\n%v",
 						fmt.Sprintf("%v", tt.src), gotErr, tt.wantErr, diff,
 					)
 				}
@@ -1131,10 +1131,10 @@ func TestParse_DigestRFC8760(t *testing.T) {
 
 				got, err := header.Parse(input)
 				if err != nil {
-					t.Fatalf("header.Parse(%q) error = %v, want nil", input, err)
+					t.Fatalf("Parse(%q) error = %v, want nil", input, err)
 				}
 				if _, generic := got.(*header.Any); generic {
-					t.Fatalf("header.Parse(%q) fell back to generic header: %T", input, got)
+					t.Fatalf("Parse(%q) fell back to generic header: %T", input, got)
 				}
 
 				var credentials header.AuthCredentials
@@ -1144,7 +1144,7 @@ func TestParse_DigestRFC8760(t *testing.T) {
 				case *header.ProxyAuthorization:
 					credentials = hdr.AuthCredentials
 				default:
-					t.Fatalf("header.Parse(%q) = %T, want typed Authorization/Proxy-Authorization", input, got)
+					t.Fatalf("Parse(%q) = %T, want typed Authorization/Proxy-Authorization", input, got)
 				}
 
 				digest, ok := credentials.(*header.DigestCredentials)
@@ -1204,10 +1204,10 @@ func TestParse_DigestRFC8760Malformed(t *testing.T) {
 				case *header.Any:
 					return
 				default:
-					t.Fatalf("header.Parse(%q) = %T, want Any or typed auth header", input, got)
+					t.Fatalf("Parse(%q) = %T, want Any or typed auth header", input, got)
 				}
 				if digest, ok := credentials.(*header.DigestCredentials); ok && digest.IsValid() {
-					t.Fatalf("header.Parse(%q) accepted malformed digest credentials: %+v", input, digest)
+					t.Fatalf("Parse(%q) accepted malformed digest credentials: %+v", input, digest)
 				}
 			})
 		}
@@ -1230,7 +1230,7 @@ func TestParse_CustomParserValueOwnership(t *testing.T) {
 
 	buf := []byte(wire + "!!")
 	if _, err := header.Parse(buf[:len(wire)]); err != nil {
-		t.Fatalf("header.Parse(buffer) error = %v", err)
+		t.Fatalf("Parse(buffer) error = %v", err)
 	}
 	if got := string(buf); got != wire+"!!" {
 		t.Errorf("input after parse = %q, want %q", got, wire+"!!")
@@ -1252,7 +1252,7 @@ func TestParse_CustomParserValueOwnership(t *testing.T) {
 
 	parsed, err := header.Parse(wire)
 	if err != nil {
-		t.Fatalf("header.Parse(string) after mutation error = %v", err)
+		t.Fatalf("Parse(string) after mutation error = %v", err)
 	}
 	if got := parsed.RenderValue(); got != value {
 		t.Errorf("reparsed header value after mutation = %q, want %q", got, value)

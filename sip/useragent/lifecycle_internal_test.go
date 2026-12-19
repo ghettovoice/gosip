@@ -23,10 +23,10 @@ func newLifecycleTestUA(tb testing.TB) *UserAgent {
 	}
 	ua, err := New(Options{AOR: aor})
 	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	if err := ua.Start(tb.Context()); err != nil {
-		tb.Fatalf("ua.Start() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { _ = ua.Close() })
 	return ua
@@ -77,31 +77,31 @@ func TestUserAgent_Shutdown(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	if err != nil {
-		t.Fatalf("ua.startOp() error = %v, want nil", err)
+		t.Fatalf("UserAgent.startOp() on ua error = %v, want nil", err)
 	}
 	waitOpChan(t, started, "runner start")
 
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() on ua error = %v, want nil", err)
 	}
 
 	// The drain canceled the runner and returned only after the worker
 	// exited, so the canceled outcome is already published.
 	res, err := op.Wait(t.Context())
 	if !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) || !errclass.IsCanceled(err) || res != nil {
-		t.Fatalf("op.Wait() = %v, %v, want nil response + canceled outcome", res, err)
+		t.Fatalf("operation.Wait() = %v, %v, want nil response + canceled outcome", res, err)
 	}
 
 	// Admission stays sealed after the drain.
 	if _, err := ua.startOp(t.Context(), OperationOptions{}, run200); !errors.Is(err, ErrClosed) || !errclass.IsClosed(err) {
-		t.Fatalf("ua.startOp() after shutdown error = %v, want ErrClosed", err)
+		t.Fatalf("UserAgent.startOp() on ua after shutdown error = %v, want ErrClosed", err)
 	}
 
 	// An instance that never passed New rejects operations instead of
 	// panicking.
 	var zero UserAgent
 	if _, err := zero.startOp(t.Context(), OperationOptions{}, run200); !errors.Is(err, ErrClosed) {
-		t.Fatalf("zero.startOp() error = %v, want ErrClosed", err)
+		t.Fatalf("UserAgent.startOp() on zero error = %v, want ErrClosed", err)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 			OnComplete: func(context.Context, Result) { close(entered); <-release },
 		}, run200)
 		if err != nil {
-			t.Fatalf("ua.startOp() error = %v, want nil", err)
+			t.Fatalf("UserAgent.startOp() error = %v, want nil", err)
 		}
 		waitOpChan(t, entered, "OnComplete enter")
 
@@ -128,7 +128,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 
 		select {
 		case err := <-shutdownDone:
-			t.Fatalf("ua.Shutdown() returned %v while OnComplete still held", err)
+			t.Fatalf("UserAgent.Shutdown() returned %v while OnComplete still held", err)
 		default:
 		}
 
@@ -137,14 +137,14 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 		select {
 		case err := <-shutdownDone:
 			if err != nil {
-				t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatal("ua.Shutdown() did not return within 5s of OnComplete release")
+			t.Fatal("UserAgent.Shutdown() did not return within 5s of OnComplete release")
 		}
 
 		if _, err := ua.startOp(t.Context(), OperationOptions{}, run200); !errors.Is(err, ErrClosed) {
-			t.Fatalf("ua.startOp() after shutdown error = %v, want ErrClosed", err)
+			t.Fatalf("UserAgent.startOp() after shutdown error = %v, want ErrClosed", err)
 		}
 		_ = op
 	})
@@ -162,14 +162,14 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 				OnComplete: func(context.Context, Result) { close(entered); <-release },
 			}, run200)
 			if err != nil {
-				t.Fatalf("ua.startOp() error = %v, want nil", err)
+				t.Fatalf("UserAgent.startOp() error = %v, want nil", err)
 			}
 			waitOpChan(t, entered, "OnComplete enter")
 
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
 			if err := ua.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("ua.Shutdown() error = %v, want context.DeadlineExceeded", err)
+				t.Fatalf("UserAgent.Shutdown() error = %v, want context.DeadlineExceeded", err)
 			}
 
 			// The deadline released only this waiter: the worker stays
@@ -178,7 +178,7 @@ func TestUserAgent_ShutdownWaitsForOnComplete(t *testing.T) {
 			releaseCallback()
 			waitOpChan(t, op.exited, "worker exit")
 			if err := ua.Shutdown(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("cached ua.Shutdown() after release error = %v, want context.DeadlineExceeded", err)
+				t.Fatalf("cached UserAgent.Shutdown() after release error = %v, want context.DeadlineExceeded", err)
 			}
 		})
 	})
@@ -215,14 +215,14 @@ func TestUserAgent_StartShutdownRace(t *testing.T) {
 		out := <-results
 		if out.err != nil {
 			if !errors.Is(out.err, ErrClosed) || !errclass.IsClosed(out.err) {
-				t.Fatalf("rejected ua.startOp() error = %v, want ErrClosed", out.err)
+				t.Fatalf("rejected UserAgent.startOp() error = %v, want ErrClosed", out.err)
 			}
 			continue
 		}
 		admitted = append(admitted, out.op)
 	}
 	if err := <-shutdownDone; err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 
 	// Every admitted op was canceled by the drain and resolves its canceled
@@ -249,7 +249,7 @@ func TestUserAgent_Close(t *testing.T) {
 		OnComplete: func(context.Context, Result) { close(entered); <-release },
 	}, runUntilCanceled)
 	if err != nil {
-		t.Fatalf("ua.startOp() error = %v, want nil", err)
+		t.Fatalf("UserAgent.startOp() error = %v, want nil", err)
 	}
 
 	// Close is the non-graceful seal: it cancels the in-flight op and
@@ -260,15 +260,15 @@ func TestUserAgent_Close(t *testing.T) {
 	select {
 	case err := <-closeDone:
 		if err != nil {
-			t.Fatalf("ua.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("ua.Close() did not return within 5s")
+		t.Fatal("UserAgent.Close() did not return within 5s")
 	}
 
 	res, err := op.Wait(t.Context())
 	if !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) || res != nil {
-		t.Fatalf("op.Wait() = %v, %v, want nil response + canceled outcome", res, err)
+		t.Fatalf("operation.Wait() = %v, %v, want nil response + canceled outcome", res, err)
 	}
 	waitOpChan(t, entered, "OnComplete enter")
 
@@ -291,21 +291,21 @@ func TestUserAgent_ShutdownNoWaitRequired(t *testing.T) {
 
 	op, err := ua.startOp(t.Context(), OperationOptions{}, run200)
 	if err != nil {
-		t.Fatalf("ua.startOp() error = %v, want nil", err)
+		t.Fatalf("UserAgent.startOp() error = %v, want nil", err)
 	}
 
 	// Wait is never called: the worker still publishes its outcome and the
 	// releaser frees the registry slot on exit, so the drain completes.
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	select {
 	case <-op.Done():
 	default:
-		t.Fatal("op.Done() not closed after shutdown drain")
+		t.Fatal("operation.Done() not closed after shutdown drain")
 	}
 	if n := ua.opsLen(); n != 0 {
-		t.Fatalf("ua.opsLen() after drain = %d, want 0", n)
+		t.Fatalf("UserAgent.opsLen() after drain = %d, want 0", n)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestUserAgent_ShutdownTwice(t *testing.T) {
 	ua := newLifecycleTestUA(t)
 
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	ua.mu.Lock()
 	first := ua.drained
@@ -332,13 +332,13 @@ func TestUserAgent_ShutdownTwice(t *testing.T) {
 	// The second call observes the same channel created at the first seal
 	// instead of spawning another waiter goroutine.
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("second ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("second UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	ua.mu.Lock()
 	second := ua.drained
 	ua.mu.Unlock()
 	if second != first {
-		t.Fatal("second ua.Shutdown() replaced ua.drained, want the channel created once at seal")
+		t.Fatal("second UserAgent.Shutdown() replaced ua.drained, want the channel created once at seal")
 	}
 }
 
@@ -353,14 +353,14 @@ func TestUserAgent_ShutdownAfterClose(t *testing.T) {
 		OnComplete: func(context.Context, Result) { close(entered); <-release },
 	}, run200)
 	if err != nil {
-		t.Fatalf("ua.startOp() error = %v, want nil", err)
+		t.Fatalf("UserAgent.startOp() error = %v, want nil", err)
 	}
 	waitOpChan(t, entered, "OnComplete enter")
 
 	// Close seals and cancels without waiting, so the held callback
 	// survives it.
 	if err := ua.Close(); err != nil {
-		t.Fatalf("ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 
 	// Shutdown after a prior Close still observes the shared drained
@@ -370,17 +370,17 @@ func TestUserAgent_ShutdownAfterClose(t *testing.T) {
 	go func() { shutdownDone <- ua.Shutdown(t.Context()) }()
 	select {
 	case err := <-shutdownDone:
-		t.Fatalf("ua.Shutdown() after Close returned %v while the worker still held", err)
+		t.Fatalf("UserAgent.Shutdown() after Close returned %v while the worker still held", err)
 	default:
 	}
 	close(release)
 	select {
 	case err := <-shutdownDone:
 		if err != nil {
-			t.Fatalf("ua.Shutdown() after Close error = %v, want nil", err)
+			t.Fatalf("UserAgent.Shutdown() after Close error = %v, want nil", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("ua.Shutdown() after Close did not drain within 5s")
+		t.Fatal("UserAgent.Shutdown() after Close did not drain within 5s")
 	}
 	_ = op
 }

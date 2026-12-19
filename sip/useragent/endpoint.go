@@ -81,7 +81,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	closeErr := elm.Close() //nolint:contextcheck // rollback Close is lifecycle cleanup and cannot wait on the startup ctx
 	cleanupErr := ua.closeUnattached(tracked, attached)
 	close(startupDone)
-	return errors.JoinWrap(startErr, regErr, closeErr, cleanupErr)
+	return errors.JoinPrefixWrap("startup user agent:", startErr, regErr, closeErr, cleanupErr)
 }
 
 // startConfiguredRegsLocked schedules configured initial REGISTER
@@ -109,7 +109,7 @@ func (ua *UserAgent) startEndpoint(ctx context.Context) (tracked, attached int, 
 		}
 		if err := elm.TrackTransport(tp); err != nil {
 			closeErr := tp.Close()
-			return tracked, attached, errors.JoinWrap(err, closeErr)
+			return tracked, attached, errors.JoinPrefixWrap("track transport:", err, closeErr)
 		}
 	} else {
 		for _, tp := range ua.opts.Transports {
@@ -159,7 +159,7 @@ func (ua *UserAgent) closeUnattached(tracked, attached int) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.JoinWrap(errs...)
+	return errors.JoinPrefixWrap("close resources:", errs...)
 }
 
 // stopStartup cancels and waits for an in-progress startup outside the UA

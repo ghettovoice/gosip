@@ -44,12 +44,12 @@ func newLifecycleTestProxy(
 	tb.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	prx, err := New([]Route{route}, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 
 	elm.UseComponent(prx)
@@ -173,7 +173,7 @@ func newSharedLifecycleProxy(
 
 	prx, err := New([]Route{route}, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 
 	sides := make([]lcSharedSide, 0, 2)
@@ -182,7 +182,7 @@ func newSharedLifecycleProxy(
 		elm := &sip.Element{}
 		tb.Cleanup(func() { elm.Close() })
 		if err := elm.TrackTransport(tp); err != nil {
-			tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 		sides = append(sides, lcSharedSide{elm: elm, tp: tp, unbind: elm.UseComponent(prx)})
 	}
@@ -257,14 +257,14 @@ func TestProxy_Close(t *testing.T) {
 			}
 
 			rq.mu.Lock()
-			armed := rq.targets["A"].tmrC != nil
+			armed := rq.trgts["A"].tmrC != nil
 			rq.mu.Unlock()
 			if !armed {
 				t.Fatal("INVITE attempt has no armed Timer C")
 			}
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -292,8 +292,8 @@ func TestProxy_Close(t *testing.T) {
 
 			rq.mu.Lock()
 			closed := rq.closed
-			tmrC := rq.targets["A"].tmrC
-			deadline := rq.targets["A"].timeC
+			tmrC := rq.trgts["A"].tmrC
+			deadline := rq.trgts["A"].timeC
 			unbinds := len(rq.unbinds)
 			rq.mu.Unlock()
 			if !closed {
@@ -369,12 +369,12 @@ func TestProxy_Close(t *testing.T) {
 			})
 			pendTx, err := elm.NewClientTransaction(ctx, out, tp)
 			if err != nil {
-				t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+				t.Fatalf("sip.Element.NewClientTransaction() error = %v, want nil", err)
 			}
 			rq.mu.Lock()
-			gen := rq.targets["A"].gen
+			gen := rq.trgts["A"].gen
 			rq.mu.Unlock()
-			rq.attachClnTx(pendTx, &txOwner{rq: rq, trgtID: "A", gen: gen})
+			rq.attachClnTx(pendTx, &txOwner{req: rq, tgtID: "A", gen: gen})
 			rq.mu.Lock()
 			pending := len(rq.pendingAdms)
 			rq.mu.Unlock()
@@ -382,7 +382,7 @@ func TestProxy_Close(t *testing.T) {
 				t.Fatalf("pending admissions=%d, want 1", pending)
 			}
 			if err := pendTx.Start(ctx); err != nil {
-				t.Fatalf("pendTx.Start() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.Start() on pendTx error = %v, want nil", err)
 			}
 			pendKey := pendTx.Key()
 			if _, ok := elm.LookupClientTransaction(pendKey); !ok {
@@ -390,7 +390,7 @@ func TestProxy_Close(t *testing.T) {
 			}
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -440,14 +440,14 @@ func TestProxy_Close(t *testing.T) {
 			}
 			snap, err := snapper.Snapshot()
 			if err != nil {
-				t.Fatalf("srvTx.Snapshot() error = %v, want nil", err)
+				t.Fatalf("sip.ServerTransactionSnapshotter.Snapshot() error = %v, want nil", err)
 			}
 			if snap.TimerTrying == nil {
 				t.Fatal("no pending delayed Trying deadline before close")
 			}
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 			if got := srvTx.State(); got != sip.TransactionStateTerminated {
 				t.Fatalf("upstream transaction state=%v, want %v", got, sip.TransactionStateTerminated)
@@ -493,10 +493,10 @@ func TestProxy_Close(t *testing.T) {
 			// touched by the proxy lifecycle.
 			frnTx, err := elm.NewServerTransaction(ctx, newInternalInviteReq(sip.MagicCookie+".lc-foreign"), tp)
 			if err != nil {
-				t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+				t.Fatalf("sip.Element.NewServerTransaction() error = %v, want nil", err)
 			}
 			if err := frnTx.Start(ctx); err != nil {
-				t.Fatalf("frnTx.Start() error = %v, want nil", err)
+				t.Fatalf("sip.ServerTransaction.Start() error = %v, want nil", err)
 			}
 
 			rq := admitInternalReq(t, elm, prx, newInternalInviteReq(sip.MagicCookie+".lc-borrow"))
@@ -506,7 +506,7 @@ func TestProxy_Close(t *testing.T) {
 			}
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -535,7 +535,7 @@ func TestProxy_Close(t *testing.T) {
 				t.Fatalf("element unusable after proxy close: %v", err)
 			}
 			if err := frnTx.Terminate(ctx, nil); err != nil {
-				t.Fatalf("frnTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("sip.ServerTransaction.Terminate() error = %v, want nil", err)
 			}
 		})
 	})
@@ -557,7 +557,7 @@ func TestProxy_Close(t *testing.T) {
 				// Close must not wait on the in-flight captured dispatch:
 				// reentrant unbind and close inside a handler are safe.
 				if err := prx.Close(); err != nil {
-					t.Errorf("prx.Close() inside dispatch error = %v, want nil", err)
+					t.Errorf("Proxy.Close() inside dispatch error = %v, want nil", err)
 				}
 			}))
 			prx.BindEventHandler(EventHandlerFunc(func(context.Context, Event) {
@@ -625,7 +625,7 @@ func TestProxy_Close(t *testing.T) {
 			go func() {
 				defer close(done)
 				if err := prx.Close(); err != nil {
-					t.Errorf("prx.Close() error = %v, want nil", err)
+					t.Errorf("Proxy.Close() error = %v, want nil", err)
 				}
 			}()
 			wg.Wait()
@@ -650,7 +650,7 @@ func TestProxy_Close(t *testing.T) {
 			})
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 
 			unbind := prx.BindEventHandler(EventHandlerFunc(func(context.Context, Event) {
@@ -660,7 +660,7 @@ func TestProxy_Close(t *testing.T) {
 			prx.emitEvt(ctx, Event{Kind: EventKindRequestHandled, Time: time.Now()})
 
 			if _, err := prx.RestoreRequest(ctx, nil, RestoreBindings{}); !errors.Is(err, ErrClosed) {
-				t.Fatalf("prx.RestoreRequest() error = %v, want %v", err, ErrClosed)
+				t.Fatalf("Proxy.RestoreRequest() error = %v, want %v", err, ErrClosed)
 			}
 			if err := prx.Close(); err != nil {
 				t.Fatalf("second Close: %v", err)
@@ -691,7 +691,7 @@ func TestProxy_Close(t *testing.T) {
 			synctest.Wait()
 
 			if err := elm.Shutdown(ctx); err != nil {
-				t.Fatalf("elm.Shutdown() error = %v, want nil", err)
+				t.Fatalf("sip.Element.Shutdown() error = %v, want nil", err)
 			}
 
 			if !prx.closed.Load() {
@@ -785,7 +785,7 @@ func TestProxy_Close(t *testing.T) {
 			// instance-wide shutdown retires the requests of every
 			// element, each under the element that claimed it.
 			if err := prx.Shutdown(sip.ContextWithElement(ctx, a.elm)); err != nil {
-				t.Fatalf("prx.Shutdown() error = %v, want nil", err)
+				t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 			}
 			wg.Wait()
 			synctest.Wait()
@@ -885,7 +885,7 @@ func TestProxy_Close(t *testing.T) {
 			// deadlock, and every transaction callback still observes the
 			// request's own element.
 			if err := prx.Shutdown(sip.ContextWithElement(ctx, b.elm)); err != nil {
-				t.Fatalf("prx.Shutdown() error = %v, want nil", err)
+				t.Fatalf("Proxy.Shutdown() error = %v, want nil", err)
 			}
 			close(sendRelease)
 			<-sendDone
@@ -957,7 +957,7 @@ func TestProxy_Close(t *testing.T) {
 			})
 
 			if err := prx.Close(); err != nil {
-				t.Fatalf("prx.Close() error = %v, want nil", err)
+				t.Fatalf("Proxy.Close() error = %v, want nil", err)
 			}
 			// The registration unbind after the lifecycle end is a safe
 			// detach, never a second shutdown: repeated calls on both
@@ -968,10 +968,10 @@ func TestProxy_Close(t *testing.T) {
 				}
 			}
 			if err := prx.Close(); err != nil {
-				t.Fatalf("second prx.Close() error = %v, want nil", err)
+				t.Fatalf("second Proxy.Close() error = %v, want nil", err)
 			}
 			if err := prx.Shutdown(ctx); err != nil {
-				t.Fatalf("prx.Shutdown() after unbinds error = %v, want nil", err)
+				t.Fatalf("Proxy.Shutdown() after unbinds error = %v, want nil", err)
 			}
 		})
 	})
@@ -996,7 +996,7 @@ func TestProxy_Close(t *testing.T) {
 			// one proxy registered on several elements has a single
 			// lifecycle and seals admission on every element.
 			if err := a.elm.Shutdown(ctx); err != nil {
-				t.Fatalf("elmA.Shutdown() error = %v, want nil", err)
+				t.Fatalf("sip.Element.Shutdown() on element A error = %v, want nil", err)
 			}
 			synctest.Wait()
 

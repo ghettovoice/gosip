@@ -42,10 +42,10 @@ func TestProxy_HookWrappers(t *testing.T) {
 			t.Parallel()
 
 			if err := prx.authorizeReq(ctx, &Route{}, req); err != nil {
-				t.Fatalf("prx.authorizeReq() error = %v, want nil", err)
+				t.Fatalf("Proxy.authorizeReq() error = %v, want nil", err)
 			}
 			if err := prx.authorizeReq(ctx, nil, req); err != nil {
-				t.Fatalf("prx.authorizeReq() error = %v, want nil for nil route", err)
+				t.Fatalf("Proxy.authorizeReq() error = %v, want nil for nil route", err)
 			}
 		})
 
@@ -61,18 +61,18 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			err := prx.authorizeReq(ctx, route, req)
 			if err == nil {
-				t.Fatal("prx.authorizeReq() error = nil, want rejection")
+				t.Fatal("Proxy.authorizeReq() error = nil, want rejection")
 			}
 
 			var rej *sip.RequestRejectedError
 			if !errors.As(err, &rej) {
-				t.Fatalf("prx.authorizeReq() error = %v, want *sip.RequestRejectedError", err)
+				t.Fatalf("Proxy.authorizeReq() error = %v, want *sip.RequestRejectedError", err)
 			}
 			if got, want := rej.ResponseStatus(), sip.ResponseStatusForbidden; got != want {
 				t.Fatalf("rejection status = %v, want %v", got, want)
 			}
 			if !errors.Is(err, cause) {
-				t.Fatalf("prx.authorizeReq() error = %v, want cause %v", err, cause)
+				t.Fatalf("Proxy.authorizeReq() error = %v, want cause %v", err, cause)
 			}
 		})
 
@@ -86,12 +86,12 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			err := prx.authorizeReq(ctx, route, req)
 			if !errors.Is(err, sentErr) {
-				t.Fatalf("prx.authorizeReq() error = %v, want %v", err, sentErr)
+				t.Fatalf("Proxy.authorizeReq() error = %v, want %v", err, sentErr)
 			}
 
 			var rej *sip.RequestRejectedError
 			if errors.As(err, &rej) {
-				t.Fatalf("prx.authorizeReq() error = %v, ordinary error became a SIP rejection", err)
+				t.Fatalf("Proxy.authorizeReq() error = %v, ordinary error became a SIP rejection", err)
 			}
 		})
 	})
@@ -118,10 +118,10 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			plan, err := prx.resolveTargets(ctx, route, req)
 			if err != nil {
-				t.Fatalf("prx.resolveTargets() error = %v, want nil", err)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want nil", err)
 			}
 			if resolved {
-				t.Fatal("route.ResolveRequestTargets called for a predetermined maddr target")
+				t.Fatal("resolve request targets hook called for a predetermined maddr target")
 			}
 			if got, want := len(plan.Groups), 1; got != want {
 				t.Fatalf("len(plan.Groups) = %d, want %d", got, want)
@@ -148,10 +148,10 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			plan, err := prx.resolveTargets(ctx, route, req)
 			if err != nil {
-				t.Fatalf("prx.resolveTargets() error = %v, want nil", err)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want nil", err)
 			}
 			if resolved {
-				t.Fatal("route.ResolveRequestTargets called for a foreign-domain Request-URI")
+				t.Fatal("resolve request targets hook called for a foreign-domain Request-URI")
 			}
 			if got, want := len(plan.Groups), 1; got != want {
 				t.Fatalf("len(plan.Groups) = %d, want %d", got, want)
@@ -171,15 +171,15 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			_, err := prx.resolveTargets(ctx, &Route{}, req)
 			if err == nil {
-				t.Fatal("prx.resolveTargets() error = nil, want no-contact rejection")
+				t.Fatal("Proxy.resolveTargets() error = nil, want no-contact rejection")
 			}
 			if !errors.Is(err, errNoFwdTargets) {
-				t.Fatalf("prx.resolveTargets() error = %v, want %v", err, errNoFwdTargets)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want %v", err, errNoFwdTargets)
 			}
 
 			var rej *sip.RequestRejectedError
 			if !errors.As(err, &rej) {
-				t.Fatalf("prx.resolveTargets() error = %v, want *sip.RequestRejectedError", err)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want *sip.RequestRejectedError", err)
 			}
 			if got, want := rej.ResponseStatus(), sip.ResponseStatusTemporarilyUnavailable; got != want {
 				t.Fatalf("rejection status = %v, want %v", got, want)
@@ -206,7 +206,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			plan, err := prx.resolveTargets(ctx, route, req)
 			if err != nil {
-				t.Fatalf("prx.resolveTargets() error = %v, want nil", err)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want nil", err)
 			}
 			if got, want := plan.Groups[0][0].ID, "1.1"; got != want {
 				t.Fatalf("target ID = %q, want generated %q", got, want)
@@ -237,7 +237,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 			req := newHookReq(&sip.URI{Addr: sip.MakeHostAddr("alice.voip.com")})
 
 			if _, err := prx.resolveTargets(ctx, route, req); !errors.Is(err, sentErr) {
-				t.Fatalf("prx.resolveTargets() error = %v, want %v", err, sentErr)
+				t.Fatalf("Proxy.resolveTargets() error = %v, want %v", err, sentErr)
 			}
 		})
 	})
@@ -271,7 +271,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 					ids, err := prx.selectTargets(ctx, tt.route, selection)
 					if err != nil {
-						t.Fatalf("prx.selectTargets() error = %v, want nil", err)
+						t.Fatalf("Proxy.selectTargets() error = %v, want nil", err)
 					}
 					if diff := cmp.Diff([]string{"a", "b"}, ids); diff != "" {
 						t.Fatalf("selected IDs (-want +got):\n%s", diff)
@@ -285,7 +285,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			ids, err := prx.selectTargets(ctx, &Route{}, Selection{})
 			if err != nil {
-				t.Fatalf("prx.selectTargets() error = %v, want nil", err)
+				t.Fatalf("Proxy.selectTargets() error = %v, want nil", err)
 			}
 			if got := len(ids); got != 0 {
 				t.Fatalf("selected IDs = %v, want empty", ids)
@@ -305,7 +305,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			ids, err := prx.selectTargets(ctx, route, selection)
 			if err != nil {
-				t.Fatalf("prx.selectTargets() error = %v, want nil", err)
+				t.Fatalf("Proxy.selectTargets() error = %v, want nil", err)
 			}
 			if diff := cmp.Diff([]string{"c", "a"}, ids); diff != "" {
 				t.Fatalf("selected IDs (-want +got):\n%s", diff)
@@ -370,7 +370,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 					}
 
 					if _, err := prx.selectTargets(ctx, route, tt.selection); !errors.Is(err, tt.wantErr) {
-						t.Fatalf("prx.selectTargets() error = %v, want %v", err, tt.wantErr)
+						t.Fatalf("Proxy.selectTargets() error = %v, want %v", err, tt.wantErr)
 					}
 				})
 			}
@@ -391,7 +391,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 				ActiveTargetIDs: []string{"a"},
 			})
 			if err != nil {
-				t.Fatalf("prx.selectTargets() error = %v, want nil (wait)", err)
+				t.Fatalf("Proxy.selectTargets() error = %v, want nil (wait)", err)
 			}
 			if got := len(ids); got != 0 {
 				t.Fatalf("selected IDs = %v, want empty (wait)", ids)
@@ -402,7 +402,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 				RemainingGroups: selection.RemainingGroups,
 			})
 			if err != nil {
-				t.Fatalf("prx.selectTargets() error = %v, want nil (decline)", err)
+				t.Fatalf("Proxy.selectTargets() error = %v, want nil (decline)", err)
 			}
 			if got := len(ids); got != 0 {
 				t.Fatalf("selected IDs = %v, want empty (decline)", ids)
@@ -420,7 +420,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 			}
 
 			if _, err := prx.selectTargets(ctx, route, selection); !errors.Is(err, sentErr) {
-				t.Fatalf("prx.selectTargets() error = %v, want %v", err, sentErr)
+				t.Fatalf("Proxy.selectTargets() error = %v, want %v", err, sentErr)
 			}
 		})
 	})
@@ -434,7 +434,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 			prx := &Proxy{}
 			bound, err := prx.bindDelivery(ctx, DeliveryRef{})
 			if err != nil {
-				t.Fatalf("prx.bindDelivery() error = %v, want nil", err)
+				t.Fatalf("Proxy.bindDelivery() error = %v, want nil", err)
 			}
 			if bound != (BoundDelivery{}) {
 				t.Fatalf("bound delivery = %+v, want zero for ordinary delivery", bound)
@@ -447,10 +447,10 @@ func TestProxy_HookWrappers(t *testing.T) {
 			prx := &Proxy{}
 			_, err := prx.bindDelivery(ctx, DeliveryRef{Kind: "flow", Key: "f-1"})
 			if err == nil {
-				t.Fatal("prx.bindDelivery() error = nil, want missing-resolver failure")
+				t.Fatal("Proxy.bindDelivery() error = nil, want missing-resolver failure")
 			}
 			if !errors.Is(err, errNoDeliveryResolver) {
-				t.Fatalf("prx.bindDelivery() error = %v, want %v", err, errNoDeliveryResolver)
+				t.Fatalf("Proxy.bindDelivery() error = %v, want %v", err, errNoDeliveryResolver)
 			}
 		})
 
@@ -474,7 +474,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 			ref := DeliveryRef{Kind: "flow", Key: "f-1"}
 			bound, err := prx.bindDelivery(ctx, ref)
 			if err != nil {
-				t.Fatalf("prx.bindDelivery() error = %v, want nil", err)
+				t.Fatalf("Proxy.bindDelivery() error = %v, want nil", err)
 			}
 			if bound != want {
 				t.Fatalf("bound delivery = %+v, want %+v", bound, want)
@@ -498,7 +498,7 @@ func TestProxy_HookWrappers(t *testing.T) {
 
 			_, err := prx.bindDelivery(ctx, DeliveryRef{Kind: "flow", Key: "gone"})
 			if !errors.Is(err, sentErr) {
-				t.Fatalf("prx.bindDelivery() error = %v, want %v", err, sentErr)
+				t.Fatalf("Proxy.bindDelivery() error = %v, want %v", err, sentErr)
 			}
 		})
 	})
@@ -548,7 +548,7 @@ func TestProxy_Hooks(t *testing.T) {
 		AdjustOutboundRequest: func(_ context.Context, inReq, outReq *sip.RequestEnvelope, _ Target) error {
 			calls = append(calls, "adjust")
 			if outReq == inReq {
-				t.Error("route.AdjustOutboundRequest() outbound copy aliases the inbound request")
+				t.Error("adjust outbound request hook outbound copy aliases the inbound request")
 			}
 			outReq.WithMessage(func(r *sip.Request) {
 				if ru, ok := r.URI.(*sip.URI); ok {
@@ -560,17 +560,17 @@ func TestProxy_Hooks(t *testing.T) {
 	}
 
 	if err := prx.authorizeReq(ctx, route, req); err != nil {
-		t.Fatalf("prx.authorizeReq() error = %v, want nil", err)
+		t.Fatalf("Proxy.authorizeReq() error = %v, want nil", err)
 	}
 
 	// The route preprocess hook observes routing headers on an owned working
 	// copy before the core consumes a local Route value.
 	work := cloneReqEnvelope(req)
 	if err := route.PreprocessRoute(ctx, work); err != nil {
-		t.Fatalf("route.PreprocessRoute() error = %v, want nil", err)
+		t.Fatalf("route preprocess hook error = %v, want nil", err)
 	}
 	if !sawLocalRoute {
-		t.Error("route.PreprocessRoute did not observe the local Route header")
+		t.Error("route preprocess hook did not observe the local Route header")
 	}
 	req.WithMessage(func(r *sip.Request) {
 		if _, ok := r.Headers.FirstRoute(); !ok {
@@ -580,7 +580,7 @@ func TestProxy_Hooks(t *testing.T) {
 
 	plan, err := prx.resolveTargets(ctx, route, req)
 	if err != nil {
-		t.Fatalf("prx.resolveTargets() error = %v, want nil", err)
+		t.Fatalf("Proxy.resolveTargets() error = %v, want nil", err)
 	}
 
 	for _, group := range plan.Groups {
@@ -588,7 +588,7 @@ func TestProxy_Hooks(t *testing.T) {
 			// Each target gets an independent outbound copy.
 			outReq := cloneReqEnvelope(req)
 			if err := route.AdjustOutboundRequest(ctx, req, outReq, trgt); err != nil {
-				t.Fatalf("route.AdjustOutboundRequest() error = %v, want nil", err)
+				t.Fatalf("adjust outbound request hook error = %v, want nil", err)
 			}
 		}
 	}
@@ -628,7 +628,7 @@ func finalResolverTarget(tb testing.TB, elm *sip.Element, rq *Request, id string
 	tb.Helper()
 
 	rq.mu.Lock()
-	key := rq.targets[id].txKey
+	key := rq.trgts[id].txKey
 	rq.mu.Unlock()
 	tx, ok := elm.LookupClientTransaction(key)
 	if !ok {
@@ -707,19 +707,19 @@ func TestProxy_FinalResponseResolver_InputIsolation(t *testing.T) {
 		wantWire := cloneResEnvelope(second)
 		wantWire.WithMessage(func(msg *sip.Response) { msg.Headers.PopFirstVia() })
 		if err := txA.RecvResponse(t.Context(), first); err != nil {
-			t.Fatalf("txA.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() on txA error = %v, want nil", err)
 		}
 		synctest.Wait()
 		snap, err := rq.Snapshot()
 		if err != nil {
-			t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		before, err := json.Marshal(snap)
 		if err != nil {
 			t.Fatalf("json.Marshal(snapshot) error = %v, want nil", err)
 		}
 		if err := txB.RecvResponse(t.Context(), second); err != nil {
-			t.Fatalf("txB.RecvResponse() error = %v, want nil", err)
+			t.Fatalf("sip.ClientTransaction.RecvResponse() on txB error = %v, want nil", err)
 		}
 		synctest.Wait()
 
@@ -801,7 +801,7 @@ func TestProxy_FinalResponseResolver_OrdinaryError(t *testing.T) {
 			tx := finalResolverTarget(t, elm, rq, id)
 			status := []sip.ResponseStatus{480, 486}[i]
 			if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), status)); err != nil {
-				t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 			}
 			synctest.Wait()
 		}
@@ -896,14 +896,14 @@ func TestProxy_FinalResponseResolver_Failure(t *testing.T) {
 							rq.mu.Unlock()
 						case "terminated":
 							if err := original.Terminate(t.Context(), nil); err != nil {
-								t.Fatalf("original.Terminate() error = %v, want nil", err)
+								t.Fatalf("sip.ServerTransaction.Terminate() on original error = %v, want nil", err)
 							}
 							synctest.Wait()
 						}
 						for i, id := range []string{"A", "B"} {
 							tx := finalResolverTarget(t, elm, rq, id)
 							if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), tt.statuses[i])); err != nil {
-								t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+								t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 							}
 							synctest.Wait()
 						}
@@ -1011,7 +1011,7 @@ func TestProxy_FinalResponseResolver_GlobalFailure(t *testing.T) {
 			tx := finalResolverTarget(t, elm, rq, id)
 			status := [2]sip.ResponseStatus{604, 600}[i]
 			if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), status)); err != nil {
-				t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 			}
 			synctest.Wait()
 		}
@@ -1057,21 +1057,21 @@ func TestProxy_FinalResponseResolver_RetainedSuccess(t *testing.T) {
 			tx := finalResolverTarget(t, elm, rq, id)
 			status := []sip.ResponseStatus{480, 486}[i]
 			if err := tx.RecvResponse(t.Context(), newInternalInRes(t, tx.Request(), status)); err != nil {
-				t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 			}
 			synctest.Wait()
 		}
 		<-entered
-		rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
-		rq.enqueue(t.Context(), workEvent{kind: evtSchedule})
+		rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
+		rq.enqueue(t.Context(), workEvent{kind: workEvtKindSchedule})
 		tx := finalResolverTarget(t, elm, rq, "A")
 		success := newInternalInRes(t, tx.Request(), sip.ResponseStatusOK)
 		rq.mu.Lock()
-		gen := rq.attempts[tx.Key()].gen
+		gen := rq.atts[tx.Key()].gen
 		rq.mu.Unlock()
 		// The retained attempt can still deliver a success after its negative
 		// settlement; enqueue at the existing detached attribution boundary.
-		rq.enqueue(t.Context(), workEvent{kind: evtClnRes, key: tx.Key(), gen: gen, res: success})
+		rq.enqueue(t.Context(), workEvent{kind: workEvtKindClnRes, key: tx.Key(), gen: gen, res: success})
 		unblock()
 		synctest.Wait()
 

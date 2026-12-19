@@ -36,11 +36,11 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	})
 	if err != nil {
 		_ = tp.Close()
-		t.Fatalf("useragent.New(receiver) error = %v, want nil", err)
+		t.Fatalf("New(receiver) error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = receiver.Close() })
 	if err := receiver.Start(t.Context()); err != nil {
-		t.Fatalf("receiver.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on receiver error = %v, want nil", err)
 	}
 
 	senderAOR, err := sip.ParseURI("sip:sender@example.com")
@@ -49,31 +49,31 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	}
 	sender, err := useragent.New(useragent.Options{AOR: senderAOR})
 	if err != nil {
-		t.Fatalf("useragent.New(sender) error = %v, want nil", err)
+		t.Fatalf("New(sender) error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = sender.Close() })
 
 	op, err := sender.Message(t.Context(), sip.CleanRequestURI(contact))
 	if !errors.Is(err, useragent.ErrNotStarted) {
-		t.Fatalf("sender.Message() before Start error = %v, want %v", err, useragent.ErrNotStarted)
+		t.Fatalf("UserAgent.Message() on sender before Start error = %v, want %v", err, useragent.ErrNotStarted)
 	}
 	if op != nil {
-		t.Fatalf("sender.Message() before Start op = %v, want nil", op)
+		t.Fatalf("UserAgent.Message() on sender before Start op = %v, want nil", op)
 	}
 	if err := sender.Start(t.Context()); err != nil {
-		t.Fatalf("sender.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on sender error = %v, want nil", err)
 	}
 
 	op, err = sender.Message(t.Context(), sip.CleanRequestURI(contact))
 	if err != nil {
-		t.Fatalf("sender.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() on sender error = %v, want nil", err)
 	}
 	res, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 	}
 	if got := res.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 	if got := localCalls.Load(); got != 1 {
 		t.Fatalf("local MESSAGE handler calls = %d, want 1", got)
@@ -88,7 +88,7 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	err = receiver.Shutdown(shutdownCtx)
 	stop()
 	if err != nil {
-		t.Fatalf("receiver.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() on receiver error = %v, want nil", err)
 	}
 	probe, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(boundAddr))
 	if err != nil {

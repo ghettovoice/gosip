@@ -83,7 +83,7 @@ func newPackedNAPTRReq(tb testing.TB) *dns.Msg {
 
 	req := dns.NewMsg("example.test.", dns.TypeNAPTR)
 	if err := req.Pack(); err != nil {
-		tb.Fatalf("req.Pack() error = %v, want nil", err)
+		tb.Fatalf("dns.Msg.Pack() error = %v, want nil", err)
 	}
 	return req
 }
@@ -112,7 +112,7 @@ func packTestNAPTRRes(tb testing.TB, req *dns.Msg, mutate func(*dns.Msg)) []byte
 		mutate(res)
 	}
 	if err := res.Pack(); err != nil {
-		tb.Fatalf("resp.Pack() error = %v, want nil", err)
+		tb.Fatalf("dns.Msg.Pack() error = %v, want nil", err)
 	}
 	return res.Data
 }
@@ -152,13 +152,13 @@ func TestExchangeDNS_Deadline(t *testing.T) {
 				t.Fatalf("conn.SetDeadline calls = %d, want %d", len(conn.deadlines), tt.wantCalls)
 			}
 			if tt.wantCalls > 0 && !conn.deadlines[0].Equal(dl) {
-				t.Errorf("conn.SetDeadline() deadline = %v, want exact context deadline %v", conn.deadlines[0], dl)
+				t.Errorf("stubExchangeConn.SetDeadline() deadline = %v, want exact context deadline %v", conn.deadlines[0], dl)
 			}
 			if len(conn.writes) != 1 {
 				t.Fatalf("conn.Write calls = %d, want 1", len(conn.writes))
 			}
 			if !bytes.Equal(conn.writes[0], req.Data) {
-				t.Errorf("conn.Write() wrote %d bytes, want the raw request wire data (%d bytes)",
+				t.Errorf("stubExchangeConn.Write() wrote %d bytes, want the raw request wire data (%d bytes)",
 					len(conn.writes[0]), len(req.Data))
 			}
 

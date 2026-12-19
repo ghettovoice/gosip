@@ -60,7 +60,7 @@ func TestElement_NewCancelClientTransaction(t *testing.T) {
 
 				if name == "nil invite" {
 					if _, err := elm.NewCancelClientTransaction(ctx, nil); err == nil {
-						t.Fatal("elm.NewCancelClientTransaction(nil) error = nil, want error")
+						t.Fatal("Element.NewCancelClientTransaction(nil) error = nil, want error")
 					}
 					return
 				}
@@ -166,7 +166,7 @@ func newElemTestReq(tb testing.TB, laddr netip.AddrPort) *sip.Request {
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
 		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"})
 	if err != nil {
-		tb.Fatalf("sip.NewRequest() error = %v, want nil", err)
+		tb.Fatalf("NewRequest() error = %v, want nil", err)
 	}
 
 	req.Headers.Set(header.Via{{
@@ -186,7 +186,7 @@ func newElemTestRes(tb testing.TB, laddr netip.AddrPort) *sip.Response {
 
 	res, err := req.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: "to-tag"})
 	if err != nil {
-		tb.Fatalf("req.NewResponse() error = %v, want nil", err)
+		tb.Fatalf("Request.NewResponse() error = %v, want nil", err)
 	}
 
 	res.Headers.Set(header.ContentLength(0))
@@ -215,7 +215,7 @@ func TestElement_ReceiveRequestResponse_Integration(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	peer, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -250,12 +250,12 @@ func TestElement_ReceiveRequestResponse_Integration(t *testing.T) {
 		cancel()
 		lis.Close()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			t.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
+			t.Errorf("transport.ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 		}
 	})
 
 	if _, err := peer.WriteTo([]byte(newElemTestReq(t, lisAddr).Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(request) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(request) on peer error = %v, want nil", err)
 	}
 
 	var gotReq *sip.RequestEnvelope
@@ -286,7 +286,7 @@ func TestElement_ReceiveRequestResponse_Integration(t *testing.T) {
 	}
 
 	if _, err := peer.WriteTo([]byte(newElemTestRes(t, lisAddr).Render()), net.UDPAddrFromAddrPort(lisAddr)); err != nil {
-		t.Fatalf("peer.WriteTo(response) error = %v, want nil", err)
+		t.Fatalf("net.PacketConn.WriteTo(response) on peer error = %v, want nil", err)
 	}
 
 	var gotRes *sip.ResponseEnvelope
@@ -339,7 +339,7 @@ func TestElement_SendRequest_Integration(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	tests := []struct {
@@ -373,7 +373,7 @@ func TestElement_SendRequest_Integration(t *testing.T) {
 					CallID:    "call-id",
 				})
 				if err != nil {
-					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+					t.Fatalf("NewRequest() error = %v, want nil", err)
 				}
 
 				req.Headers.Set(header.Via{{
@@ -401,7 +401,7 @@ func TestElement_SendRequest_Integration(t *testing.T) {
 					CallID:    "call-id",
 				})
 				if err != nil {
-					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+					t.Fatalf("NewRequest() error = %v, want nil", err)
 				}
 
 				req.Headers.Set(header.Via{{
@@ -452,14 +452,14 @@ func TestElement_SendRequest_Integration(t *testing.T) {
 
 			err = elm.SendRequest(ctx, outReq)
 			if err != nil {
-				t.Fatalf("elm.SendRequest() error = %v, want nil", err)
+				t.Fatalf("Element.SendRequest() error = %v, want nil", err)
 			}
 
 			select {
 			case data := <-recvCh:
 				msg, err := sip.DefaultParser().ParsePacket(data)
 				if err != nil {
-					t.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+					t.Fatalf("DefaultParser().ParsePacket() error = %v, want nil", err)
 				}
 				if msg == nil {
 					t.Fatal("parsed message = nil, want non-nil")
@@ -502,7 +502,7 @@ func TestElement_SendRequest_NoDestAddressResolved(t *testing.T) {
 		CallID:    "call-id",
 	})
 	if err != nil {
-		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+		t.Fatalf("NewRequest() error = %v, want nil", err)
 	}
 
 	req.Headers.Set(header.Via{{
@@ -518,7 +518,7 @@ func TestElement_SendRequest_NoDestAddressResolved(t *testing.T) {
 
 	err = elm.SendRequest(ctx, sip.NewRequestEnvelope(req))
 	if err == nil {
-		t.Fatal("elm.SendRequest() error = nil, want non-nil")
+		t.Fatal("Element.SendRequest() error = nil, want non-nil")
 	}
 }
 
@@ -546,7 +546,7 @@ func TestElement_SendRequestStateful_Integration(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -556,7 +556,7 @@ func TestElement_SendRequestStateful_Integration(t *testing.T) {
 	go func() { done <- tp.ServeListener(ctx, lis) }()
 	t.Cleanup(func() {
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			t.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
+			t.Errorf("transport.ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 		}
 	})
 
@@ -590,7 +590,7 @@ func TestElement_SendRequestStateful_Integration(t *testing.T) {
 					CallID:    "call-id",
 				})
 				if err != nil {
-					t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+					t.Fatalf("NewRequest() error = %v, want nil", err)
 				}
 
 				req.Headers.Set(header.Via{{
@@ -620,7 +620,7 @@ func TestElement_SendRequestStateful_Integration(t *testing.T) {
 
 			res, err := outReq.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: "to-tag"})
 			if err != nil {
-				t.Fatalf("outReq.NewResponse() error = %v, want nil", err)
+				t.Fatalf("RequestEnvelope.NewResponse() error = %v, want nil", err)
 			}
 
 			recvCh := make(chan []byte, 1)
@@ -643,14 +643,14 @@ func TestElement_SendRequestStateful_Integration(t *testing.T) {
 
 			_, err = elm.SendRequestStateful(ctx, outReq)
 			if err != nil {
-				t.Fatalf("elm.SendRequestStateful() error = %v, want nil", err)
+				t.Fatalf("Element.SendRequestStateful() error = %v, want nil", err)
 			}
 
 			select {
 			case data := <-recvCh:
 				msg, err := sip.DefaultParser().ParsePacket(data)
 				if err != nil {
-					t.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+					t.Fatalf("DefaultParser().ParsePacket() error = %v, want nil", err)
 				}
 				if msg == nil {
 					t.Fatal("parsed message = nil, want non-nil")
@@ -700,7 +700,7 @@ func TestElement_ProduceRequestAttempts(t *testing.T) {
 
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), outReq)
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var got []*sip.RequestAttempt
@@ -709,7 +709,7 @@ func TestElement_ProduceRequestAttempts(t *testing.T) {
 	}
 
 	if len(got) != len(addrs) {
-		t.Fatalf("elm.ProduceRequestAttempts() produced %d attempts, want %d", len(got), len(addrs))
+		t.Fatalf("Element.ProduceRequestAttempts() produced %d attempts, want %d", len(got), len(addrs))
 	}
 
 	for i, attempt := range got {
@@ -717,13 +717,13 @@ func TestElement_ProduceRequestAttempts(t *testing.T) {
 			t.Fatalf("attempt[%d] = nil, want non-nil", i)
 		}
 		if got := attempt.Addr; got != addrs[i] {
-			t.Errorf("attempt[%d].Addr() = %v, want %v", i, got, addrs[i])
+			t.Errorf("address of attempt %d = %v, want %v", i, got, addrs[i])
 		}
 		if attempt.IsRFC2543Fallback() {
-			t.Errorf("attempt[%d].IsRFC2543Fallback() = true, want false", i)
+			t.Errorf("RFC 2543 fallback of attempt %d = true, want false", i)
 		}
 		if attempt.Request == nil {
-			t.Errorf("attempt[%d].Request() = nil, want non-nil", i)
+			t.Errorf("request of attempt %d = nil, want non-nil", i)
 		}
 	}
 }
@@ -737,7 +737,7 @@ func TestElement_ProduceRequestAttempts_Empty(t *testing.T) {
 	req := newElemTestReq(t, netip.MustParseAddrPort("127.0.0.1:0"))
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var got []*sip.RequestAttempt
@@ -745,7 +745,7 @@ func TestElement_ProduceRequestAttempts_Empty(t *testing.T) {
 		got = append(got, attempt)
 	}
 	if len(got) != 0 {
-		t.Errorf("elm.ProduceRequestAttempts() produced %d attempts, want 0", len(got))
+		t.Errorf("Element.ProduceRequestAttempts() produced %d attempts, want 0", len(got))
 	}
 }
 
@@ -777,7 +777,7 @@ func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 	}
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	// Build a large request body to trigger ErrMessageTooLarge on UDP.
@@ -792,7 +792,7 @@ func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 			Body:      bytes.Repeat([]byte("x"), 2000),
 		})
 	if err != nil {
-		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+		t.Fatalf("NewRequest() error = %v, want nil", err)
 	}
 	req.Headers.Set(header.Via{{
 		Proto:     sip.ProtoVer20(),
@@ -804,7 +804,7 @@ func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var (
@@ -813,30 +813,30 @@ func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 	)
 	for attempt := range attempts {
 		if fallbackAttempt != nil {
-			t.Fatal("elm.ProduceRequestAttempts() yielded more than one fallback attempt")
+			t.Fatal("Element.ProduceRequestAttempts() yielded more than one fallback attempt")
 		}
 		if primary == nil {
 			// First (and only) primary attempt should fail because the message is too large.
 			if err := attempt.DoStateless(t.Context()); !errors.Is(err, sip.ErrMessageTooLarge) {
-				t.Fatalf("primary attempt.DoStateless() error = %v, want wraps %v", err, sip.ErrMessageTooLarge)
+				t.Fatalf("primary RequestAttempt.DoStateless() on attempt error = %v, want wraps %v", err, sip.ErrMessageTooLarge)
 			}
 			primary = attempt
 			continue
 		}
 		if !attempt.IsRFC2543Fallback() {
-			t.Fatalf("fallback attempt.IsRFC2543Fallback() = false, want true")
+			t.Fatalf("fallback RequestAttempt.IsRFC2543Fallback() on attempt = false, want true")
 		}
 		if got := attempt.Addr; got != udpAddr {
-			t.Errorf("fallback attempt.Addr() = %v, want %v", got, udpAddr)
+			t.Errorf("address of fallback attempt = %v, want %v", got, udpAddr)
 		}
 		fallbackAttempt = attempt
 	}
 
 	if primary == nil {
-		t.Fatal("elm.ProduceRequestAttempts() did not yield a primary attempt")
+		t.Fatal("Element.ProduceRequestAttempts() did not yield a primary attempt")
 	}
 	if fallbackAttempt == nil {
-		t.Fatal("elm.ProduceRequestAttempts() did not yield a fallback attempt")
+		t.Fatal("Element.ProduceRequestAttempts() did not yield a fallback attempt")
 	}
 
 	recvCh := make(chan []byte, 1)
@@ -851,14 +851,14 @@ func TestElement_ProduceRequestAttempts_Fallback_Integration(t *testing.T) {
 	}()
 
 	if err := fallbackAttempt.DoStateless(t.Context()); err != nil {
-		t.Fatalf("fallback attempt.DoStateless() error = %v, want nil", err)
+		t.Fatalf("fallback RequestAttempt.DoStateless() error = %v, want nil", err)
 	}
 
 	select {
 	case data := <-recvCh:
 		msg, err := sip.DefaultParser().ParsePacket(data)
 		if err != nil {
-			t.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+			t.Fatalf("DefaultParser().ParsePacket() error = %v, want nil", err)
 		}
 		if msg == nil {
 			t.Fatal("parsed message = nil, want non-nil")
@@ -914,7 +914,7 @@ func TestRequestAttempt_DoStateless_Integration(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -927,7 +927,7 @@ func TestRequestAttempt_DoStateless_Integration(t *testing.T) {
 		cancel()
 		lis.Close()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			t.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
+			t.Errorf("transport.ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 		}
 	})
 
@@ -947,7 +947,7 @@ func TestRequestAttempt_DoStateless_Integration(t *testing.T) {
 
 	attempts, err := elm.ProduceRequestAttempts(ctx, sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var attempt *sip.RequestAttempt
@@ -956,18 +956,18 @@ func TestRequestAttempt_DoStateless_Integration(t *testing.T) {
 		break
 	}
 	if attempt == nil {
-		t.Fatal("elm.ProduceRequestAttempts() produced no attempts")
+		t.Fatal("Element.ProduceRequestAttempts() produced no attempts")
 	}
 
 	if err := attempt.DoStateless(ctx); err != nil {
-		t.Fatalf("attempt.DoStateless() error = %v, want nil", err)
+		t.Fatalf("RequestAttempt.DoStateless() on attempt error = %v, want nil", err)
 	}
 
 	select {
 	case data := <-recvCh:
 		msg, err := sip.DefaultParser().ParsePacket(data)
 		if err != nil {
-			t.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+			t.Fatalf("DefaultParser().ParsePacket() error = %v, want nil", err)
 		}
 		if msg == nil {
 			t.Fatal("parsed message = nil, want non-nil")
@@ -1023,7 +1023,7 @@ func TestRequestAttempt_DoStateful_Integration(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1036,7 +1036,7 @@ func TestRequestAttempt_DoStateful_Integration(t *testing.T) {
 		cancel()
 		lis.Close()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
-			t.Errorf("tp.ServeListener() error = %v, want context canceled or closed", err)
+			t.Errorf("transport.ConnLessTransport.ServeListener() error = %v, want context canceled or closed", err)
 		}
 	})
 
@@ -1055,7 +1055,7 @@ func TestRequestAttempt_DoStateful_Integration(t *testing.T) {
 
 	attempts, err := elm.ProduceRequestAttempts(ctx, sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var attempt *sip.RequestAttempt
@@ -1064,19 +1064,19 @@ func TestRequestAttempt_DoStateful_Integration(t *testing.T) {
 		break
 	}
 	if attempt == nil {
-		t.Fatal("elm.ProduceRequestAttempts() produced no attempts")
+		t.Fatal("Element.ProduceRequestAttempts() produced no attempts")
 	}
 
 	_, err = attempt.DoStateful(ctx)
 	if err != nil {
-		t.Fatalf("attempt.DoStateful() error = %v, want nil", err)
+		t.Fatalf("RequestAttempt.DoStateful() on attempt error = %v, want nil", err)
 	}
 
 	select {
 	case data := <-recvCh:
 		msg, err := sip.DefaultParser().ParsePacket(data)
 		if err != nil {
-			t.Fatalf("sip.DefaultParser().ParsePacket() error = %v, want nil", err)
+			t.Fatalf("DefaultParser().ParsePacket() error = %v, want nil", err)
 		}
 		if msg == nil {
 			t.Fatal("parsed message = nil, want non-nil")
@@ -1105,7 +1105,7 @@ func TestElement_SendResponseStateful_DormantExisting(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	req := newInInviteReq(t, "UDP", sip.MagicCookie+".dormant-send-res", laddr, raddr)
@@ -1114,12 +1114,12 @@ func TestElement_SendResponseStateful_DormantExisting(t *testing.T) {
 	// leaving a dormant transaction that owns the key.
 	tx, err := elm.NewServerTransaction(ctx, req, tp)
 	if err != nil {
-		t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewServerTransaction() error = %v, want nil", err)
 	}
 
 	res := newInRes(t, req, sip.ResponseStatusRinging)
 	if _, err := elm.SendResponseStateful(ctx, req, res); !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-		t.Fatalf("elm.SendResponseStateful() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
+		t.Fatalf("Element.SendResponseStateful() error = %v, want %v", err, sip.ErrTransactionActionNotAllowed)
 	}
 
 	if tx.State() == sip.TransactionStateTerminated {
@@ -1127,7 +1127,7 @@ func TestElement_SendResponseStateful_DormantExisting(t *testing.T) {
 	}
 	stored, ok := elm.LookupServerTransaction(tx.Key())
 	if !ok || stored != tx {
-		t.Fatalf("elm.LookupServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
+		t.Fatalf("Element.LookupServerTransaction() = %p, %v, want %p, true", stored, ok, tx)
 	}
 }
 
@@ -1184,7 +1184,7 @@ func TestElement_SendResponseStateful_Context(t *testing.T) {
 				sendErr:           tt.sendErr,
 			}
 			if err := elm.RegisterServerTransaction(t.Context(), tx); err != nil {
-				t.Fatalf("elm.RegisterServerTransaction() error = %v, want nil", err)
+				t.Fatalf("Element.RegisterServerTransaction() error = %v, want nil", err)
 			}
 
 			parentTransport := newPrxStubTransp()
@@ -1198,13 +1198,13 @@ func TestElement_SendResponseStateful_Context(t *testing.T) {
 			gotTx, err := elm.SendResponseStateful(parentCtx, customTx.req, res)
 			if tt.sendErr == nil {
 				if err != nil {
-					t.Fatalf("elm.SendResponseStateful() error = %v, want nil", err)
+					t.Fatalf("Element.SendResponseStateful() error = %v, want nil", err)
 				}
 				if gotTx != tx {
-					t.Fatalf("elm.SendResponseStateful() transaction = %v, want %v", gotTx, tx)
+					t.Fatalf("Element.SendResponseStateful() transaction = %v, want %v", gotTx, tx)
 				}
 			} else if !errors.Is(err, tt.sendErr) {
-				t.Fatalf("elm.SendResponseStateful() error = %v, want %v", err, tt.sendErr)
+				t.Fatalf("Element.SendResponseStateful() error = %v, want %v", err, tt.sendErr)
 			}
 
 			sendCtx := testutil.WaitResult(t, tx.sendCtxs, "stateful response context")
@@ -1273,7 +1273,7 @@ func TestElement_SendRequestStateful_TerminateOnActive(t *testing.T) {
 		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	req := newElemTestReq(t, lisAddr)
@@ -1283,10 +1283,10 @@ func TestElement_SendRequestStateful_TerminateOnActive(t *testing.T) {
 
 	tx, err := elm.SendRequestStateful(t.Context(), env)
 	if err == nil {
-		t.Fatalf("elm.SendRequestStateful() error = nil, tx = %v, want error", tx)
+		t.Fatalf("Element.SendRequestStateful() error = nil, tx = %v, want error", tx)
 	}
 	if !errors.Is(err, sip.ErrTransactionActionNotAllowed) {
-		t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of %v", err, sip.ErrTransactionActionNotAllowed)
+		t.Fatalf("Element.SendRequestStateful() error = %v, want wrap of %v", err, sip.ErrTransactionActionNotAllowed)
 	}
 	if counting == nil {
 		t.Fatal("client transaction factory was not called")
@@ -1316,49 +1316,49 @@ func TestElement_ZeroValueLazy_Init(t *testing.T) {
 
 	id := elm.ID()
 	if id == uuid.Nil() {
-		t.Fatal("elm.ID() = nil UUID, want generated non-zero ID")
+		t.Fatal("Element.ID() = nil UUID, want generated non-zero ID")
 	}
 	if got := elm.ID(); got != id {
-		t.Fatalf("elm.ID() = %v, want stable ID %v", got, id)
+		t.Fatalf("Element.ID() = %v, want stable ID %v", got, id)
 	}
 	if other := (&sip.Element{}).ID(); other == id {
 		t.Fatalf("another element ID() = %v, want distinct from %v", other, id)
 	}
 
 	if got := elm.Logger(); got == nil {
-		t.Fatal("elm.Logger() = nil, want non-nil")
+		t.Fatal("Element.Logger() = nil, want non-nil")
 	}
 	if logger, logger2 := elm.Logger(), elm.Logger(); logger != logger2 {
-		t.Fatal("elm.Logger() returned different pointers, want same logger")
+		t.Fatal("Element.Logger() returned different pointers, want same logger")
 	}
 
 	if diff := cmp.Diff(sip.ElementCapabilities{}, elm.Capabilities()); diff != "" {
-		t.Errorf("elm.Capabilities() mismatch (-want +got):\n%s", diff)
+		t.Errorf("Element.Capabilities() mismatch (-want +got):\n%s", diff)
 	}
 
 	if got := slices.Collect(elm.AllTransports()); len(got) != 0 {
-		t.Errorf("elm.AllTransports() = %v, want no transports", got)
+		t.Errorf("Element.AllTransports() = %v, want no transports", got)
 	}
 	if _, ok := elm.LookupTransport(sip.UDPMetadata().Proto); ok {
-		t.Error("elm.LookupTransport(UDP) = true, want no transports")
+		t.Error("Element.LookupTransport(UDP) = true, want no transports")
 	}
 	if got := slices.Collect(elm.AllTransportMetadata()); len(got) != 0 {
-		t.Errorf("elm.AllTransportMetadata() = %v, want no transport metadata", got)
+		t.Errorf("Element.AllTransportMetadata() = %v, want no transport metadata", got)
 	}
 	if _, ok := elm.LookupTransportMetadata(sip.UDPMetadata().Proto); ok {
-		t.Error("elm.LookupTransportMetadata(UDP) = true, want no transport metadata")
+		t.Error("Element.LookupTransportMetadata(UDP) = true, want no transport metadata")
 	}
 	if got := slices.Collect(elm.AllClientTransactions()); len(got) != 0 {
-		t.Errorf("elm.AllClientTransactions() = %v, want no transactions", got)
+		t.Errorf("Element.AllClientTransactions() = %v, want no transactions", got)
 	}
 	if got := slices.Collect(elm.AllServerTransactions()); len(got) != 0 {
-		t.Errorf("elm.AllServerTransactions() = %v, want no transactions", got)
+		t.Errorf("Element.AllServerTransactions() = %v, want no transactions", got)
 	}
 	if _, ok := elm.LookupClientTransaction(sip.ClientTransactionKey{}); ok {
-		t.Error("elm.LookupClientTransaction(zero key) = true, want no transaction")
+		t.Error("Element.LookupClientTransaction(zero key) = true, want no transaction")
 	}
 	if _, ok := elm.LookupServerTransaction(sip.ServerTransactionKey{}); ok {
-		t.Error("elm.LookupServerTransaction(zero key) = true, want no transaction")
+		t.Error("Element.LookupServerTransaction(zero key) = true, want no transaction")
 	}
 
 	// Resolved defaults must not be written back to the public configuration.
@@ -1393,15 +1393,15 @@ func TestElement_ZeroValue_Close(t *testing.T) {
 
 	// Repeated Close on a standalone zero-value element must succeed and must not reopen it.
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if err := elm.Close(); err != nil {
-		t.Fatalf("second elm.Close() error = %v, want nil", err)
+		t.Fatalf("second Element.Close() error = %v, want nil", err)
 	}
 
 	// Initialized state stays valid after close.
 	if elm.ID() == uuid.Nil() {
-		t.Fatal("elm.ID() = nil UUID after Close, want generated ID")
+		t.Fatal("Element.ID() = nil UUID after Close, want generated ID")
 	}
 
 	tests := []struct {
@@ -1467,7 +1467,7 @@ func TestElement_ExplicitConfig(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	if got := elm.ID(); got != id {
-		t.Fatalf("elm.ID() = %v, want configured ID %v", got, id)
+		t.Fatalf("Element.ID() = %v, want configured ID %v", got, id)
 	}
 
 	// The element logger is derived from the configured base logger and
@@ -1478,7 +1478,7 @@ func TestElement_ExplicitConfig(t *testing.T) {
 	}
 
 	if got := log.LoggerFromValues(ctx, elm); got != elm.Logger() {
-		t.Fatal("log.LoggerFromValues(ctx, elm) != elm.Logger(), want element logger")
+		t.Fatal("log.LoggerFromValues(ctx, elm) != Element.Logger(), want element logger")
 	}
 
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
@@ -1487,14 +1487,14 @@ func TestElement_ExplicitConfig(t *testing.T) {
 	req := newInInviteReq(t, "UDP", "", laddr, raddr)
 
 	if _, err := elm.NewClientTransaction(ctx, req, tp); err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	if got := clnFactoryCalls.Load(); got != 1 {
 		t.Fatalf("client transaction factory calls = %d, want 1", got)
 	}
 
 	if _, err := elm.NewServerTransaction(ctx, req, tp); err != nil {
-		t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewServerTransaction() error = %v, want nil", err)
 	}
 	if got := srvFactoryCalls.Load(); got != 1 {
 		t.Fatalf("server transaction factory calls = %d, want 1", got)
@@ -1520,13 +1520,13 @@ func TestElement_LazyInit_DefaultLocatorUsesDNSResolver(t *testing.T) {
 
 	tp := newPrxStubTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	req := newElemTestReq(t, netip.MustParseAddrPort("127.0.0.1:5060"))
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var got []sip.ResolvedAddr
@@ -1567,7 +1567,7 @@ func TestElement_LazyInit_ServerLocatorPrecedence(t *testing.T) {
 	req := newElemTestReq(t, netip.MustParseAddrPort("127.0.0.1:5060"))
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 
 	var got []sip.ResolvedAddr
@@ -1597,15 +1597,15 @@ func TestElement_LazyInit_URIConverter(t *testing.T) {
 		&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("example.com")},
 		sip.RequestOptions{Transport: "UDP", Branch: sip.GenerateBranch(0), LocalTag: "from-tag", CallID: "call-id"})
 	if err != nil {
-		t.Fatalf("sip.NewRequest() error = %v, want nil", err)
+		t.Fatalf("NewRequest() error = %v, want nil", err)
 	}
 
 	got, err := elm.ResolveRequestTarget(t.Context(), sip.NewRequestEnvelope(req))
 	if err != nil {
-		t.Fatalf("elm.ResolveRequestTarget() error = %v, want nil", err)
+		t.Fatalf("Element.ResolveRequestTarget() error = %v, want nil", err)
 	}
 	if got != target {
-		t.Fatalf("elm.ResolveRequestTarget() = %v, want converted URI %v", got, target)
+		t.Fatalf("Element.ResolveRequestTarget() = %v, want converted URI %v", got, target)
 	}
 	if got := conv.calls.Load(); got != 1 {
 		t.Fatalf("URI converter calls = %d, want 1", got)
@@ -1640,7 +1640,7 @@ func TestElement_BaseCapabilitiesSnapshot(t *testing.T) {
 		}},
 	}
 	if diff := cmp.Diff(want, elm.Capabilities()); diff != "" {
-		t.Fatalf("elm.Capabilities() mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Element.Capabilities() mismatch (-want +got):\n%s", diff)
 	}
 
 	// Mutating the input slices and nested MIME params after the first use
@@ -1651,7 +1651,7 @@ func TestElement_BaseCapabilitiesSnapshot(t *testing.T) {
 	mimeTypes[0].Subtype = "x-custom"
 
 	if diff := cmp.Diff(want, elm.Capabilities()); diff != "" {
-		t.Fatalf("elm.Capabilities() after input mutation mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Element.Capabilities() after input mutation mismatch (-want +got):\n%s", diff)
 	}
 
 	unbind := elm.UseComponent(elemCapabilsComponent{
@@ -1661,12 +1661,12 @@ func TestElement_BaseCapabilitiesSnapshot(t *testing.T) {
 	augmented := want
 	augmented.Methods = append(slices.Clone(want.Methods), sip.RequestMethodCancel)
 	if diff := cmp.Diff(augmented, elm.Capabilities()); diff != "" {
-		t.Fatalf("elm.Capabilities() with component mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Element.Capabilities() with component mismatch (-want +got):\n%s", diff)
 	}
 
 	unbind()
 	if diff := cmp.Diff(want, elm.Capabilities()); diff != "" {
-		t.Fatalf("elm.Capabilities() after unbind mismatch (-want +got):\n%s", diff)
+		t.Fatalf("Element.Capabilities() after unbind mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -1682,7 +1682,7 @@ func TestElement_InterceptorsBoundBeforeUse(t *testing.T) {
 
 	tp := newPrxStubTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	// The built-in transaction manager and element interceptors must be bound
@@ -1774,7 +1774,7 @@ func TestElement_InterceptOutboundResponseFirstUse(t *testing.T) {
 
 	res, err := req.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
-		t.Fatalf("req.NewResponse() error = %v, want nil", err)
+		t.Fatalf("Request.NewResponse() error = %v, want nil", err)
 	}
 	// Drop the tag generated by NewResponse so the element interceptor has to
 	// produce it.
@@ -1791,7 +1791,7 @@ func TestElement_InterceptOutboundResponseFirstUse(t *testing.T) {
 		return nil
 	})
 	if err := elm.InterceptOutboundResponse(t.Context(), sender, sip.NewResponseEnvelope(res)); err != nil {
-		t.Fatalf("elm.InterceptOutboundResponse() error = %v, want nil", err)
+		t.Fatalf("Element.InterceptOutboundResponse() error = %v, want nil", err)
 	}
 	if got := sent.Load(); got != 1 {
 		t.Fatalf("outbound response deliveries = %d, want 1", got)
@@ -1826,7 +1826,7 @@ func TestElement_LogValue(t *testing.T) {
 	// and produce the element attributes.
 	val := elm.LogValue()
 	if val.Kind() != slog.KindGroup {
-		t.Fatalf("elm.LogValue().Kind() = %v, want %v", val.Kind(), slog.KindGroup)
+		t.Fatalf("Element.LogValue().Kind() = %v, want %v", val.Kind(), slog.KindGroup)
 	}
 
 	var gotID any
@@ -1840,10 +1840,10 @@ func TestElement_LogValue(t *testing.T) {
 		}
 	}
 	if !gotPtr {
-		t.Fatal("elm.LogValue() missing \"ptr\" attribute")
+		t.Fatal("Element.LogValue() missing \"ptr\" attribute")
 	}
 	if gotID != id {
-		t.Fatalf("elm.LogValue() id attribute = %v, want %v", gotID, id)
+		t.Fatalf("Element.LogValue() id attribute = %v, want %v", gotID, id)
 	}
 
 	// Resolving the element through a real JSON handler must produce the same
@@ -1956,7 +1956,7 @@ func TestElement_ConcurrentCloseFirstUse(t *testing.T) {
 		t.Fatal("ID() = nil UUID after concurrent init/close, want generated ID")
 	}
 	if err := elm.TrackTransport(newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("elm.TrackTransport() after close error = %v, want %v", err, sip.ErrElementClosed)
+		t.Fatalf("Element.TrackTransport() after close error = %v, want %v", err, sip.ErrElementClosed)
 	}
 }
 
@@ -2203,7 +2203,7 @@ func assertElemClosing(tb testing.TB, elm *sip.Element) {
 
 	synctest.Wait()
 	if err := elm.TrackTransport(nil); !errors.Is(err, sip.ErrElementClosed) {
-		tb.Fatalf("elm.TrackTransport(nil) while closing = %v, want %v", err, sip.ErrElementClosed)
+		tb.Fatalf("Element.TrackTransport(nil) while closing = %v, want %v", err, sip.ErrElementClosed)
 	}
 }
 
@@ -2211,7 +2211,7 @@ func assertElemMethods(tb testing.TB, elm *sip.Element, want ...sip.RequestMetho
 	tb.Helper()
 
 	if diff := cmp.Diff(want, elm.Capabilities().Methods); diff != "" {
-		tb.Fatalf("elm.Capabilities().Methods mismatch (-want +got):\n%s", diff)
+		tb.Fatalf("Element.Capabilities().Methods mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -2236,10 +2236,10 @@ func TestElement_UseComponent_RejectedOnClose(t *testing.T) {
 	late := &lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodBye}}
 	unbindLate := elm.UseComponent(late)
 	if unbindLate == nil {
-		t.Fatal("elm.UseComponent() during close returned nil unbind")
+		t.Fatal("Element.UseComponent() during close returned nil unbind")
 	}
 	if elm.Capabilities().SupportsMethod(sip.RequestMethodBye) {
-		t.Error("elm.Capabilities() supports BYE after a rejected registration, want unchanged")
+		t.Error("Element.Capabilities() supports BYE after a rejected registration, want unchanged")
 	}
 	if got := late.closes.Load(); got != 0 {
 		t.Errorf("late.closes = %d during close, want 0 (rejected component stays caller-owned)", got)
@@ -2247,7 +2247,7 @@ func TestElement_UseComponent_RejectedOnClose(t *testing.T) {
 
 	gate.open()
 	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if got := late.closes.Load(); got != 0 {
 		t.Errorf("late.closes = %d after close, want 0", got)
@@ -2257,10 +2257,10 @@ func TestElement_UseComponent_RejectedOnClose(t *testing.T) {
 	late2 := &lcCapsCloser{methods: []sip.RequestMethod{sip.RequestMethodBye}}
 	unbindLate2 := elm.UseComponent(late2)
 	if unbindLate2 == nil {
-		t.Fatal("elm.UseComponent() after close returned nil unbind")
+		t.Fatal("Element.UseComponent() after close returned nil unbind")
 	}
 	if elm.Capabilities().SupportsMethod(sip.RequestMethodBye) {
-		t.Error("elm.Capabilities() supports BYE after a post-close registration, want unchanged")
+		t.Error("Element.Capabilities() supports BYE after a post-close registration, want unchanged")
 	}
 	if got := late2.closes.Load(); got != 0 {
 		t.Errorf("late2.closes = %d, want 0", got)
@@ -2281,7 +2281,7 @@ func TestElement_Close_CallbacksBeforeComponentClose(t *testing.T) {
 	elm := &sip.Element{}
 	tp := newPrxStubTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	events := &lcEventLog{}
@@ -2308,12 +2308,12 @@ func TestElement_Close_CallbacksBeforeComponentClose(t *testing.T) {
 
 	tx, err := elm.NewClientTransaction(ctx, req, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	startClnTx(t, tx)
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	if got := comp.closes.Load(); got != 1 {
@@ -2331,7 +2331,7 @@ func TestElement_Close_CallbacksBeforeComponentClose(t *testing.T) {
 		t.Errorf("component closed at event %d before termination callback at %d", closedIdx, cbIdx)
 	}
 	if got := tx.State(); got != sip.TransactionStateTerminated {
-		t.Errorf("tx.State() = %v, want %v", got, sip.TransactionStateTerminated)
+		t.Errorf("ClientTransaction.State() = %v, want %v", got, sip.TransactionStateTerminated)
 	}
 }
 
@@ -2385,7 +2385,7 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 
 			// New work must reject while the admitted factory call is in flight.
 			if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-				t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+				t.Fatalf("Element.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
 			}
 			if got := comp.closes.Load(); got != 0 {
 				t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
@@ -2395,11 +2395,11 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 
 			res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
 			if res.err == nil && res.tx == nil {
-				t.Fatal("elm.NewClientTransaction() = nil, nil during close")
+				t.Fatal("Element.NewClientTransaction() = nil, nil during close")
 			}
 
 			if err := <-closeDone; err != nil {
-				t.Fatalf("elm.Close() error = %v, want nil", err)
+				t.Fatalf("Element.Close() error = %v, want nil", err)
 			}
 
 			if got := comp.closes.Load(); got != 1 {
@@ -2412,7 +2412,7 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 				t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
 			}
 			if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
-				t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
+				t.Errorf("ClientTransaction.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
 			}
 			if got := slices.Collect(elm.AllClientTransactions()); len(got) != 0 {
 				t.Errorf("client transaction index has %d entries after close, want 0", len(got))
@@ -2463,7 +2463,7 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 			assertElemClosing(t, elm)
 
 			if _, err := elm.NewServerTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-				t.Fatalf("elm.NewServerTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+				t.Fatalf("Element.NewServerTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
 			}
 			if got := comp.closes.Load(); got != 0 {
 				t.Fatalf("component closed %d times while an admitted operation is in flight, want 0", got)
@@ -2473,11 +2473,11 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 
 			res := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()/NewServerTransaction")
 			if res.err == nil && res.tx == nil {
-				t.Fatal("elm.NewServerTransaction() = nil, nil during close")
+				t.Fatal("Element.NewServerTransaction() = nil, nil during close")
 			}
 
 			if err := <-closeDone; err != nil {
-				t.Fatalf("elm.Close() error = %v, want nil", err)
+				t.Fatalf("Element.Close() error = %v, want nil", err)
 			}
 
 			if got := comp.closes.Load(); got != 1 {
@@ -2490,7 +2490,7 @@ func TestElement_NewTransaction_AdmitsBeforeClose(t *testing.T) {
 				t.Errorf("event order op:done=%d component:closed=%d, want admitted operation to finish first", opIdx, closedIdx)
 			}
 			if res.tx != nil && res.tx.State() != sip.TransactionStateTerminated {
-				t.Errorf("tx.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
+				t.Errorf("ServerTransaction.State() = %v after close, want %v", res.tx.State(), sip.TransactionStateTerminated)
 			}
 			if got := slices.Collect(elm.AllServerTransactions()); len(got) != 0 {
 				t.Errorf("server transaction index has %d entries after close, want 0", len(got))
@@ -2509,7 +2509,7 @@ func TestElement_ComponentCallback_DrainedAndSealed(t *testing.T) {
 		t.Cleanup(func() { _ = elm.Close() })
 
 		if err := elm.TrackTransport(newPrxStubTransp()); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 		}
 
 		gate := newLcGate()
@@ -2548,7 +2548,7 @@ func TestElement_ComponentCallback_DrainedAndSealed(t *testing.T) {
 		// Close is underway but must not close components while A's notification
 		// is in flight.
 		if _, err := elm.NewClientTransaction(ctx, req, newPrxStubTransp()); !errors.Is(err, sip.ErrElementClosed) {
-			t.Fatalf("elm.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
+			t.Fatalf("Element.NewClientTransaction() during close error = %v, want %v", err, sip.ErrElementClosed)
 		}
 		if got := compA.closes.Load(); got != 0 {
 			t.Fatalf("compA.closes = %d while its notification is in flight, want 0", got)
@@ -2557,10 +2557,10 @@ func TestElement_ComponentCallback_DrainedAndSealed(t *testing.T) {
 		gate.open()
 
 		if err := testutil.WaitResult(t, txDone, "elm.NewClientTransaction()"); err != nil && !errors.Is(err, sip.ErrTransactionManagerClosed) {
-			t.Fatalf("elm.NewClientTransaction() error = %v, want nil or %v", err, sip.ErrTransactionManagerClosed)
+			t.Fatalf("Element.NewClientTransaction() error = %v, want nil or %v", err, sip.ErrTransactionManagerClosed)
 		}
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 
 		if got := compA.clnCalls.Load(); got != 1 {
@@ -2716,7 +2716,7 @@ func TestElement_PublicOperations_RejectedDuringClose(t *testing.T) {
 
 	tp := newPrxStubTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
@@ -2728,7 +2728,7 @@ func TestElement_PublicOperations_RejectedDuringClose(t *testing.T) {
 	// exercised after closing begins.
 	attempts, err := elm.ProduceRequestAttempts(ctx, req)
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 	var attempt *sip.RequestAttempt
 	for a := range attempts {
@@ -2736,7 +2736,7 @@ func TestElement_PublicOperations_RejectedDuringClose(t *testing.T) {
 		break
 	}
 	if attempt == nil {
-		t.Fatal("elm.ProduceRequestAttempts() produced no attempts")
+		t.Fatal("Element.ProduceRequestAttempts() produced no attempts")
 	}
 
 	closeDone := make(chan error, 1)
@@ -2748,7 +2748,7 @@ func TestElement_PublicOperations_RejectedDuringClose(t *testing.T) {
 	t.Cleanup(func() {
 		gate.open()
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Errorf("elm.Close() error = %v, want nil", err)
+			t.Errorf("Element.Close() error = %v, want nil", err)
 		}
 	})
 
@@ -2797,7 +2797,7 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 	elm := &sip.Element{}
 	tp := newLcRecordingTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	obs := &lcOutReqObserver{}
@@ -2809,20 +2809,20 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 
 	tx, err := elm.NewClientTransaction(ctx, req, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	startClnTx(t, tx)
 
 	// Drive the INVITE transaction to proceeding so shutdown sends a CANCEL.
 	if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-		t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		t.Fatalf("ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 	if got := tx.State(); got != sip.TransactionStateProceeding {
-		t.Fatalf("tx.State() = %v, want %v", got, sip.TransactionStateProceeding)
+		t.Fatalf("ClientTransaction.State() = %v, want %v", got, sip.TransactionStateProceeding)
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	// The internal CANCEL bypassed the sealed public admission but still went
@@ -2853,7 +2853,7 @@ func TestElement_Close_CancelProceedingInviteThroughComponent(t *testing.T) {
 		t.Errorf("obs.closes = %d, want 1", got)
 	}
 	if got := tx.State(); got != sip.TransactionStateTerminated {
-		t.Errorf("tx.State() = %v, want %v", got, sip.TransactionStateTerminated)
+		t.Errorf("ClientTransaction.State() = %v, want %v", got, sip.TransactionStateTerminated)
 	}
 }
 
@@ -2879,7 +2879,7 @@ func TestElement_ComponentInterceptor_DrainedBeforeClose(t *testing.T) {
 
 		tp := newLcRecordingTransp()
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 		}
 
 		laddr := netip.MustParseAddrPort("192.168.1.100:5060")
@@ -2905,10 +2905,10 @@ func TestElement_ComponentInterceptor_DrainedBeforeClose(t *testing.T) {
 		gate.open()
 
 		if err := testutil.WaitResult(t, sendDone, "tp.SendRequest()"); err != nil {
-			t.Fatalf("tp.SendRequest() error = %v, want nil", err)
+			t.Fatalf("lcRecordingTransp.SendRequest() error = %v, want nil", err)
 		}
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 
 		if got := comp.calls.Load(); got != 1 {
@@ -3002,7 +3002,7 @@ func TestElement_UseComponent_UnbindCompletesBeforeComponentClose(t *testing.T) 
 		testutil.WaitResult(t, unbindDone, "unbind")
 
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 		if got := compA.closes.Load(); got != 1 {
 			t.Errorf("compA.closes = %d, want 1", got)
@@ -3030,7 +3030,7 @@ func TestElement_SendRequest_LookupDoesNotBlockClose(t *testing.T) {
 
 	tp := newLcRecordingTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	observer := &lcOutReqObserver{}
 	elm.UseComponent(observer)
@@ -3045,14 +3045,14 @@ func TestElement_SendRequest_LookupDoesNotBlockClose(t *testing.T) {
 	gate.waitEnter(t)
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v while a send was blocked in lookup, want nil", err)
+		t.Fatalf("Element.Close() error = %v while a send was blocked in lookup, want nil", err)
 	}
 
 	// Once the lookup resumes, the attempt send is rejected by admission and
 	// never reaches closed components or the transport.
 	gate.open()
 	if err := testutil.WaitResult(t, sendDone, "elm.SendRequest()"); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("elm.SendRequest() error = %v, want %v", err, sip.ErrElementClosed)
+		t.Fatalf("Element.SendRequest() error = %v, want %v", err, sip.ErrElementClosed)
 	}
 	if got := observer.calls.Load(); got != 0 {
 		t.Errorf("outbound interceptions = %d after close, want 0", got)
@@ -3120,13 +3120,13 @@ func TestElement_Shutdown_ZeroValue(t *testing.T) {
 	elm := &sip.Element{}
 
 	if err := elm.Shutdown(t.Context()); err != nil {
-		t.Fatalf("elm.Shutdown() error = %v, want nil", err)
+		t.Fatalf("Element.Shutdown() error = %v, want nil", err)
 	}
 	if err := elm.Shutdown(t.Context()); err != nil {
-		t.Fatalf("repeated elm.Shutdown() error = %v, want nil", err)
+		t.Fatalf("repeated Element.Shutdown() error = %v, want nil", err)
 	}
 	if err := elm.TrackTransport(nil); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("elm.TrackTransport() after shutdown error = %v, want %v", err, sip.ErrElementClosed)
+		t.Fatalf("Element.TrackTransport() after shutdown error = %v, want %v", err, sip.ErrElementClosed)
 	}
 }
 
@@ -3140,7 +3140,7 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 
 	tp := newLcRecordingTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	evts := &lcEventLog{}
@@ -3171,7 +3171,7 @@ func TestElement_Shutdown_ComponentBeforeClose(t *testing.T) {
 	elm.UseComponent(compB)
 
 	if err := elm.Shutdown(ctx); err != nil {
-		t.Fatalf("elm.Shutdown() error = %v, want nil", err)
+		t.Fatalf("Element.Shutdown() error = %v, want nil", err)
 	}
 
 	// Hooks ran once, in registration order, before any component closed.
@@ -3237,7 +3237,7 @@ func TestElement_Shutdown_CollectsErrors(t *testing.T) {
 
 	tp := &lcCloseErrTransp{prxStubTransp: newPrxStubTransp(), err: errTransport}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	// A hook error must not skip the later hook or the final Close, so all
@@ -3245,7 +3245,7 @@ func TestElement_Shutdown_CollectsErrors(t *testing.T) {
 	err := elm.Shutdown(t.Context())
 	for _, want := range []error{errShutdownA, errShutdownB, errTransport} {
 		if !errors.Is(err, want) {
-			t.Errorf("elm.Shutdown() error = %v, want chain containing %v", err, want)
+			t.Errorf("Element.Shutdown() error = %v, want chain containing %v", err, want)
 		}
 	}
 	if got := compB.shutdowns.Load(); got != 1 {
@@ -3287,7 +3287,7 @@ func TestElement_Shutdown_Context(t *testing.T) {
 	elm.UseComponent(compB)
 
 	if err := elm.Shutdown(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("elm.Shutdown() error = %v, want %v", err, context.Canceled)
+		t.Fatalf("Element.Shutdown() error = %v, want %v", err, context.Canceled)
 	}
 	if !sawVal.Load() {
 		t.Error("hook did not observe the caller context value")
@@ -3339,7 +3339,7 @@ func TestElement_Shutdown_ConcurrentCalls(t *testing.T) {
 
 	for err := range results {
 		if !errors.Is(err, errShutdown) {
-			t.Errorf("concurrent elm.Shutdown() error = %v, want %v", err, errShutdown)
+			t.Errorf("concurrent Element.Shutdown() error = %v, want %v", err, errShutdown)
 		}
 	}
 	if got := comp.shutdowns.Load(); got != 1 {
@@ -3349,7 +3349,7 @@ func TestElement_Shutdown_ConcurrentCalls(t *testing.T) {
 		t.Errorf("comp.closes = %d, want 1", got)
 	}
 	if err := elm.Shutdown(ctx); !errors.Is(err, errShutdown) {
-		t.Errorf("repeated elm.Shutdown() error = %v, want %v", err, errShutdown)
+		t.Errorf("repeated Element.Shutdown() error = %v, want %v", err, errShutdown)
 	}
 }
 
@@ -3362,10 +3362,10 @@ func TestElement_Shutdown_AfterClose(t *testing.T) {
 	elm.UseComponent(comp)
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if err := elm.Shutdown(t.Context()); err != nil {
-		t.Fatalf("elm.Shutdown() after close error = %v, want nil", err)
+		t.Fatalf("Element.Shutdown() after close error = %v, want nil", err)
 	}
 	if got := comp.shutdowns.Load(); got != 0 {
 		t.Errorf("hook calls after close = %d, want 0", got)
@@ -3418,10 +3418,10 @@ func TestElement_Shutdown_ConcurrentClose(t *testing.T) {
 		gate.open()
 
 		if err := testutil.WaitResult(t, sdDone, "elm.Shutdown()"); err != nil {
-			t.Fatalf("elm.Shutdown() error = %v, want nil", err)
+			t.Fatalf("Element.Shutdown() error = %v, want nil", err)
 		}
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 		if got := comp.shutdowns.Load(); got != 1 {
 			t.Errorf("hook calls = %d, want 1", got)
@@ -3681,18 +3681,18 @@ func TestElement_Start_StartsDormantTransactions(t *testing.T) {
 	preStarted := newStartStubClnTransact(sip.MagicCookie + ".cln-prestarted")
 
 	if err := elm.RegisterClientTransaction(ctx, cln); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 	if err := elm.RegisterServerTransaction(ctx, srv); err != nil {
-		t.Fatalf("elm.RegisterServerTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterServerTransaction() error = %v, want nil", err)
 	}
 	if err := elm.RegisterClientTransaction(ctx, preStarted); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction(pre) error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction(pre) error = %v, want nil", err)
 	}
 
 	// A transaction started manually before element Start must be skipped.
 	if err := preStarted.Start(ctx); err != nil {
-		t.Fatalf("preStarted.Start() error = %v, want nil", err)
+		t.Fatalf("startStubClnTransact.Start() on preStarted error = %v, want nil", err)
 	}
 	manualCtx := testutil.WaitResult(t, preStarted.startCtxs, "manual tx Start")
 	if got, ok := sip.ElementFromContext(manualCtx); ok || got != nil {
@@ -3700,7 +3700,7 @@ func TestElement_Start_StartsDormantTransactions(t *testing.T) {
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	for name, tx := range map[string]*startStubTransact{"client": cln.startStubTransact, "server": srv.startStubTransact} {
@@ -3718,7 +3718,7 @@ func TestElement_Start_StartsDormantTransactions(t *testing.T) {
 	// counts: dormant transactions exactly once, the pre-started one only
 	// through its manual call (managed start skipped it entirely).
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	for name, tx := range map[string]*startStubTransact{"client": cln.startStubTransact, "server": srv.startStubTransact} {
 		if got := tx.startCalls.Load(); got != 1 {
@@ -3753,14 +3753,14 @@ func TestElement_Start_ServesRetainedListeners(t *testing.T) {
 		return liss[lisIdx.Add(1)-1], nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	// Binding prepares listeners without serving them.
@@ -3781,7 +3781,7 @@ func TestElement_Start_ServesRetainedListeners(t *testing.T) {
 	// Serve is running in the background while Start itself already returned.
 	gate.waitEnter(t)
 	if err := testutil.WaitResult(t, startDone, "elm.Start()"); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	// The failed listener reports a ListenerServeError while the blocked one
@@ -3838,19 +3838,19 @@ func TestElement_BindErrorHandler(t *testing.T) {
 		return liss[lisIdx.Add(1)-1], nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5061"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	failingTx := newStartStubClnTransact(sip.MagicCookie + ".cln-failing")
 	failingTx.startErr = errStubRun
 	if err := elm.RegisterClientTransaction(ctx, failingTx); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 
 	errCh1 := make(chan error, 4)
@@ -3858,11 +3858,11 @@ func TestElement_BindErrorHandler(t *testing.T) {
 	elm.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) { errCh1 <- err }))
 	unbind2 := elm.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) { errCh2 <- err }))
 	if unbind2 == nil {
-		t.Fatal("elm.BindErrorHandler() returned nil unbind")
+		t.Fatal("Element.BindErrorHandler() returned nil unbind")
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	// Startup reports the failing listener as a *ListenerServeError and the
@@ -3929,7 +3929,7 @@ func TestElement_BindErrorHandler(t *testing.T) {
 	}
 	unmanaged, err := tp.Listen(ctx, "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("tp.Listen() error = %v, want nil", err)
+		t.Fatalf("startStubTransp.Listen() error = %v, want nil", err)
 	}
 	if err := unmanaged.Serve(ctx); !errors.Is(err, errStubRun) {
 		t.Fatalf("unmanaged Serve() error = %v, want %v", err, errStubRun)
@@ -3966,15 +3966,15 @@ func TestElement_Start_ConcurrentStartsSingleWinner(t *testing.T) {
 		case errors.Is(err, sip.ErrElementStarted):
 			conflictCnt++
 		default:
-			t.Errorf("concurrent elm.Start() error = %v, want nil or %v", err, sip.ErrElementStarted)
+			t.Errorf("concurrent Element.Start() error = %v, want nil or %v", err, sip.ErrElementStarted)
 		}
 	}
 	if nilCnt != 1 || conflictCnt != starters-1 {
-		t.Errorf("concurrent elm.Start() results: nil = %d, conflict = %d, want 1 and %d", nilCnt, conflictCnt, starters-1)
+		t.Errorf("concurrent Element.Start() results: nil = %d, conflict = %d, want 1 and %d", nilCnt, conflictCnt, starters-1)
 	}
 
 	if err := elm.Start(ctx); !errors.Is(err, sip.ErrElementStarted) {
-		t.Errorf("repeated elm.Start() error = %v, want %v", err, sip.ErrElementStarted)
+		t.Errorf("repeated Element.Start() error = %v, want %v", err, sip.ErrElementStarted)
 	}
 }
 
@@ -3991,15 +3991,15 @@ func TestElement_ListenManaged_RejectedAfterStart(t *testing.T) {
 		return newStartStubLis(), nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); !errors.Is(err, sip.ErrElementStarted) {
-		t.Fatalf("elm.ListenManaged() after Start error = %v, want %v", err, sip.ErrElementStarted)
+		t.Fatalf("Element.ListenManaged() after Start error = %v, want %v", err, sip.ErrElementStarted)
 	}
 	if got := tp.listenCalls.Load(); got != 0 {
 		t.Errorf("transport Listen calls after Start = %d, want 0 (no bind attempted)", got)
@@ -4016,18 +4016,18 @@ func TestElement_Start_PreCanceledContextDoesNotConsume(t *testing.T) {
 
 	tx := newStartStubClnTransact(sip.MagicCookie + ".cln-canceled")
 	if err := elm.RegisterClientTransaction(ctx, tx); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := elm.Start(canceledCtx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("elm.Start(canceled) error = %v, want %v", err, context.Canceled)
+		t.Fatalf("Element.Start(canceled) error = %v, want %v", err, context.Canceled)
 	}
 
 	// The one-shot start was not consumed: a healthy call still starts work.
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	_ = testutil.WaitResult(t, tx.startCtxs, "client tx Start")
 }
@@ -4039,14 +4039,14 @@ func TestElement_Start_AfterCloseRejected(t *testing.T) {
 
 	elm := &sip.Element{}
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	if err := elm.Start(ctx); !errors.Is(err, sip.ErrElementClosed) {
-		t.Errorf("elm.Start() after close error = %v, want %v", err, sip.ErrElementClosed)
+		t.Errorf("Element.Start() after close error = %v, want %v", err, sip.ErrElementClosed)
 	}
 	if unbind := elm.BindErrorHandler(sip.ErrorHandlerFunc(func(context.Context, error) {})); unbind == nil {
-		t.Error("elm.BindErrorHandler() after close returned nil unbind, want no-op")
+		t.Error("Element.BindErrorHandler() after close returned nil unbind, want no-op")
 	}
 }
 
@@ -4075,17 +4075,17 @@ func TestElement_Start_StartupCancellationDoesNotStopRuntime(t *testing.T) {
 		return lis, nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	tx := newStartStubClnTransact(sip.MagicCookie + ".cln-detached")
 	tx.gate = gate
 	tx.startErr = errStubRun
 	if err := elm.RegisterClientTransaction(ctx, tx); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 
 	errCh := make(chan error, 4)
@@ -4094,7 +4094,7 @@ func TestElement_Start_StartupCancellationDoesNotStopRuntime(t *testing.T) {
 	}))
 
 	if err := elm.Start(startupCtx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	// Both managed units run under their own detached runtime context.
@@ -4162,7 +4162,7 @@ func TestElement_Start_StartupCancellationDoesNotStopRuntime(t *testing.T) {
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 }
 
@@ -4189,10 +4189,10 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 		return lis, nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	tx := newStartStubClnTransact(sip.MagicCookie + ".cln-managed")
@@ -4200,7 +4200,7 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 	tx.resume = make(chan struct{})
 	tx.onReturn = func() { events.add("tx:done") }
 	if err := elm.RegisterClientTransaction(ctx, tx); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 
 	// Release the post-cancellation barriers on every test path.
@@ -4216,7 +4216,7 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 	}))
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	// Both managed units are running and blocked on their managed context.
@@ -4240,7 +4240,7 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 	}
 	select {
 	case err := <-closeDone:
-		t.Fatalf("elm.Close() returned %v before managed work completed", err)
+		t.Fatalf("Element.Close() returned %v before managed work completed", err)
 	default:
 	}
 
@@ -4254,7 +4254,7 @@ func TestElement_Start_CloseCancelsAndDrainsManagedWork(t *testing.T) {
 	}
 
 	if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if got := comp.closes.Load(); got != 1 {
 		t.Errorf("comp.closes = %d, want 1", got)
@@ -4287,10 +4287,10 @@ func TestElement_Close_DrainsErrorCallbacksBeforeComponentClose(t *testing.T) {
 			return lis, nil
 		}
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 		}
 		if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:0"); err != nil {
-			t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+			t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 		}
 
 		handlerGate := newLcGate()
@@ -4302,7 +4302,7 @@ func TestElement_Close_DrainsErrorCallbacksBeforeComponentClose(t *testing.T) {
 		}))
 
 		if err := elm.Start(ctx); err != nil {
-			t.Fatalf("elm.Start() error = %v, want nil", err)
+			t.Fatalf("Element.Start() error = %v, want nil", err)
 		}
 		handlerGate.waitEnter(t)
 
@@ -4318,7 +4318,7 @@ func TestElement_Close_DrainsErrorCallbacksBeforeComponentClose(t *testing.T) {
 
 		handlerGate.open()
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 
 		if got := comp.closes.Load(); got != 1 {
@@ -4351,7 +4351,7 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnStartRace(t *testing.T) 
 		return lis, nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	bindDone := make(chan error, 1)
@@ -4361,12 +4361,12 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnStartRace(t *testing.T) 
 	// Start consumes the one-shot while the bind is still blocked; the
 	// listener snapshot does not include the in-flight bind.
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	bindGate.open()
 	if err := testutil.WaitResult(t, bindDone, "elm.ListenManaged()"); !errors.Is(err, sip.ErrElementStarted) {
-		t.Fatalf("racing elm.ListenManaged() error = %v, want %v", err, sip.ErrElementStarted)
+		t.Fatalf("racing Element.ListenManaged() error = %v, want %v", err, sip.ErrElementStarted)
 	}
 
 	lis := bound.Load()
@@ -4403,7 +4403,7 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnCloseRace(t *testing.T) 
 			return lis, nil
 		}
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 		}
 
 		bindDone := make(chan error, 1)
@@ -4416,10 +4416,10 @@ func TestElement_ListenManaged_LateBoundListenerClosedOnCloseRace(t *testing.T) 
 
 		bindGate.open()
 		if err := testutil.WaitResult(t, bindDone, "elm.ListenManaged()"); !errors.Is(err, sip.ErrElementClosed) {
-			t.Fatalf("racing elm.ListenManaged() error = %v, want %v", err, sip.ErrElementClosed)
+			t.Fatalf("racing Element.ListenManaged() error = %v, want %v", err, sip.ErrElementClosed)
 		}
 		if err := testutil.WaitResult(t, closeDone, "elm.Close()"); err != nil {
-			t.Fatalf("elm.Close() error = %v, want nil", err)
+			t.Fatalf("Element.Close() error = %v, want nil", err)
 		}
 
 		lis := bound.Load()
@@ -4448,17 +4448,17 @@ func TestElement_Start_LateRegistrationsNotStarted(t *testing.T) {
 		return newStartStubLis(), nil
 	}
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	// Transactions registered after Start are not auto-started.
 	tx := newStartStubClnTransact(sip.MagicCookie + ".cln-late")
 	if err := elm.RegisterClientTransaction(ctx, tx); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() after Start error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() after Start error = %v, want nil", err)
 	}
 	if got := tx.startCalls.Load(); got != 0 {
 		t.Fatalf("late-registered tx start calls = %d, want 0", got)
@@ -4467,19 +4467,19 @@ func TestElement_Start_LateRegistrationsNotStarted(t *testing.T) {
 	// The granular manual path is unaffected: explicit tx.Start and
 	// Listen + lis.Serve still work.
 	if err := tx.Start(ctx); err != nil {
-		t.Fatalf("manual tx.Start() error = %v, want nil", err)
+		t.Fatalf("manual startStubClnTransact.Start() error = %v, want nil", err)
 	}
 
 	lis, err := elm.Listen(ctx, "UDP", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("elm.Listen() error = %v, want nil", err)
+		t.Fatalf("Element.Listen() error = %v, want nil", err)
 	}
 	stubLis, ok := lis.(*startStubListener)
 	if !ok {
-		t.Fatalf("elm.Listen() listener type = %T, want *startStubListener", lis)
+		t.Fatalf("Element.Listen() listener type = %T, want *startStubListener", lis)
 	}
 	if err := lis.Serve(ctx); err != nil {
-		t.Fatalf("manual lis.Serve() error = %v, want nil", err)
+		t.Fatalf("manual TransportListener.Serve() error = %v, want nil", err)
 	}
 	if got := stubLis.serveCalls.Load(); got != 1 {
 		t.Errorf("manually served listener serve calls = %d, want 1", got)
@@ -4497,13 +4497,13 @@ func TestListener_ServeError_ValueSemantics(t *testing.T) {
 
 	var lisErr *sip.ListenerServeError
 	if !errors.As(err, &lisErr) {
-		t.Fatalf("sip.NewListenerServeError() = %v, want *sip.ListenerServeError", err)
+		t.Fatalf("NewListenerServeError() = %v, want *sip.ListenerServeError", err)
 	}
 	if !errors.Is(err, cause) {
-		t.Errorf("sip.NewListenerServeError() unwrap = %v, want cause %v", err, cause)
+		t.Errorf("NewListenerServeError() unwrap = %v, want cause %v", err, cause)
 	}
 	if !errors.Is(err, sip.ErrClassTransport) || !errors.Is(err, sip.ErrClassElement) {
-		t.Errorf("sip.NewListenerServeError() = %v, want transport and element classes", err)
+		t.Errorf("NewListenerServeError() = %v, want transport and element classes", err)
 	}
 
 	// The constructor copies its arguments: later mutations of the source
@@ -4515,23 +4515,23 @@ func TestListener_ServeError_ValueSemantics(t *testing.T) {
 	}
 
 	if got := lisErr.LocalAddr(); got != netip.MustParseAddrPort("127.0.0.1:5060") {
-		t.Errorf("lisErr.LocalAddr() = %v, want %v", got, netip.MustParseAddrPort("127.0.0.1:5060"))
+		t.Errorf("ListenerServeError.LocalAddr() on lisErr = %v, want %v", got, netip.MustParseAddrPort("127.0.0.1:5060"))
 	}
 	if diff := cmp.Diff(sip.UDPMetadata(), lisErr.Metadata()); diff != "" {
-		t.Errorf("lisErr.Metadata() mismatch (-want +got):\n%s", diff)
+		t.Errorf("ListenerServeError.Metadata() on lisErr mismatch (-want +got):\n%s", diff)
 	}
 	if got := lisErr.Error(); !strings.Contains(got, "UDP:127.0.0.1:5060") {
-		t.Errorf("lisErr.Error() = %q, want original proto and addr", got)
+		t.Errorf("ListenerServeError.Error() on lisErr = %q, want original proto and addr", got)
 	}
 
 	// Mutating a returned metadata copy does not affect the stored one.
 	gotMd := lisErr.Metadata()
 	gotMd.Proto = "WS"
 	if lisErr.Metadata() == gotMd {
-		t.Error("lisErr.Metadata() shares state with the mutated returned copy")
+		t.Error("ListenerServeError.Metadata() on lisErr shares state with the mutated returned copy")
 	}
 	if got := lisErr.Metadata(); got.Proto != "UDP" {
-		t.Errorf("lisErr.Metadata().Proto = %v after mutating the returned copy, want UDP", got.Proto)
+		t.Errorf("lisErr ListenerServeError.Metadata().Proto = %v after mutating the returned copy, want UDP", got.Proto)
 	}
 
 	// A nil error value stays usable and renders a stable placeholder.
@@ -4592,7 +4592,7 @@ func TestElement_ListenManaged_LateBoundListenerDiscarded_Integration(t *testing
 	t.Cleanup(unblock)
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	bindDone := make(chan error, 1)
@@ -4600,12 +4600,12 @@ func TestElement_ListenManaged_LateBoundListenerDiscarded_Integration(t *testing
 
 	lis := testutil.WaitResult(t, tp.bound, "underlying UDP bind")
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	unblock()
 
 	if err := testutil.WaitResult(t, bindDone, "late ListenManaged result"); !errors.Is(err, sip.ErrElementStarted) {
-		t.Fatalf("elm.ListenManaged() error = %v, want %v", err, sip.ErrElementStarted)
+		t.Fatalf("Element.ListenManaged() error = %v, want %v", err, sip.ErrElementStarted)
 	}
 
 	// The rolled-back listener was closed and dropped from the registry, so
@@ -4613,7 +4613,7 @@ func TestElement_ListenManaged_LateBoundListenerDiscarded_Integration(t *testing
 	conn, err := udp.AcquireConn(ctx, netip.MustParseAddrPort("127.0.0.1:50999"),
 		transport.AcquireConnOptions{LocalAddr: lis.LocalAddr()})
 	if !errors.Is(err, transport.ErrConnNotFound) {
-		t.Fatalf("udp.AcquireConn() = (%v, %v), want %v", conn, err, transport.ErrConnNotFound)
+		t.Fatalf("transport.ConnLessTransport.AcquireConn() = (%v, %v), want %v", conn, err, transport.ErrConnNotFound)
 	}
 }
 
@@ -4661,10 +4661,10 @@ func TestElement_Close_CancelsRuntimeAfterProceedingInviteCancel(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	laddr := netip.MustParseAddrPort("192.168.1.100:5060")
@@ -4673,41 +4673,41 @@ func TestElement_Close_CancelsRuntimeAfterProceedingInviteCancel(t *testing.T) {
 
 	tx, err := elm.NewClientTransaction(ctx, req, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	startClnTx(t, tx)
 
 	// Drive the INVITE transaction to proceeding so shutdown sends a CANCEL.
 	if err := tx.RecvResponse(ctx, newInRes(t, req, sip.ResponseStatusRinging)); err != nil {
-		t.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		t.Fatalf("ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 	if got := tx.State(); got != sip.TransactionStateProceeding {
-		t.Fatalf("tx.State() = %v, want %v", got, sip.TransactionStateProceeding)
+		t.Fatalf("ClientTransaction.State() = %v, want %v", got, sip.TransactionStateProceeding)
 	}
 
 	// The managed start skips the already-started transaction and only
 	// launches the gated listener serve.
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	runCtx := testutil.WaitResult(t, stubLis.serveCtxs, "listener serve context")
 	stubLis.gate.waitEnter(t)
 	tp.watched = runCtx
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	// The CANCEL was sent while the detached runtime context was still live;
 	// its cancellation happened afterwards inside Close.
 	if got := testutil.WaitResult(t, tp.ctxErrs, "runtime context state at CANCEL send"); got != nil {
-		t.Errorf("runCtx.Err() at CANCEL send = %v, want nil", got)
+		t.Errorf("context.Context.Err() on runCtx at CANCEL send = %v, want nil", got)
 	}
 	if got := runCtx.Err(); !errors.Is(got, context.Canceled) {
-		t.Errorf("runCtx.Err() after Close = %v, want %v", got, context.Canceled)
+		t.Errorf("context.Context.Err() on runCtx after Close = %v, want %v", got, context.Canceled)
 	}
 	if err := testutil.WaitResult(t, stubLis.serveDone, "listener serve result"); !errors.Is(err, context.Canceled) {
-		t.Errorf("lis.Serve() error = %v, want %v", err, context.Canceled)
+		t.Errorf("startStubListener.Serve() error = %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -4727,21 +4727,21 @@ func TestElement_UntrackTransport_ReadyPrunesPreparedListeners(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
-		t.Fatalf("elm.ListenManaged() error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 	}
 
 	if err := elm.UntrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.UntrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.UntrackTransport() error = %v, want nil", err)
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	// The pruned listener was never served or closed by the element; the
@@ -4753,10 +4753,10 @@ func TestElement_UntrackTransport_ReadyPrunesPreparedListeners(t *testing.T) {
 		t.Error("pruned listener closed by the element, want caller-owned")
 	}
 	if err := stubLis.Serve(ctx); err != nil {
-		t.Errorf("manual lis.Serve() error = %v, want nil", err)
+		t.Errorf("manual startStubListener.Serve() error = %v, want nil", err)
 	}
 	if got := stubLis.serveCalls.Load(); got != 1 {
-		t.Errorf("manual lis.Serve() calls = %d, want 1", got)
+		t.Errorf("manual startStubListener.Serve() calls = %d, want 1", got)
 	}
 }
 
@@ -4770,24 +4770,24 @@ func TestElement_UntrackTransport_RejectedAfterStartAndClose(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 
 	if err := elm.UntrackTransport(tp); !errors.Is(err, sip.ErrElementStarted) {
-		t.Fatalf("elm.UntrackTransport() error = %v, want %v", err, sip.ErrElementStarted)
+		t.Fatalf("Element.UntrackTransport() error = %v, want %v", err, sip.ErrElementStarted)
 	}
 	if got, ok := elm.LookupTransport("UDP"); !ok || got != tp {
-		t.Fatalf("elm.LookupTransport() = (%v, %v) after rejected untrack, want the tracked transport", got, ok)
+		t.Fatalf("Element.LookupTransport() = (%v, %v) after rejected untrack, want the tracked transport", got, ok)
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if err := elm.UntrackTransport(tp); !errors.Is(err, sip.ErrElementClosed) {
-		t.Fatalf("elm.UntrackTransport() after close error = %v, want %v", err, sip.ErrElementClosed)
+		t.Fatalf("Element.UntrackTransport() after close error = %v, want %v", err, sip.ErrElementClosed)
 	}
 }
 
@@ -4817,7 +4817,7 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 	// for the blocked bind on an early failure.
 	t.Cleanup(unblock)
 	if err := elm.TrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	bindDone := make(chan error, 1)
@@ -4828,7 +4828,7 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 	// replacement transport on the same protocol: the pending bind still
 	// loses because its untrack generation changed.
 	if err := elm.UntrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.UntrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.UntrackTransport() error = %v, want nil", err)
 	}
 	stubLis2 := newStartStubLis()
 	newTp := newStartStubTransp()
@@ -4836,12 +4836,12 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 		return stubLis2, nil
 	}
 	if err := elm.TrackTransport(newTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	unblock()
 
 	if err := testutil.WaitResult(t, bindDone, "late ListenManaged result"); !errors.Is(err, sip.ErrNoTransport) {
-		t.Fatalf("elm.ListenManaged() error = %v, want %v", err, sip.ErrNoTransport)
+		t.Fatalf("Element.ListenManaged() error = %v, want %v", err, sip.ErrNoTransport)
 	}
 	if !lis.closed.Load() {
 		t.Error("late-bound listener was not closed after the bind rollback")
@@ -4853,13 +4853,13 @@ func TestElement_UntrackTransport_InFlightBindDiscarded(t *testing.T) {
 	// A listener prepared on the replacement transport is retained and
 	// served by managed startup.
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
-		t.Fatalf("elm.ListenManaged() on replacement error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() on replacement error = %v, want nil", err)
 	}
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	if err := testutil.WaitResult(t, stubLis2.serveDone, "replacement listener serve"); err != nil {
-		t.Fatalf("replacement lis.Serve() error = %v, want nil", err)
+		t.Fatalf("replacement startStubListener.Serve() on lis error = %v, want nil", err)
 	}
 	if got := stubLis2.serveCalls.Load(); got != 1 {
 		t.Errorf("replacement listener serve calls = %d, want 1", got)
@@ -4906,7 +4906,7 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 	t.Cleanup(tp.gate.open)
 
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	// Count only calls made during UntrackTransport: the element's own proto
 	// lookup is first, the manager's lookup under its lock is gated second.
@@ -4919,7 +4919,7 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 	bindDone := make(chan error, 1)
 	go func() { bindDone <- elm.ListenManaged(ctx, "UDP", "127.0.0.1:0") }()
 	if err := testutil.WaitResult(t, bindDone, "ListenManaged during detachment"); !errors.Is(err, sip.ErrNoTransport) {
-		t.Fatalf("elm.ListenManaged() error = %v, want %v", err, sip.ErrNoTransport)
+		t.Fatalf("Element.ListenManaged() error = %v, want %v", err, sip.ErrNoTransport)
 	}
 	if got := tp.listenCalls.Load(); got != 0 {
 		t.Errorf("transport.Listen calls during detachment = %d, want 0", got)
@@ -4927,7 +4927,7 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 
 	tp.gate.open()
 	if err := testutil.WaitResult(t, untrackDone, "elm.UntrackTransport()"); err != nil {
-		t.Fatalf("elm.UntrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.UntrackTransport() error = %v, want nil", err)
 	}
 
 	// After the detachment finished, a replacement on the same protocol
@@ -4938,10 +4938,10 @@ func TestElement_UntrackTransport_RejectsListenDuringDetachment(t *testing.T) {
 		return stubLis, nil
 	}
 	if err := elm.TrackTransport(newTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
-		t.Fatalf("elm.ListenManaged() on replacement error = %v, want nil", err)
+		t.Fatalf("Element.ListenManaged() on replacement error = %v, want nil", err)
 	}
 }
 
@@ -4971,18 +4971,18 @@ func TestElement_Listen_NotManagedByStart(t *testing.T) {
 		hndlrCalls.Add(1)
 	}))
 	if err := elm.TrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	bindPar, cancelBind := context.WithCancel(t.Context())
 	lis, err := elm.Listen(bindPar, "UDP", "127.0.0.1:5060")
 	if err != nil {
-		t.Fatalf("elm.Listen() error = %v, want nil", err)
+		t.Fatalf("Element.Listen() error = %v, want nil", err)
 	}
 	cancelBind()
 
 	if lis != stubLis {
-		t.Fatalf("elm.Listen() = %p, want the transport's listener %p", lis, stubLis)
+		t.Fatalf("Element.Listen() = %p, want the transport's listener %p", lis, stubLis)
 	}
 	if got := testutil.WaitResult(t, bindCtxs, "transport listen context"); got != nil {
 		assertElemOwner(t, got, elm)
@@ -5000,7 +5000,7 @@ func TestElement_Listen_NotManagedByStart(t *testing.T) {
 	}
 
 	if err := elm.Start(ctx); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	if got := stubLis.serveCalls.Load(); got != 0 {
 		t.Fatalf("listener serve calls after Start = %d, want 0 (granular listener)", got)
@@ -5011,14 +5011,14 @@ func TestElement_Listen_NotManagedByStart(t *testing.T) {
 	// only, never to the element handlers.
 	serveCtx := t.Context()
 	if err := lis.Serve(serveCtx); !errors.Is(err, errStubRun) {
-		t.Fatalf("manual lis.Serve() error = %v, want %v", err, errStubRun)
+		t.Fatalf("manual TransportListener.Serve() error = %v, want %v", err, errStubRun)
 	}
 	if got := testutil.WaitResult(t, stubLis.serveCtxs, "listener serve context"); got != serveCtx {
-		t.Errorf("lis.Serve() ctx = %p, want the caller's %p", got, serveCtx)
+		t.Errorf("TransportListener.Serve() ctx = %p, want the caller's %p", got, serveCtx)
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if got := stubLis.serveCalls.Load(); got != 1 {
 		t.Errorf("listener serve calls after Close = %d, want exactly 1", got)
@@ -5062,16 +5062,16 @@ func TestElement_Listen_BindErrors(t *testing.T) {
 					return nil, errors.Wrap(tt.err)
 				}
 				if err := elm.TrackTransport(stubTp); err != nil {
-					t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+					t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 				}
 			}
 
 			lis, err := elm.Listen(ctx, "UDP", "127.0.0.1:0")
 			if !errors.Is(err, tt.want) {
-				t.Fatalf("elm.Listen() error = %v, want %v", err, tt.want)
+				t.Fatalf("Element.Listen() error = %v, want %v", err, tt.want)
 			}
 			if lis != nil {
-				t.Errorf("elm.Listen() listener = %v, want nil", lis)
+				t.Errorf("Element.Listen() listener = %v, want nil", lis)
 			}
 			if got := hndlrCalls.Load(); got != 0 {
 				t.Errorf("element error handler calls = %d, want 0", got)
@@ -5096,20 +5096,20 @@ func TestElement_GranularStartup(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(stubTp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	cln := newStartStubClnTransact(sip.MagicCookie + ".cln-granular")
 	srv := newStartStubSrvTransact(t, sip.MagicCookie+".srv-granular")
 	if err := elm.RegisterClientTransaction(ctx, cln); err != nil {
-		t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 	}
 	if err := elm.RegisterServerTransaction(ctx, srv); err != nil {
-		t.Fatalf("elm.RegisterServerTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterServerTransaction() error = %v, want nil", err)
 	}
 	lis, err := elm.Listen(ctx, "UDP", "127.0.0.1:5060")
 	if err != nil {
-		t.Fatalf("elm.Listen() error = %v, want nil", err)
+		t.Fatalf("Element.Listen() error = %v, want nil", err)
 	}
 
 	// Nothing was auto-started while preparing.
@@ -5131,13 +5131,13 @@ func TestElement_GranularStartup(t *testing.T) {
 	stubLis.onReturn = func() { events.add("lis:done") }
 
 	if err := cln.Start(ctx); err != nil {
-		t.Fatalf("manual cln.Start() error = %v, want nil", err)
+		t.Fatalf("manual startStubClnTransact.Start() error = %v, want nil", err)
 	}
 	if err := srv.Start(ctx); err != nil {
-		t.Fatalf("manual srv.Start() error = %v, want nil", err)
+		t.Fatalf("manual startStubSrvTransact.Start() error = %v, want nil", err)
 	}
 	if err := lis.Serve(ctx); err != nil {
-		t.Fatalf("manual lis.Serve() error = %v, want nil", err)
+		t.Fatalf("manual TransportListener.Serve() error = %v, want nil", err)
 	}
 
 	clnIdx, srvIdx, lisIdx := events.index("cln:done"), events.index("srv:done"), events.index("lis:done")
@@ -5154,7 +5154,7 @@ func TestElement_GranularStartup(t *testing.T) {
 		t.Errorf("listener serve calls = %d, want 1", got)
 	}
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 }
 
@@ -5172,17 +5172,17 @@ func TestElement_Listen_TransportOwned_Integration(t *testing.T) {
 	elm := &sip.Element{}
 	t.Cleanup(func() { _ = elm.Close() })
 	if err := elm.TrackTransport(udp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	lis, err := elm.Listen(ctx, "UDP", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("elm.Listen() error = %v, want nil", err)
+		t.Fatalf("Element.Listen() error = %v, want nil", err)
 	}
 	laddr := lis.LocalAddr()
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	// Rebinding the exact local address proves the transport closed the
@@ -5266,7 +5266,7 @@ func assertElemOwner(t *testing.T, ctx context.Context, want *sip.Element) {
 	}
 	got, ok := sip.ElementFromContext(ctx)
 	if !ok || got != want {
-		t.Fatalf("sip.ElementFromContext(ctx) = (%p, %t), want %p", got, ok, want)
+		t.Fatalf("ElementFromContext(ctx) = (%p, %t), want %p", got, ok, want)
 	}
 }
 
@@ -5279,7 +5279,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	t.Cleanup(func() { _ = second.Close() })
 	for _, elm := range []*sip.Element{first, second} {
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 		}
 	}
 
@@ -5296,24 +5296,24 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	recvr := sip.InterceptInboundRequest(slices.Collect(tp.InboundRequestInterceptors.All()),
 		sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }))
 	if err := recvr.RecvRequest(ctx, req); err != nil {
-		t.Fatalf("receiver.RecvRequest() error = %v, want nil", err)
+		t.Fatalf("RequestReceiver.RecvRequest() error = %v, want nil", err)
 	}
 	resRecvr := sip.InterceptInboundResponse(slices.Collect(tp.InboundResponseInterceptors.All()),
 		sip.ResponseReceiverFunc(func(context.Context, *sip.ResponseEnvelope) error { return nil }))
 	if err := resRecvr.RecvResponse(ctx, res); err != nil {
-		t.Fatalf("responseReceiver.RecvResponse() error = %v, want nil", err)
+		t.Fatalf("ResponseReceiver.RecvResponse() error = %v, want nil", err)
 	}
 
 	outReq := newOutInviteReq(t, "UDP", sip.MagicCookie+".element-out", locAddr, rmtAddr)
 	reqSendr := sip.InterceptOutboundRequest(slices.Collect(tp.OutboundRequestInterceptors.All()),
 		sip.RequestSenderFunc(func(context.Context, *sip.RequestEnvelope, ...sip.SendRequestOptions) error { return nil }))
 	if err := reqSendr.SendRequest(ctx, outReq); err != nil {
-		t.Fatalf("requestSender.SendRequest() error = %v, want nil", err)
+		t.Fatalf("RequestSender.SendRequest() error = %v, want nil", err)
 	}
 	resSendr := sip.InterceptOutboundResponse(slices.Collect(tp.OutboundResponseInterceptors.All()),
 		sip.ResponseSenderFunc(func(context.Context, *sip.ResponseEnvelope, ...sip.SendResponseOptions) error { return nil }))
 	if err := resSendr.SendResponse(ctx, res); err != nil {
-		t.Fatalf("responseSender.SendResponse() error = %v, want nil", err)
+		t.Fatalf("ResponseSender.SendResponse() error = %v, want nil", err)
 	}
 
 	for _, tt := range []struct {
@@ -5335,7 +5335,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	assertElemOwner(t, ctx, unrelated)
 
 	if err := first.SendResponse(ctx, res); err != nil {
-		t.Fatalf("first.SendResponse() error = %v, want nil", err)
+		t.Fatalf("Element.SendResponse() on first error = %v, want nil", err)
 	}
 	assertElemOwner(t,
 		testutil.WaitResult(t, tp.sendResCalls, "Element response send context").ctx,
@@ -5344,7 +5344,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 
 	serverTx := newCustomSrvTransact(t, sip.MagicCookie+".element-server", sip.TransactionStateProceeding)
 	if err := first.RegisterServerTransaction(ctx, serverTx); err != nil {
-		t.Fatalf("first.RegisterServerTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterServerTransaction() on first error = %v, want nil", err)
 	}
 	assertElemOwner(t, compFirst.srvCtx, first)
 	if got, ok := sip.ServerTransactionFromContext(compFirst.srvCtx); !ok || got != serverTx {
@@ -5352,7 +5352,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	}
 	clientTx := newStartStubClnTransact(sip.MagicCookie + ".element-client")
 	if err := second.RegisterClientTransaction(ctx, clientTx); err != nil {
-		t.Fatalf("second.RegisterClientTransaction() error = %v, want nil", err)
+		t.Fatalf("Element.RegisterClientTransaction() on second error = %v, want nil", err)
 	}
 	assertElemOwner(t, compSecond.clnCtx, second)
 	if got, ok := sip.ClientTransactionFromContext(compSecond.clnCtx); !ok || got != clientTx {
@@ -5360,7 +5360,7 @@ func TestElement_UseComponent_ContextOwnerIsScopedPerElement(t *testing.T) {
 	}
 
 	if err := first.Shutdown(ctx); err != nil {
-		t.Fatalf("first.Shutdown() error = %v, want nil", err)
+		t.Fatalf("Element.Shutdown() on first error = %v, want nil", err)
 	}
 	assertElemOwner(t, compFirst.closeCtx, first)
 }
@@ -5372,7 +5372,7 @@ func TestElement_ProduceRequestAttempts_ContextOwner(t *testing.T) {
 	t.Cleanup(func() { _ = elm.Close() })
 	tp := newPrxStubTransp()
 	if err := elm.TrackTransport(tp); err != nil {
-		t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 	req := newOutInviteReq(t,
 		"UDP",
@@ -5382,25 +5382,25 @@ func TestElement_ProduceRequestAttempts_ContextOwner(t *testing.T) {
 	)
 	attempts, err := elm.ProduceRequestAttempts(t.Context(), req)
 	if err != nil {
-		t.Fatalf("elm.ProduceRequestAttempts() error = %v, want nil", err)
+		t.Fatalf("Element.ProduceRequestAttempts() error = %v, want nil", err)
 	}
 	for attempt := range attempts {
 		if err := attempt.DoStateless(t.Context()); err != nil {
-			t.Fatalf("attempt.DoStateless() error = %v, want nil", err)
+			t.Fatalf("RequestAttempt.DoStateless() error = %v, want nil", err)
 		}
 		assertElemOwner(t, tp.waitSendReq(t).Context, elm)
 
 		tx, err := attempt.DoStateful(t.Context())
 		if err != nil {
-			t.Fatalf("attempt.DoStateful() error = %v, want nil", err)
+			t.Fatalf("RequestAttempt.DoStateful() error = %v, want nil", err)
 		}
 		assertElemOwner(t, tp.waitSendReq(t).Context, elm)
 		if err := tx.Terminate(t.Context(), nil); err != nil {
-			t.Fatalf("tx.Terminate() error = %v, want nil", err)
+			t.Fatalf("ClientTransaction.Terminate() error = %v, want nil", err)
 		}
 		return
 	}
-	t.Fatal("elm.ProduceRequestAttempts() produced no attempts")
+	t.Fatal("Element.ProduceRequestAttempts() produced no attempts")
 }
 
 func TestElement_Start_ErrorHandler_ContextTransaction(t *testing.T) {
@@ -5445,12 +5445,12 @@ func TestElement_Start_ErrorHandler_ContextTransaction(t *testing.T) {
 			case *startStubClnTransact:
 				startCtxs = tx.startCtxs
 				if err := elm.RegisterClientTransaction(t.Context(), tx); err != nil {
-					t.Fatalf("elm.RegisterClientTransaction() error = %v, want nil", err)
+					t.Fatalf("Element.RegisterClientTransaction() error = %v, want nil", err)
 				}
 			case *startStubSrvTransact:
 				startCtxs = tx.startCtxs
 				if err := elm.RegisterServerTransaction(t.Context(), tx); err != nil {
-					t.Fatalf("elm.RegisterServerTransaction() error = %v, want nil", err)
+					t.Fatalf("Element.RegisterServerTransaction() error = %v, want nil", err)
 				}
 			}
 			if startCtxs == nil {
@@ -5470,7 +5470,7 @@ func TestElement_Start_ErrorHandler_ContextTransaction(t *testing.T) {
 			parentCtx = sip.ContextWithElement(parentCtx, unrelatedElm)
 			parentCtx = sip.ContextWithTransaction(parentCtx, outerTx)
 			if err := elm.Start(parentCtx); err != nil {
-				t.Fatalf("elm.Start() error = %v, want nil", err)
+				t.Fatalf("Element.Start() error = %v, want nil", err)
 			}
 
 			startCtx := testutil.WaitResult(t, startCtxs, "transaction Start context")
@@ -5497,17 +5497,17 @@ func assertManagedStartCtx(t *testing.T, ctx context.Context, tx sip.Transaction
 	t.Helper()
 
 	if got, ok := sip.TransactionFromContext(ctx); !ok || got != tx {
-		t.Errorf("sip.TransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
+		t.Errorf("TransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
 	}
 
 	switch typ {
 	case "client":
 		if got, ok := sip.ClientTransactionFromContext(ctx); !ok || got != tx {
-			t.Errorf("sip.ClientTransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
+			t.Errorf("ClientTransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
 		}
 	case "server":
 		if got, ok := sip.ServerTransactionFromContext(ctx); !ok || got != tx {
-			t.Errorf("sip.ServerTransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
+			t.Errorf("ServerTransactionFromContext(ctx) = (%v, %t), want %v", got, ok, tx)
 		}
 	}
 
@@ -5596,7 +5596,7 @@ func newCancelScopeElem(tb testing.TB) (*sip.Element, *cancelScopeTransport, *si
 	tb.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	req := sip.NewRequestEnvelope(newElemTestReq(tb, netip.MustParseAddrPort("127.0.0.1:5060"))).
@@ -5643,7 +5643,7 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 			cancelSend()
 			cancelCleanup()
 			if err := testutil.WaitResult(t, sendDone, "canceled send"); !errors.Is(err, context.Canceled) {
-				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
+				t.Fatalf("Element.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
 			}
 
 			// A provisional now arriving still moves the INVITE to
@@ -5654,7 +5654,7 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 				t.Fatalf("NewResponse(180) error = %v, want nil", err)
 			}
 			if err := inv.tx.RecvResponse(t.Context(), res); err != nil {
-				t.Fatalf("INVITE tx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("INVITE ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			cancelScopeDrain(t, tp, nil)
@@ -5691,7 +5691,7 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 				t.Fatalf("NewResponse(180) error = %v, want nil", err)
 			}
 			if err := inv.tx.RecvResponse(t.Context(), res); err != nil {
-				t.Fatalf("INVITE tx.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("INVITE ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			testutil.WaitResult(t, progressed, "attempt provisional progress")
 
@@ -5708,11 +5708,11 @@ func TestElement_SendRequestStateful_CancelContext(t *testing.T) {
 				t.Fatalf("NewResponse(200) error = %v, want nil", err)
 			}
 			if err := cnc.tx.RecvResponse(t.Context(), cncRes); err != nil {
-				t.Fatalf("CANCEL tx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("CANCEL ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 
 			if err := testutil.WaitResult(t, sendDone, "canceled send"); !errors.Is(err, context.Canceled) {
-				t.Fatalf("elm.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
+				t.Fatalf("Element.SendRequestStateful() error = %v, want wrap of context.Canceled", err)
 			}
 			synctest.Wait()
 			cancelScopeDrain(t, tp, cnc.req.Message())

@@ -78,7 +78,7 @@ func TestMetadataProvider_AllTransportMetadata(t *testing.T) {
 		got = append(got, meta)
 	}
 	if diff := cmp.Diff(metas, got); diff != "" {
-		t.Errorf("siptest.MetadataProvider.AllTransportMetadata() mismatch (-want +got):\n%s", diff)
+		t.Errorf("MetadataProvider.AllTransportMetadata() mismatch (-want +got):\n%s", diff)
 	}
 
 	yielded := 0
@@ -87,6 +87,6 @@ func TestMetadataProvider_AllTransportMetadata(t *testing.T) {
 		return false
 	})
 	if yielded != 1 {
-		t.Errorf("siptest.MetadataProvider.AllTransportMetadata() yielded %d values after early stop, want 1", yielded)
+		t.Errorf("MetadataProvider.AllTransportMetadata() yielded %d values after early stop, want 1", yielded)
 	}
 }

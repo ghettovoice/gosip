@@ -62,10 +62,10 @@ func TestRedirectPolicy_ContactOrder(t *testing.T) {
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("ua.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("ua.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.Message() op = nil, want non-nil")
 		}
 
 		initial := fx.next(t, sip.RequestMethodMessage, "")
@@ -108,10 +108,10 @@ func TestRedirectPolicy_ContactOrder(t *testing.T) {
 
 		out, err := op.Wait(ctx)
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 		}
 		if got := out.Status(); got != sip.ResponseStatusOK {
-			t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+			t.Fatalf("MessageOperation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 		}
 
 		want := []string{"top", "hi1", "hi2", "lo"}

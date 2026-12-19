@@ -157,7 +157,7 @@ func newEndpointTestUA(tb testing.TB, opts Options) *UserAgent {
 	}
 	ua, err := New(opts)
 	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	return ua
 }
@@ -175,7 +175,7 @@ func TestUserAgent_EndpointStart(t *testing.T) {
 	canceledCtx, cancelCanceled := context.WithCancel(t.Context())
 	cancelCanceled()
 	if err := ua.Start(canceledCtx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("ua.Start(canceled) error = %v, want %v", err, context.Canceled)
+		t.Fatalf("UserAgent.Start(canceled) error = %v, want %v", err, context.Canceled)
 	}
 	if got := tp.counters().listenCalls; got != 0 {
 		t.Fatalf("transport listen calls after canceled Start = %d, want 0", got)
@@ -183,10 +183,10 @@ func TestUserAgent_EndpointStart(t *testing.T) {
 
 	startCtx, cancelStart := context.WithCancel(t.Context())
 	if err := ua.Start(startCtx); err != nil {
-		t.Fatalf("ua.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	if err := ua.Start(t.Context()); !errors.Is(err, ErrStarted) {
-		t.Fatalf("duplicate ua.Start() error = %v, want %v", err, ErrStarted)
+		t.Fatalf("duplicate UserAgent.Start() error = %v, want %v", err, ErrStarted)
 	}
 	testutil.WaitClosed(t, tp.serveStarted, "managed listener Serve")
 
@@ -198,7 +198,7 @@ func TestUserAgent_EndpointStart(t *testing.T) {
 	}
 
 	if err := ua.Close(); err != nil {
-		t.Fatalf("ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 	if err := testutil.WaitResult(t, tp.serveDone, "managed listener Serve stop"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("listener Serve error = %v, want %v", err, context.Canceled)
@@ -225,7 +225,7 @@ func TestUserAgent_EndpointStartRollback(t *testing.T) {
 
 	err := ua.Start(t.Context())
 	if !errors.Is(err, bindErr) {
-		t.Fatalf("ua.Start() error = %v, want %v", err, bindErr)
+		t.Fatalf("UserAgent.Start() error = %v, want %v", err, bindErr)
 	}
 	udpCounters := udpTP.counters()
 	if udpCounters.serveCalls != 0 {
@@ -245,7 +245,7 @@ func TestUserAgent_EndpointStartRollback(t *testing.T) {
 		t.Fatalf("component closes = %d, want 1", comp.closes)
 	}
 	if err := ua.Start(t.Context()); !errors.Is(err, ErrClosed) {
-		t.Fatalf("ua.Start() after rollback error = %v, want %v", err, ErrClosed)
+		t.Fatalf("UserAgent.Start() after rollback error = %v, want %v", err, ErrClosed)
 	}
 }
 
@@ -265,7 +265,7 @@ func TestUserAgent_EndpointRuntimeError(t *testing.T) {
 	t.Cleanup(func() { _ = ua.Close() })
 
 	if err := ua.Start(t.Context()); err != nil {
-		t.Fatalf("ua.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	testutil.WaitClosed(t, tp.serveStarted, "managed listener Serve")
 	tp.serveControl <- serveErr
@@ -298,7 +298,7 @@ func newEndpointMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	fx.ua = newInviteAttemptUA(tb, o)
 	fx.elm = fx.ua.elm
 	if err := fx.ua.Start(tb.Context()); err != nil {
-		tb.Fatalf("ua.Start() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { _ = fx.ua.Close() })
 	return fx
@@ -340,7 +340,7 @@ func TestUserAgent_EndpointOperationAdmission(t *testing.T) {
 	}
 
 	if err := ua.Close(); err != nil {
-		t.Fatalf("ua.Close() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 	for name, call := range map[string]func() error{
 		"Message": func() error { _, err := ua.Message(t.Context(), target); return err },
@@ -363,10 +363,10 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 	foreignTP := newEndpointTransport(sip.UDPMetadata())
 	foreignElm := &sip.Element{}
 	if err := foreignElm.TrackTransport(foreignTP); err != nil {
-		t.Fatalf("foreignElm.TrackTransport() error = %v, want nil", err)
+		t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 	if err := foreignElm.Start(t.Context()); err != nil {
-		t.Fatalf("foreignElm.Start() error = %v, want nil", err)
+		t.Fatalf("sip.Element.Start() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = foreignElm.Close() })
 	foreignCtx := sip.ContextWithElement(t.Context(), foreignElm)
@@ -374,7 +374,7 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 
 	msgOp, err := fx.ua.Message(foreignCtx, target)
 	if err != nil {
-		t.Fatalf("ua.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
 	}
 	msgReq := fx.next(t, sip.RequestMethodMessage, "")
 	msgRes, err := msgReq.env.NewResponse(sip.ResponseStatusOK)
@@ -388,7 +388,7 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 
 	optsOp, err := fx.ua.Options(foreignCtx, target)
 	if err != nil {
-		t.Fatalf("ua.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 	}
 	optsReq := fx.next(t, sip.RequestMethodOptions, "")
 	optsRes, err := optsReq.env.NewResponse(sip.ResponseStatusOK)
@@ -408,10 +408,10 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("ua.Invite() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 	}
 	if invOp == nil {
-		t.Fatal("ua.Invite() operation = nil, want non-nil")
+		t.Fatal("UserAgent.Invite() operation = nil, want non-nil")
 	}
 	invReq := fx.next(t, sip.RequestMethodInvite, "")
 	feed(t, invReq, taggedRes(t, invReq, sip.ResponseStatusOK, "foreign-test", memAnswer))
@@ -457,19 +457,19 @@ func TestUserAgent_EndpointShutdownOrder(t *testing.T) {
 		Components: []sip.ElementComponent{comp},
 	})
 	if err := ua.Start(t.Context()); err != nil {
-		t.Fatalf("ua.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on ua error = %v, want nil", err)
 	}
 	testutil.WaitClosed(t, tp.serveStarted, "managed listener Serve")
 
 	peerTP := newEndpointTransport(sip.UDPMetadata())
 	peer := newEndpointTestUA(t, Options{Transports: []sip.Transport{peerTP}})
 	if err := peer.Start(t.Context()); err != nil {
-		t.Fatalf("peer.Start() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Start() on peer error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = peer.Close() })
 
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() on ua error = %v, want nil", err)
 	}
 	if comp.shutdowns != 1 {
 		t.Fatalf("component shutdowns = %d, want 1", comp.shutdowns)
@@ -482,10 +482,10 @@ func TestUserAgent_EndpointShutdownOrder(t *testing.T) {
 		t.Fatalf("listener Serve error = %v, want %v", err, context.Canceled)
 	}
 	if _, err := peer.Message(t.Context(), inviteAttemptTarget(memPeerAddr)); err != nil {
-		t.Fatalf("peer.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Message() on peer error = %v, want nil", err)
 	}
 	if err := ua.Shutdown(t.Context()); err != nil {
-		t.Fatalf("second ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("second UserAgent.Shutdown() on ua error = %v, want nil", err)
 	}
 }
 
@@ -503,7 +503,7 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 		})
 		for i := range 2 {
 			if err := ua.Close(); err != nil {
-				t.Fatalf("ua.Close() call %d error = %v, want nil", i+1, err)
+				t.Fatalf("UserAgent.Close() call %d error = %v, want nil", i+1, err)
 			}
 		}
 		counters := tp.counters()
@@ -528,11 +528,11 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 		closeErr := make(chan error, 1)
 		go func() { closeErr <- ua.Close() }()
 		if err := testutil.WaitResult(t, closeErr, "ua.Close"); err != nil {
-			t.Fatalf("ua.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 		}
 		err := testutil.WaitResult(t, startErr, "blocked ua.Start")
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, ErrClosed) {
-			t.Fatalf("ua.Start() error = %v, want context.Canceled or %v", err, ErrClosed)
+			t.Fatalf("UserAgent.Start() error = %v, want context.Canceled or %v", err, ErrClosed)
 		}
 		counters := base.counters()
 		if counters.serveCalls != 0 || counters.transportCloses != 1 || counters.listenerCloses != 0 {
@@ -540,10 +540,10 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 				counters.serveCalls, counters.transportCloses, counters.listenerCloses)
 		}
 		if err := ua.Close(); err != nil {
-			t.Fatalf("duplicate ua.Close() error = %v, want nil", err)
+			t.Fatalf("duplicate UserAgent.Close() error = %v, want nil", err)
 		}
 		if err := ua.Shutdown(t.Context()); err != nil {
-			t.Fatalf("ua.Shutdown() after Close error = %v, want nil", err)
+			t.Fatalf("UserAgent.Shutdown() after Close error = %v, want nil", err)
 		}
 	})
 
@@ -556,12 +556,12 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 			Transports: []sip.Transport{tp},
 		})
 		if err := ua.Start(t.Context()); err != nil {
-			t.Fatalf("ua.Start() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, tp.serveStarted, "managed listener Serve")
 		for i := range 2 {
 			if err := ua.Close(); err != nil {
-				t.Fatalf("ua.Close() call %d error = %v, want nil", i+1, err)
+				t.Fatalf("UserAgent.Close() call %d error = %v, want nil", i+1, err)
 			}
 		}
 		counters := tp.counters()
@@ -592,20 +592,20 @@ func TestUserAgent_EndpointRejectsElementMount(t *testing.T) {
 
 			ua := newEndpointTestUA(t, Options{})
 			if err := ua.Start(t.Context()); err != nil {
-				t.Fatalf("ua.Start() error = %v, want nil", err)
+				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
 			t.Cleanup(func() { _ = ua.Close() })
 
 			foreign := &sip.Element{}
 			unbind := foreign.UseComponent(ua)
 			if unbind == nil {
-				t.Fatal("foreign.UseComponent() unbind = nil, want non-nil")
+				t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
 			}
 			if err := tc.close(foreign, t.Context()); err != nil {
 				t.Fatalf("foreign lifecycle error = %v, want nil", err)
 			}
 			if err := ua.admitEndpoint(); err != nil {
-				t.Fatalf("ua.admitEndpoint() error = %v, want nil", err)
+				t.Fatalf("UserAgent.admitEndpoint() error = %v, want nil", err)
 			}
 			unbind()
 		})

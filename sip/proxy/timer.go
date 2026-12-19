@@ -83,7 +83,7 @@ func (r *Request) rearmTmrCLocked(st *targetState) {
 // Trying — stop separately through the transaction terminations the
 // shutdown runs.
 func (r *Request) disarmAllTmrsLocked() {
-	for _, st := range r.targets {
+	for _, st := range r.trgts {
 		st.done = true
 		disarmTmrCLocked(st)
 	}
@@ -116,11 +116,11 @@ func (r *Request) onTmrC(ctx context.Context, st *targetState) error {
 	switch {
 	case st.done, st.timeC.IsZero() || st.timeC.After(time.Now()):
 	default:
-		evt = workEvent{kind: evtTmrC, trgtID: st.trgt.ID, gen: st.gen, key: st.txKey}
+		evt = workEvent{kind: workEvtKindTmrC, tgtID: st.trgt.ID, gen: st.gen, key: st.txKey}
 	}
 	r.mu.Unlock()
 
-	if evt.kind != evtTmrC {
+	if evt.kind != workEvtKindTmrC {
 		return errors.PrefixWrap(errTmrCStale, "target %q", st.trgt.ID)
 	}
 	r.enqueue(ctx, evt)
@@ -144,13 +144,13 @@ func (r *Request) onTmrC(ctx context.Context, st *targetState) error {
 // attempt without any provisional it settles as a timeout outcome, as if
 // the branch transaction had received a 408.
 func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
-	st := r.targets[evt.trgtID]
+	st := r.trgts[evt.tgtID]
 	if r.done || st == nil || st.done || st.gen != evt.gen ||
 		st.timeC.IsZero() || st.timeC.After(time.Now()) {
 		return nil
 	}
 
-	att := r.attempts[st.txKey]
+	att := r.atts[st.txKey]
 	if att != nil && !att.settled && att.sawRes && !att.cancelled {
 		// Cancellation never settles the branch by itself: a racing final
 		// response must still reach the response context, and the re-armed
@@ -158,7 +158,7 @@ func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
 		st.cancelling = true
 		att.cancelled = true
 		r.rearmTmrCLocked(st)
-		tx, trgtID, attID := att.tx, att.trgtID, att.attID
+		tx, trgtID, attID := att.tx, att.tgtID, att.attID
 		return []effect{func(ctx context.Context) { r.cancelAttemptTx(ctx, tx, trgtID, attID) }}
 	}
 
@@ -166,8 +166,8 @@ func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
 	st.done = true
 	err := sip.NewTransactionTimedOutError()
 	oc := BranchOutcome{
-		TargetID:  evt.trgtID,
-		Error:     errors.Wrap(err),
+		TargetID:  evt.tgtID,
+		Error:     err,
 		Completed: true,
 	}
 	var effects []effect
@@ -176,7 +176,7 @@ func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
 		oc.AttemptKey = st.txKey
 		oc.Cancelled = att.cancelled
 		if tx := att.tx; tx != nil {
-			md := r.stageMetaLocked(StageForward, att.trgtID, att.attID)
+			md := r.stageMetaLocked(StageForward, att.tgtID, att.attID)
 			effects = append(effects, func(ctx context.Context) {
 				if err := tx.Terminate(ctx, nil); err != nil {
 					r.prx.logger(ctx).DebugContext(ctx, "proxy timer C branch transaction retirement failed",
@@ -188,8 +188,8 @@ func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
 		}
 	}
 	r.outcomes = append(r.outcomes, oc)
-	r.lastErr = errors.Wrap(err)
-	r.queueLocked(workEvent{kind: evtSchedule})
+	r.lastErr = err
+	r.queueLocked(workEvent{kind: workEvtKindSchedule})
 	effects = append(effects, detachAttemptRunnerLocked(st)...)
 	return append(effects, r.finishLocked()...)
 }

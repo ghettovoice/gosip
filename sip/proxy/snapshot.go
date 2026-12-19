@@ -385,20 +385,20 @@ func (r *Request) snapshotCandidatesLocked() ([]*sip.ResponseEnvelope, error) {
 // snapshotTargetStatesLocked builds the per-target progress records sorted
 // by target ID.
 func (r *Request) snapshotTargetStatesLocked() []TargetSnapshot {
-	states := make([]TargetSnapshot, 0, len(r.targets))
-	for id, st := range r.targets {
+	states := make([]TargetSnapshot, 0, len(r.trgts))
+	for id, st := range r.trgts {
 		ts := TargetSnapshot{
 			TargetID:           id,
 			Started:            st.started,
 			Completed:          st.done,
 			Declined:           !st.started && st.done,
 			Cancelling:         st.cancelling && !st.done,
-			AttemptedAddresses: slices.Clone(st.attemptAddrs),
+			AttemptedAddresses: slices.Clone(st.attAddrs),
 		}
 		if st.started && !st.done {
 			ts.TimerCDeadline = st.timeC
 			if st.runner != nil {
-				if att := r.attempts[st.txKey]; att == nil || att.settled {
+				if att := r.atts[st.txKey]; att == nil || att.settled {
 					ts.PendingAddressRetry = true
 				}
 			}
@@ -415,11 +415,11 @@ func (r *Request) snapshotTargetStatesLocked() []TargetSnapshot {
 // transaction key and rejects unsupported application metadata on each
 // stored message copy.
 func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
-	atts := make([]AttemptSnapshot, 0, len(r.attempts))
-	for key, att := range r.attempts {
+	atts := make([]AttemptSnapshot, 0, len(r.atts))
+	for key, att := range r.atts {
 		as := AttemptSnapshot{
 			Key:                   key,
-			TargetID:              att.trgtID,
+			TargetID:              att.tgtID,
 			Addr:                  att.addr,
 			ErrorClass:            attemptErrClass(att.lastErr),
 			Completed:             att.settled,
@@ -428,7 +428,7 @@ func (r *Request) snapshotAttemptsLocked() ([]AttemptSnapshot, error) {
 			InitialSendSucceeded:  att.sendOK,
 			InitialSendErrorClass: att.sendErrCls,
 		}
-		if st := r.targets[att.trgtID]; st != nil && st.txKey.Equal(key) {
+		if st := r.trgts[att.tgtID]; st != nil && st.txKey.Equal(key) {
 			as.DeferredCancel = st.cancelling && !att.cancelled
 			as.TimerCDeadline = st.timeC
 		}
@@ -672,8 +672,8 @@ func (r *Request) Start(ctx context.Context) error {
 		tx    sip.ClientTransaction
 		owner *txOwner
 	}
-	txs := make([]startClnTx, 0, len(r.attempts))
-	for _, att := range r.attempts {
+	txs := make([]startClnTx, 0, len(r.atts))
+	for _, att := range r.atts {
 		if att.tx != nil {
 			// The ownership token follows the committed attempt record:
 			// its target and admission generation let the outbound
@@ -681,7 +681,7 @@ func (r *Request) Start(ctx context.Context) error {
 			// timer retransmissions — back to the authoritative attempt.
 			txs = append(txs, startClnTx{
 				tx:    att.tx,
-				owner: &txOwner{rq: r, trgtID: att.trgtID, gen: att.gen},
+				owner: &txOwner{req: r, tgtID: att.tgtID, gen: att.gen},
 			})
 		}
 	}
@@ -722,7 +722,7 @@ func (r *Request) Start(ctx context.Context) error {
 	// The activation resume is queued after the dormant history it must
 	// follow: events accumulated while dormant apply first, then the
 	// activation event rebuilds the deferred runtime work.
-	r.enqueue(ctx, workEvent{kind: evtStart})
+	r.enqueue(ctx, workEvent{kind: workEvtKindStart})
 	return errors.JoinPrefixWrap("start restored transactions:", errs...)
 }
 
@@ -730,12 +730,12 @@ func (r *Request) Start(ctx context.Context) error {
 // [Proxy.RestoreRequest] and returns the staged install plan. Nothing is
 // installed or subscribed here: a rejection leaves no trace on the proxy
 // or the supplied bindings.
-func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBindings) (*restoreStage, error) {
+func (prx *Proxy) validateRestore(snap *RequestSnapshot, bnds RestoreBindings) (*restoreStage, error) {
 	// The explicit element binding is required and authoritative: a nil
 	// element fails before every other check, even when the caller's
 	// context carries an element — ownership is never inferred from the
 	// context or from a transaction key.
-	if bindings.Element == nil {
+	if bnds.Element == nil {
 		return nil, errors.Wrap(NewMissingElementError())
 	}
 	if snap == nil {
@@ -769,17 +769,17 @@ func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBinding
 	if err := snapReqErr("original request", snap.OriginalRequest); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	method := snap.OriginalRequest.Method()
-	if method.Equal(sip.RequestMethodAck) || method.Equal(sip.RequestMethodCancel) {
-		return nil, errors.Wrap(NewInvalidSnapshotError("unexpected request method %v", method))
+	mtd := snap.OriginalRequest.Method()
+	if mtd.Equal(sip.RequestMethodAck) || mtd.Equal(sip.RequestMethodCancel) {
+		return nil, errors.Wrap(NewInvalidSnapshotError("unexpected request method %v", mtd))
 	}
 	if err := snapReqErr("working request", snap.WorkingRequest); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	if !snap.WorkingRequest.Method().Equal(method) {
+	if !snap.WorkingRequest.Method().Equal(mtd) {
 		return nil, errors.Wrap(NewInvalidSnapshotError("working request method does not match the original request"))
 	}
-	invite := method.Equal(sip.RequestMethodInvite)
+	invite := mtd.Equal(sip.RequestMethodInvite)
 	origKey, err := sip.MakeServerTransactionKey(snap.OriginalRequest)
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -818,23 +818,23 @@ func (prx *Proxy) validateRestore(snap *RequestSnapshot, bindings RestoreBinding
 	if err := validateRestoreOutcome(invite, snap); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	if err := validateRestoreServer(invite, snap, bindings.ServerTransaction); err != nil {
+	if err := validateRestoreServer(invite, snap, bnds.ServerTransaction); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	clients, err := validateRestoreClients(invite, snap, bindings.ClientTransactions)
+	clients, err := validateRestoreClients(invite, snap, bnds.ClientTransactions)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	deliveries, err := validateRestoreDeliveries(plan, states, bindings.Deliveries)
+	deliveries, err := validateRestoreDeliveries(plan, states, bnds.Deliveries)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
 	return &restoreStage{
 		prx:        prx,
-		elm:        bindings.Element,
+		elm:        bnds.Element,
 		route:      route,
-		srvTx:      bindings.ServerTransaction,
+		srvTx:      bnds.ServerTransaction,
 		plan:       plan,
 		states:     states,
 		clients:    clients,
@@ -1144,7 +1144,7 @@ func validateRestoreServer(invite bool, snap *RequestSnapshot, tx sip.ServerTran
 func validateRestoreClients(
 	invite bool,
 	snap *RequestSnapshot,
-	bindings map[sip.ClientTransactionKey]sip.ClientTransaction,
+	bnds map[sip.ClientTransactionKey]sip.ClientTransaction,
 ) (map[sip.ClientTransactionKey]sip.ClientTransaction, error) {
 	wantType := sip.TransactionTypeClientNonInvite
 	if invite {
@@ -1155,16 +1155,16 @@ func validateRestoreClients(
 		if att.Completed {
 			continue
 		}
-		if _, ok := bindings[att.Key]; !ok {
+		if _, ok := bnds[att.Key]; !ok {
 			return nil, errors.Wrap(NewInvalidSnapshotError("missing client transaction binding %v", att.Key))
 		}
 	}
-	for key, tx := range bindings {
+	for key, tx := range bnds {
 		if err := validateRestoreClnBinding(wantType, snap, key, tx); err != nil {
 			return nil, errors.Wrap(err)
 		}
 	}
-	return bindings, nil
+	return bnds, nil
 }
 
 // validateRestoreClnBinding checks one supplied downstream binding
@@ -1235,7 +1235,7 @@ func validateRestoreClnBinding(
 func validateRestoreDeliveries(
 	plan TargetPlan,
 	states map[string]*TargetSnapshot,
-	bindings map[DeliveryRef]BoundDelivery,
+	bnds map[DeliveryRef]BoundDelivery,
 ) (map[DeliveryRef]BoundDelivery, error) {
 	refs := make(map[DeliveryRef]bool)
 	for _, group := range plan.Groups {
@@ -1247,7 +1247,7 @@ func validateRestoreDeliveries(
 			refs[trgt.Delivery] = refs[trgt.Delivery] || st == nil || !st.Completed
 		}
 	}
-	for ref := range bindings {
+	for ref := range bnds {
 		if _, ok := refs[ref]; !ok || ref == (DeliveryRef{}) {
 			return nil, errors.Wrap(NewInvalidSnapshotError(
 				"unexpected delivery binding %q/%q",
@@ -1258,7 +1258,7 @@ func validateRestoreDeliveries(
 	}
 	for ref, required := range refs {
 		if required {
-			if _, ok := bindings[ref]; !ok {
+			if _, ok := bnds[ref]; !ok {
 				return nil, errors.Wrap(NewInvalidSnapshotError(
 					"missing delivery binding %q/%q",
 					ref.Kind,
@@ -1267,7 +1267,7 @@ func validateRestoreDeliveries(
 			}
 		}
 	}
-	for ref, bound := range bindings {
+	for ref, bound := range bnds {
 		if util.IsNil(bound.Transport) {
 			return nil, errors.Wrap(NewInvalidSnapshotError(
 				"delivery binding %q/%q has no bound transport",
@@ -1283,7 +1283,7 @@ func validateRestoreDeliveries(
 			))
 		}
 	}
-	return bindings, nil
+	return bnds, nil
 }
 
 // install builds the dormant coordinator of a validated restore: the
@@ -1301,94 +1301,94 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 	if reqID == "" {
 		reqID = util.RandString(24)
 	}
-	rq := newReq(ctx, s.elm, s.prx, s.route, cloneReqEnvelope(snap.OriginalRequest), reqID)
+	req := newReq(ctx, s.elm, s.prx, s.route, cloneReqEnvelope(snap.OriginalRequest), reqID)
 
-	rq.mu.Lock()
-	rq.dormant = true
-	rq.begun = true
+	req.mu.Lock()
+	req.dormant = true
+	req.begun = true
 	// The saved working envelope is adopted as-is: it already carries the
 	// validated post-PreprocessRoute plus local-route-consumption state of
 	// the original admission, so neither the application hook nor the
 	// deterministic Section 16.4 consumption is replayed here. The
 	// snapshot's OriginalRequest itself keeps the pre-preprocess identity
 	// the upstream transaction validation compares.
-	rq.work = cloneReqEnvelope(snap.WorkingRequest)
-	rq.plan = s.plan
-	rq.snapRev = snap.Revision
-	rq.snapTime = snap.Time
+	req.work = cloneReqEnvelope(snap.WorkingRequest)
+	req.plan = s.plan
+	req.snapRev = snap.Revision
+	req.snapTime = snap.Time
 	// The restored dispatch sequence continues the recorded stream under
 	// the original request identity; the committed one-shot decisions are
 	// restored with it so no historical observation can re-fire.
-	rq.evtSeq = snap.Sequence
-	rq.firstFwd = snap.FirstForwardCommitted
-	rq.evtDone = snap.CompletionCommitted
-	rq.cancelIntent = snap.Cancelled
-	rq.schedClosed = snap.Cancelled || snap.Completed
-	rq.done = snap.Completed
-	rq.finForwarded = snap.FinalForwarded
+	req.evtSeq = snap.Sequence
+	req.firstFwd = snap.FirstForwardCommitted
+	req.evtDone = snap.CompletionCommitted
+	req.cancelIntent = snap.Cancelled
+	req.schedClosed = snap.Cancelled || snap.Completed
+	req.done = snap.Completed
+	req.finForwarded = snap.FinalForwarded
 	if snap.Completed {
-		rq.outcome = snap.Outcome
+		req.outcome = snap.Outcome
 	}
 	for _, res := range snap.Candidates {
-		rq.finals = append(rq.finals, cloneResEnvelope(res))
+		req.finals = append(req.finals, cloneResEnvelope(res))
 		// Format v1 has no dedicated scheduling-close field, so activation
 		// derives it: a recorded direction commitment — a received success
 		// or global failure in the response context — closed scheduling at
 		// capture time the same way [Request.closeSchedulingLocked]
 		// does on a live event.
 		if sts := res.Status(); sts.IsSuccessful() || sts.IsGlobalFailure() {
-			rq.schedClosed = true
+			req.schedClosed = true
 		}
 	}
 	if snap.Completed && snap.Outcome == OutcomeResponse {
 		// Validation already proved the selection commits.
-		rq.finResIndex = *snap.FinalCandidateIndex
-		rq.final, _ = finalizeRes(rq.finals, rq.finResIndex)
+		req.finResIndex = *snap.FinalCandidateIndex
+		req.final, _ = finalizeRes(req.finals, req.finResIndex)
 	}
 	// The explicit bindings never alias the caller's map: a later caller
 	// mutation must not rewrite the coordinator's restored flows.
-	rq.deliveries = maps.Clone(s.deliveries)
+	req.deliveries = maps.Clone(s.deliveries)
 	for _, group := range s.plan.Groups {
 		for _, trgt := range group {
 			ts := s.states[trgt.ID]
 			st := &targetState{
-				trgt:         trgt,
-				started:      ts.Started,
-				done:         ts.Completed,
-				cancelling:   ts.Cancelling || (snap.Cancelled && ts.Started && !ts.Completed),
-				attemptAddrs: slices.Clone(ts.AttemptedAddresses),
+				trgt:       trgt,
+				started:    ts.Started,
+				done:       ts.Completed,
+				cancelling: ts.Cancelling || (snap.Cancelled && ts.Started && !ts.Completed),
+				attAddrs:   slices.Clone(ts.AttemptedAddresses),
 			}
 			if st.started && !st.done {
-				st.gen = rq.nextGenLocked()
+				st.gen = req.nextGenLocked()
 				// The recorded generation deadline is re-armed as a runtime
 				// timer at activation; a live attempt's own deadline
 				// supersedes it on install.
 				st.timeC = ts.TimerCDeadline
 			}
-			rq.targets[trgt.ID] = st
+			req.trgts[trgt.ID] = st
 		}
 	}
 	for i := range snap.Attempts {
 		att := &snap.Attempts[i]
 		if att.Completed {
-			rq.outcomes = append(rq.outcomes, BranchOutcome{
+			req.outcomes = append(req.outcomes, BranchOutcome{
 				TargetID:   att.TargetID,
 				AttemptKey: att.Key,
 				Response:   cloneResEnvelope(att.Response),
-				Error:      errors.Wrap(restoreOutcomeErr(att.ErrorClass)),
+				Error:      restoreOutcomeErr(att.ErrorClass),
 				Completed:  true,
 				Cancelled:  att.Cancelled,
 			})
 		}
 	}
-	rq.mu.Unlock()
+	req.mu.Unlock()
 
 	// The proxy metadata of every adopted dormant copy is rebuilt from the
 	// checkpoint authority — the saved request identity, the claiming
 	// route's effective mode, and the attempt records — before the request
 	// is published: the saved source envelopes stay untouched while the
 	// owned copies carry the corrected stamps from the start.
-	attIDs := rq.rebuildRestoredMetadata(snap)
+	attIDs := req.rebuildRestoredMetadata(snap)
 
 	for i := range snap.Attempts {
 		att := &snap.Attempts[i]
@@ -1396,11 +1396,11 @@ func (s *restoreStage) install(ctx context.Context, snap *RequestSnapshot) *Requ
 		if tx == nil {
 			continue
 		}
-		rq.installRestoredClnTx(ctx, att, tx, attIDs[att.Key])
+		req.installRestoredClnTx(ctx, att, tx, attIDs[att.Key])
 	}
 
-	rq.stageSrvTx(s.srvTx)
-	return rq
+	req.stageSrvTx(s.srvTx)
+	return req
 }
 
 // installRestoredClnTx claims one supplied dormant client transaction
@@ -1418,7 +1418,7 @@ func (r *Request) installRestoredClnTx(
 	attID string,
 ) {
 	r.mu.Lock()
-	st := r.targets[att.TargetID]
+	st := r.trgts[att.TargetID]
 	var runGen uint64
 	if st != nil {
 		if att.Completed {
@@ -1433,13 +1433,13 @@ func (r *Request) installRestoredClnTx(
 	}
 	r.mu.Unlock()
 
-	owner := &txOwner{rq: r, trgtID: att.TargetID, gen: runGen}
+	owner := &txOwner{req: r, tgtID: att.TargetID, gen: runGen}
 	r.attachClnTx(tx, owner)
 	r.commitTxAdmissions(ctx, owner, tx, att.Addr, attID)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if rec := r.attempts[att.Key]; rec != nil {
+	if rec := r.atts[att.Key]; rec != nil {
 		// The adopted request copy keeps the rebuilt forward stamp of the
 		// checkpoint's own attempt record.
 		rec.reqCopy = cloneReqEnvelope(att.Request)
@@ -1448,7 +1448,7 @@ func (r *Request) installRestoredClnTx(
 		rec.settled = att.Completed
 		rec.cancelled = att.Cancelled
 		rec.sawRes = att.Response != nil
-		rec.lastErr = errors.Wrap(restoreOutcomeErr(att.ErrorClass))
+		rec.lastErr = restoreOutcomeErr(att.ErrorClass)
 		rec.sendSettled = att.InitialSendSettled
 		rec.sendOK = att.InitialSendSucceeded
 		rec.sendErrCls = att.InitialSendErrorClass

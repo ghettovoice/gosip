@@ -78,7 +78,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 
 				sess, err := in.Accept(t.Context())
 				if err != nil {
-					t.Fatalf("in.Accept() error = %v, want nil", err)
+					t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", err)
 				}
 				if got := testutil.WaitResult(t, resCh, "accepting response").Status(); got != sip.ResponseStatusOK {
 					t.Fatalf("accepting status = %v, want 200", got)
@@ -143,7 +143,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 			// A registered session bound to the accepted exchange parks
 			// its Terminate on the closed ACK gate.
 			if err := fx.ua.dlgMng.RegisterDialog(fx.dlg); err != nil {
-				t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
+				t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 			}
 			sb := newSessBranch(fx.dlg, nil)
 			sb.setOwner(fx.ua)
@@ -159,13 +159,13 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 			// a whole Timer L may pass with no BYE admitted, no done,
 			// and no committed result.
 			if err := fx.in.tx.Terminate(t.Context(), errors.Error("forced transaction termination")); err != nil {
-				t.Fatalf("in.tx.Terminate() error = %v, want nil", err)
+				t.Fatalf("in sip.ServerTransaction.Terminate() error = %v, want nil", err)
 			}
 			time.Sleep(timing.TimeL())
 			synctest.Wait()
 			select {
 			case <-sess.Done():
-				t.Fatal("sess.Done() closed after forced termination, want the gate still closed")
+				t.Fatal("Session.Done() closed after forced termination, want the gate still closed")
 			default:
 			}
 			if _, ok := dialogcore.TerminalResult(fx.dlg); ok {
@@ -178,10 +178,10 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 			synctest.Wait()
 			outcome := testutil.WaitResult(t, termErr, "sess.Terminate result")
 			if !errors.Is(outcome, context.DeadlineExceeded) {
-				t.Fatalf("sess.Terminate() error = %v, want %v", outcome, context.DeadlineExceeded)
+				t.Fatalf("Session.Terminate() error = %v, want %v", outcome, context.DeadlineExceeded)
 			}
 			if errors.Is(outcome, ErrInviteAckTimeout) {
-				t.Fatalf("sess.Terminate() error = %v, must not be %v", outcome, ErrInviteAckTimeout)
+				t.Fatalf("Session.Terminate() error = %v, must not be %v", outcome, ErrInviteAckTimeout)
 			}
 			testutil.WaitClosed(t, sess.Done(), "sess.Done()")
 		})
@@ -257,7 +257,7 @@ func newAcceptedUASFixture(tb testing.TB, timing sip.TimingConfig, callID string
 		tb.Fatalf("sip.NewInviteServerTransaction() error = %v, want nil", err)
 	}
 	if err := tx.Start(tb.Context()); err != nil {
-		tb.Fatalf("tx.Start() error = %v, want nil", err)
+		tb.Fatalf("sip.InviteServerTransaction.Start() error = %v, want nil", err)
 	}
 
 	res, err := invEnv.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
@@ -269,10 +269,10 @@ func newAcceptedUASFixture(tb testing.TB, timing sip.TimingConfig, callID string
 		},
 	})
 	if err != nil {
-		tb.Fatalf("invEnv.NewResponse(200) error = %v, want nil", err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(200) error = %v, want nil", err)
 	}
 	if err := tx.SendResponse(tb.Context(), res); err != nil {
-		tb.Fatalf("tx.SendResponse(200) error = %v, want nil", err)
+		tb.Fatalf("sip.InviteServerTransaction.SendResponse(200) error = %v, want nil", err)
 	}
 	select {
 	case got := <-tp.ress:
@@ -332,7 +332,7 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 		// schedule running: another copy lands after a full T2.
 		wrong := sessDiagReq(t, fx.dlg.ID(), sip.RequestMethodAck, sessInviteSeq+7)
 		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(wrong)); !errors.Is(err, dialogcore.ErrMismatch) {
-			t.Fatalf("fx.dlg.RecvRequest(wrong ACK) error = %v, want %v", err, dialogcore.ErrMismatch)
+			t.Fatalf("dialog.Dialog.RecvRequest(wrong ACK) error = %v, want %v", err, dialogcore.ErrMismatch)
 		}
 		time.Sleep(timing.T2)
 		synctest.Wait()
@@ -343,15 +343,15 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 		// any virtual-time advance.
 		ack := sessDiagReq(t, fx.dlg.ID(), sip.RequestMethodAck, sessInviteSeq)
 		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(ack)); err != nil {
-			t.Fatalf("fx.dlg.RecvRequest(ACK) error = %v, want nil", err)
+			t.Fatalf("dialog.Dialog.RecvRequest(ACK) error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, fx.dlg.Acknowledged(), "fx.dlg.Acknowledged()")
 		mark := time.Now()
 		if err := fx.ua.Shutdown(t.Context()); err != nil {
-			t.Fatalf("fx.ua.Shutdown() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 		}
 		if el := time.Since(mark); el != 0 {
-			t.Fatalf("fx.ua.Shutdown() consumed %v of virtual time, want a prompt drain", el)
+			t.Fatalf("UserAgent.Shutdown() consumed %v of virtual time, want a prompt drain", el)
 		}
 
 		// Across a whole Timer L span nothing more may be sent.
@@ -375,7 +375,7 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 		OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
 	})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	elmA.UseComponent(endpointAdapter{ua: ua})
@@ -387,14 +387,14 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 
 	sess, err := in.Accept(t.Context())
 	if err != nil {
-		t.Fatalf("in.Accept() error = %v, want nil", err)
+		t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", err)
 	}
 	res := peer.readRes(t, "accept-twice@example.test")
 	if res.Status != sip.ResponseStatusOK {
 		t.Fatalf("final status = %v, want %v", res.Status, sip.ResponseStatusOK)
 	}
 	if sess == nil {
-		t.Fatal("in.Accept() session = nil, want a session")
+		t.Fatal("IncomingInvite.Accept() on in session = nil, want a session")
 	}
 	// A direct first-2xx acceptance binds the branch owner before the
 	// session attaches, so the internal session registry already tracks
@@ -403,7 +403,7 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 		t.Fatal("ua.sessReg missing the session after a direct first-2xx Accept")
 	}
 	if _, err := in.Accept(t.Context()); !errors.Is(err, ErrResponseFinal) {
-		t.Fatalf("second in.Accept() error = %v, want %v", err, ErrResponseFinal)
+		t.Fatalf("second IncomingInvite.Accept() on in error = %v, want %v", err, ErrResponseFinal)
 	}
 }
 
@@ -511,27 +511,27 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 		// still held: the reservation must not wait on the staged dialog.
 		testutil.WaitClosed(t, finalRes, "accepting response build")
 		if !in.finalDecided() {
-			t.Fatal("in.Accept() did not reserve the final response")
+			t.Fatal("IncomingInvite.Accept() on in did not reserve the final response")
 		}
 		openSetup()
 
 		if err := testutil.WaitResult(t, ringCh, "Ringing result"); !errors.Is(err, ErrResponseFinal) {
-			t.Fatalf("in.Ringing() error = %v, want ErrResponseFinal", err)
+			t.Fatalf("IncomingInvite.Ringing() on in error = %v, want ErrResponseFinal", err)
 		}
 		testutil.WaitClosed(t, sendStarted, "accepting response send")
 		if got, ok := ua.LookupSession(dlg.ID()); got != nil || ok {
-			t.Errorf("ua.LookupSession(during 2xx send) = %p, %t, want nil, false", got, ok)
+			t.Errorf("UserAgent.LookupSession(during 2xx send) = %p, %t, want nil, false", got, ok)
 		}
 		releaseSend()
 		got := testutil.WaitResult(t, acceptCh, "Accept result")
 		if got.err != nil || got.sess == nil {
-			t.Fatalf("in.Accept() session = %p, error = %v; want non-nil, nil", got.sess, got.err)
+			t.Fatalf("IncomingInvite.Accept() on in session = %p, error = %v; want non-nil, nil", got.sess, got.err)
 		}
 		if got.sess.Dialog() != dlg {
-			t.Fatalf("in.Accept() session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
+			t.Fatalf("IncomingInvite.Accept() on in session dialog = %p, want early dialog %p", got.sess.Dialog(), dlg)
 		}
 		if sess, ok := ua.LookupSession(dlg.ID()); sess != got.sess || !ok {
-			t.Errorf("ua.LookupSession(after Accept) = %p, %t, want %p, true", sess, ok, got.sess)
+			t.Errorf("UserAgent.LookupSession(after Accept) = %p, %t, want %p, true", sess, ok, got.sess)
 		}
 		if got := setups.Load(); got != 1 {
 			t.Fatalf("dialog setups = %d, want 1", got)
@@ -543,7 +543,7 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 			t.Fatalf("provisional cleanup detached the accepted branch: %p", branch)
 		}
 		if got, ok := ua.dlgMng.LookupDialog(dlg.ID()); !ok || got != dlg {
-			t.Fatalf("ua.dlgMng.LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
+			t.Fatalf("dialog.Manager.LookupDialog() = %p, %t; want %p, true", got, ok, dlg)
 		}
 		res := testutil.WaitResult(t, resCh, "accepting response")
 		if res.Status() != sip.ResponseStatusOK {
@@ -558,7 +558,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	invCh := make(chan *IncomingInvite, 1)
 	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
 	t.Cleanup(func() { _ = ua.Close() })
@@ -579,28 +579,28 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	in := testutil.WaitResult(t, invCh, "incoming INVITE")
 	res, err := in.newRes(sip.ResponseStatusRinging, dialog.RequestOptions{}, nil)
 	if err != nil {
-		t.Fatalf("in.newRes(180) error = %v, want nil", err)
+		t.Fatalf("IncomingInvite.newRes(180) on in error = %v, want nil", err)
 	}
 
 	// The creator has finished setup but not entered the send slot.
 	branch, err := in.ensureEarly(res)
 	if err != nil || branch == nil {
-		t.Fatalf("in.ensureEarly() branch = %p, error = %v; want non-nil, nil", branch, err)
+		t.Fatalf("IncomingInvite.ensureEarly() on in branch = %p, error = %v; want non-nil, nil", branch, err)
 	}
 	if err := in.Progress(t.Context()); err != nil {
-		t.Fatalf("in.Progress() error = %v, want nil", err)
+		t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 	}
 	// A second provisional has exposed the route before the creator
 	// attempts rollback. That route now belongs to the exchange.
 	if err := in.Ringing(t.Context()); !errors.Is(err, sendErr) {
-		t.Fatalf("in.Ringing() error = %v, want %v", err, sendErr)
+		t.Fatalf("IncomingInvite.Ringing() on in error = %v, want %v", err, sendErr)
 	}
 	if got, ok := ua.dlgMng.LookupDialog(branch.dlg.ID()); !ok || got != branch.dlg {
-		t.Fatalf("ua.dlgMng.LookupDialog() after rollback = %p, %t; want exposed dialog %p", got, ok, branch.dlg)
+		t.Fatalf("dialog.Manager.LookupDialog() after rollback = %p, %t; want exposed dialog %p", got, ok, branch.dlg)
 	}
 	sess, err := in.Accept(t.Context())
 	if err != nil || sess == nil || sess.Dialog() != branch.dlg {
-		t.Fatalf("in.Accept() session = %p, error = %v; want session on the exposed branch", sess, err)
+		t.Fatalf("IncomingInvite.Accept() on in session = %p, error = %v; want session on the exposed branch", sess, err)
 	}
 }
 
@@ -629,29 +629,29 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testi
 	in := testutil.WaitResult(t, invCh, "incoming INVITE")
 	res, err := in.newRes(sip.ResponseStatusSessionProgress, dialog.RequestOptions{}, nil)
 	if err != nil {
-		t.Fatalf("in.newRes(183) error = %v, want nil", err)
+		t.Fatalf("IncomingInvite.newRes(183) on in error = %v, want nil", err)
 	}
 	selected, err := in.ensureEarly(res)
 	if err != nil {
-		t.Fatalf("in.ensureEarly() error = %v, want nil", err)
+		t.Fatalf("IncomingInvite.ensureEarly() on in error = %v, want nil", err)
 	}
 	// Another call obtains the send slot first and fails before the
 	// queued 183 gets to use the branch it selected.
 	if err := in.Ringing(t.Context()); err == nil {
-		t.Fatal("in.Ringing() error = nil, want injected failure")
+		t.Fatal("IncomingInvite.Ringing() on in error = nil, want injected failure")
 	}
 	testutil.WaitClosed(t, selected.dlg.Done(), "retired unsent dialog")
 
 	admitted, err := in.lockEarlySend(res, selected)
 	if err != nil {
-		t.Fatalf("in.lockEarlySend() error = %v, want a re-established route", err)
+		t.Fatalf("IncomingInvite.lockEarlySend() on in error = %v, want a re-established route", err)
 	}
 	in.sendMu.Unlock()
 	if admitted == selected {
 		t.Fatal("send admitted on the retired branch")
 	}
 	if got, ok := ua.dlgMng.LookupDialog(selected.dlg.ID()); !ok || got != admitted.dlg {
-		t.Fatalf("ua.dlgMng.LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
+		t.Fatalf("dialog.Manager.LookupDialog() = %p, %t; want admitted dialog %p", got, ok, admitted.dlg)
 	}
 }
 
@@ -781,10 +781,10 @@ func TestIncomingInvite_ImmediateBye(t *testing.T) {
 			openSend()
 			got := testutil.WaitResult(t, acceptCh, "Accept result")
 			if got.err != nil {
-				t.Fatalf("in.Accept() error = %v, want nil", got.err)
+				t.Fatalf("IncomingInvite.Accept() on in error = %v, want nil", got.err)
 			}
 			if got.sess == nil {
-				t.Fatal("in.Accept() session = nil, want a session")
+				t.Fatal("IncomingInvite.Accept() on in session = nil, want a session")
 			}
 
 			// The remote BYE already committed: Done is closed on return
@@ -896,7 +896,7 @@ func TestIncomingInvite_FailedFirstPreview(t *testing.T) {
 		in := testutil.WaitResult(t, gotIn, "incoming INVITE")
 
 		if err := in.Progress(ctx, ProgressOptions{Body: memAnswer}); !errors.Is(err, injected) {
-			t.Fatalf("in.Progress() error = %v, want %v", err, injected)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want %v", err, injected)
 		}
 		failed := testutil.WaitResult(t, dlgCh, "failed early dialog")
 		testutil.WaitClosed(t, failed.Done(), "failed early dialog termination")
@@ -914,7 +914,7 @@ func TestIncomingInvite_FailedFirstPreview(t *testing.T) {
 		// The failed send committed no preview, so a different answer is
 		// still allowed.
 		if err := in.Progress(ctx, ProgressOptions{Body: answerAlt}); err != nil {
-			t.Fatalf("in.Progress() error = %v, want nil", err)
+			t.Fatalf("IncomingInvite.Progress() on in error = %v, want nil", err)
 		}
 		res := testutil.WaitResult(t, resCh, "second preview")
 		if got := res.Status(); got != sip.ResponseStatusSessionProgress {

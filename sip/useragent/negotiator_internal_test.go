@@ -22,13 +22,13 @@ func TestInviteBody_Ownership(t *testing.T) {
 	// into the dialog request options.
 	opts, err := normalizeBody(Body{Data: payload, ContentType: contentType})
 	if err != nil {
-		t.Fatalf("useragent.normalizeBody() error = %v, want nil", err)
+		t.Fatalf("normalizeBody() error = %v, want nil", err)
 	}
 	if !bytes.Equal(opts.Body, payload) {
-		t.Fatalf("useragent.normalizeBody() body = %x, want %x", opts.Body, payload)
+		t.Fatalf("normalizeBody() body = %x, want %x", opts.Body, payload)
 	}
 	if opts.ContentType == nil {
-		t.Fatal("useragent.normalizeBody() ContentType = nil, want a typed header")
+		t.Fatal("normalizeBody() ContentType = nil, want a typed header")
 	}
 	if got := opts.ContentType.Type; got != "application" {
 		t.Errorf("opts.ContentType.Type = %q, want %q", got, "application")
@@ -62,17 +62,17 @@ func TestInviteBody_Ownership(t *testing.T) {
 	// a type on an empty body is still validated and carried through.
 	opts, err = normalizeBody(Body{})
 	if err != nil {
-		t.Fatalf("useragent.normalizeBody() empty body error = %v, want nil", err)
+		t.Fatalf("normalizeBody() empty body error = %v, want nil", err)
 	}
 	if len(opts.Body) != 0 || opts.ContentType != nil {
-		t.Fatalf("useragent.normalizeBody() empty body = %x, %v, want empty untyped payload", opts.Body, opts.ContentType)
+		t.Fatalf("normalizeBody() empty body = %x, %v, want empty untyped payload", opts.Body, opts.ContentType)
 	}
 	opts, err = normalizeBody(Body{ContentType: contentType})
 	if err != nil {
-		t.Fatalf("useragent.normalizeBody() typed empty body error = %v, want nil", err)
+		t.Fatalf("normalizeBody() typed empty body error = %v, want nil", err)
 	}
 	if len(opts.Body) != 0 || opts.ContentType == nil {
-		t.Fatalf("useragent.normalizeBody() typed empty body = %x, %v, want empty payload with a type", opts.Body, opts.ContentType)
+		t.Fatalf("normalizeBody() typed empty body = %x, %v, want empty payload with a type", opts.Body, opts.ContentType)
 	}
 
 	// A nonempty body requires an absent-malformed type to be rejected,
@@ -87,7 +87,7 @@ func TestInviteBody_Ownership(t *testing.T) {
 	}
 	for _, tt := range rejects {
 		if _, err := normalizeBody(tt.body); !errors.Is(err, ErrInvalidRequest) {
-			t.Errorf("useragent.normalizeBody() %s error = %v, want %v", tt.name, err, ErrInvalidRequest)
+			t.Errorf("normalizeBody() %s error = %v, want %v", tt.name, err, ErrInvalidRequest)
 		}
 	}
 
@@ -99,17 +99,17 @@ func TestInviteBody_Ownership(t *testing.T) {
 	}
 	got, err := msgBody(wire, make(sip.Headers).Set(ctHdr))
 	if err != nil {
-		t.Fatalf("useragent.msgBody() error = %v, want nil", err)
+		t.Fatalf("msgBody() error = %v, want nil", err)
 	}
 	if !bytes.Equal(got.Data, wire) {
-		t.Fatalf("useragent.msgBody() data = %x, want %x", got.Data, wire)
+		t.Fatalf("msgBody() data = %x, want %x", got.Data, wire)
 	}
 	mt, ps, err := mime.ParseMediaType(got.ContentType)
 	if err != nil {
-		t.Fatalf("useragent.msgBody() ContentType %q does not parse: %v", got.ContentType, err)
+		t.Fatalf("msgBody() ContentType %q does not parse: %v", got.ContentType, err)
 	}
 	if mt != "application/sdp" || ps["charset"] != "utf-8" {
-		t.Fatalf("useragent.msgBody() ContentType = %q %v, want application/sdp with charset=utf-8", mt, ps)
+		t.Fatalf("msgBody() ContentType = %q %v, want application/sdp with charset=utf-8", mt, ps)
 	}
 	wire[0] = 0
 	if got.Data[0] != 0xDE {
@@ -119,18 +119,18 @@ func TestInviteBody_Ownership(t *testing.T) {
 	// A received nonempty payload without a type — or with an invalid
 	// one — is rejected; an empty payload without a type is legal.
 	if _, err := msgBody([]byte("x"), make(sip.Headers)); !errors.Is(err, sip.ErrInvalidMessage) {
-		t.Errorf("useragent.msgBody() untyped nonempty body error = %v, want %v", err, sip.ErrInvalidMessage)
+		t.Errorf("msgBody() untyped nonempty body error = %v, want %v", err, sip.ErrInvalidMessage)
 	}
 	badHdrs := make(sip.Headers).Set(&header.ContentType{Type: "bad type", Subtype: "sdp"})
 	if _, err := msgBody([]byte("x"), badHdrs); !errors.Is(err, sip.ErrInvalidMessage) {
-		t.Errorf("useragent.msgBody() invalid Content-Type error = %v, want %v", err, sip.ErrInvalidMessage)
+		t.Errorf("msgBody() invalid Content-Type error = %v, want %v", err, sip.ErrInvalidMessage)
 	}
 	got, err = msgBody(nil, make(sip.Headers))
 	if err != nil {
-		t.Fatalf("useragent.msgBody() empty body error = %v, want nil", err)
+		t.Fatalf("msgBody() empty body error = %v, want nil", err)
 	}
 	if len(got.Data) != 0 || got.ContentType != "" {
-		t.Fatalf("useragent.msgBody() empty body = %+v, want empty untyped body", got)
+		t.Fatalf("msgBody() empty body = %+v, want empty untyped body", got)
 	}
 
 	// sameAnswer matches detached equivalent bodies by bytes plus parsed
@@ -139,7 +139,7 @@ func TestInviteBody_Ownership(t *testing.T) {
 	a := Body{Data: []byte("answer-one"), ContentType: "application/sdp; charset=utf-8; level=1"}
 	b := Body{Data: bytes.Clone(a.Data), ContentType: "application/sdp;charset=UTF-8;level=1"}
 	if !sameAnswer(a, b) {
-		t.Error("useragent.sameAnswer() detached equivalent bodies = false, want true")
+		t.Error("sameAnswer() detached equivalent bodies = false, want true")
 	}
 	mismatches := []struct {
 		name string
@@ -156,11 +156,11 @@ func TestInviteBody_Ownership(t *testing.T) {
 	}
 	for _, tt := range mismatches {
 		if sameAnswer(a, tt.b) {
-			t.Errorf("useragent.sameAnswer() %s = true, want false", tt.name)
+			t.Errorf("sameAnswer() %s = true, want false", tt.name)
 		}
 	}
 	if sameAnswer(Body{}, a) {
-		t.Error("useragent.sameAnswer() empty first input = true, want false")
+		t.Error("sameAnswer() empty first input = true, want false")
 	}
 }
 
@@ -180,18 +180,18 @@ func TestInviteContact_Selection(t *testing.T) {
 
 	ua, err := New(Options{AOR: aor, Contact: contact})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 
 	// inviteContact returns the configured contact detached: mutating a
 	// returned URI never reaches the next call.
 	got := ua.inviteContact()
 	if !contact.Equal(got) {
-		t.Fatalf("ua.inviteContact() = %v, want %v", got, contact)
+		t.Fatalf("UserAgent.inviteContact() on ua = %v, want %v", got, contact)
 	}
 	got.Addr = sip.MakeHostAddr("mallory.example.test")
 	if again := ua.inviteContact(); !contact.Equal(again) {
-		t.Fatalf("ua.inviteContact() after mutation = %v, want %v", again, contact)
+		t.Fatalf("UserAgent.inviteContact() on ua after mutation = %v, want %v", again, contact)
 	}
 
 	// The built INVITE carries the AOR as From, the target as Request-URI,
@@ -199,7 +199,7 @@ func TestInviteContact_Selection(t *testing.T) {
 	// and the detached offer body under its typed Content-Type.
 	req1, err := ua.buildInviteReq(target, offer)
 	if err != nil {
-		t.Fatalf("ua.buildInviteReq() error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildInviteReq() on ua error = %v, want nil", err)
 	}
 	msg1 := req1.Message()
 	if !msg1.Method.Equal(sip.RequestMethodInvite) {
@@ -241,7 +241,7 @@ func TestInviteContact_Selection(t *testing.T) {
 	msg1.Body[0] = 'X'
 	req2, err := ua.buildInviteReq(target, offer)
 	if err != nil {
-		t.Fatalf("ua.buildInviteReq() second build error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildInviteReq() on ua second build error = %v, want nil", err)
 	}
 	msg2 := req2.Message()
 	contacts2 := msg2.Headers.Get("Contact")
@@ -260,7 +260,7 @@ func TestInviteContact_Selection(t *testing.T) {
 	// Content-Type; a nonempty body without a type is rejected.
 	req3, err := ua.buildInviteReq(target, Body{})
 	if err != nil {
-		t.Fatalf("ua.buildInviteReq() empty offer error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildInviteReq() on ua empty offer error = %v, want nil", err)
 	}
 	msg3 := req3.Message()
 	if len(msg3.Body) != 0 || msg3.Headers.Has("Content-Type") {
@@ -270,24 +270,24 @@ func TestInviteContact_Selection(t *testing.T) {
 		t.Errorf("empty offer Contact headers = %d, want exactly one", got)
 	}
 	if _, err := ua.buildInviteReq(target, Body{Data: []byte("x")}); !errors.Is(err, ErrInvalidRequest) {
-		t.Errorf("ua.buildInviteReq() untyped body error = %v, want %v", err, ErrInvalidRequest)
+		t.Errorf("UserAgent.buildInviteReq() on ua untyped body error = %v, want %v", err, ErrInvalidRequest)
 	}
 	if _, err := ua.buildInviteReq(nil, offer); !errors.Is(err, ErrInvalidRequest) {
-		t.Errorf("ua.buildInviteReq() nil target error = %v, want %v", err, ErrInvalidRequest)
+		t.Errorf("UserAgent.buildInviteReq() on ua nil target error = %v, want %v", err, ErrInvalidRequest)
 	}
 
 	// Without a configured contact the invite falls back to the address
 	// of record — still exactly one Contact.
 	ua2, err := New(Options{AOR: aor})
 	if err != nil {
-		t.Fatalf("useragent.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	if !aor.Equal(ua2.inviteContact()) {
-		t.Errorf("ua.inviteContact() fallback = %v, want the address of record %v", ua2.inviteContact(), aor)
+		t.Errorf("UserAgent.inviteContact() on ua fallback = %v, want the address of record %v", ua2.inviteContact(), aor)
 	}
 	req4, err := ua2.buildInviteReq(target, offer)
 	if err != nil {
-		t.Fatalf("ua.buildInviteReq() fallback error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildInviteReq() on ua fallback error = %v, want nil", err)
 	}
 	contacts4 := req4.Message().Headers.Get("Contact")
 	if len(contacts4) != 1 {
@@ -303,14 +303,14 @@ func TestInviteContact_Selection(t *testing.T) {
 	// neither falls back to the AOR.
 	msgReq, err := ua.buildReq(sip.RequestMethodMessage, target, []byte("hi"), "")
 	if err != nil {
-		t.Fatalf("ua.buildReq(MESSAGE) error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildReq(MESSAGE) on ua error = %v, want nil", err)
 	}
 	if got := msgReq.Message().Headers.Get("Contact"); len(got) != 0 {
 		t.Errorf("MESSAGE Contact = %v, want none", got)
 	}
 	optReq, err := ua.buildReq(sip.RequestMethodOptions, target, nil, "")
 	if err != nil {
-		t.Fatalf("ua.buildReq(OPTIONS) error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildReq(OPTIONS) on ua error = %v, want nil", err)
 	}
 	optContacts := optReq.Message().Headers.Get("Contact")
 	if len(optContacts) != 1 {
@@ -322,7 +322,7 @@ func TestInviteContact_Selection(t *testing.T) {
 	}
 	optReq2, err := ua2.buildReq(sip.RequestMethodOptions, target, nil, "")
 	if err != nil {
-		t.Fatalf("ua.buildReq(OPTIONS) unconfigured error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildReq(OPTIONS) on ua unconfigured error = %v, want nil", err)
 	}
 	if got := optReq2.Message().Headers.Get("Contact"); len(got) != 0 {
 		t.Errorf("unconfigured OPTIONS Contact = %v, want none", got)

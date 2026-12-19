@@ -86,7 +86,7 @@ func terminateProvenanceTx(tb testing.TB, tx sip.Transaction) {
 	tb.Helper()
 
 	if err := tx.Terminate(tb.Context(), nil); err != nil {
-		tb.Fatalf("tx.Terminate(ctx, nil) error = %v, want nil", err)
+		tb.Fatalf("Transaction.Terminate(ctx, nil) error = %v, want nil", err)
 	}
 }
 
@@ -189,10 +189,10 @@ func TestTransaction_ProvenanceCompatibility(t *testing.T) {
 
 					got := restored.Request()
 					if !got.Forwarded() {
-						t.Errorf("restored.Request().Forwarded() = false, want true")
+						t.Errorf("ClientTransaction.Request().Forwarded() = false, want true")
 					}
 					if gotBranch := got.ForwardedViaBranch(); gotBranch != branch {
-						t.Errorf("restored.Request().ForwardedViaBranch() = %q, want %q", gotBranch, branch)
+						t.Errorf("ClientTransaction.Request().ForwardedViaBranch() = %q, want %q", gotBranch, branch)
 					}
 				})
 			})
@@ -247,7 +247,7 @@ func TestTransaction_ProvenanceCompatibility(t *testing.T) {
 						res.SetPreserveToTag(true)
 					}
 					if err := tx.SendResponse(ctx, res); err != nil {
-						t.Fatalf("tx.SendResponse(ctx, 486) error = %v, want nil", err)
+						t.Fatalf("snapshotSrvTx.SendResponse(ctx, 486) error = %v, want nil", err)
 					}
 
 					snap := rewriteSnapLegacyField(
@@ -261,14 +261,14 @@ func TestTransaction_ProvenanceCompatibility(t *testing.T) {
 						t.Fatalf("restore server transaction error = %v, want nil", err)
 					}
 					if !restored.LastResponse().PreservesToTag() {
-						t.Errorf("restored.LastResponse().PreservesToTag() = false, want true")
+						t.Errorf("ServerTransaction.LastResponse().PreservesToTag() = false, want true")
 					}
 
 					// A retransmitted request makes the restored transaction
 					// resend its cached response through transport preparation.
 					startSrvTx(t, restored)
 					if err := restored.RecvRequest(ctx, req.Clone().(*sip.RequestEnvelope)); err != nil {
-						t.Fatalf("restored.RecvRequest(ctx, retransmit) error = %v, want nil", err)
+						t.Fatalf("ServerTransaction.RecvRequest(ctx, retransmit) error = %v, want nil", err)
 					}
 					sent := restoredTP.waitSendRes(t)
 					var tag string
@@ -312,7 +312,7 @@ func TestNewCancelRequestEnvelope_Provenance(t *testing.T) {
 			// CANCEL must not inherit that stale INVITE binding.
 			tx, err := sip.NewInviteClientTransaction(req, newStubClnTransp(false))
 			if err != nil {
-				t.Fatalf("sip.NewInviteClientTransaction() error = %v, want nil", err)
+				t.Fatalf("NewInviteClientTransaction() error = %v, want nil", err)
 			}
 			inv := tx.Request()
 			if !inv.Metadata().Has("sip.transaction_key") {
@@ -321,14 +321,14 @@ func TestNewCancelRequestEnvelope_Provenance(t *testing.T) {
 
 			cnc, err := sip.NewCancelRequestEnvelope(inv)
 			if err != nil {
-				t.Fatalf("sip.NewCancelRequestEnvelope(INVITE) error = %v, want nil", err)
+				t.Fatalf("NewCancelRequestEnvelope(INVITE) error = %v, want nil", err)
 			}
 
 			if got := cnc.Forwarded(); got != tt.forwarded {
-				t.Errorf("cnc.Forwarded() = %v, want %v", got, tt.forwarded)
+				t.Errorf("RequestEnvelope.Forwarded() on cnc = %v, want %v", got, tt.forwarded)
 			}
 			if got := cnc.ForwardedViaBranch(); got != tt.wantBranch {
-				t.Errorf("cnc.ForwardedViaBranch() = %q, want %q", got, tt.wantBranch)
+				t.Errorf("RequestEnvelope.ForwardedViaBranch() on cnc = %q, want %q", got, tt.wantBranch)
 			}
 			if got := cnc.Metadata().Has("sip.forwarded_via_branch"); got != tt.forwarded {
 				t.Errorf("cnc metadata has designation = %v, want %v", got, tt.forwarded)
@@ -341,7 +341,7 @@ func TestNewCancelRequestEnvelope_Provenance(t *testing.T) {
 
 			var wire strings.Builder
 			if _, err := cnc.RenderTo(&wire); err != nil {
-				t.Fatalf("cnc.RenderTo() error = %v, want nil", err)
+				t.Fatalf("RequestEnvelope.RenderTo() on cnc error = %v, want nil", err)
 			}
 			for _, key := range []string{"sip.forwarded", "forwarded_via_branch"} {
 				if strings.Contains(wire.String(), key) {

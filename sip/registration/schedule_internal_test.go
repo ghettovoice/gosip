@@ -31,7 +31,7 @@ func startConfirmedTestBinding(
 		bindingContactAddr(contact, &grant),
 	}, 0)
 	if got := awaitStart(tb, started); got.err != nil {
-		tb.Fatalf("reg.Start() error = %v, want nil", got.err)
+		tb.Fatalf("Registration.Start() error = %v, want nil", got.err)
 	}
 	return wire
 }
@@ -88,7 +88,7 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 			}, 0)
 			synctest.Wait()
 			if !initial.Snapshot().Active {
-				t.Error("bnd.Snapshot().Active = false after automatic refresh confirmation")
+				t.Error("Binding.Snapshot().Active = false after automatic refresh confirmation")
 			}
 		})
 	})
@@ -116,7 +116,7 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("240")),
 			}, 0)
 			if got := awaitBindingControl(t, manual); got.err != nil {
-				t.Fatalf("manual bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
 			synctest.Wait()
 			fx.quiet(t, "after superseded automatic refresh callback")
@@ -149,7 +149,7 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitStart(t, started); got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want nil", got.err)
+				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
 			cancel()
 
@@ -182,7 +182,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 			synctest.Wait()
 			fx.quiet(t, "at manual binding expiry")
 			if storedBindingActive(t, initial) {
-				t.Error("stored bnd.Snapshot().Active = true at manual binding expiry, want false")
+				t.Error("stored Binding.Snapshot().Active = true at manual binding expiry, want false")
 			}
 
 			manual := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -194,7 +194,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("4")),
 			}, 0)
 			if got := awaitBindingControl(t, manual); got.err != nil {
-				t.Fatalf("manual bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
 		})
 	})
@@ -213,7 +213,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 			wire := fx.next(t)
 			respond(t, wire, sip.ResponseStatusServerInternalError)
 			if got := awaitStart(t, started); got.err != nil {
-				t.Fatalf("reg.Start() error = %v, want ordinary 500 outcome", got.err)
+				t.Fatalf("Registration.Start() error = %v, want ordinary 500 outcome", got.err)
 			}
 			advanceNoWire(t, fx, 35*time.Second, "after manual-mode retryable rejection")
 
@@ -226,7 +226,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 				bindingContactAddr(opts.Contact, new("10")),
 			}, 0)
 			if got := awaitBindingControl(t, manual); got.err != nil {
-				t.Fatalf("manual bnd.Refresh() error = %v, want nil", got.err)
+				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
 		})
 	})
@@ -326,7 +326,7 @@ func TestBinding_Recovery(t *testing.T) {
 			}, 0)
 			add := awaitBindingControl(t, added)
 			if add.err != nil {
-				t.Fatalf("reg.AddBinding() error = %v, want nil", add.err)
+				t.Fatalf("Registration.AddBinding() error = %v, want nil", add.err)
 			}
 			second := add.binding
 			initialDeadline := initial.Snapshot().ExpiresAt
@@ -340,7 +340,7 @@ func TestBinding_Recovery(t *testing.T) {
 			replaceWire := fx.next(t)
 			respond(t, replaceWire, sip.ResponseStatusForbidden)
 			if got := awaitBindingControl(t, replaced); got.err != nil {
-				t.Fatalf("bnd.Replace() 403 error = %v, want ordinary SIP outcome", got.err)
+				t.Fatalf("Binding.Replace() 403 error = %v, want ordinary SIP outcome", got.err)
 			}
 			if got := initial.Snapshot().ExpiresAt; !got.Equal(initialDeadline) {
 				t.Errorf("initial ExpiresAt = %v after failed explicit replace, want unchanged %v", got, initialDeadline)
@@ -390,7 +390,7 @@ func TestBinding_Recovery(t *testing.T) {
 			respond(t, wire, sip.ResponseStatusForbidden)
 			advanceNoWire(t, fx, 35*time.Second, "after permanent rejection")
 			if storedBindingActive(t, initial) {
-				t.Error("stored bnd.Snapshot().Active = true after expiry following permanent rejection")
+				t.Error("stored Binding.Snapshot().Active = true after expiry following permanent rejection")
 			}
 		})
 	})
@@ -417,17 +417,17 @@ func TestBinding_Recovery(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 			synctest.Wait()
 			if storedBindingActive(t, initial) {
-				t.Error("stored bnd.Snapshot().Active = true past deadline while refresh occupied permit")
+				t.Error("stored Binding.Snapshot().Active = true past deadline while refresh occupied permit")
 			}
 
 			respondBindingContacts(t, manualWire, header.Contact{
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			if got := awaitBindingControl(t, manual); got.err != nil {
-				t.Fatalf("bnd.Refresh() across deadline error = %v, want nil", got.err)
+				t.Fatalf("Binding.Refresh() across deadline error = %v, want nil", got.err)
 			}
 			if !initial.Snapshot().Active {
-				t.Error("bnd.Snapshot().Active = false after successful refresh across deadline")
+				t.Error("Binding.Snapshot().Active = false after successful refresh across deadline")
 			}
 		})
 	})
@@ -468,7 +468,7 @@ func TestBinding_Recovery(t *testing.T) {
 
 				started := startAsync(t.Context(), reg)
 				if got := awaitStart(t, started); got.err == nil {
-					t.Fatal("reg.Start() error = nil, want temporary execution failure")
+					t.Fatal("Registration.Start() error = nil, want temporary execution failure")
 				}
 				failSends.Store(false)
 
@@ -524,7 +524,7 @@ func TestBinding_Recovery(t *testing.T) {
 					time.Sleep(time.Second)
 					synctest.Wait()
 					if err := initial.Snapshot().Error; err == nil {
-						t.Fatal("initial.Snapshot().Error = nil after failed refresh write")
+						t.Fatal("Binding.Snapshot().Error = nil after failed refresh write")
 					}
 
 					advanceNoWire(t, fx, 900*time.Millisecond, "before connection recovery delay")

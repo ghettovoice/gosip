@@ -49,11 +49,11 @@ func TestMetadataFrom(t *testing.T) {
 
 				got, ok := proxy.MetadataFrom(meta)
 				if !ok {
-					t.Errorf("proxy.MetadataFrom(stage=%q, mode=%v) ok = false, want true", stage, mode)
+					t.Errorf("MetadataFrom(stage=%q, mode=%v) ok = false, want true", stage, mode)
 					continue
 				}
 				if diff := cmp.Diff(want, got); diff != "" {
-					t.Errorf("proxy.MetadataFrom(stage=%q, mode=%v) mismatch (-want +got):\n%s", stage, mode, diff)
+					t.Errorf("MetadataFrom(stage=%q, mode=%v) mismatch (-want +got):\n%s", stage, mode, diff)
 				}
 			}
 		}
@@ -108,10 +108,10 @@ func TestMetadataFrom(t *testing.T) {
 
 				got, ok := proxy.MetadataFrom(meta)
 				if ok != tt.wantOK {
-					t.Fatalf("proxy.MetadataFrom() ok = %v, want %v", ok, tt.wantOK)
+					t.Fatalf("MetadataFrom() ok = %v, want %v", ok, tt.wantOK)
 				}
 				if diff := cmp.Diff(tt.want, got); diff != "" {
-					t.Errorf("proxy.MetadataFrom() mismatch (-want +got):\n%s", diff)
+					t.Errorf("MetadataFrom() mismatch (-want +got):\n%s", diff)
 				}
 			})
 		}
@@ -193,10 +193,10 @@ func TestMetadataFrom(t *testing.T) {
 
 				got, ok := proxy.MetadataFrom(meta)
 				if ok != tt.wantOK {
-					t.Fatalf("proxy.MetadataFrom(%v) ok = %v, want %v", tt.value, ok, tt.wantOK)
+					t.Fatalf("MetadataFrom(%v) ok = %v, want %v", tt.value, ok, tt.wantOK)
 				}
 				if diff := cmp.Diff(tt.want, got); diff != "" {
-					t.Errorf("proxy.MetadataFrom(%v) mismatch (-want +got):\n%s", tt.value, diff)
+					t.Errorf("MetadataFrom(%v) mismatch (-want +got):\n%s", tt.value, diff)
 				}
 			})
 		}
@@ -206,7 +206,7 @@ func TestMetadataFrom(t *testing.T) {
 		t.Parallel()
 
 		if md, ok := proxy.MetadataFrom(nil); ok || md != (proxy.Metadata{}) {
-			t.Errorf("proxy.MetadataFrom(nil) = (%+v, %v), want (proxy.Metadata{}, false)", md, ok)
+			t.Errorf("MetadataFrom(nil) = (%+v, %v), want (proxy.Metadata{}, false)", md, ok)
 		}
 	})
 }
@@ -237,7 +237,7 @@ func TestSetMetadata(t *testing.T) {
 
 		stored, ok := meta.Get(proxy.MetadataKey)
 		if !ok {
-			t.Fatal("meta.Get(proxy.MetadataKey) ok = false, want true")
+			t.Fatal("sip.MessageMetadata.Get(proxy.MetadataKey) ok = false, want true")
 		}
 		md, ok := stored.(proxy.Metadata)
 		if !ok {
@@ -260,10 +260,10 @@ func TestSetMetadata(t *testing.T) {
 
 		got, ok := proxy.MetadataFrom(meta)
 		if !ok {
-			t.Fatal("proxy.MetadataFrom() ok = false, want true")
+			t.Fatal("MetadataFrom() ok = false, want true")
 		}
 		if diff := cmp.Diff(second, got); diff != "" {
-			t.Errorf("proxy.MetadataFrom() mismatch (-want +got):\n%s", diff)
+			t.Errorf("MetadataFrom() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
@@ -281,7 +281,7 @@ func TestSetMetadata(t *testing.T) {
 		meta.Set(proxy.MetadataKey, src)
 
 		if _, ok := proxy.MetadataFrom(meta); !ok {
-			t.Fatal("proxy.MetadataFrom() ok = false, want true")
+			t.Fatal("MetadataFrom() ok = false, want true")
 		}
 		if diff := cmp.Diff(before, src); diff != "" {
 			t.Errorf("stored map mismatch after read (-before +after):\n%s", diff)
@@ -299,7 +299,7 @@ func TestSetMetadata(t *testing.T) {
 		proxy.SetMetadata(meta, first)
 
 		if got, ok := proxy.MetadataFrom(sibling); ok || got != (proxy.Metadata{}) {
-			t.Errorf("proxy.MetadataFrom(sibling) = (%+v, %v), want (proxy.Metadata{}, false)", got, ok)
+			t.Errorf("MetadataFrom(sibling) = (%+v, %v), want (proxy.Metadata{}, false)", got, ok)
 		}
 
 		snapshot := meta.Clone()
@@ -307,7 +307,7 @@ func TestSetMetadata(t *testing.T) {
 
 		got, ok := proxy.MetadataFrom(snapshot)
 		if !ok {
-			t.Fatal("proxy.MetadataFrom(snapshot) ok = false, want true")
+			t.Fatal("MetadataFrom(snapshot) ok = false, want true")
 		}
 		if diff := cmp.Diff(first, got); diff != "" {
 			t.Errorf("snapshot metadata mismatch (-want +got):\n%s", diff)
@@ -338,7 +338,7 @@ func TestMetadata_CloneJSON(t *testing.T) {
 
 		got, ok := proxy.MetadataFrom(newMeta().Clone())
 		if !ok {
-			t.Fatal("proxy.MetadataFrom(clone) ok = false, want true")
+			t.Fatal("MetadataFrom(clone) ok = false, want true")
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("cloned metadata mismatch (-want +got):\n%s", diff)
@@ -359,7 +359,7 @@ func TestMetadata_CloneJSON(t *testing.T) {
 
 		got, ok := proxy.MetadataFrom(&restored)
 		if !ok {
-			t.Fatalf("proxy.MetadataFrom() ok = false, want true; data = %s", data)
+			t.Fatalf("MetadataFrom() ok = false, want true; data = %s", data)
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("restored metadata mismatch (-want +got):\n%s", diff)
@@ -381,7 +381,7 @@ func TestMetadata_LogValue(t *testing.T) {
 
 		v := md.LogValue()
 		if v.Kind() != slog.KindGroup {
-			tb.Fatalf("md.LogValue().Kind() = %v, want slog.KindGroup", v.Kind())
+			tb.Fatalf("Metadata.LogValue().Kind() = %v, want slog.KindGroup", v.Kind())
 		}
 		return v.Group()
 	}
@@ -458,7 +458,7 @@ func TestMetadata_LogValue(t *testing.T) {
 				t.Parallel()
 
 				if diff := cmp.Diff(tt.want, group(t, tt.md)); diff != "" {
-					t.Errorf("md.LogValue().Group() mismatch (-want +got):\n%s", diff)
+					t.Errorf("Metadata.LogValue().Group() mismatch (-want +got):\n%s", diff)
 				}
 				if v := slog.Any("proxy", tt.md).Value.Resolve(); v.Kind() != slog.KindGroup {
 					t.Errorf("slog.Any(\"proxy\", md).Value.Resolve().Kind() = %v, want slog.KindGroup", v.Kind())
@@ -492,7 +492,7 @@ func TestMetadata_LogValue(t *testing.T) {
 
 		decoded, ok := proxy.MetadataFrom(meta)
 		if !ok {
-			t.Fatal("proxy.MetadataFrom() ok = false, want true")
+			t.Fatal("MetadataFrom() ok = false, want true")
 		}
 		if diff := cmp.Diff(group(t, want), group(t, decoded)); diff != "" {
 			t.Errorf("decoded log group mismatch (-want +got):\n%s", diff)
@@ -512,7 +512,7 @@ func TestMetadata_LogValue(t *testing.T) {
 		})
 		decoded, ok := proxy.MetadataFrom(meta)
 		if !ok {
-			t.Fatal("proxy.MetadataFrom() ok = false, want true")
+			t.Fatal("MetadataFrom() ok = false, want true")
 		}
 
 		want := proxy.Metadata{RequestID: "req-1", Mode: proxy.ForwardModeStateful, Stage: proxy.StageClaim}
@@ -617,7 +617,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
 		}
 		return md
 	}
@@ -626,7 +626,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
 		}
 		return md
 	}
@@ -803,7 +803,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			synctest.Wait()
 
 			if err := <-resErr; err != nil {
-				t.Fatalf("clnTx.RecvResponse(180) inside send error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) inside send error = %v, want nil", err)
 			}
 			sends := drainReqs(tp)
 			if len(sends) != 1 {
@@ -855,7 +855,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			tcp := newStubTransp()
 			tcp.md = sip.TCPMetadata()
 			if err := elm.TrackTransport(tcp); err != nil {
-				t.Fatalf("elm.TrackTransport(tcp) error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport(tcp) error = %v, want nil", err)
 			}
 
 			var sentMu sync.Mutex
@@ -969,7 +969,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			// attempt.
 			tx := fwdClnTx(t, elm, sends[0])
 			if err := tx.Terminate(ctx, sip.NewTransactionTimedOutError()); err != nil {
-				t.Fatalf("clnTx.Terminate() error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.Terminate() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1018,11 +1018,11 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			// wins the committed decision, but the forwarded copy invents no
 			// single-attempt source for it.
 			if err := txA.RecvResponse(ctx, newInRes(t, byTarget["A"], sip.ResponseStatusNotFound)); err != nil {
-				t.Fatalf("txA.RecvResponse(404) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(404) on txA error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txB.RecvResponse(ctx, newInRes(t, byTarget["B"], sip.ResponseStatusBusyHere)); err != nil {
-				t.Fatalf("txB.RecvResponse(486) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(486) on txB error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1053,7 +1053,7 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			}
 			snap, err := rq.Snapshot()
 			if err != nil {
-				t.Fatalf("rq.Snapshot() error = %v, want nil", err)
+				t.Fatalf("Request.Snapshot() error = %v, want nil", err)
 			}
 			if len(snap.Candidates) != 2 {
 				t.Fatalf("response candidates=%d, want 2", len(snap.Candidates))
@@ -1100,14 +1100,14 @@ func TestProxy_MetadataAttribution(t *testing.T) {
 			}
 			tx := fwdClnTx(t, elm, sends[0])
 			if err := tx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.RecvResponse(200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 			// A retransmitted success of the settled attempt still forwards
 			// with its real source attribution and reopens no completion or
 			// scheduling decision.
 			if err := tx.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusOK)); err != nil {
-				t.Fatalf("tx.RecvResponse(retransmitted 200) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(retransmitted 200) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

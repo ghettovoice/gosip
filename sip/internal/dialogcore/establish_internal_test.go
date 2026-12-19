@@ -71,7 +71,7 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 
 			// A nested setup scope must not release the outer hold's queue.
 			if err := WithBranchSetup(uas, func() error { return nil }); err != nil {
-				t.Errorf("dialogcore.WithBranchSetup() error = %v, want nil", err)
+				t.Errorf("WithBranchSetup() error = %v, want nil", err)
 			}
 			select {
 			case v := <-confirmed:
@@ -82,13 +82,13 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 		},
 	)
 	if err != nil {
-		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want nil", err)
+		t.Fatalf("ConfirmUAS() error = %v, want nil", err)
 	}
 	if sawState != StateConfirmed {
 		t.Fatalf("dialog state inside exposeAndSend = %v, want %v", sawState, StateConfirmed)
 	}
 	if v := uas.Snapshot(); v.State != StateConfirmed {
-		t.Fatalf("uas.Snapshot().State = %v, want %v", v.State, StateConfirmed)
+		t.Fatalf("uas Dialog.Snapshot().State = %v, want %v", v.State, StateConfirmed)
 	}
 	if v := testutil.WaitResult(t, confirmed, "confirmed delivery"); v.State != StateConfirmed {
 		t.Fatalf("confirmed delivery state = %v, want %v", v.State, StateConfirmed)
@@ -123,12 +123,12 @@ func TestConfirmUAS_FailureDiscards(t *testing.T) {
 			},
 		)
 		if !errors.Is(err, sendErr) {
-			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+			t.Fatalf("ConfirmUAS() error = %v, want %v", err, sendErr)
 		}
 		testutil.WaitClosed(t, uas.Done(), "uas.Done()")
 		term, ok := TerminalResult(uas)
 		if !ok {
-			t.Fatal("dialogcore.TerminalResult() = not committed, want committed")
+			t.Fatal("TerminalResult() = not committed, want committed")
 		}
 		if term.Reason != TerminationReasonExplicit {
 			t.Fatalf("termination reason = %v, want %v", term.Reason, TerminationReasonExplicit)
@@ -188,7 +188,7 @@ func TestConfirmUAS_FailurePreservesTermination(t *testing.T) {
 			},
 		)
 		if !errors.Is(err, sendErr) {
-			t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+			t.Fatalf("ConfirmUAS() error = %v, want %v", err, sendErr)
 		}
 
 		synctest.Wait()
@@ -270,7 +270,7 @@ func TestConfirmUAS_FailureDiscardsQueuedReplay(t *testing.T) {
 			}))
 
 			if err := ConfirmUAS(invite, res, dlg, func(*Dialog) error { return sendErr }); !errors.Is(err, sendErr) {
-				t.Errorf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+				t.Errorf("ConfirmUAS() error = %v, want %v", err, sendErr)
 			}
 			return nil
 		})
@@ -306,11 +306,11 @@ func TestConfirmUAS_FailurePrefersSendError(t *testing.T) {
 		},
 	)
 	if !errors.Is(err, sendErr) {
-		t.Fatalf("dialogcore.ConfirmUAS() error = %v, want %v", err, sendErr)
+		t.Fatalf("ConfirmUAS() error = %v, want %v", err, sendErr)
 	}
 	term, ok := TerminalResult(dlg)
 	if !ok || term.Reason != TerminationReasonExplicit || !errors.Is(term.Cause, sendErr) || !errors.Is(term.Error, sendErr) {
-		t.Fatalf("dialogcore.TerminalResult() = (%+v, %v), want explicit termination with %v", term, ok, sendErr)
+		t.Fatalf("TerminalResult() = (%+v, %v), want explicit termination with %v", term, ok, sendErr)
 	}
 }
 
@@ -331,6 +331,6 @@ func TestConfirmUAS_RequiresDialog(t *testing.T) {
 		},
 	)
 	if !errors.Is(err, ErrInvalidMessage) || called {
-		t.Fatalf("dialogcore.ConfirmUAS(nil dialog) error = %v, callback called = %t; want ErrInvalidMessage and no callback", err, called)
+		t.Fatalf("ConfirmUAS(nil dialog) error = %v, callback called = %t; want ErrInvalidMessage and no callback", err, called)
 	}
 }

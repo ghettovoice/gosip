@@ -35,7 +35,7 @@ func newInviteAttemptUA(tb testing.TB, o Options) *UserAgent {
 	}
 	ua, err := New(o)
 	if err != nil {
-		tb.Fatalf("useragent.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	return ua
 }
@@ -55,7 +55,7 @@ func newInviteAttemptReq(tb testing.TB, ua *UserAgent, target sip.AnyURI) *sip.R
 
 	req, err := ua.buildReq(sip.RequestMethodInvite, target, nil, "")
 	if err != nil {
-		tb.Fatalf("ua.buildReq(INVITE) error = %v, want nil", err)
+		tb.Fatalf("UserAgent.buildReq(INVITE) error = %v, want nil", err)
 	}
 	return req
 }
@@ -165,7 +165,7 @@ func wireRes(tb testing.TB, req *sip.Request, sts sip.ResponseStatus, opts ...si
 
 	res, err := req.NewResponse(sts, opts...)
 	if err != nil {
-		tb.Fatalf("req.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.Request.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	return res
 }
@@ -203,7 +203,7 @@ func awaitOutcome(tb testing.TB, ch <-chan inviteAttemptOutcome) inviteAttemptOu
 	case out := <-ch:
 		return out
 	case <-time.After(wireAttemptTimeout):
-		tb.Fatal("ua.runInviteAttempts() did not settle within the wire timeout")
+		tb.Fatal("UserAgent.runInviteAttempts() did not settle within the wire timeout")
 		return inviteAttemptOutcome{}
 	}
 }
@@ -329,7 +329,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 				sip.ResponseOptions{LocalTag: "fork-0"},
 			)
 			if err != nil {
-				t.Errorf("req.NewResponse(183) error = %v, want nil", err)
+				t.Errorf("sip.RequestEnvelope.NewResponse(183) error = %v, want nil", err)
 				return
 			}
 
@@ -337,7 +337,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 			for i, tag := range []string{"fork-a", "fork-b"} {
 				res, err := req.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{LocalTag: tag})
 				if err != nil {
-					t.Errorf("req.NewResponse(200) error = %v, want nil", err)
+					t.Errorf("sip.RequestEnvelope.NewResponse(200) error = %v, want nil", err)
 					return
 				}
 				injected[i+1] = res
@@ -348,7 +348,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 			resCtx := context.WithoutCancel(ctx)
 			for _, res := range injected {
 				if err := tx.RecvResponse(resCtx, res); err != nil {
-					t.Errorf("tx.RecvResponse() error = %v, want nil", err)
+					t.Errorf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 				}
 			}
 		})
@@ -360,10 +360,10 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 
 	res, err := ua.runInviteAttempts(ctx, nil, elm, reqEnv, sip.TimingConfig{}, obs, nil)
 	if err != nil {
-		t.Fatalf("ua.runInviteAttempts() error = %v, want nil", err)
+		t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", err)
 	}
 	if res == nil || res.Status() != sip.ResponseStatusOK {
-		t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", res)
+		t.Fatalf("UserAgent.runInviteAttempts() response = %v, want 200 OK", res)
 	}
 	if to, _ := res.Headers().To(); to == nil {
 		t.Fatal("final response has no To header")
@@ -423,7 +423,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	// 2xx injected after the send resolved still produces an event.
 	replay := injected[1].Clone().(*sip.ResponseEnvelope)
 	if err := invTx.RecvResponse(ctx, replay); err != nil {
-		t.Fatalf("tx.RecvResponse(200 replay) error = %v, want nil", err)
+		t.Fatalf("sip.ClientTransaction.RecvResponse(200 replay) error = %v, want nil", err)
 	}
 	evt, ok := nextAttemptEvt(t, obs)
 	if !ok {
@@ -439,7 +439,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	obs.close()
 	obs.close()
 	if err := invTx.RecvResponse(ctx, replay.Clone().(*sip.ResponseEnvelope)); err != nil {
-		t.Fatalf("tx.RecvResponse(post-close replay) error = %v, want nil", err)
+		t.Fatalf("sip.ClientTransaction.RecvResponse(post-close replay) error = %v, want nil", err)
 	}
 	for {
 		e, ok := obs.next(ctx)
@@ -472,11 +472,11 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 		PrepareVia(sip.UDPMetadata().Proto, sip.Addr{})
 	foreignTx, err := elm.NewClientTransaction(ctx, foreignReq, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { termTx(foreignTx) })
 	obs.mu.Lock()
-	_, bound := obs.attempts[foreignTx.Key()]
+	_, bound := obs.atts[foreignTx.Key()]
 	obs.mu.Unlock()
 	if bound {
 		t.Error("unstamped transaction bound to the observer")
@@ -493,17 +493,17 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 		PrepareVia(sip.UDPMetadata().Proto, sip.Addr{})
 	otherTx, err := elm.NewClientTransaction(ctx2, stampedReq, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewClientTransaction() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { termTx(otherTx) })
 	obs.mu.Lock()
-	_, bound = obs.attempts[otherTx.Key()]
+	_, bound = obs.atts[otherTx.Key()]
 	obs.mu.Unlock()
 	if bound {
 		t.Error("cross-stamped transaction bound to this observer")
 	}
 	obs2.mu.Lock()
-	_, bound = obs2.attempts[otherTx.Key()]
+	_, bound = obs2.atts[otherTx.Key()]
 	obs2.mu.Unlock()
 	if !bound {
 		t.Error("stamped transaction not bound to its own observer")
@@ -512,18 +512,18 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	// A non-INVITE transaction under a stamped context is never claimed.
 	msgReq, err := ua.buildReq(sip.RequestMethodMessage, target, nil, "")
 	if err != nil {
-		t.Fatalf("ua.buildReq(MESSAGE) error = %v, want nil", err)
+		t.Fatalf("UserAgent.buildReq(MESSAGE) error = %v, want nil", err)
 	}
 	msgReq.SetTransport(sip.UDPMetadata()).
 		SetRemoteAddr(netip.MustParseAddrPort("127.0.0.1:1")).
 		PrepareVia(sip.UDPMetadata().Proto, sip.Addr{})
 	msgTx, err := elm.NewClientTransaction(ctx2, msgReq, tp)
 	if err != nil {
-		t.Fatalf("elm.NewClientTransaction(MESSAGE) error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewClientTransaction(MESSAGE) error = %v, want nil", err)
 	}
 	t.Cleanup(func() { termTx(msgTx) })
 	obs2.mu.Lock()
-	_, bound = obs2.attempts[msgTx.Key()]
+	_, bound = obs2.atts[msgTx.Key()]
 	obs2.mu.Unlock()
 	if bound {
 		t.Error("non-INVITE transaction bound to the observer")
@@ -594,10 +594,10 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 
 		out := awaitOutcome(t, outCh)
 		if out.err != nil {
-			t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+			t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", out.err)
 		}
 		if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
+			t.Fatalf("UserAgent.runInviteAttempts() response = %v, want 200 OK", out.res)
 		}
 		if got := auth.calls.Load(); got != 1 {
 			t.Errorf("authenticator calls = %d, want 1", got)
@@ -672,10 +672,10 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 
 		out := awaitOutcome(t, outCh)
 		if !errors.Is(out.err, ErrAuthenticationLimited) {
-			t.Fatalf("ua.runInviteAttempts() error = %v, want %v", out.err, ErrAuthenticationLimited)
+			t.Fatalf("UserAgent.runInviteAttempts() error = %v, want %v", out.err, ErrAuthenticationLimited)
 		}
 		if out.res == nil || out.res.Status() != sip.ResponseStatusUnauthorized {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want the last 401", out.res)
+			t.Fatalf("UserAgent.runInviteAttempts() response = %v, want the last 401", out.res)
 		}
 		if got := auth.calls.Load(); got != 1 {
 			t.Errorf("authenticator calls = %d, want 1", got)
@@ -729,10 +729,10 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 
 		out := awaitOutcome(t, outCh)
 		if out.err != nil {
-			t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+			t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", out.err)
 		}
 		if out.res == nil || out.res.Status() != sip.ResponseStatusBusyHere {
-			t.Fatalf("ua.runInviteAttempts() response = %v, want the final 486 decline", out.res)
+			t.Fatalf("UserAgent.runInviteAttempts() response = %v, want the final 486 decline", out.res)
 		}
 
 		// The trust gate saw the redirect contact, and the retargeted retry
@@ -790,7 +790,7 @@ func TestInviteAttempts_Failover(t *testing.T) {
 		}
 		res, err := sent.env.NewResponse(sts, sip.ResponseOptions{LocalTag: tag})
 		if err != nil {
-			t.Fatalf("INVITE req.NewResponse() error = %v, want nil", err)
+			t.Fatalf("INVITE sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
 		}
 		feed(t, sent, res)
 	}
@@ -819,10 +819,10 @@ func TestInviteAttempts_Failover(t *testing.T) {
 
 			out := awaitOutcome(t, outCh)
 			if out.err != nil {
-				t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+				t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", out.err)
 			}
 			if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-				t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
+				t.Fatalf("UserAgent.runInviteAttempts() response = %v, want 200 OK", out.res)
 			}
 
 			// The failed candidate never created a transaction: exactly one
@@ -858,10 +858,10 @@ func TestInviteAttempts_Failover(t *testing.T) {
 
 			out := awaitOutcome(t, outCh)
 			if out.err != nil {
-				t.Fatalf("ua.runInviteAttempts() error = %v, want nil", out.err)
+				t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", out.err)
 			}
 			if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-				t.Fatalf("ua.runInviteAttempts() response = %v, want 200 OK", out.res)
+				t.Fatalf("UserAgent.runInviteAttempts() response = %v, want 200 OK", out.res)
 			}
 
 			// Candidate failover stayed inside one logical send: both
@@ -911,10 +911,10 @@ func TestInviteAttempts_Failover(t *testing.T) {
 
 			out := awaitOutcome(t, outCh)
 			if out.err == nil {
-				t.Fatal("ua.runInviteAttempts() error = nil, want the element's exhausted-candidates error")
+				t.Fatal("UserAgent.runInviteAttempts() error = nil, want the element's exhausted-candidates error")
 			}
 			if out.res == nil || out.res.Status() != sip.ResponseStatusServiceUnavailable {
-				t.Fatalf("ua.runInviteAttempts() response = %v, want the last observed 503", out.res)
+				t.Fatalf("UserAgent.runInviteAttempts() response = %v, want the last observed 503", out.res)
 			}
 			if to, _ := out.res.Headers().To(); to == nil {
 				t.Fatal("retained 503 has no To header")
@@ -946,13 +946,13 @@ func TestInviteAttempts_Failover(t *testing.T) {
 			out := awaitOutcome(t, runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs))
 
 			if out.err == nil {
-				t.Fatal("ua.runInviteAttempts() error = nil, want a transport/timeout error")
+				t.Fatal("UserAgent.runInviteAttempts() error = nil, want a transport/timeout error")
 			}
 			if out.res != nil {
-				t.Errorf("ua.runInviteAttempts() response = %v, want nil (no fabricated response)", out.res)
+				t.Errorf("UserAgent.runInviteAttempts() response = %v, want nil (no fabricated response)", out.res)
 			}
 			if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
-				t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
+				t.Errorf("UserAgent.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
 			}
 			stop()
 		})
@@ -991,13 +991,13 @@ func TestInviteAttempts_Failover(t *testing.T) {
 
 			out := awaitOutcome(t, outCh)
 			if out.err == nil {
-				t.Fatal("ua.runInviteAttempts() error = nil, want the retry leg's timeout error")
+				t.Fatal("UserAgent.runInviteAttempts() error = nil, want the retry leg's timeout error")
 			}
 			if out.res != nil {
-				t.Errorf("ua.runInviteAttempts() response = %v, want nil (the previous leg's 503 must not be reused)", out.res)
+				t.Errorf("UserAgent.runInviteAttempts() response = %v, want nil (the previous leg's 503 must not be reused)", out.res)
 			}
 			if !errors.Is(out.err, sip.ErrTransactionTimedOut) {
-				t.Errorf("ua.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
+				t.Errorf("UserAgent.runInviteAttempts() error = %v, want wrap of %v", out.err, sip.ErrTransactionTimedOut)
 			}
 			if got := auth.calls.Load(); got != 1 {
 				t.Errorf("authenticator calls = %d, want 1", got)

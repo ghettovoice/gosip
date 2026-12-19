@@ -90,13 +90,13 @@ func TestNewDigestClient(t *testing.T) {
 
 			got, err := NewDigestClient(tt.opts)
 			if (err != nil) != tt.err {
-				t.Fatalf("auth.NewDigestClient() error = %v, want err %v", err, tt.err)
+				t.Fatalf("NewDigestClient() error = %v, want err %v", err, tt.err)
 			}
 			if tt.err {
 				return
 			}
 			if got == nil {
-				t.Fatal("auth.NewDigestClient() = nil, want client")
+				t.Fatal("NewDigestClient() = nil, want client")
 			}
 		})
 	}
@@ -112,7 +112,7 @@ func TestNewDigestClient(t *testing.T) {
 			MaxNonces:   2,
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		configured[0] = "SHA-512-256"
 		if cln.algos[0] != "MD5" {
@@ -124,7 +124,7 @@ func TestNewDigestClient(t *testing.T) {
 
 		zero, err := NewDigestClient(DigestClientOptions{Realm: "example.com", Credentials: stubDigestCreds})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		if len(zero.algos) != 1 || zero.algos[0] != "SHA-256" {
 			t.Fatalf("default algorithms = %v, want [SHA-256]", zero.algos)
@@ -280,13 +280,13 @@ func TestSelectDigestChallenge(t *testing.T) {
 			}
 			got := selectDigestChal(tt.challenges, "example.com", allowed)
 			if got == nil {
-				t.Fatalf("auth.selectDigestChallenge() = nil, want nonce %q", tt.wantNonce)
+				t.Fatalf("selectDigestChal() = nil, want nonce %q", tt.wantNonce)
 			}
 			if got.Nonce != tt.wantNonce {
-				t.Fatalf("auth.selectDigestChallenge() nonce = %q, want %q", got.Nonce, tt.wantNonce)
+				t.Fatalf("selectDigestChal() nonce = %q, want %q", got.Nonce, tt.wantNonce)
 			}
 			if algo, _ := normalizeDigestAlgo(got.Algorithm); algo != tt.wantAlgo {
-				t.Fatalf("auth.selectDigestChallenge() algorithm = %q, want %q", algo, tt.wantAlgo)
+				t.Fatalf("selectDigestChal() algorithm = %q, want %q", algo, tt.wantAlgo)
 			}
 		})
 	}
@@ -295,11 +295,11 @@ func TestSelectDigestChallenge(t *testing.T) {
 		t.Parallel()
 
 		if got := selectDigestChal(nil, "example.com", algos); got != nil {
-			t.Fatalf("auth.selectDigestChal(nil) = %+v, want nil", got)
+			t.Fatalf("selectDigestChal(nil) = %+v, want nil", got)
 		}
 		foreign := []*header.DigestChallenge{digest("other.com", "n", "SHA-256"), nil}
 		if got := selectDigestChal(foreign, "example.com", algos); got != nil {
-			t.Fatalf("auth.selectDigestChal() = %+v, want nil", got)
+			t.Fatalf("selectDigestChal() = %+v, want nil", got)
 		}
 	})
 
@@ -311,7 +311,7 @@ func TestSelectDigestChallenge(t *testing.T) {
 			{Realm: "example.com", Nonce: "bad-domain", Algorithm: "SHA-256", Domain: []uri.URI{&uri.SIP{}}},
 		}
 		if got := selectDigestChal(chals, "example.com", algos); got != nil {
-			t.Fatalf("auth.selectDigestChal() = %+v, want nil for malformed challenges", got)
+			t.Fatalf("selectDigestChal() = %+v, want nil for malformed challenges", got)
 		}
 	})
 }
@@ -328,7 +328,7 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 			MaxNonces:   maxNonces,
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+			t.Fatalf("NewDigestClient() error = %v, want nil", err)
 		}
 		return client
 	}
@@ -340,19 +340,19 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 
 		cnonce1, first, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		_, second, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		_, otherLeg, err := cln.nextNonceCount(true, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		_, otherNonce, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 
 		if first != 1 || second != 2 || otherLeg != 1 || otherNonce != 1 {
@@ -375,11 +375,11 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 
 		cnonce1, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		cnonce2, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		if cnonce1 != cnonce2 {
 			t.Fatalf("session cnonce changed: %q then %q", cnonce1, cnonce2)
@@ -393,18 +393,18 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 
 		oldCnonce, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		oldCnonce2, _, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		// Refresh nonce-1 so nonce-2 becomes the oldest.
 		if _, _, err := cln.nextNonceCount(false, "nonce-1"); err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		if _, _, err := cln.nextNonceCount(false, "nonce-3"); err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		if len(cln.sess) != 2 {
 			t.Fatalf("sessions = %d, want capacity 2", len(cln.sess))
@@ -416,7 +416,7 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 		// An evicted session restarts with a fresh cnonce at count 1.
 		newCnonce, count, err := cln.nextNonceCount(false, "nonce-2")
 		if err != nil {
-			t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+			t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 		}
 		if count != 1 || newCnonce == oldCnonce2 || newCnonce == oldCnonce {
 			t.Fatalf("evicted session restarted with count %d cnonce %q, want 1 and fresh", count, newCnonce)
@@ -430,7 +430,7 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 
 		for i := 0; i <= defDigestNonceCap; i++ {
 			if _, _, err := cln.nextNonceCount(false, fmt.Sprintf("nonce-%d", i)); err != nil {
-				t.Fatalf("cln.nextNonceCount() error = %v, want nil", err)
+				t.Fatalf("DigestClient.nextNonceCount() error = %v, want nil", err)
 			}
 		}
 		if len(cln.sess) != defDigestNonceCap {
@@ -450,7 +450,7 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 			wg.Go(func() {
 				_, count, err := cln.nextNonceCount(false, "nonce-1")
 				if err != nil {
-					t.Errorf("cln.nextNonceCount() error = %v, want nil", err)
+					t.Errorf("DigestClient.nextNonceCount() error = %v, want nil", err)
 					return
 				}
 				counts <- count
@@ -483,7 +483,7 @@ func TestDigestClient_NextNonceCount(t *testing.T) {
 
 		_, _, err := cln.nextNonceCount(false, "nonce-1")
 		if err == nil {
-			t.Fatal("cln.nextNonceCount() error = nil, want non-nil")
+			t.Fatal("DigestClient.nextNonceCount() error = nil, want non-nil")
 		}
 		if errors.Is(err, sip.ErrUnsupportedChallenge) {
 			t.Fatalf("exhaustion error = %v, want ordinary failure not unsupported challenge", err)
@@ -510,7 +510,7 @@ func TestDigestClient_AuthenticateRequest_RenderFailure(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+		t.Fatalf("NewDigestClient() error = %v, want nil", err)
 	}
 
 	req := sip.NewRequestEnvelope(&sip.Request{
@@ -540,7 +540,7 @@ func TestDigestClient_AuthenticateRequest_RenderFailure(t *testing.T) {
 
 	err = cln.AuthenticateRequest(t.Context(), req, res)
 	if !errors.Is(err, errTestSentinel) {
-		t.Fatalf("cln.AuthenticateRequest() error = %v, want %v", err, errTestSentinel)
+		t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want %v", err, errTestSentinel)
 	}
 	if calls != 0 {
 		t.Fatalf("provider calls = %d, want 0", calls)

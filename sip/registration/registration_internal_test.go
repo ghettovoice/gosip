@@ -51,7 +51,7 @@ func TestNew(t *testing.T) {
 			t.Error("reg.opts.RedirectPolicy reflects caller mutation, want constructor copy")
 		}
 		if bindings := reg.Bindings(); len(bindings) != 1 || bindings[0].Snapshot().Contact == nil {
-			t.Errorf("reg.Bindings() = %v, want one inert initial binding with Contact", bindings)
+			t.Errorf("Registration.Bindings() = %v, want one inert initial binding with Contact", bindings)
 		}
 		fx.quiet(t, "after New")
 	})
@@ -116,10 +116,10 @@ func TestNew(t *testing.T) {
 			tt.mutate(&opts)
 			reg, err := New(fx.elm, opts)
 			if err == nil {
-				t.Fatalf("registration.New() error = nil, want invalid input error")
+				t.Fatalf("New() error = nil, want invalid input error")
 			}
 			if reg != nil {
-				t.Errorf("registration.New() registration = %+v, want nil", reg)
+				t.Errorf("New() registration = %+v, want nil", reg)
 			}
 			fx.quiet(t, "after rejected New")
 		})
@@ -130,11 +130,11 @@ func TestNew(t *testing.T) {
 
 		var elm *sip.Element
 		if reg, err := New(elm, validOpts()); reg != nil || !errors.Is(err, errInvalidReg) {
-			t.Errorf("registration.New(nil *sip.Element) = %p, %v; want nil, %v", reg, err, errInvalidReg)
+			t.Errorf("New(nil *sip.Element) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
 		reg, err := New(nil, validOpts())
 		if reg != nil || !errors.Is(err, errInvalidReg) {
-			t.Errorf("registration.New(nil) = %p, %v; want nil, %v", reg, err, errInvalidReg)
+			t.Errorf("New(nil) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
 	})
 }
@@ -164,11 +164,11 @@ func TestRegistration_Start_CustomSender(t *testing.T) {
 	})
 	reg, err := New(sender, validOpts())
 	if err != nil {
-		t.Fatalf("registration.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(reg.Stop)
 	if res, err := reg.Start(t.Context()); res != nil || !errors.Is(err, wantErr) {
-		t.Errorf("reg.Start() = %v, %v; want nil, %v", res, err, wantErr)
+		t.Errorf("Registration.Start() = %v, %v; want nil, %v", res, err, wantErr)
 	}
 }
 
@@ -181,10 +181,10 @@ func TestRegistration_Start(t *testing.T) {
 		var reg Registration
 		res, err := reg.Start(t.Context())
 		if err == nil {
-			t.Fatal("zero reg.Start() error = nil, want invalid registration error")
+			t.Fatal("zero Registration.Start() error = nil, want invalid registration error")
 		}
 		if res != nil {
-			t.Errorf("zero reg.Start() response = %+v, want nil", res)
+			t.Errorf("zero Registration.Start() response = %+v, want nil", res)
 		}
 	})
 
@@ -245,24 +245,24 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 		reg := newTestReg(t, fx, validOpts())
 		var mng Manager
 		if err := mng.TrackRegistration(reg); err != nil {
-			t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+			t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		res, err := reg.Start(ctx)
 		if err == nil {
-			t.Fatal("reg.Start(pre-canceled) error = nil, want context cancellation")
+			t.Fatal("Registration.Start(pre-canceled) error = nil, want context cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("reg.Start(pre-canceled) error = %v, want context.Canceled", err)
+			t.Errorf("Registration.Start(pre-canceled) error = %v, want context.Canceled", err)
 		}
 		if res != nil {
-			t.Errorf("reg.Start(pre-canceled) response = %+v, want nil", res)
+			t.Errorf("Registration.Start(pre-canceled) response = %+v, want nil", res)
 		}
 		aor, _, registrar := testURIs()
 		if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
-			t.Errorf("mng.LookupRegistration() = (%v, %v) after canceled Start, want (nil, false)", got, ok)
+			t.Errorf("Manager.LookupRegistration() = (%v, %v) after canceled Start, want (nil, false)", got, ok)
 		}
 		fx.quiet(t, "after pre-canceled Start")
 	})
@@ -275,7 +275,7 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 			reg := newTestReg(t, fx, validOpts())
 			var mng Manager
 			if err := mng.TrackRegistration(reg); err != nil {
-				t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -303,24 +303,24 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 
 			got := awaitStart(t, done)
 			if got.err == nil {
-				t.Fatal("reg.Start(canceled before commit) error = nil, want context cancellation")
+				t.Fatal("Registration.Start(canceled before commit) error = nil, want context cancellation")
 			}
 			if !errors.Is(got.err, context.Canceled) {
-				t.Errorf("reg.Start(canceled before commit) error = %v, want context.Canceled", got.err)
+				t.Errorf("Registration.Start(canceled before commit) error = %v, want context.Canceled", got.err)
 			}
 			if got.res == nil {
-				t.Fatal("reg.Start(canceled before commit) response = nil, want final 403 evidence")
+				t.Fatal("Registration.Start(canceled before commit) response = nil, want final 403 evidence")
 			}
 			if status := got.res.Status(); status != sip.ResponseStatusForbidden {
-				t.Errorf("reg.Start(canceled before commit) response status = %v, want %v", status, sip.ResponseStatusForbidden)
+				t.Errorf("Registration.Start(canceled before commit) response status = %v, want %v", status, sip.ResponseStatusForbidden)
 			}
 			committed := reg.Bindings()[0].Snapshot().Response
 			if committed != nil {
-				t.Errorf("initial binding bnd.Snapshot().Response = %+v after cancellation, want no committed outcome", committed)
+				t.Errorf("initial binding Binding.Snapshot().Response = %+v after cancellation, want no committed outcome", committed)
 			}
 			aor, _, registrar := testURIs()
 			if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
-				t.Errorf("mng.LookupRegistration() = (%v, %v) after pre-commit cancellation, want (nil, false)", got, ok)
+				t.Errorf("Manager.LookupRegistration() = (%v, %v) after pre-commit cancellation, want (nil, false)", got, ok)
 			}
 		})
 	})
@@ -333,7 +333,7 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 		reg := newTestReg(t, fx, validOpts())
 		var mng Manager
 		if err := mng.TrackRegistration(reg); err != nil {
-			t.Fatalf("mng.TrackRegistration() error = %v, want nil", err)
+			t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 		}
 
 		cancelCause := errors.New("test cancellation cause")
@@ -348,20 +348,20 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 
 		got := awaitStart(t, done)
 		if got.err == nil {
-			t.Fatal("reg.Start(blocked, canceled) error = nil, want context cancellation")
+			t.Fatal("Registration.Start(blocked, canceled) error = nil, want context cancellation")
 		}
 		if !errors.Is(got.err, context.Canceled) {
-			t.Errorf("reg.Start(blocked, canceled) error = %v, want context.Canceled", got.err)
+			t.Errorf("Registration.Start(blocked, canceled) error = %v, want context.Canceled", got.err)
 		}
 		if !errors.Is(got.err, cancelCause) {
-			t.Errorf("reg.Start(blocked, canceled) error = %v, want cancellation cause %v", got.err, cancelCause)
+			t.Errorf("Registration.Start(blocked, canceled) error = %v, want cancellation cause %v", got.err, cancelCause)
 		}
 		if got.res != nil {
-			t.Errorf("reg.Start(blocked, canceled) response = %+v, want nil", got.res)
+			t.Errorf("Registration.Start(blocked, canceled) response = %+v, want nil", got.res)
 		}
 		aor, _, registrar := testURIs()
 		if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
-			t.Errorf("mng.LookupRegistration() = (%v, %v) after blocked cancellation, want (nil, false)", got, ok)
+			t.Errorf("Manager.LookupRegistration() = (%v, %v) after blocked cancellation, want (nil, false)", got, ok)
 		}
 		fx.quiet(t, "after blocked cancellation")
 	})
@@ -388,9 +388,9 @@ func TestRegistration_Stop(t *testing.T) {
 			reg.Stop()
 			reg.Stop()
 			if _, err := reg.Bindings()[0].Refresh(t.Context()); err == nil {
-				t.Error("bnd.Refresh(after Stop) error = nil, want closed error")
+				t.Error("Binding.Refresh(after Stop) error = nil, want closed error")
 			} else if !errclass.IsClosed(err) {
-				t.Errorf("bnd.Refresh(after Stop) error = %v, want closed class", err)
+				t.Errorf("Binding.Refresh(after Stop) error = %v, want closed class", err)
 			}
 
 			time.Sleep(61 * time.Second)
@@ -432,10 +432,10 @@ func TestRegistration_Stop(t *testing.T) {
 
 			first.Stop()
 			if got, ok := mng.LookupRegistration(firstOpts.AOR, firstOpts.Registrar); ok || got != nil {
-				t.Errorf("mng.LookupRegistration(stopped first) = (%v, %v), want nil and false", got, ok)
+				t.Errorf("Manager.LookupRegistration(stopped first) = (%v, %v), want nil and false", got, ok)
 			}
 			if got, ok := mng.LookupRegistration(secondOpts.AOR, secondOpts.Registrar); !ok || got != second {
-				t.Errorf("mng.LookupRegistration(second sibling) = (%v, %v), want original registration and true", got, ok)
+				t.Errorf("Manager.LookupRegistration(second sibling) = (%v, %v), want original registration and true", got, ok)
 			}
 
 			time.Sleep(60 * time.Second)

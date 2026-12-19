@@ -219,7 +219,7 @@ func TestFlowToken_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.tkn.Equal(tt.val); got != tt.want {
-				t.Errorf("tkn.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("FlowToken.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -289,17 +289,17 @@ func TestFlowToken_RoundTripText_Valid(t *testing.T) {
 			// MarshalText
 			data, err := tt.tkn.MarshalText()
 			if err != nil {
-				t.Fatalf("token.MarshalText() error = %v, want nil", err)
+				t.Fatalf("FlowToken.MarshalText() error = %v, want nil", err)
 			}
 
 			if len(data) == 0 {
-				t.Fatalf("token.MarshalText() = %v, want non-empty data", data)
+				t.Fatalf("FlowToken.MarshalText() = %v, want non-empty data", data)
 			}
 
 			// UnmarshalText
 			var parsed sip.FlowToken
 			if err := parsed.UnmarshalText(data); err != nil {
-				t.Fatalf("parsed.UnmarshalText() error = %v, want nil", err)
+				t.Fatalf("FlowToken.UnmarshalText() on parsed error = %v, want nil", err)
 			}
 
 			// Verify round-trip
@@ -310,13 +310,13 @@ func TestFlowToken_RoundTripText_Valid(t *testing.T) {
 			// Verify string representation
 			str := tt.tkn.String()
 			if str == "" {
-				t.Fatalf("token.String() = %q, want non-empty string", str)
+				t.Fatalf("FlowToken.String() = %q, want non-empty string", str)
 			}
 
 			// Verify string can be parsed back
 			var parsed2 sip.FlowToken
 			if err := parsed2.UnmarshalText([]byte(str)); err != nil {
-				t.Fatalf("parsed.UnmarshalText(string) error = %v, want nil", err)
+				t.Fatalf("FlowToken.UnmarshalText(string) on parsed error = %v, want nil", err)
 			}
 
 			if diff := cmp.Diff(parsed2, tt.tkn, cmpopts.EquateComparable(netip.AddrPort{})); diff != "" {
@@ -331,7 +331,7 @@ func TestFlowToken_RoundTripText_Zero(t *testing.T) {
 
 	var zero sip.FlowToken
 	if _, err := zero.MarshalText(); err == nil {
-		t.Fatal("token.MarshalText() error = nil, want error")
+		t.Fatal("FlowToken.MarshalText() error = nil, want error")
 	}
 }
 
@@ -354,7 +354,7 @@ func TestFlowToken_RoundTripText_Invalid(t *testing.T) {
 
 			var parsed sip.FlowToken
 			if err := parsed.UnmarshalText(tt.data); err == nil {
-				t.Fatalf("parsed.UnmarshalText() error = nil, want error")
+				t.Fatalf("FlowToken.UnmarshalText() error = nil, want error")
 			}
 		})
 	}

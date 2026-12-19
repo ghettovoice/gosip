@@ -30,10 +30,10 @@ func TestClientMessages(t *testing.T) {
 
 		reqMsg, resMsg, err := clnMsgs(t.Context(), req, res)
 		if err != nil {
-			t.Fatalf("auth.clnMsgs() error = %v, want nil", err)
+			t.Fatalf("clnMsgs() error = %v, want nil", err)
 		}
 		if reqMsg == nil || resMsg == nil {
-			t.Fatal("auth.clnMsgs() returned nil snapshot")
+			t.Fatal("clnMsgs() returned nil snapshot")
 		}
 
 		// Snapshots are clones: mutating them must not affect envelopes.
@@ -53,7 +53,7 @@ func TestClientMessages(t *testing.T) {
 		req := sip.NewRequestEnvelope(newReq())
 		res := sip.NewResponseEnvelope(newRes(sip.ResponseStatusProxyAuthenticationRequired))
 		if _, _, err := clnMsgs(t.Context(), req, res); err != nil {
-			t.Fatalf("auth.clnMsgs() error = %v, want nil for bare request", err)
+			t.Fatalf("clnMsgs() error = %v, want nil for bare request", err)
 		}
 	})
 
@@ -87,7 +87,7 @@ func TestClientMessages(t *testing.T) {
 				t.Parallel()
 
 				if _, _, err := clnMsgs(t.Context(), tc.req, tc.res); err == nil {
-					t.Fatal("auth.clnMsgs() error = nil, want non-nil")
+					t.Fatal("clnMsgs() error = nil, want non-nil")
 				}
 			})
 		}
@@ -102,7 +102,7 @@ func TestClientMessages(t *testing.T) {
 			req.Method = method
 			_, _, err := clnMsgs(t.Context(), sip.NewRequestEnvelope(req), res)
 			if err == nil {
-				t.Fatalf("auth.clnMsgs(%s) error = nil, want method rejection", method)
+				t.Fatalf("clnMsgs(%s) error = nil, want method rejection", method)
 			}
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 				t.Fatalf("error = %v, want it to identify %v", err, sip.ErrRequestMethodNotAllowed)
@@ -120,7 +120,7 @@ func TestClientMessages(t *testing.T) {
 			sip.NewResponseEnvelope(newRes(sip.ResponseStatusUnauthorized)),
 		)
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.clnMsgs() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("clnMsgs() error = %v, want %v", err, context.Canceled)
 		}
 	})
 }
@@ -145,7 +145,7 @@ func TestWithRequestCommit(t *testing.T) {
 			msg.Body = []byte("committed")
 		})
 		if err != nil {
-			t.Fatalf("auth.withReqCommit() error = %v, want nil", err)
+			t.Fatalf("withReqCommit() error = %v, want nil", err)
 		}
 		if !ran {
 			t.Fatal("commit function did not run")
@@ -164,7 +164,7 @@ func TestWithRequestCommit(t *testing.T) {
 		var ran bool
 		err := withReqCommit(ctx, req, func(*sip.Request) { ran = true })
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.withReqCommit() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("withReqCommit() error = %v, want %v", err, context.Canceled)
 		}
 		if ran {
 			t.Fatal("commit function ran for canceled context")
@@ -202,7 +202,7 @@ func TestWithRequestCommit(t *testing.T) {
 
 		err := <-errCh
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("auth.withReqCommit() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("withReqCommit() error = %v, want %v", err, context.Canceled)
 		}
 		if ran {
 			t.Fatal("commit function ran after cancellation")
@@ -222,7 +222,7 @@ func TestServerMessage(t *testing.T) {
 		})
 		msg, err := srvMsg(t.Context(), req)
 		if err != nil {
-			t.Fatalf("auth.srvMsg() error = %v, want nil", err)
+			t.Fatalf("srvMsg() error = %v, want nil", err)
 		}
 		msg.Method = "INVITE"
 		if got := req.Message(); got.Method != "REGISTER" {
@@ -234,10 +234,10 @@ func TestServerMessage(t *testing.T) {
 		t.Parallel()
 
 		if _, err := srvMsg(t.Context(), nil); err == nil {
-			t.Fatal("auth.srvMsg(nil) error = nil, want non-nil")
+			t.Fatal("srvMsg(nil) error = nil, want non-nil")
 		}
 		if _, err := srvMsg(t.Context(), &sip.RequestEnvelope{}); err == nil {
-			t.Fatal("auth.srvMsg(empty) error = nil, want non-nil")
+			t.Fatal("srvMsg(empty) error = nil, want non-nil")
 		}
 	})
 
@@ -249,7 +249,7 @@ func TestServerMessage(t *testing.T) {
 			URI:    &uri.SIP{Addr: uri.MakeHostAddr("example.com")},
 		})
 		if _, err := srvMsg(t.Context(), req); !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
-			t.Fatalf("auth.srvMsg(ACK) error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
+			t.Fatalf("srvMsg(ACK) error = %v, want %v", err, sip.ErrRequestMethodNotAllowed)
 		}
 	})
 }

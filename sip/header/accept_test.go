@@ -54,7 +54,7 @@ func TestAccept_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("Accept.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -89,10 +89,10 @@ func TestAccept_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("Accept.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -123,7 +123,7 @@ func TestAccept_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("Accept.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -283,7 +283,7 @@ func TestAccept_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("Accept.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -337,7 +337,7 @@ func TestAccept_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("Accept.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -378,7 +378,7 @@ func TestAccept_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("Accept.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -606,7 +606,7 @@ func TestMIMERange_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.String(); got != tt.want {
-				t.Errorf("rng.String() = %q, want %q", got, tt.want)
+				t.Errorf("MIMERange.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -657,7 +657,7 @@ func TestMIMERange_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.Equal(tt.val); got != tt.want {
-				t.Errorf("rng.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("MIMERange.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -703,7 +703,7 @@ func TestMIMERange_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.IsValid(); got != tt.want {
-				t.Errorf("rng.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("MIMERange.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -726,7 +726,7 @@ func TestMIMERange_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.IsZero(); got != tt.want {
-				t.Errorf("rng.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("MIMERange.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -768,7 +768,7 @@ func TestMIMERange_Clone(t *testing.T) {
 
 			got := tt.rng.Clone()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("rng.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("MIMERange.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -812,10 +812,10 @@ func TestMIMERange_MarshalText(t *testing.T) {
 
 			got, err := tt.rng.MarshalText()
 			if err != nil {
-				t.Fatalf("rng.MarshalText() error = %v, want nil", err)
+				t.Fatalf("MIMERange.MarshalText() error = %v, want nil", err)
 			}
 			if string(got) != tt.want {
-				t.Fatalf("rng.MarshalText() = %q, want %q", got, tt.want)
+				t.Fatalf("MIMERange.MarshalText() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -866,12 +866,12 @@ func TestMIMERange_UnmarshalText(t *testing.T) {
 			var got header.MIMERange
 			if err := got.UnmarshalText([]byte(tt.data)); err != nil {
 				if !tt.wantErr {
-					t.Fatalf("rng.UnmarshalText(data) error = %v, want nil", err)
+					t.Fatalf("MIMERange.UnmarshalText(data) error = %v, want nil", err)
 				}
 				return
 			}
 			if tt.wantErr {
-				t.Fatal("rng.UnmarshalText(data) error = nil, want error")
+				t.Fatal("MIMERange.UnmarshalText(data) error = nil, want error")
 			}
 			if diff := cmp.Diff(got, tt.want); diff != "" {
 				t.Fatalf("unmarshal mismatch: got = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
@@ -910,12 +910,12 @@ func TestMIMERange_RoundTripText(t *testing.T) {
 
 			data, err := tt.rng.MarshalText()
 			if err != nil {
-				t.Fatalf("rng.MarshalText() error = %v, want nil", err)
+				t.Fatalf("MIMERange.MarshalText() error = %v, want nil", err)
 			}
 
 			var got header.MIMERange
 			if err := got.UnmarshalText(data); err != nil {
-				t.Fatalf("rng.UnmarshalText(data) error = %v, want nil", err)
+				t.Fatalf("MIMERange.UnmarshalText(data) error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(got, tt.rng); diff != "" {
 				t.Fatalf("round-trip mismatch: got = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.rng, diff)

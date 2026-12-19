@@ -53,23 +53,23 @@ func TestOperation_Wait(t *testing.T) {
 	// clones.
 	got1, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	got1 = got1.WithMessage(func(res *sip.Response) {
 		res.Headers.Set(header.Contact{{URI: opTestContactURI}})
 	})
 	got2, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	if n := len(slices.Collect(got2.Headers().Contacts())); n != 0 {
 		t.Fatalf("mutated Wait result leaked into stored outcome: %d contacts", n)
 	}
 	if got := got2.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("operation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 	if got1 == got2 || got1 == res200 || got2 == res200 {
-		t.Fatal("op.Wait() returned a shared envelope instance")
+		t.Fatal("operation.Wait() returned a shared envelope instance")
 	}
 
 	// Concurrent Wait calls each resolve an independent clone.
@@ -88,10 +88,10 @@ func TestOperation_Wait(t *testing.T) {
 	}()
 	out1, out2 := <-outs, <-outs
 	if out1.err != nil || out2.err != nil {
-		t.Fatalf("concurrent op.Wait() errors = %v, %v, want nil", out1.err, out2.err)
+		t.Fatalf("concurrent operation.Wait() errors = %v, %v, want nil", out1.err, out2.err)
 	}
 	if out1.res == out2.res {
-		t.Fatal("concurrent op.Wait() returned a shared envelope instance")
+		t.Fatal("concurrent operation.Wait() returned a shared envelope instance")
 	}
 	out1.res = out1.res.WithMessage(func(res *sip.Response) {
 		res.Headers.Set(header.Contact{{URI: opTestContactURI}})
@@ -101,7 +101,7 @@ func TestOperation_Wait(t *testing.T) {
 	}
 	got3, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	if n := len(slices.Collect(got3.Headers().Contacts())); n != 0 {
 		t.Fatalf("mutated concurrent Wait result leaked into stored outcome: %d contacts", n)
@@ -120,19 +120,19 @@ func TestOperation_Cancel(t *testing.T) {
 	waitOpChan(t, started, "runner start")
 
 	if err := op.Cancel(t.Context()); err != nil {
-		t.Fatalf("op.Cancel() error = %v, want nil", err)
+		t.Fatalf("operation.Cancel() error = %v, want nil", err)
 	}
 	res, err := op.Wait(t.Context())
 	if !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) || !errclass.IsCanceled(err) {
-		t.Fatalf("op.Wait() error = %v, want %v canceled outcome", err, ErrCanceled)
+		t.Fatalf("operation.Wait() error = %v, want %v canceled outcome", err, ErrCanceled)
 	}
 	if res != nil {
-		t.Fatalf("op.Wait() response = %v, want nil", res)
+		t.Fatalf("operation.Wait() response = %v, want nil", res)
 	}
 
 	// Cancel is idempotent: a repeated call shares the first call's effect.
 	if err := op.Cancel(t.Context()); err != nil {
-		t.Fatalf("second op.Cancel() error = %v, want nil", err)
+		t.Fatalf("second operation.Cancel() error = %v, want nil", err)
 	}
 }
 
@@ -146,23 +146,23 @@ func TestOperation_CancelAfterComplete(t *testing.T) {
 
 	got1, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	if got := got1.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("operation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 
 	if err := op.Cancel(t.Context()); err != nil {
-		t.Fatalf("op.Cancel() error = %v, want nil", err)
+		t.Fatalf("operation.Cancel() error = %v, want nil", err)
 	}
 
 	// A late cancel never rewrites a published outcome.
 	got2, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() after cancel error = %v, want nil", err)
+		t.Fatalf("operation.Wait() after cancel error = %v, want nil", err)
 	}
 	if got := got2.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() after cancel status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("operation.Wait() after cancel status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 }
 
@@ -182,16 +182,16 @@ func TestOperation_CancelWinsBeforePublish(t *testing.T) {
 	// Cancellation observed before the terminal commit beats a late runner
 	// success.
 	if err := op.Cancel(t.Context()); err != nil {
-		t.Fatalf("op.Cancel() error = %v, want nil", err)
+		t.Fatalf("operation.Cancel() error = %v, want nil", err)
 	}
 	close(barrier)
 
 	res, err := op.Wait(t.Context())
 	if !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) || !errclass.IsCanceled(err) {
-		t.Fatalf("op.Wait() error = %v, want %v canceled outcome", err, ErrCanceled)
+		t.Fatalf("operation.Wait() error = %v, want %v canceled outcome", err, ErrCanceled)
 	}
 	if res != nil {
-		t.Fatalf("op.Wait() response = %v, want nil (late runner response suppressed)", res)
+		t.Fatalf("operation.Wait() response = %v, want nil (late runner response suppressed)", res)
 	}
 }
 
@@ -213,7 +213,7 @@ func TestOperation_WaitContextCancel(t *testing.T) {
 	stop()
 	res, err := op.Wait(canceledCtx)
 	if !errors.Is(err, context.Canceled) || res != nil {
-		t.Fatalf("op.Wait(canceled ctx) = %v, %v, want nil response + context.Canceled", res, err)
+		t.Fatalf("operation.Wait(canceled ctx) = %v, %v, want nil response + context.Canceled", res, err)
 	}
 
 	// The canceled waiter did not kill the runner: the real outcome still
@@ -221,10 +221,10 @@ func TestOperation_WaitContextCancel(t *testing.T) {
 	close(barrier)
 	got, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	if got := got.Status(); got != sip.ResponseStatusOK {
-		t.Fatalf("op.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
+		t.Fatalf("operation.Wait() status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 }
 
@@ -271,13 +271,13 @@ func TestOperation_CallbackOnce(t *testing.T) {
 	select {
 	case <-op.Done():
 	default:
-		t.Fatal("op.Done() not closed before OnComplete invocation")
+		t.Fatal("operation.Done() not closed before OnComplete invocation")
 	}
 
 	// The stored outcome is untouched by the callback mutation.
 	got, err := op.Wait(t.Context())
 	if err != nil {
-		t.Fatalf("op.Wait() error = %v, want nil", err)
+		t.Fatalf("operation.Wait() error = %v, want nil", err)
 	}
 	if n := len(slices.Collect(got.Headers().Contacts())); n != 0 {
 		t.Fatalf("callback mutation leaked into stored outcome: %d contacts", n)
@@ -308,7 +308,7 @@ func TestOperation_PreCanceled(t *testing.T) {
 	}
 	res, err := op.Wait(t.Context())
 	if !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) || res != nil {
-		t.Fatalf("op.Wait() = %v, %v, want nil response + canceled outcome", res, err)
+		t.Fatalf("operation.Wait() = %v, %v, want nil response + canceled outcome", res, err)
 	}
 
 	// The worker owns its lifecycle end even when Wait is never called:

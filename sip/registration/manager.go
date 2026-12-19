@@ -46,7 +46,7 @@ func (m *Manager) TrackRegistration(reg *Registration) error {
 	if reg.owner != nil {
 		return errors.Wrap(newRegConflictErr("registration already tracked"))
 	}
-	if reg.state != startupIdle {
+	if reg.state != startupStateIdle {
 		return errors.Wrap(newRegConflictErr("registration already started"))
 	}
 

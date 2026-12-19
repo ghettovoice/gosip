@@ -114,7 +114,7 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 		}
 		waitChan(t, done, "handler done")
 		if err := waitResCh(t, resCh, "second req.Respond() result"); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingMessage.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 
 		// An identical retransmitted datagram must not redispatch the
@@ -267,7 +267,7 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 
 		// A retained handle still reaches the peer through its transaction.
 		if err := in.Respond(t.Context(), sip.ResponseStatusOK); err != nil {
-			t.Fatalf("in.Respond() error = %v, want nil", err)
+			t.Fatalf("IncomingMessage.Respond() on in error = %v, want nil", err)
 		}
 		res := readRes(t, fx.peer)
 		if got := res.Message().Status; got != sip.ResponseStatusOK {
@@ -275,10 +275,10 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 		}
 
 		if err := fx.ua.Close(); err != nil {
-			t.Fatalf("ua.Close() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 		}
 		if err := in.Respond(t.Context(), sip.ResponseStatusNotFound); !errors.Is(err, useragent.ErrClosed) {
-			t.Errorf("in.Respond() after ua.Close() error = %v, want %v", err, useragent.ErrClosed)
+			t.Errorf("IncomingMessage.Respond() on in after UserAgent.Close() error = %v, want %v", err, useragent.ErrClosed)
 		}
 	})
 
@@ -317,7 +317,7 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 		}
 		waitChan(t, done, "handler done")
 		if err := waitResCh(t, resCh, "third Respond() result"); !errors.Is(err, useragent.ErrResponseFinal) {
-			t.Fatalf("in.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
+			t.Fatalf("IncomingMessage.Respond() error = %v, want %v", err, useragent.ErrResponseFinal)
 		}
 		if got := len(tap.getOutRess()); got != 2 {
 			t.Fatalf("outbound responses = %d, want 2", got)
@@ -362,7 +362,7 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 			case errors.Is(err, useragent.ErrResponseFinal):
 				rejected++
 			default:
-				t.Fatalf("in.Respond() error = %v, want nil or %v", err, useragent.ErrResponseFinal)
+				t.Fatalf("IncomingMessage.Respond() on in error = %v, want nil or %v", err, useragent.ErrResponseFinal)
 			}
 		}
 		if sent != 1 || rejected != 1 {
@@ -408,11 +408,11 @@ func TestIncomingMessage_Respond_Integration(t *testing.T) {
 
 		for range 2 {
 			if err := waitResCh(t, resCh, "Respond() result"); !errors.Is(err, useragent.ErrInvalidRequest) {
-				t.Fatalf("in.Respond() error = %v, want %v", err, useragent.ErrInvalidRequest)
+				t.Fatalf("IncomingMessage.Respond() error = %v, want %v", err, useragent.ErrInvalidRequest)
 			}
 		}
 		if err := waitResCh(t, resCh, "Respond() result"); err != nil {
-			t.Fatalf("in.Respond() error = %v, want nil", err)
+			t.Fatalf("IncomingMessage.Respond() error = %v, want nil", err)
 		}
 
 		// The invalid attempts sent nothing before the valid 200 arrived.
@@ -459,7 +459,7 @@ func TestIncomingMessage_ShutdownCancelsHandlerContext_Integration(t *testing.T)
 	ctx, cancel := context.WithTimeout(t.Context(), wireReadTimeout)
 	t.Cleanup(cancel)
 	if err := fx.ua.Shutdown(ctx); err != nil {
-		t.Fatalf("ua.Shutdown() error = %v, want nil", err)
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
 	}
 	// Shutdown returned: the handler was drained by its canceled inbound
 	// context, without waiting for any remote decision.
@@ -467,7 +467,7 @@ func TestIncomingMessage_ShutdownCancelsHandlerContext_Integration(t *testing.T)
 
 	in := <-inCh
 	if err := in.Respond(t.Context(), sip.ResponseStatusOK); !errors.Is(err, useragent.ErrClosed) {
-		t.Errorf("in.Respond() after ua.Shutdown() error = %v, want %v", err, useragent.ErrClosed)
+		t.Errorf("IncomingMessage.Respond() on in after UserAgent.Shutdown() error = %v, want %v", err, useragent.ErrClosed)
 	}
 	if got := len(tap.getOutRess()); got != 0 {
 		t.Fatalf("outbound responses = %d, want 0", got)

@@ -125,16 +125,16 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 	branch := op.branch(key)
 	if branch == nil {
 		elm := attemptElem(evt)
-		d, err := dialog.NewUAC(elm, evt.req.Message(), res)
+		dlg, err := dialog.NewUAC(elm, evt.req.Message(), res)
 		if err != nil {
 			// A provisional that cannot establish a dialog — malformed,
 			// or without a usable Contact — never becomes a branch.
 			return
 		}
 
-		branch = &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(d, elm)}
+		branch = &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(dlg, elm)}
 		op.setBranch(key, branch)
-		dialogcore.SetTiming(d, op.timing)
+		dialogcore.SetTiming(dlg, op.timing)
 		// A provisional arriving after the cancellation commit still
 		// makes the branch routable for cleanup, but the setup hold and
 		// its handlers belong to branches that may still publish.
@@ -145,8 +145,7 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 			// later reconstructs the branch for its cleanup ACK.
 			branch.routeFailed = true
 			branch.failed.Store(true)
-			err = errors.Wrap(err)
-			dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, err, err)
+			dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
 			return
 		}
 	} else if !branch.failed.Load() {
@@ -451,7 +450,7 @@ func (op *InviteOperation) publish(branch *inviteBranch) {
 	// state before the handle enters operation state, so Done is
 	// already observable to the application.
 	if term, ok := dialogcore.TerminalResult(sess.Dialog()); ok {
-		sess.finish(sessOutcome(term))
+		sess.finish(errors.Wrap(sessOutcome(term)))
 	}
 
 	op.mu.Lock()

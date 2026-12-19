@@ -12,7 +12,7 @@ func TestWrap(t *testing.T) {
 	base := errors.Error("boom")
 	err := errors.Wrap(base)
 	if err == nil {
-		t.Fatal("errors.Wrap() = nil, want error")
+		t.Fatal("Wrap() = nil, want error")
 	}
 	assertErrIs(t, err, base)
 }
@@ -26,10 +26,10 @@ func TestWrap2(t *testing.T) {
 		const want = 5
 		got, err := errors.Wrap2(want, nil)
 		if err != nil {
-			t.Fatalf("errors.Wrap2() error = %v, want nil", err)
+			t.Fatalf("Wrap2() error = %v, want nil", err)
 		}
 		if got != want {
-			t.Fatalf("errors.Wrap2() = %d, want %d", got, want)
+			t.Fatalf("Wrap2() = %d, want %d", got, want)
 		}
 	})
 
@@ -40,10 +40,10 @@ func TestWrap2(t *testing.T) {
 		base := errors.Error("boom")
 		got, err := errors.Wrap2(want, base)
 		if got != want {
-			t.Fatalf("errors.Wrap2() = %d, want %d", got, want)
+			t.Fatalf("Wrap2() = %d, want %d", got, want)
 		}
 		if err == nil {
-			t.Fatal("errors.Wrap2() error = nil, want error")
+			t.Fatal("Wrap2() error = nil, want error")
 		}
 		assertErrIs(t, err, base)
 	})
@@ -61,10 +61,10 @@ func TestWrap3(t *testing.T) {
 		)
 		got1, got2, err := errors.Wrap3(want1, want2, nil)
 		if err != nil {
-			t.Fatalf("errors.Wrap3() error = %v, want nil", err)
+			t.Fatalf("Wrap3() error = %v, want nil", err)
 		}
 		if got1 != want1 || got2 != want2 {
-			t.Fatalf("errors.Wrap3() = (%q, %q), want (%q, %q)", got1, got2, want1, want2)
+			t.Fatalf("Wrap3() = (%q, %q), want (%q, %q)", got1, got2, want1, want2)
 		}
 	})
 
@@ -78,10 +78,10 @@ func TestWrap3(t *testing.T) {
 		base := errors.Error("boom")
 		got1, got2, err := errors.Wrap3(want1, want2, base)
 		if got1 != want1 || got2 != want2 {
-			t.Fatalf("errors.Wrap3() = (%q, %q), want (%q, %q)", got1, got2, want1, want2)
+			t.Fatalf("Wrap3() = (%q, %q), want (%q, %q)", got1, got2, want1, want2)
 		}
 		if err == nil {
-			t.Fatal("errors.Wrap3() error = nil, want error")
+			t.Fatal("Wrap3() error = nil, want error")
 		}
 		assertErrIs(t, err, base)
 	})

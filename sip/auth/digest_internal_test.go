@@ -48,30 +48,30 @@ func TestDigestRFC7616Vectors(t *testing.T) {
 
 			gotHA1, err := DigestHA1(username, realm, password, tt.algo)
 			if err != nil {
-				t.Fatalf("auth.DigestHA1() error = %v, want nil", err)
+				t.Fatalf("DigestHA1() error = %v, want nil", err)
 			}
 			if gotHA1 != tt.wantHA1 {
-				t.Fatalf("auth.DigestHA1() = %q, want %q", gotHA1, tt.wantHA1)
+				t.Fatalf("DigestHA1() = %q, want %q", gotHA1, tt.wantHA1)
 			}
 
 			gotHA2, err := digestHA2(method, uriText, tt.algo)
 			if err != nil {
-				t.Fatalf("auth.digestHA2() error = %v, want nil", err)
+				t.Fatalf("digestHA2() error = %v, want nil", err)
 			}
 			if gotHA2 != tt.wantHA2 {
-				t.Fatalf("auth.digestHA2() = %q, want %q", gotHA2, tt.wantHA2)
+				t.Fatalf("digestHA2() = %q, want %q", gotHA2, tt.wantHA2)
 			}
 
 			gotResp, err := digestRes(gotHA1, method, uriText, nonce, cnonce, 1, tt.algo)
 			if err != nil {
-				t.Fatalf("auth.digestResponse() error = %v, want nil", err)
+				t.Fatalf("digestRes() error = %v, want nil", err)
 			}
 			if gotResp != tt.wantResp {
-				t.Fatalf("auth.digestResponse() = %q, want %q", gotResp, tt.wantResp)
+				t.Fatalf("digestRes() = %q, want %q", gotResp, tt.wantResp)
 			}
 
 			if !matchDigestRes(tt.wantResp, gotResp, tt.algo) {
-				t.Fatalf("auth.matchDigestResponse() = false, want true")
+				t.Fatalf("matchDigestRes() = false, want true")
 			}
 		})
 	}
@@ -103,10 +103,10 @@ func TestNormalizeDigestAlgorithm(t *testing.T) {
 
 			got, err := normalizeDigestAlgo(tt.input)
 			if (err != nil) != tt.err {
-				t.Fatalf("auth.normalizeDigestAlgorithm(%q) error = %v, want err %v", tt.input, err, tt.err)
+				t.Fatalf("normalizeDigestAlgo(%q) error = %v, want err %v", tt.input, err, tt.err)
 			}
 			if got != tt.want {
-				t.Errorf("auth.normalizeDigestAlgorithm(%q) = %q, want %q", tt.input, got, tt.want)
+				t.Errorf("normalizeDigestAlgo(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -153,7 +153,7 @@ func TestDigestResponse_InvalidInput(t *testing.T) {
 			if _, err := digestRes(
 				tt.ha1, tt.method, tt.uriText, tt.nonce, tt.cnonce, tt.count, tt.algorithm,
 			); err == nil {
-				t.Fatal("auth.digestResponse() error = nil, want non-nil")
+				t.Fatal("digestRes() error = nil, want non-nil")
 			}
 		})
 	}
@@ -193,7 +193,7 @@ func TestMatchDigestResponse(t *testing.T) {
 			t.Parallel()
 
 			if got := matchDigestRes(tt.got, tt.want, tt.algorithm); got != tt.match {
-				t.Errorf("auth.matchDigestResponse(%q, %q, %q) = %v, want %v",
+				t.Errorf("matchDigestRes(%q, %q, %q) = %v, want %v",
 					tt.got,
 					tt.want,
 					tt.algorithm,
@@ -210,7 +210,7 @@ func TestDigestHA2_ByteSensitiveInputs(t *testing.T) {
 
 	base, err := digestHA2("GET", "/dir/index.html", "MD5")
 	if err != nil {
-		t.Fatalf("auth.digestHA2() error = %v, want nil", err)
+		t.Fatalf("digestHA2() error = %v, want nil", err)
 	}
 
 	for _, tc := range []struct {
@@ -224,10 +224,10 @@ func TestDigestHA2_ByteSensitiveInputs(t *testing.T) {
 	} {
 		got, err := digestHA2(tc.method, tc.uriText, "MD5")
 		if err != nil {
-			t.Fatalf("auth.digestHA2(%q, %q) error = %v, want nil", tc.method, tc.uriText, err)
+			t.Fatalf("digestHA2(%q, %q) error = %v, want nil", tc.method, tc.uriText, err)
 		}
 		if got == base {
-			t.Errorf("auth.digestHA2(%q, %q) = %q, want it to differ", tc.method, tc.uriText, got)
+			t.Errorf("digestHA2(%q, %q) = %q, want it to differ", tc.method, tc.uriText, got)
 		}
 	}
 }

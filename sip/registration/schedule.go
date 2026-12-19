@@ -105,7 +105,7 @@ func (b *Binding) expireIfDueLocked(now time.Time) {
 	}
 }
 
-func retryableBindingRes(sts sip.ResponseStatus) bool {
+func retryableBindRes(sts sip.ResponseStatus) bool {
 	return sts.Equal(sip.ResponseStatusRequestTimeout) ||
 		sts.Equal(sip.ResponseStatusServerInternalError) ||
 		sts.Equal(sip.ResponseStatusBadGateway) ||
@@ -148,7 +148,7 @@ func retryableBindFailure(err error, res *sip.ResponseEnvelope, locCanceled bool
 				(errclass.IsTemporary(err) || errclass.IsTimeout(err) || errclass.IsDeadline(err))
 		}
 	}
-	return res != nil && retryableBindingRes(res.Status())
+	return res != nil && retryableBindRes(res.Status())
 }
 
 // applyPositiveFailureLocked updates automatic positive maintenance after a

@@ -50,7 +50,7 @@ func TestAcceptEncoding_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("AcceptEncoding.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -82,10 +82,10 @@ func TestAcceptEncoding_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("AcceptEncoding.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -109,7 +109,7 @@ func TestAcceptEncoding_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.String(); got != tt.want {
-				t.Errorf("hdr.String() = %q, want %q", got, tt.want)
+				t.Errorf("AcceptEncoding.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -205,7 +205,7 @@ func TestAcceptEncoding_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal() = %v, want %v", got, tt.want)
+				t.Errorf("AcceptEncoding.Equal() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -248,7 +248,7 @@ func TestAcceptEncoding_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("AcceptEncoding.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -278,7 +278,7 @@ func TestAcceptEncoding_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("AcceptEncoding.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}
@@ -440,7 +440,7 @@ func TestEncodingRange_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.String(); got != tt.want {
-				t.Errorf("rng.String() = %q, want %q", got, tt.want)
+				t.Errorf("EncodingRange.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -494,7 +494,7 @@ func TestEncodingRange_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.Equal(tt.val); got != tt.want {
-				t.Errorf("rng.Equal() = %v, want %v", got, tt.want)
+				t.Errorf("EncodingRange.Equal() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -519,7 +519,7 @@ func TestEncodingRange_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.IsValid(); got != tt.want {
-				t.Errorf("rng.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("EncodingRange.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -542,7 +542,7 @@ func TestEncodingRange_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.rng.IsZero(); got != tt.want {
-				t.Errorf("rng.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("EncodingRange.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -565,7 +565,7 @@ func TestEncodingRange_Clone(t *testing.T) {
 
 			got := tt.rng.Clone()
 			if diff := cmp.Diff(got, tt.rng); diff != "" {
-				t.Errorf("rng.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.rng, diff)
+				t.Errorf("EncodingRange.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.rng, diff)
 			}
 		})
 	}

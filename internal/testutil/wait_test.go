@@ -15,7 +15,7 @@ func TestWaitResult_Receive(t *testing.T) {
 		go func() { ch <- "result" }()
 
 		if got, want := testutil.WaitResult(t, ch, "result"), "result"; got != want {
-			t.Errorf("testutil.WaitResult() = %q, want %q", got, want)
+			t.Errorf("WaitResult() = %q, want %q", got, want)
 		}
 	})
 }
@@ -28,7 +28,7 @@ func TestWaitResult_ClosedChannel(t *testing.T) {
 		close(ch)
 
 		if got, want := testutil.WaitResult(t, ch, "closed channel"), ""; got != want {
-			t.Errorf("testutil.WaitResult() = %q, want zero value %q", got, want)
+			t.Errorf("WaitResult() = %q, want zero value %q", got, want)
 		}
 	})
 }

@@ -125,7 +125,7 @@ func (r *Registration) acquireBindExchange(ctx context.Context) (chan struct{}, 
 			r.mu.Unlock()
 			return nil, errors.Wrap(newRegClosedErr())
 		}
-		if r.state == startupIdle {
+		if r.state == startupStateIdle {
 			r.mu.Unlock()
 			return nil, errors.Wrap(newRegConflictErr("initial exchange has not started"))
 		}
@@ -443,7 +443,7 @@ func (r *Registration) commitBindLocked(
 
 	if exchangeErr != nil {
 		bnd.snap.Response = cloneRes(res)
-		bnd.snap.Error = errors.Wrap(exchangeErr)
+		bnd.snap.Error = exchangeErr
 		if positiveMaintenance {
 			bnd.applyPositiveFailureLocked(now, errors.Wrap(exchangeErr), nil, locCanceled)
 		}
@@ -453,7 +453,7 @@ func (r *Registration) commitBindLocked(
 	if res == nil {
 		err := newRegIncompleteErr("missing binding exchange response")
 		bnd.snap.Response = nil
-		bnd.snap.Error = errors.Wrap(err)
+		bnd.snap.Error = err
 		if positiveMaintenance {
 			bnd.applyPositiveFailureLocked(now, errors.Wrap(err), nil, locCanceled)
 		}
@@ -489,7 +489,7 @@ func (r *Registration) commitBindLocked(
 	if !confirmed {
 		err := ErrUnconfirmed
 		bnd.snap.Response = cloneRes(res)
-		bnd.snap.Error = errors.Wrap(err)
+		bnd.snap.Error = err
 		if positiveMaintenance {
 			bnd.applyPositiveFailureLocked(now, errors.Wrap(err), res, locCanceled)
 		}

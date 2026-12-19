@@ -31,8 +31,8 @@ func (prx *Proxy) handleCancel(ctx context.Context, elm *sip.Element, route *Rou
 	if err != nil {
 		return errors.Wrap(err)
 	}
-	if rq, ok := prx.loadSrvReq(elm, key); ok {
-		return errors.Wrap(prx.admitMatchedCancel(ctx, elm, route, req, rq))
+	if r, ok := prx.loadSrvReq(elm, key); ok {
+		return errors.Wrap(prx.admitMatchedCancel(ctx, elm, route, req, r))
 	}
 	return errors.Wrap(prx.forwardUnmatchedCancel(ctx, elm, route, req))
 }
@@ -64,10 +64,10 @@ func (prx *Proxy) admitMatchedCancel(
 	ctx context.Context,
 	elm *sip.Element,
 	route *Route,
-	req *sip.RequestEnvelope,
-	rq *Request,
+	reqEnv *sip.RequestEnvelope,
+	req *Request,
 ) error {
-	tp := prx.srvTpOf(elm, req)
+	tp := prx.srvTpOf(elm, reqEnv)
 	if tp == nil {
 		return errors.Wrap(sip.NewNoTransportError())
 	}
@@ -82,16 +82,16 @@ func (prx *Proxy) admitMatchedCancel(
 	// parent link. The child identity travels with the cancellation
 	// intent so the downstream CANCELs this admission spawns share the
 	// attribution; the parent's own envelopes are never rewritten.
-	linkRelatedReq(route, req, rq.requestID())
+	linkRelatedReq(route, reqEnv, req.reqID())
 
 	// The CANCEL transaction is deliberately created without an ownership
 	// token: it belongs to no request coordinator, so the admission never
 	// attaches it to the related request.
-	cncTx, err := prx.newSrvTx(ctx, elm, route, req, tp)
+	cncTx, err := prx.newSrvTx(ctx, elm, route, reqEnv, tp)
 	if errors.Is(err, sip.ErrTransactionDuplicate) {
-		if key, keyErr := sip.MakeServerTransactionKey(req); keyErr == nil {
+		if key, keyErr := sip.MakeServerTransactionKey(reqEnv); keyErr == nil {
 			if existTx, ok := elm.LookupServerTransaction(key); ok {
-				if err := existTx.RecvRequest(sip.ContextWithTransaction(ctx, existTx), req); err != nil {
+				if err := existTx.RecvRequest(sip.ContextWithTransaction(ctx, existTx), reqEnv); err != nil {
 					return errors.Wrap(err)
 				}
 				return errors.Wrap(errReqConsumed)
@@ -108,9 +108,9 @@ func (prx *Proxy) admitMatchedCancel(
 		return errors.Wrap(err)
 	}
 
-	rq.enqueue(ctx, workEvent{kind: evtCancel, relID: claimID(req)})
+	req.enqueue(ctx, workEvent{kind: workEvtKindCancel, relID: claimID(reqEnv)})
 
-	res, err := req.NewResponse(sip.ResponseStatusOK)
+	res, err := reqEnv.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -120,7 +120,7 @@ func (prx *Proxy) admitMatchedCancel(
 		// of producing a second response for the CANCEL. The CANCEL's own
 		// claim record — its child identity and live parent link —
 		// correlates the line.
-		md, _ := MetadataFrom(req.Metadata())
+		md, _ := MetadataFrom(reqEnv.Metadata())
 		prx.logger(ctx).DebugContext(ctx, "proxy cancel acknowledgement send failed",
 			slog.Any("proxy", md),
 			slog.Any("error", err),
@@ -193,10 +193,9 @@ func (prx *Proxy) forwardAck(ctx context.Context, elm *sip.Element, route *Route
 	// end-to-end ACK is a transaction of its own, so no live relationship
 	// is known and none is fabricated.
 	key.Method = string(sip.RequestMethodInvite)
-	if rq, ok := prx.loadSrvReq(elm, key); ok {
-		linkRelatedReq(route, req, rq.requestID())
+	if r, ok := prx.loadSrvReq(elm, key); ok {
+		linkRelatedReq(route, req, r.reqID())
 	}
-
 	return errors.Wrap(prx.forwardWithoutResCtx(ctx, elm, route, req))
 }
 
@@ -216,6 +215,5 @@ func (prx *Proxy) forwardWithoutResCtx(
 	if err != nil {
 		return errors.Wrap(err)
 	}
-
 	return errors.Wrap(prx.forwardStatelessReq(ctx, elm, route, req, wReq, plan))
 }

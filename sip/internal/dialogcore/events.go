@@ -386,8 +386,8 @@ func (d *Dialog) recordGateTimeout() {
 		}
 		d.gateRes = &Termination{
 			Reason: TerminationReasonTimeout,
-			Cause:  errors.Wrap(cause),
-			Error:  errors.Wrap(cause),
+			Cause:  cause,
+			Error:  cause,
 		}
 	}
 	d.openGateLocked()
@@ -432,7 +432,7 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 	d.termSet = true
 	d.signalCloseStartedLocked()
 	d.state = StateTerminated
-	d.term = Termination{Reason: reason, Cause: errors.Wrap(cause), Error: errors.Wrap(outcome)}
+	d.term = Termination{Reason: reason, Cause: cause, Error: outcome}
 	if d.done != nil {
 		close(d.done)
 	}

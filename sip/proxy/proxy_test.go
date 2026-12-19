@@ -170,12 +170,12 @@ func newConfiguredTestProxy(
 	tb.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	prx, err := proxy.New([]proxy.Route{*route}, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	unbind := elm.UseComponent(prx)
 	tb.Cleanup(func() {
@@ -236,15 +236,15 @@ func TestProxy_DuplicateRequestConsumedByExistingTransaction(t *testing.T) {
 	req := newInInviteReq(t, "UDP", sip.MagicCookie+".proxy-dup", laddr, raddr)
 	srvTx, err := elm.NewServerTransaction(ctx, req, tp)
 	if err != nil {
-		t.Fatalf("elm.NewServerTransaction() error = %v, want nil", err)
+		t.Fatalf("sip.Element.NewServerTransaction() error = %v, want nil", err)
 	}
 	if err := srvTx.Start(ctx); err != nil {
-		t.Fatalf("srvTx.Start() error = %v, want nil", err)
+		t.Fatalf("sip.ServerTransaction.Start() error = %v, want nil", err)
 	}
 
 	res := newInRes(t, req, sip.ResponseStatusRinging)
 	if err := srvTx.SendResponse(ctx, res); err != nil {
-		t.Fatalf("srvTx.SendResponse() error = %v, want nil", err)
+		t.Fatalf("sip.ServerTransaction.SendResponse() error = %v, want nil", err)
 	}
 	if got := tp.countSendRes(); got != 1 {
 		t.Fatalf("send response calls = %d, want 1", got)
@@ -256,17 +256,17 @@ func TestProxy_DuplicateRequestConsumedByExistingTransaction(t *testing.T) {
 	})
 
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-		t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 
 	if got := nexted.Load(); got != 0 {
 		t.Fatalf("next called %d times, want 0", got)
 	}
 	if got := authorized.Load(); got != 0 {
-		t.Fatalf("route.AuthorizeRequest() called %d times, want 0", got)
+		t.Fatalf("authorize request hook called %d times, want 0", got)
 	}
 	if got := resolved.Load(); got != 0 {
-		t.Fatalf("route.ResolveRequestTargets() called %d times, want 0", got)
+		t.Fatalf("resolve request targets hook called %d times, want 0", got)
 	}
 
 	if got := tp.countSendRes(); got != 1 {
@@ -303,7 +303,7 @@ func TestProxy_DuplicateRequestNoExistingTransaction(t *testing.T) {
 
 	err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req)
 	if err == nil {
-		t.Fatal("prx.InterceptInboundRequest() error = nil, want error")
+		t.Fatal("Proxy.InterceptInboundRequest() error = nil, want error")
 	}
 	if got := nexted.Load(); got != 0 {
 		t.Fatalf("next called %d times, want 0", got)
@@ -333,7 +333,7 @@ func TestProxy_StatefulAuthorizationContext(t *testing.T) {
 		req,
 	)
 	if err == nil {
-		t.Fatal("prx.InterceptInboundRequest() error = nil, want authorization error")
+		t.Fatal("Proxy.InterceptInboundRequest() error = nil, want authorization error")
 	}
 
 	ctx := testutil.WaitResult(t, authCtxs, "proxy authorization context")
@@ -381,7 +381,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 		t.Cleanup(func() { elm.Close() })
 		tp := newStubTransp()
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 		chainLens := func() [4]int {
 			return [4]int{
@@ -395,10 +395,10 @@ func TestProxy_NewIsPure(t *testing.T) {
 
 		prx, err := proxy.New([]proxy.Route{{Name: "r"}})
 		if err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if prx == nil {
-			t.Fatal("proxy.New() returned nil proxy")
+			t.Fatal("New() returned nil proxy")
 		}
 
 		// A valid construction installs no component, transaction, or
@@ -425,7 +425,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 			next,
 		)
 		if err := inRecv.RecvRequest(t.Context(), req); err != nil {
-			t.Fatalf("unbound recv.RecvRequest() error = %v, want nil", err)
+			t.Fatalf("unbound sip.RequestReceiver.RecvRequest() error = %v, want nil", err)
 		}
 		if got := nexted.Load(); got != 1 {
 			t.Fatalf("unbound next calls=%d, want 1", got)
@@ -493,7 +493,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 				t.Cleanup(func() { elm.Close() })
 				tp := newStubTransp()
 				if err := elm.TrackTransport(tp); err != nil {
-					t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+					t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 				}
 				before := tp.InboundRequestInterceptors.Len() +
 					tp.InboundResponseInterceptors.Len() +
@@ -501,7 +501,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 					tp.OutboundResponseInterceptors.Len()
 
 				if _, err := proxy.New(tt.routes, tt.opts); err == nil {
-					t.Fatal("proxy.New() error = nil, want error")
+					t.Fatal("New() error = nil, want error")
 				}
 				got := tp.InboundRequestInterceptors.Len() +
 					tp.InboundResponseInterceptors.Len() +
@@ -545,11 +545,11 @@ func TestProxy_NewIsPure(t *testing.T) {
 			t.Cleanup(func() { elm.Close() })
 			tp := newStubTransp()
 			if err := elm.TrackTransport(tp); err != nil {
-				t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+				t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 			}
 			prx, err := proxy.New(routes, opts)
 			if err != nil {
-				t.Fatalf("proxy.New() error = %v, want nil", err)
+				t.Fatalf("New() error = %v, want nil", err)
 			}
 			unbind := elm.UseComponent(prx)
 			t.Cleanup(unbind)
@@ -569,7 +569,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 				req,
 			)
 			if err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -577,7 +577,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 				t.Fatalf("route claim stamp = (%+v, %t), want route name %q", md, ok, "owned")
 			}
 			if got := resolved.Load(); got != 1 {
-				t.Fatalf("route.ResolveRequestTargets() calls=%d, want 1 (served domain still responsible)", got)
+				t.Fatalf("resolve request targets hook calls=%d, want 1 (served domain still responsible)", got)
 			}
 			sends := drainReqs(tp)
 			if len(sends) != 1 {
@@ -621,11 +621,11 @@ func TestProxy_NewIsPure(t *testing.T) {
 		t.Cleanup(func() { elm.Close() })
 		tp := newStubTransp()
 		if err := elm.TrackTransport(tp); err != nil {
-			t.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 		prx, err := proxy.New(routes, proxy.Options{StatelessKey: key, ServedDomains: []string{"alice.voip.com"}})
 		if err != nil {
-			t.Fatalf("proxy.New() error = %v, want nil", err)
+			t.Fatalf("New() error = %v, want nil", err)
 		}
 		unbind := elm.UseComponent(prx)
 		t.Cleanup(unbind)
@@ -648,7 +648,7 @@ func TestProxy_NewIsPure(t *testing.T) {
 				sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil }),
 				req,
 			); err != nil {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			sends := drainReqs(tp)
 			if len(sends) != 1 {
@@ -698,13 +698,13 @@ func TestProxy_MissingElement(t *testing.T) {
 			req,
 		)
 		if err == nil {
-			t.Fatal("prx.InterceptInboundRequest() error = nil, want ErrMissingElement")
+			t.Fatal("Proxy.InterceptInboundRequest() error = nil, want ErrMissingElement")
 		}
 		if !errors.Is(err, proxy.ErrMissingElement) {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want %v", err, proxy.ErrMissingElement)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want %v", err, proxy.ErrMissingElement)
 		}
 		if !proxy.IsError(err) {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want a %q-classified error", err, proxy.ErrClass)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want a %q-classified error", err, proxy.ErrClass)
 		}
 
 		// The claim failed before any proxy state or traffic: no claim
@@ -748,7 +748,7 @@ func TestProxy_MissingElement(t *testing.T) {
 			req,
 		)
 		if !errors.Is(err, proxy.ErrMissingElement) {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want %v", err, proxy.ErrMissingElement)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want %v", err, proxy.ErrMissingElement)
 		}
 	})
 
@@ -774,7 +774,7 @@ func TestProxy_MissingElement(t *testing.T) {
 			res,
 		)
 		if !errors.Is(err, proxy.ErrMissingElement) {
-			t.Fatalf("prx.InterceptInboundResponse() error = %v, want %v", err, proxy.ErrMissingElement)
+			t.Fatalf("Proxy.InterceptInboundResponse() error = %v, want %v", err, proxy.ErrMissingElement)
 		}
 	})
 
@@ -799,7 +799,7 @@ func TestProxy_MissingElement(t *testing.T) {
 			}),
 			req,
 		); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := nexted.Load(); got != 1 {
 			t.Fatalf("next calls=%d, want 1", got)
@@ -813,7 +813,7 @@ func TestProxy_MissingElement(t *testing.T) {
 		route := &proxy.Route{Name: "closed"}
 		_, prx, _ := newConfiguredTestProxy(t, route, proxy.Options{})
 		if err := prx.Close(); err != nil {
-			t.Fatalf("prx.Close() error = %v, want nil", err)
+			t.Fatalf("Proxy.Close() error = %v, want nil", err)
 		}
 
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".missing-closed", laddr, raddr)
@@ -825,7 +825,7 @@ func TestProxy_MissingElement(t *testing.T) {
 			}),
 			req,
 		); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := nexted.Load(); got != 1 {
 			t.Fatalf("next calls=%d, want 1", got)
@@ -839,7 +839,7 @@ func TestProxy_MissingElement(t *testing.T) {
 		_, prx, _ := newConfiguredTestProxy(t, route, proxy.Options{})
 
 		if _, err := prx.RestoreRequest(t.Context(), nil, proxy.RestoreBindings{}); !errors.Is(err, proxy.ErrMissingElement) {
-			t.Fatalf("prx.RestoreRequest() error = %v, want %v", err, proxy.ErrMissingElement)
+			t.Fatalf("Proxy.RestoreRequest() error = %v, want %v", err, proxy.ErrMissingElement)
 		}
 	})
 }
@@ -866,7 +866,7 @@ func newSharedTestProxy(
 
 	prx, err := proxy.New([]proxy.Route{*route}, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { _ = prx.Close() })
 
@@ -877,7 +877,7 @@ func newSharedTestProxy(
 		tp := newStubTransp()
 		tb.Cleanup(func() { elm.Close() })
 		if err := elm.TrackTransport(tp); err != nil {
-			tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+			tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 		}
 		tb.Cleanup(elm.UseComponent(prx))
 		sides = append(sides, sharedSide{elm: elm, tp: tp})
@@ -901,7 +901,7 @@ func interceptShared(
 	tb.Helper()
 
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, side.elm), silentNext, req); err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
+		tb.Fatalf("Proxy.InterceptInboundRequest(%v) error = %v, want nil", req.Method(), err)
 	}
 }
 
@@ -965,7 +965,7 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			rqA, okA := prx.LookupRequest(a.elm, key)
 			rqB, okB := prx.LookupRequest(b.elm, key)
 			if !okA || !okB {
-				t.Fatalf("prx.LookupRequest() = (%v, %t), (%v, %t), want an owned request on each element",
+				t.Fatalf("Proxy.LookupRequest() = (%v, %t), (%v, %t), want an owned request on each element",
 					rqA, okA, rqB, okB)
 			}
 			if rqA == rqB {
@@ -1032,14 +1032,14 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			var rejErr error
 			for _, s := range []sharedSide{a, b} {
 				if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, s.elm), silentNext, req); err == nil {
-					t.Fatal("prx.InterceptInboundRequest() error = nil, want the authorization rejection")
+					t.Fatal("Proxy.InterceptInboundRequest() error = nil, want the authorization rejection")
 				} else {
 					rejErr = err
 				}
 			}
 			var rej *sip.RequestRejectedError
 			if !errors.As(rejErr, &rej) {
-				t.Fatalf("prx.InterceptInboundRequest() error = %v, want *sip.RequestRejectedError", rejErr)
+				t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want *sip.RequestRejectedError", rejErr)
 			}
 
 			idA, idB := rejectedID(a.elm), rejectedID(b.elm)
@@ -1048,16 +1048,16 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			// the operation recorded under its own namespace.
 			res, err := req.NewResponse(sip.ResponseStatusForbidden)
 			if err != nil {
-				t.Fatalf("req.NewResponse() error = %v, want nil", err)
+				t.Fatalf("sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
 			}
 			if err := b.tp.SendResponse(sip.ContextWithElement(ctx, b.elm), res); err != nil {
-				t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+				t.Fatalf("stubTransp.SendResponse() error = %v, want nil", err)
 			}
 			if ev, ok := find(b.elm, proxy.EventKindResponseForwarded, idB); !ok {
 				t.Fatalf("element B answering send observed = (%+v, %t), want a forwarded response of its own rejection", ev, ok)
 			}
 			if err := a.tp.SendResponse(sip.ContextWithElement(ctx, a.elm), res); err != nil {
-				t.Fatalf("tp.SendResponse() error = %v, want nil", err)
+				t.Fatalf("stubTransp.SendResponse() error = %v, want nil", err)
 			}
 			if ev, ok := find(a.elm, proxy.EventKindResponseForwarded, idA); !ok {
 				t.Fatalf("element A answering send observed = (%+v, %t), want a forwarded response of its own rejection", ev, ok)
@@ -1110,7 +1110,7 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			// downstream CANCEL on element A only; element B's coordinator
 			// and branches are untouched.
 			if err := txA.RecvResponse(ctx, newInRes(t, sendsA[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) on txA error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if call := waitCancelSend(t, a.tp); !call.Request.Method().Equal(sip.RequestMethodCancel) {
@@ -1123,7 +1123,7 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			// Element B still forwards ordinarily: its provisional crosses
 			// upstream and schedules no cancellation work.
 			if err := txB.RecvResponse(ctx, newInRes(t, sendsB[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txB.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) on txB error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if diff := cmp.Diff([]int{180}, resStatuses(t, drainRess(b.tp), sip.RequestMethodInvite)); diff != "" {
@@ -1214,7 +1214,7 @@ func TestProxy_ElementIsolation(t *testing.T) {
 			}
 			rq, ok := prx.LookupRequest(a.elm, key)
 			if !ok || rq == nil {
-				t.Fatal("prx.LookupRequest() found no owned request")
+				t.Fatal("Proxy.LookupRequest() found no owned request")
 			}
 			if got := len(slices.Collect(a.elm.AllServerTransactions())); got != 1 {
 				t.Fatalf("upstream transactions=%d, want 1 (retransmission shares the owner)", got)
@@ -1330,13 +1330,13 @@ func TestProxy_ElementFallbackKeys(t *testing.T) {
 		unseen := &sip.Element{}
 		t.Cleanup(func() { unseen.Close() })
 		if got, ok := prx.LookupRequest(unseen, key); ok || got != nil {
-			t.Fatalf("prx.LookupRequest(unseen) = (%v, %t), want (nil, false)", got, ok)
+			t.Fatalf("Proxy.LookupRequest(unseen) = (%v, %t), want (nil, false)", got, ok)
 		}
 		if got, ok := prx.LookupRequest(nil, key); ok || got != nil {
-			t.Fatalf("prx.LookupRequest(nil) = (%v, %t), want (nil, false)", got, ok)
+			t.Fatalf("Proxy.LookupRequest(nil) = (%v, %t), want (nil, false)", got, ok)
 		}
 		if got, ok := prx.LookupRequest(a.elm, key); ok || got != nil {
-			t.Fatalf("prx.LookupRequest(bound, unseen key) = (%v, %t), want (nil, false)", got, ok)
+			t.Fatalf("Proxy.LookupRequest(bound, unseen key) = (%v, %t), want (nil, false)", got, ok)
 		}
 	})
 }
@@ -1382,7 +1382,7 @@ func TestProxy_LookupRequestElement(t *testing.T) {
 			synctest.Wait()
 
 			if rq, ok := prx.LookupRequest(nil, srvKeyOf(t, req)); rq != nil || ok {
-				t.Errorf("prx.LookupRequest(nil, key) = (%v, %v), want (nil, false)", rq, ok)
+				t.Errorf("Proxy.LookupRequest(nil, key) = (%v, %v), want (nil, false)", rq, ok)
 			}
 		})
 	})
@@ -1401,7 +1401,7 @@ func TestProxy_LookupRequestElement(t *testing.T) {
 
 			absent := newInInviteReq(t, "UDP", sip.MagicCookie+".lke-absent", laddr, raddr)
 			if rq, ok := prx.LookupRequest(a.elm, srvKeyOf(t, absent)); rq != nil || ok {
-				t.Errorf("prx.LookupRequest(elmA, absentKey) = (%v, %v), want (nil, false)", rq, ok)
+				t.Errorf("Proxy.LookupRequest(elmA, absentKey) = (%v, %v), want (nil, false)", rq, ok)
 			}
 		})
 	})
@@ -1422,10 +1422,10 @@ func TestProxy_LookupRequestElement(t *testing.T) {
 			// Element B never processed the request: the foreign key
 			// reports no association and allocates no processing scope.
 			if rq, ok := prx.LookupRequest(b.elm, key); rq != nil || ok {
-				t.Errorf("prx.LookupRequest(elmB, keyA) = (%v, %v), want (nil, false)", rq, ok)
+				t.Errorf("Proxy.LookupRequest(elmB, keyA) = (%v, %v), want (nil, false)", rq, ok)
 			}
 			if rq, ok := prx.LookupRequest(a.elm, key); rq == nil || !ok {
-				t.Error("prx.LookupRequest(elmA, keyA) not found, want own request")
+				t.Error("Proxy.LookupRequest(elmA, keyA) not found, want own request")
 			}
 		})
 	})
@@ -1449,10 +1449,10 @@ func TestProxy_LookupRequestElement(t *testing.T) {
 			rqA, okA := prx.LookupRequest(a.elm, key)
 			rqB, okB := prx.LookupRequest(b.elm, key)
 			if rqA == nil || !okA {
-				t.Fatal("prx.LookupRequest(elmA, key) not found, want own request")
+				t.Fatal("Proxy.LookupRequest(elmA, key) not found, want own request")
 			}
 			if rqB == nil || !okB {
-				t.Fatal("prx.LookupRequest(elmB, key) not found, want own request")
+				t.Fatal("Proxy.LookupRequest(elmB, key) not found, want own request")
 			}
 			if rqA == rqB {
 				t.Fatal("equal keys on different elements aliased into one request")
@@ -1479,7 +1479,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid claim stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid claim stamp", md, ok)
 		}
 		return md
 	}
@@ -1497,7 +1497,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 		}
 		snap, err := rq.Snapshot()
 		if err != nil {
-			tb.Fatalf("rq.Snapshot() error = %v, want nil", err)
+			tb.Fatalf("Request.Snapshot() error = %v, want nil", err)
 		}
 		return snap
 	}
@@ -1581,7 +1581,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 		if err := prx.InterceptInboundRequest(
 			sip.ContextWithElement(t.Context(), elm), silentNext, req,
 		); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 
 		want := claimOf(t, req)
@@ -1630,7 +1630,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 			req := newInInviteReq(t, "UDP", sip.MagicCookie+".id-reject", laddr, raddr)
 			err := prx.InterceptInboundRequest(sip.ContextWithElement(t.Context(), elm), silentNext, req)
 			if err == nil {
-				t.Fatal("prx.InterceptInboundRequest() error = nil, want the authorization rejection")
+				t.Fatal("Proxy.InterceptInboundRequest() error = nil, want the authorization rejection")
 			}
 			synctest.Wait()
 
@@ -1728,7 +1728,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 			dup := req.Clone().(*sip.RequestEnvelope)
 			dup.Metadata().Delete(proxy.MetadataKey)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, dup); err != nil {
-				t.Fatalf("duplicate prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("duplicate Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1778,7 +1778,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 			dup := req.Clone().(*sip.RequestEnvelope)
 			dup.Metadata().Delete(proxy.MetadataKey)
 			if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), silentNext, dup); err != nil {
-				t.Fatalf("promoted duplicate prx.InterceptInboundRequest() error = %v, want nil", err)
+				t.Fatalf("promoted duplicate Proxy.InterceptInboundRequest() error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -1811,7 +1811,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 		})
 		req := newInInviteReq(t, "UDP", sip.MagicCookie+".id-unmatched", laddr, raddr)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		if got := nexted.Load(); got != 1 {
 			t.Fatalf("next calls=%d, want 1", got)
@@ -1829,7 +1829,7 @@ func TestProxy_MetadataIdentity(t *testing.T) {
 		}
 		proxy.SetMetadata(req.Metadata(), foreign)
 		if err := prx.InterceptInboundRequest(sip.ContextWithElement(ctx, elm), next, req); err != nil {
-			t.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+			t.Fatalf("Proxy.InterceptInboundRequest() error = %v, want nil", err)
 		}
 		if md, ok := proxy.MetadataFrom(req.Metadata()); !ok || md != foreign {
 			t.Fatalf("unmatched foreign stamp = (%+v, %v), want untouched %+v", md, ok, foreign)
@@ -1894,7 +1894,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 		tb.Helper()
 		md, ok := proxy.MetadataFrom(env.Metadata())
 		if !ok {
-			tb.Fatalf("proxy.MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
+			tb.Fatalf("MetadataFrom() = (%+v, %v), want a valid proxy stamp", md, ok)
 		}
 		return md
 	}
@@ -1974,7 +1974,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			// attribution plus the cancelled attempt's target/attempt.
 			txA := fwdClnTx(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			call := waitCancelSend(t, tp)
 			synctest.Wait()
@@ -2155,14 +2155,14 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			// Both branches proceed; a global failure on A initiates
 			// cancellation of the still-pending B.
 			if err := txA.RecvResponse(ctx, newInRes(t, byTarget["A"], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) on txA error = %v, want nil", err)
 			}
 			if err := txB.RecvResponse(ctx, newInRes(t, byTarget["B"], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txB.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) on txB error = %v, want nil", err)
 			}
 			synctest.Wait()
 			if err := txA.RecvResponse(ctx, newInRes(t, byTarget["A"], sip.ResponseStatusDecline)); err != nil {
-				t.Fatalf("txA.RecvResponse(603) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(603) on txA error = %v, want nil", err)
 			}
 			call := waitCancelSend(t, tp)
 			synctest.Wait()
@@ -2212,7 +2212,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			}
 			txA := fwdClnTx(t, elm, sends[0])
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRinging)); err != nil {
-				t.Fatalf("txA.RecvResponse(180) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(180) error = %v, want nil", err)
 			}
 			synctest.Wait()
 
@@ -2225,7 +2225,7 @@ func TestProxy_MetadataRelatedMethods(t *testing.T) {
 			synctest.Wait()
 
 			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusRequestTerminated)); err != nil {
-				t.Fatalf("txA.RecvResponse(487) error = %v, want nil", err)
+				t.Fatalf("sip.ClientTransaction.RecvResponse(487) error = %v, want nil", err)
 			}
 			synctest.Wait()
 

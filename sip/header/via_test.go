@@ -53,7 +53,7 @@ func TestVia_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("Via.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -104,10 +104,10 @@ func TestVia_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("Via.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -154,7 +154,7 @@ func TestVia_String(t *testing.T) {
 			t.Parallel()
 
 			if got, want := tt.hdr.String(), tt.want; got != want {
-				t.Errorf("hdr.String() = %q, want %q\nhdr = %#v", got, want, tt.hdr)
+				t.Errorf("Via.String() = %q, want %q\nhdr = %#v", got, want, tt.hdr)
 			}
 		})
 	}
@@ -269,7 +269,7 @@ func TestVia_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("Via.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -327,7 +327,7 @@ func TestVia_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("Via.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -374,7 +374,7 @@ func TestVia_Clone(t *testing.T) {
 
 			got := tt.hdr.Clone()
 			if diff := cmp.Diff(got, tt.hdr); diff != "" {
-				t.Errorf("hdr.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
+				t.Errorf("Via.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.hdr, diff)
 			}
 		})
 	}
@@ -522,7 +522,7 @@ func TestViaHop_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hop.String(); got != tt.want {
-				t.Errorf("hop.String() = %q, want %q", got, tt.want)
+				t.Errorf("ViaHop.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -631,7 +631,7 @@ func TestViaHop_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hop.Equal(tt.val); got != tt.want {
-				t.Errorf("hop.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("ViaHop.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -666,7 +666,7 @@ func TestViaHop_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hop.IsValid(); got != tt.want {
-				t.Errorf("hop.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("ViaHop.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -689,7 +689,7 @@ func TestViaHop_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hop.IsZero(); got != tt.want {
-				t.Errorf("hop.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("ViaHop.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -727,7 +727,7 @@ func TestViaHop_Clone(t *testing.T) {
 
 			got := tt.hop.Clone()
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf("hop.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
+				t.Errorf("ViaHop.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.want, diff)
 			}
 		})
 	}
@@ -762,10 +762,10 @@ func TestViaHop_MarshalText(t *testing.T) {
 
 			got, err := tt.hop.MarshalText()
 			if err != nil {
-				t.Fatalf("hop.MarshalText() error = %v, want nil", err)
+				t.Fatalf("ViaHop.MarshalText() error = %v, want nil", err)
 			}
 			if string(got) != tt.want {
-				t.Fatalf("hop.MarshalText() = %q, want %q", got, tt.want)
+				t.Fatalf("ViaHop.MarshalText() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -805,13 +805,13 @@ func TestViaHop_UnmarshalText(t *testing.T) {
 			var got header.ViaHop
 			if err := got.UnmarshalText([]byte(tt.data)); err != nil {
 				if !tt.wantErr {
-					t.Fatalf("hop.UnmarshalText(data) error = %v, want nil", err)
+					t.Fatalf("ViaHop.UnmarshalText(data) error = %v, want nil", err)
 				}
 				return
 			}
 
 			if tt.wantErr {
-				t.Fatal("hop.UnmarshalText(data) error = nil, want error")
+				t.Fatal("ViaHop.UnmarshalText(data) error = nil, want error")
 			}
 
 			if diff := cmp.Diff(got, tt.want); diff != "" {

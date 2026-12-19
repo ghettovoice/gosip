@@ -128,13 +128,13 @@ func TestNewDigestServer(t *testing.T) {
 
 			got, err := NewDigestServer(tt.opts)
 			if (err != nil) != tt.err {
-				t.Fatalf("auth.NewDigestServer() error = %v, want err %v", err, tt.err)
+				t.Fatalf("NewDigestServer() error = %v, want err %v", err, tt.err)
 			}
 			if tt.err {
 				return
 			}
 			if got == nil {
-				t.Fatal("auth.NewDigestServer() = nil, want server")
+				t.Fatal("NewDigestServer() = nil, want server")
 			}
 		})
 	}
@@ -150,7 +150,7 @@ func TestNewDigestServer(t *testing.T) {
 			MaxNonces:     2,
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		configured[0] = "SHA-512-256"
 		if srv.algos[0] != "MD5" || srv.algos[1] != "SHA-256" {
@@ -165,7 +165,7 @@ func TestNewDigestServer(t *testing.T) {
 			LookupHA1:     stubLookupHA1,
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		if len(zero.algos) != 1 || zero.algos[0] != "SHA-256" {
 			t.Fatalf("default algorithms = %v, want [SHA-256]", zero.algos)
@@ -211,7 +211,7 @@ func TestNewDigestServer(t *testing.T) {
 			ValidateURI:   func(context.Context, *sip.Request, uri.URI) error { return nil },
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		if srv.validateURI == nil {
 			t.Fatal("ValidateURI not stored")

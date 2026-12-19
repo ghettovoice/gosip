@@ -43,17 +43,17 @@ type EventHandlerFunc func(Event)
 // HandleEvent calls f(event).
 func (f EventHandlerFunc) HandleEvent(evt Event) { f(evt) }
 
-type evtSubscript struct {
-	handler  EventHandler // nil means unbound
+type evtSubscription struct {
+	hnd      EventHandler // nil means unbound
 	pending  []Event
 	draining bool
 }
 
 // enqueueEvtLocked appends event and starts the subscriber's only drain when
 // necessary. The caller holds r.mu.
-func (r *Registration) enqueueEvtLocked(sub *evtSubscript, evt Event) {
+func (r *Registration) enqueueEvtLocked(sub *evtSubscription, evt Event) {
 	sub.pending = append(sub.pending, evt)
-	if sub.draining || sub.handler == nil {
+	if sub.draining || sub.hnd == nil {
 		return
 	}
 	sub.draining = true
@@ -61,10 +61,10 @@ func (r *Registration) enqueueEvtLocked(sub *evtSubscript, evt Event) {
 }
 
 // drainEvts delivers one subscriber's FIFO events without holding r.mu.
-func (r *Registration) drainEvts(sub *evtSubscript) {
+func (r *Registration) drainEvts(sub *evtSubscription) {
 	for {
 		r.mu.Lock()
-		if sub.handler == nil || len(sub.pending) == 0 {
+		if sub.hnd == nil || len(sub.pending) == 0 {
 			if len(sub.pending) == 0 {
 				sub.pending = nil
 			}
@@ -78,7 +78,7 @@ func (r *Registration) drainEvts(sub *evtSubscript) {
 		if len(sub.pending) == 0 {
 			sub.pending = nil
 		}
-		handler := sub.handler
+		handler := sub.hnd
 		r.mu.Unlock()
 
 		handler.HandleEvent(evt)
@@ -88,11 +88,11 @@ func (r *Registration) drainEvts(sub *evtSubscript) {
 // publishBindEvtLocked publishes one detached snapshot to every current
 // subscriber. The caller holds r.mu.
 func (r *Registration) publishBindEvtLocked(kind EventKind, bnd *Binding) {
-	if len(r.subscripts) == 0 {
+	if len(r.subs) == 0 {
 		return
 	}
 	now := time.Now()
-	for _, sub := range r.subscripts {
+	for _, sub := range r.subs {
 		r.enqueueEvtLocked(sub, Event{
 			Kind:     kind,
 			Binding:  bnd,
@@ -105,12 +105,12 @@ func (r *Registration) publishBindEvtLocked(kind EventKind, bnd *Binding) {
 // registry. Already claimed callbacks may finish; no callback is invoked or
 // awaited while the caller holds r.mu.
 func (r *Registration) clearSubscriptLocked() {
-	for _, sub := range r.subscripts {
-		sub.handler = nil
+	for _, sub := range r.subs {
+		sub.hnd = nil
 		sub.pending = nil
 	}
-	clear(r.subscripts)
-	r.subscripts = nil
+	clear(r.subs)
+	r.subs = nil
 }
 
 // BindEventHandler subscribes handler to binding state events.
@@ -145,9 +145,9 @@ func (r *Registration) BindEventHandler(hnd EventHandler) (unbind func()) {
 	for _, bnd := range r.binds {
 		bnd.expireIfDueLocked(now)
 	}
-	sub := new(evtSubscript)
-	sub.handler = hnd
-	r.subscripts = append(r.subscripts, sub)
+	sub := new(evtSubscription)
+	sub.hnd = hnd
+	r.subs = append(r.subs, sub)
 	for _, bnd := range r.binds {
 		r.enqueueEvtLocked(sub, Event{
 			Kind:     EventKindReplay,
@@ -159,11 +159,11 @@ func (r *Registration) BindEventHandler(hnd EventHandler) (unbind func()) {
 
 	return func() {
 		r.mu.Lock()
-		sub.handler = nil
+		sub.hnd = nil
 		sub.pending = nil
-		for i, existing := range r.subscripts {
+		for i, existing := range r.subs {
 			if existing == sub {
-				r.subscripts = slices.Delete(r.subscripts, i, i+1)
+				r.subs = slices.Delete(r.subs, i, i+1)
 				break
 			}
 		}

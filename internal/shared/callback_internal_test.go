@@ -18,7 +18,7 @@ func TestCallbackManager_CompactsStorage(t *testing.T) {
 	}
 
 	if got, want := cm.Len(), 0; got != want {
-		t.Fatalf("cm.Len() = %d, want %d", got, want)
+		t.Fatalf("CallbackManager.Len() = %d, want %d", got, want)
 	}
 	if got, want := len(cm.items), 0; got != want {
 		t.Fatalf("len(cm.items) = %d, want %d", got, want)

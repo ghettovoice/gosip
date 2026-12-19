@@ -112,7 +112,7 @@ func newLocatedInviteMemFixture(tb testing.TB, o Options, lctr sip.RemoteServerL
 	fx.elm = fx.ua.elm
 	fx.elm.ServerLocator = lctr
 	if err := fx.ua.Start(tb.Context()); err != nil {
-		tb.Fatalf("ua.Start() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { _ = fx.ua.Close() })
 	return fx
@@ -189,7 +189,7 @@ func (fx *inviteMemFixture) deliverTo(tb testing.TB, req *sip.RequestEnvelope, n
 	ctx := sip.ContextWithElement(tb.Context(), fx.elm)
 	ctx = sip.ContextWithTransport(ctx, fx.tp)
 	if err := recv.RecvRequest(ctx, req); err != nil {
-		tb.Fatalf("inbound recv.RecvRequest() error = %v, want nil", err)
+		tb.Fatalf("inbound sip.RequestReceiver.RecvRequest() error = %v, want nil", err)
 	}
 }
 
@@ -229,7 +229,7 @@ func taggedRes(
 		Body:     body.Data,
 	})
 	if err != nil {
-		tb.Fatalf("env.NewResponse(%v) error = %v, want nil", sts, err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(%v) error = %v, want nil", sts, err)
 	}
 	return res
 }
@@ -243,7 +243,7 @@ func feed(tb testing.TB, wreq inviteWireReq, res *sip.ResponseEnvelope) {
 		tb.Fatal("captured request carries no client transaction")
 	}
 	if err := wreq.tx.RecvResponse(tb.Context(), res); err != nil {
-		tb.Fatalf("tx.RecvResponse() error = %v, want nil", err)
+		tb.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 					InviteOptions{Timing: timing, Offerless: true},
 				)
 				if err != nil {
-					t.Fatalf("ua.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 				}
 
 				inv := fx.next(t, sip.RequestMethodInvite, "")
@@ -309,7 +309,7 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 
 				bye := fx.next(t, sip.RequestMethodBye, "tagB")
 				if got := len(op.Sessions()); got != 0 {
-					t.Fatalf("op.Sessions() len = %d, want 0 for an unusable answer", got)
+					t.Fatalf("InviteOperation.Sessions() len = %d, want 0 for an unusable answer", got)
 				}
 
 				// Settle the cleanup BYE and let Timer M close
@@ -319,10 +319,10 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 				synctest.Wait()
 				res, err := op.Wait(t.Context())
 				if !errors.Is(err, ErrInviteNoUsableSession) {
-					t.Fatalf("op.Wait() error = %v, want %v", err, ErrInviteNoUsableSession)
+					t.Fatalf("InviteOperation.Wait() error = %v, want %v", err, ErrInviteNoUsableSession)
 				}
 				if res == nil || !res.Status().Equal(sip.ResponseStatusOK) {
-					t.Fatalf("op.Wait() response = %v, want the accepted 200", res)
+					t.Fatalf("InviteOperation.Wait() response = %v, want the accepted 200", res)
 				}
 			})
 		})
@@ -355,7 +355,7 @@ func TestInviteOperation_DetachesEarlyMediaPreview(t *testing.T) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -368,7 +368,7 @@ func TestInviteOperation_DetachesEarlyMediaPreview(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		sess, err := op.First(t.Context())
 		if err != nil {
-			t.Fatalf("op.First() error = %v, want a published session", err)
+			t.Fatalf("InviteOperation.First() error = %v, want a published session", err)
 		}
 		if got := sess.Dialog(); got != previewed {
 			t.Fatalf("session dialog = %v, want the previewed dialog %v", got, previewed)
@@ -433,7 +433,7 @@ func TestInviteOperation_ForcedCloseStopsQueuedAck(t *testing.T) {
 					InviteOptions{Timing: timing, Offer: memOffer},
 				)
 				if err != nil {
-					t.Fatalf("ua.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -457,7 +457,7 @@ func TestInviteOperation_ForcedCloseStopsQueuedAck(t *testing.T) {
 				if tc.wireOnly {
 					op.endWire()
 				} else if err := fx.ua.Close(); err != nil {
-					t.Fatalf("ua.Close() error = %v, want nil", err)
+					t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 				}
 				synctest.Wait()
 				if !ackCanceled.Load() {
@@ -469,13 +469,13 @@ func TestInviteOperation_ForcedCloseStopsQueuedAck(t *testing.T) {
 				fx.quiet(t, "after forced teardown")
 				res, err := op.Wait(t.Context())
 				if !errors.Is(err, ErrCanceled) {
-					t.Fatalf("op.Wait() error = %v, want %v", err, ErrCanceled)
+					t.Fatalf("InviteOperation.Wait() error = %v, want %v", err, ErrCanceled)
 				}
 				if res != nil {
-					t.Fatalf("op.Wait() response = %v, want nil for a canceled operation", res)
+					t.Fatalf("InviteOperation.Wait() response = %v, want nil for a canceled operation", res)
 				}
 				if got := len(op.Sessions()); got != 0 {
-					t.Fatalf("op.Sessions() len = %d after forced teardown, want 0", got)
+					t.Fatalf("InviteOperation.Sessions() len = %d after forced teardown, want 0", got)
 				}
 				testutil.WaitClosed(t, op.exited, "op.exited")
 			})
@@ -500,7 +500,7 @@ func TestInviteOperation_ReleasesResponseState(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -509,7 +509,7 @@ func TestInviteOperation_ReleasesResponseState(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagA")
 		synctest.Wait()
 		if got := len(op.Sessions()); got != 1 {
-			t.Fatalf("op.Sessions() len = %d, want 1", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 1", got)
 		}
 
 		// A replayed 2xx still works while observation stays live: the
@@ -518,7 +518,7 @@ func TestInviteOperation_ReleasesResponseState(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagA")
 		synctest.Wait()
 		if got := len(op.Sessions()); got != 1 {
-			t.Fatalf("op.Sessions() len = %d after replay, want 1", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d after replay, want 1", got)
 		}
 
 		// Timer M ends the response window: the operation exits and
@@ -541,14 +541,14 @@ func TestInviteOperation_ReleasesResponseState(t *testing.T) {
 
 		res2, err := op.Wait(t.Context())
 		if err != nil || res2 == nil || !res2.Status().Equal(sip.ResponseStatusOK) {
-			t.Fatalf("op.Wait() = %v, %v, want the accepted 200", res2, err)
+			t.Fatalf("InviteOperation.Wait() = %v, %v, want the accepted 200", res2, err)
 		}
 		sess, err := op.First(t.Context())
 		if err != nil {
-			t.Fatalf("op.First() error = %v, want the published session", err)
+			t.Fatalf("InviteOperation.First() error = %v, want the published session", err)
 		}
 		if got := len(op.Sessions()); got != 1 {
-			t.Fatalf("op.Sessions() len = %d, want 1", got)
+			t.Fatalf("InviteOperation.Sessions() len = %d, want 1", got)
 		}
 		select {
 		case <-sess.Dialog().Done():
@@ -582,7 +582,7 @@ func TestInviteOperation_IndependentForkCleanup(t *testing.T) {
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -596,7 +596,7 @@ func TestInviteOperation_IndependentForkCleanup(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagC")
 		sess, err := op.First(t.Context())
 		if err != nil {
-			t.Fatalf("op.First() error = %v, want the usable sibling session", err)
+			t.Fatalf("InviteOperation.First() error = %v, want the usable sibling session", err)
 		}
 		if id := sess.Dialog().ID(); id.RemoteTag != "tagC" {
 			t.Fatalf("published session remote tag = %q, want tagC", id.RemoteTag)
@@ -613,10 +613,10 @@ func TestInviteOperation_IndependentForkCleanup(t *testing.T) {
 		synctest.Wait()
 		res, err := op.Wait(t.Context())
 		if err != nil {
-			t.Fatalf("op.Wait() error = %v, want nil", err)
+			t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 		}
 		if res == nil || !res.Status().Equal(sip.ResponseStatusOK) {
-			t.Fatalf("op.Wait() response = %v, want the accepted 200", res)
+			t.Fatalf("InviteOperation.Wait() response = %v, want the accepted 200", res)
 		}
 	})
 }
@@ -627,7 +627,7 @@ func resOK(tb testing.TB, wreq inviteWireReq) *sip.ResponseEnvelope {
 
 	res, err := wreq.env.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
-		tb.Fatalf("env.NewResponse(200) error = %v, want nil", err)
+		tb.Fatalf("sip.RequestEnvelope.NewResponse(200) error = %v, want nil", err)
 	}
 	return res
 }
@@ -652,7 +652,7 @@ func TestInviteOperation_AckGateExpiresWithoutBye(t *testing.T) {
 		dialogcore.SetTiming(dlg, timing)
 		dialogcore.SetUACAckPending(dlg)
 		if err := fx.ua.dlgMng.RegisterDialog(dlg); err != nil {
-			t.Fatalf("fx.ua.dlgMng.RegisterDialog() error = %v, want nil", err)
+			t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 		}
 
 		termRes := make(chan error, 1)
@@ -672,7 +672,7 @@ func TestInviteOperation_AckGateExpiresWithoutBye(t *testing.T) {
 		synctest.Wait()
 		outcome := testutil.WaitResult(t, termRes, "dlg.Terminate result")
 		if !errors.Is(outcome, context.DeadlineExceeded) {
-			t.Fatalf("dlg.Terminate() error = %v, want %v", outcome, context.DeadlineExceeded)
+			t.Fatalf("dialog.Dialog.Terminate() error = %v, want %v", outcome, context.DeadlineExceeded)
 		}
 		fx.quiet(t, "gate expiry")
 		if _, ok := fx.ua.dlgMng.LookupDialog(dlg.ID()); ok {
@@ -713,7 +713,7 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: sip.TimingConfig{T1: 50 * time.Millisecond}},
 		); err != nil {
-			t.Fatalf("ua.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", Body{}))
@@ -724,12 +724,12 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 		// is pending — before it can consume a CSeq number.
 		seqBefore := dlgB.Snapshot().LocalCSeq
 		if _, err := dlgB.Request(ctx, sip.RequestMethodInfo); err == nil {
-			t.Error("dlgB.Request(INFO) = nil error, want rejection while ACK pending")
+			t.Error("dialog.Dialog.Request(INFO) on dlgB = nil error, want rejection while ACK pending")
 		} else if !errors.Is(err, dialog.ErrInvalidState) {
-			t.Errorf("dlgB.Request(INFO) error = %v, want dialog.ErrInvalidState", err)
+			t.Errorf("dialog.Dialog.Request(INFO) on dlgB error = %v, want dialog.ErrInvalidState", err)
 		}
 		if got := dlgB.Snapshot().LocalCSeq; got != seqBefore {
-			t.Fatalf("dlgB.Snapshot().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
+			t.Fatalf("dlgB dialog.Dialog.Snapshot().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
 		}
 
 		// A termination started on the registered branch emits no BYE
@@ -744,7 +744,7 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 		bye := fx.next(t, sip.RequestMethodBye, "tagB")
 		feed(t, bye, resOK(t, bye))
 		if err := testutil.WaitResult(t, termDone, "Terminate result"); err != nil {
-			t.Errorf("dlgB.Terminate() error = %v, want nil", err)
+			t.Errorf("dialog.Dialog.Terminate() on dlgB error = %v, want nil", err)
 		}
 		synctest.Wait()
 		fx.quiet(t, "after BYE settled")

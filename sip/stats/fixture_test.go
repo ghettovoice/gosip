@@ -104,7 +104,7 @@ func newConfiguredTestProxy(
 	tb.Cleanup(func() { elm.Close() })
 
 	if err := elm.TrackTransport(tp); err != nil {
-		tb.Fatalf("elm.TrackTransport() error = %v, want nil", err)
+		tb.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
 	}
 
 	prx, err := proxy.New([]proxy.Route{*route}, opts)
@@ -177,7 +177,7 @@ func fwdIntercept(tb testing.TB, elm *sip.Element, prx *proxy.Proxy, req *sip.Re
 
 	next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error { return nil })
 	if err := prx.InterceptInboundRequest(sip.ContextWithElement(tb.Context(), elm), next, req); err != nil {
-		tb.Fatalf("prx.InterceptInboundRequest() error = %v, want nil", err)
+		tb.Fatalf("proxy.Proxy.InterceptInboundRequest() error = %v, want nil", err)
 	}
 }
 

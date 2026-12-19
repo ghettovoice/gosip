@@ -36,12 +36,12 @@ func (r *StreamReader) Read(tb testing.TB) sip.Message {
 	tb.Helper()
 
 	if err := r.conn.SetReadDeadline(time.Now().Add(streamReadTimeout)); err != nil {
-		tb.Fatalf("conn.SetReadDeadline() error = %v, want nil", err)
+		tb.Fatalf("net.Conn.SetReadDeadline() error = %v, want nil", err)
 	}
 
 	msg, err, ok := r.next()
 	if resetErr := r.conn.SetReadDeadline(time.Time{}); resetErr != nil {
-		tb.Fatalf("conn.SetReadDeadline(zero) error = %v, want nil", resetErr)
+		tb.Fatalf("net.Conn.SetReadDeadline(zero) error = %v, want nil", resetErr)
 	}
 	if !ok {
 		tb.Fatalf("sip.ParseStream() produced no result, want one message")
@@ -63,11 +63,11 @@ func (r *StreamReader) TryRead(tb testing.TB, d time.Duration) (sip.Message, boo
 	tb.Helper()
 
 	if err := r.conn.SetReadDeadline(time.Now().Add(d)); err != nil {
-		tb.Fatalf("conn.SetReadDeadline() error = %v, want nil", err)
+		tb.Fatalf("net.Conn.SetReadDeadline() error = %v, want nil", err)
 	}
 	msg, err, ok := r.next()
 	if resetErr := r.conn.SetReadDeadline(time.Time{}); resetErr != nil {
-		tb.Fatalf("conn.SetReadDeadline(zero) error = %v, want nil", resetErr)
+		tb.Fatalf("net.Conn.SetReadDeadline(zero) error = %v, want nil", resetErr)
 	}
 	if !ok {
 		return nil, false

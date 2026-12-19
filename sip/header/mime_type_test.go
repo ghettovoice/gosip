@@ -45,7 +45,7 @@ func TestMIMEType_String(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.mt.String(); got != tt.want {
-				t.Errorf("mt.String() = %q, want %q", got, tt.want)
+				t.Errorf("MIMEType.String() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -125,7 +125,7 @@ func TestMIMEType_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.mt.Equal(tt.val); got != tt.want {
-				t.Errorf("mt.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("MIMEType.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -177,7 +177,7 @@ func TestMIMEType_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.mt.IsValid(); got != tt.want {
-				t.Errorf("mt.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("MIMEType.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -201,7 +201,7 @@ func TestMIMEType_IsZero(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.mt.IsZero(); got != tt.want {
-				t.Errorf("mt.IsZero() = %v, want %v", got, tt.want)
+				t.Errorf("MIMEType.IsZero() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -231,7 +231,7 @@ func TestMIMEType_Clone(t *testing.T) {
 
 			got := tt.mt.Clone()
 			if diff := cmp.Diff(got, tt.mt); diff != "" {
-				t.Errorf("mt.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.mt, diff)
+				t.Errorf("MIMEType.Clone() = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.mt, diff)
 			}
 		})
 	}
@@ -276,10 +276,10 @@ func TestMIMEType_MarshalText(t *testing.T) {
 
 			got, err := tt.mt.MarshalText()
 			if err != nil {
-				t.Fatalf("mt.MarshalText() error = %v, want nil", err)
+				t.Fatalf("MIMEType.MarshalText() error = %v, want nil", err)
 			}
 			if string(got) != tt.want {
-				t.Fatalf("mt.MarshalText() = %q, want %q", got, tt.want)
+				t.Fatalf("MIMEType.MarshalText() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -329,13 +329,13 @@ func TestMIMEType_UnmarshalText(t *testing.T) {
 			var got header.MIMEType
 			if err := got.UnmarshalText([]byte(tt.data)); err != nil {
 				if !tt.wantErr {
-					t.Fatalf("mt.UnmarshalText() error = %v, want nil", err)
+					t.Fatalf("MIMEType.UnmarshalText() error = %v, want nil", err)
 				}
 				return
 			}
 
 			if tt.wantErr {
-				t.Fatal("mt.UnmarshalText() error = nil, want error")
+				t.Fatal("MIMEType.UnmarshalText() error = nil, want error")
 			}
 
 			if diff := cmp.Diff(got, tt.want); diff != "" {
@@ -381,12 +381,12 @@ func TestMIMEType_RoundTripText(t *testing.T) {
 
 			data, err := tt.mt.MarshalText()
 			if err != nil {
-				t.Fatalf("mt.MarshalText() error = %v, want nil", err)
+				t.Fatalf("MIMEType.MarshalText() error = %v, want nil", err)
 			}
 
 			var got header.MIMEType
 			if err := got.UnmarshalText(data); err != nil {
-				t.Fatalf("mt.UnmarshalText(data) error = %v, want nil", err)
+				t.Fatalf("MIMEType.UnmarshalText(data) error = %v, want nil", err)
 			}
 			if diff := cmp.Diff(got, tt.mt); diff != "" {
 				t.Fatalf("round-trip mismatch: got = %+v, want %+v\ndiff (-got +want):\n%v", got, tt.mt, diff)

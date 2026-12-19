@@ -58,7 +58,7 @@ func TestConnLessListener_ReadWriteTimeouts(t *testing.T) {
 					PublicAddr: sip.MakeIPAddr(net.IPv4(127, 0, 0, 1).To4()),
 				})
 				if err != nil {
-					t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+					t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 				}
 				t.Cleanup(func() { _ = tp.Close() })
 
@@ -71,7 +71,7 @@ func TestConnLessListener_ReadWriteTimeouts(t *testing.T) {
 					WriteTimeout: tt.writeTO,
 				})
 				if err != nil {
-					t.Fatalf("transport.NewConnLessListener() error = %v, want nil", err)
+					t.Fatalf("NewConnLessListener() error = %v, want nil", err)
 				}
 				t.Cleanup(func() { _ = ls.Close() })
 
@@ -93,9 +93,9 @@ func TestConnLessListener_ReadWriteTimeouts(t *testing.T) {
 				}
 
 				if n, _, err := ls.ReadFrom(ctx, buf); err != nil {
-					t.Fatalf("ls.ReadFrom() error = %v, want nil", err)
+					t.Fatalf("ConnLessListener.ReadFrom() error = %v, want nil", err)
 				} else if n != len(buf) {
-					t.Fatalf("ls.ReadFrom() = %d, want %d", n, len(buf))
+					t.Fatalf("ConnLessListener.ReadFrom() = %d, want %d", n, len(buf))
 				}
 				checkDeadlineCalls(t, "read", base.readDL, wantReadDL, tt.wantDL)
 
@@ -106,9 +106,9 @@ func TestConnLessListener_ReadWriteTimeouts(t *testing.T) {
 				}
 
 				if n, err := ls.WriteTo(ctx, buf, raddr); err != nil {
-					t.Fatalf("ls.WriteTo() error = %v, want nil", err)
+					t.Fatalf("ConnLessListener.WriteTo() error = %v, want nil", err)
 				} else if n != len(buf) {
-					t.Fatalf("ls.WriteTo() = %d, want %d", n, len(buf))
+					t.Fatalf("ConnLessListener.WriteTo() = %d, want %d", n, len(buf))
 				}
 				checkDeadlineCalls(t, "write", base.writeDL, wantWriteDL, tt.wantDL)
 			})
@@ -125,13 +125,13 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testin
 
 	tp, err := NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = tp.Close() })
 
 	lis, err := tp.Listen(ctx, "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("tp.Listen() error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.Listen() error = %v, want nil", err)
 	}
 
 	stale := lis.(*trackedListener)
@@ -141,7 +141,7 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testin
 	// stale closed record in the registry like Serve's cancellation path
 	// could.
 	if err := stale.transpListener.Close(); err != nil {
-		t.Fatalf("underlying lis.Close() error = %v, want nil", err)
+		t.Fatalf("underlying sip.TransportListener.Close() on lis error = %v, want nil", err)
 	}
 	if _, ok := tp.lisMap.Load(laddr); !ok {
 		t.Fatal("stale record unexpectedly removed, test premise broken")
@@ -153,7 +153,7 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testin
 		raddr,
 		AcquireConnOptions{LocalAddr: laddr},
 	); !errors.Is(err, ErrConnNotFound) {
-		t.Fatalf("tp.AcquireConn() = (%v, %v), want %v", conn, err, ErrConnNotFound)
+		t.Fatalf("ConnLessTransport.AcquireConn() = (%v, %v), want %v", conn, err, ErrConnNotFound)
 	}
 	if _, ok := tp.lisMap.Load(laddr); ok {
 		t.Error("stale closed record still tracked after lookup, want dropped")
@@ -163,7 +163,7 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testin
 	// fallback instead.
 	lis2, err := tp.Listen(ctx, "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("sibling tp.Listen() error = %v, want nil", err)
+		t.Fatalf("sibling ConnLessTransport.Listen() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = lis2.Close() })
 
@@ -173,10 +173,10 @@ func TestConnLessTransport_AcquireConn_SkipsClosedListener_Integration(t *testin
 		AcquireConnOptions{LocalAddr: laddr},
 	)
 	if err != nil {
-		t.Fatalf("tp.AcquireConn() with live sibling error = %v, want nil", err)
+		t.Fatalf("ConnLessTransport.AcquireConn() with live sibling error = %v, want nil", err)
 	}
 	if got := conn.LocalAddr(); got != lis2.LocalAddr() {
-		t.Errorf("acquired conn.LocalAddr() = %v, want sibling %v", got, lis2.LocalAddr())
+		t.Errorf("acquired sip.TransportConn.LocalAddr() on conn = %v, want sibling %v", got, lis2.LocalAddr())
 	}
 }
 
@@ -185,13 +185,13 @@ func TestConnLessTransport_AcquireConn_ServeContextListenerFallback_Integration(
 
 	tp, err := NewConnLessTransport(sip.UDPMetadata())
 	if err != nil {
-		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", errors.Wrap(err))
+		t.Fatalf("NewConnLessTransport() error = %v, want nil", errors.Wrap(err))
 	}
 	t.Cleanup(func() { _ = tp.Close() })
 
 	lis, err := tp.Listen(t.Context(), "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("tp.Listen() error = %v, want nil", errors.Wrap(err))
+		t.Fatalf("ConnLessTransport.Listen() error = %v, want nil", errors.Wrap(err))
 	}
 
 	var factoryCalls atomic.Int32
@@ -208,13 +208,13 @@ func TestConnLessTransport_AcquireConn_ServeContextListenerFallback_Integration(
 		},
 	)
 	if err != nil {
-		t.Fatalf("tp.AcquireConn() error = %v, want nil", errors.Wrap(err))
+		t.Fatalf("ConnLessTransport.AcquireConn() error = %v, want nil", errors.Wrap(err))
 	}
 	if conn.LocalAddr() != lis.LocalAddr() {
-		t.Fatalf("tp.AcquireConn().LocalAddr() = %v, want listener address %v",
+		t.Fatalf("ConnLessTransport.AcquireConn().LocalAddr() = %v, want listener address %v",
 			conn.LocalAddr(), lis.LocalAddr())
 	}
 	if got := factoryCalls.Load(); got != 0 {
-		t.Errorf("opts.ServeContext() factory calls for listener fallback = %d, want 0", got)
+		t.Errorf("serve context factory calls for listener fallback = %d, want 0", got)
 	}
 }

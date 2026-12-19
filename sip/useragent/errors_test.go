@@ -147,7 +147,7 @@ func TestErrors(t *testing.T) {
 		t.Fatal("lost conflict class")
 	}
 	if err := useragent.NewCanceledError(nil); err == nil || !errors.Is(err, useragent.ErrCanceled) {
-		t.Fatalf("useragent.NewCanceledError(nil) = %v, want a live %v error", err, useragent.ErrCanceled)
+		t.Fatalf("NewCanceledError(nil) = %v, want a live %v error", err, useragent.ErrCanceled)
 	}
 
 	// An INVITE ACK timeout keeps both its timeout class and the

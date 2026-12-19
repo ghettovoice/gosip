@@ -55,7 +55,7 @@ func newTestDigestServer(t *testing.T, proxy bool, algorithms []string) *auth.Di
 		},
 	})
 	if err != nil {
-		t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+		t.Fatalf("NewDigestServer() error = %v, want nil", err)
 	}
 	return srv
 }
@@ -107,7 +107,7 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 				t.Fatalf("principal = %+v, want zero on challenge", principal)
 			}
 			if err == nil {
-				t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+				t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 			}
 			if !errors.Is(err, sip.ErrAuthenticationRequired) {
 				t.Fatalf("error = %v, want it to identify %v", err, sip.ErrAuthenticationRequired)
@@ -170,14 +170,14 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		principal, err := srv.AuthenticateRequest(t.Context(), newAuthReq(t))
 		if principal != nil {
 			t.Fatalf("principal = %+v, want nil", principal)
 		}
 		if err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 		}
 	})
 
@@ -186,11 +186,11 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 
 		var zero auth.DigestServer[testAccount]
 		if _, err := zero.AuthenticateRequest(t.Context(), newAuthReq(t)); err == nil {
-			t.Fatal("zero.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestServer.AuthenticateRequest() on zero error = nil, want non-nil")
 		}
 		var nilSrv *auth.DigestServer[testAccount]
 		if _, err := nilSrv.AuthenticateRequest(t.Context(), newAuthReq(t)); err == nil {
-			t.Fatal("nilSrv.AuthenticateRequest() error = nil, want non-nil")
+			t.Fatal("DigestServer.AuthenticateRequest() on nilSrv error = nil, want non-nil")
 		}
 	})
 
@@ -203,14 +203,14 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 			req.WithMessage(func(msg *sip.Request) { msg.Method = method })
 			_, err := srv.AuthenticateRequest(t.Context(), req)
 			if err == nil {
-				t.Fatalf("srv.AuthenticateRequest(%s) error = nil, want method rejection", method)
+				t.Fatalf("DigestServer.AuthenticateRequest(%s) error = nil, want method rejection", method)
 			}
 			if !errors.Is(err, sip.ErrRequestMethodNotAllowed) {
 				t.Fatalf("error = %v, want it to identify %v", err, sip.ErrRequestMethodNotAllowed)
 			}
 			var rejection *sip.RequestRejectedError
 			if errors.As(err, &rejection) {
-				t.Fatalf("srv.AuthenticateRequest(%s) produced a challenge, want ordinary error", method)
+				t.Fatalf("DigestServer.AuthenticateRequest(%s) produced a challenge, want ordinary error", method)
 			}
 		}
 	})
@@ -232,7 +232,7 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 				t.Parallel()
 
 				if _, err := srv.AuthenticateRequest(t.Context(), tt.req); err == nil {
-					t.Fatal("srv.AuthenticateRequest() error = nil, want non-nil")
+					t.Fatal("DigestServer.AuthenticateRequest() error = nil, want non-nil")
 				}
 			})
 		}
@@ -244,7 +244,7 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 		srv := newTestDigestServer(t, false, nil)
 		_, err := srv.AuthenticateRequest(t.Context(), newAuthReq(t))
 		if err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 		}
 		for _, secret := range []string{"alice", "password", "HA1"} {
 			if strings.Contains(err.Error(), secret) {
@@ -260,7 +260,7 @@ func TestDigestServer_AuthenticateRequest_Challenges(t *testing.T) {
 		before := req.Message()
 		srv := newTestDigestServer(t, false, nil)
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed by challenge (-want +got):\n%s", diff)
@@ -392,7 +392,7 @@ func newVerifyingServer(t *testing.T, opts func(*auth.DigestServerOptions[testAc
 	}
 	srv, err := auth.NewDigestServer(options)
 	if err != nil {
-		t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+		t.Fatalf("NewDigestServer() error = %v, want nil", err)
 	}
 	return srv
 }
@@ -423,7 +423,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 
 		principal, err := srv.AuthenticateRequest(t.Context(), req)
 		if err != nil {
-			t.Fatalf("srv.AuthenticateRequest() error = %v, want principal", err)
+			t.Fatalf("DigestServer.AuthenticateRequest() error = %v, want principal", err)
 		}
 		if principal.ID != "account-1" {
 			t.Fatalf("principal = %+v, want account-1", principal)
@@ -440,7 +440,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		req := reqWithDigest(t, proofCreds(t,
@@ -465,7 +465,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		creds.Algorithm = "" // omitted wire algorithm means MD5
 		req := reqWithDigest(t, creds, false)
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err != nil {
-			t.Fatalf("srv.AuthenticateRequest() error = %v, want principal", err)
+			t.Fatalf("DigestServer.AuthenticateRequest() error = %v, want principal", err)
 		}
 	})
 
@@ -476,7 +476,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, "invented", "cn-1", "MD5", 1)
 		req := reqWithDigest(t, creds, false)
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 		}
 	})
 
@@ -664,13 +664,13 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		_, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want outage")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want outage")
 		}
 		if !errors.Is(err, outage) {
 			t.Fatalf("error = %v, want it to identify %v", err, outage)
@@ -694,13 +694,13 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		creds := proofCreds(t, reqMsg(), reqURI(), testUser, testPassword, nonce, "cn-1", "SHA-256", 1)
 		_, err = srv.AuthenticateRequest(t.Context(), reqWithDigest(t, creds, false))
 		if err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want operational failure")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want operational failure")
 		}
 		if errors.Is(err, sip.ErrAuthenticationRequired) {
 			t.Fatal("malformed HA1 disguised as challenge")
@@ -747,7 +747,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 		downCreds := proofCreds(t, reqMsg(), reqURI(), "down", "x", nonce, "cn-1", "SHA-256", 1)
@@ -975,7 +975,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		), false)
 		before := req.Message()
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err != nil {
-			t.Fatalf("srv.AuthenticateRequest() error = %v, want principal", err)
+			t.Fatalf("DigestServer.AuthenticateRequest() error = %v, want principal", err)
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("validator mutation leaked into original request (-want +got):\n%s", diff)
@@ -993,7 +993,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 		), false)
 		before := req.Message()
 		if _, err := srv.AuthenticateRequest(t.Context(), req); err == nil {
-			t.Fatal("srv.AuthenticateRequest() error = nil, want challenge")
+			t.Fatal("DigestServer.AuthenticateRequest() error = nil, want challenge")
 		}
 		if diff := cmp.Diff(before, req.Message()); diff != "" {
 			t.Fatalf("request changed by failed auth (-want +got):\n%s", diff)
@@ -1114,7 +1114,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		nonce := chalNonce(t, srv, newAuthReq(t), false, "SHA-256")
 
@@ -1143,7 +1143,7 @@ func TestDigestServer_AuthenticateRequest(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+			t.Fatalf("NewDigestServer() error = %v, want nil", err)
 		}
 		var _ sip.ServerAuthenticator[*testAccount] = ptrSrv
 	})
@@ -1184,7 +1184,7 @@ func TestDigestExchange(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("auth.NewDigestServer() error = %v, want nil", err)
+				t.Fatalf("NewDigestServer() error = %v, want nil", err)
 			}
 			cln, err := auth.NewDigestClient(auth.DigestClientOptions{
 				Realm:      "example.com",
@@ -1194,17 +1194,17 @@ func TestDigestExchange(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("auth.NewDigestClient() error = %v, want nil", err)
+				t.Fatalf("NewDigestClient() error = %v, want nil", err)
 			}
 
 			req := newAuthReq(t)
 			var rejected *sip.RequestRejectedError
 			if _, err := srv.AuthenticateRequest(t.Context(), req); !errors.As(err, &rejected) {
-				t.Fatalf("srv.AuthenticateRequest() error = %v, want *sip.RequestRejectedError", err)
+				t.Fatalf("DigestServer.AuthenticateRequest() error = %v, want *sip.RequestRejectedError", err)
 			}
 			res := chalRes(rejected.ResponseStatus(), rejected.RespondOptions().ResponseOptions.Headers)
 			if err := cln.AuthenticateRequest(t.Context(), req, res); err != nil {
-				t.Fatalf("cln.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("DigestClient.AuthenticateRequest() error = %v, want nil", err)
 			}
 
 			creds := digestCredsOf(t, req.Message(), tt.proxy)
@@ -1216,7 +1216,7 @@ func TestDigestExchange(t *testing.T) {
 			}
 			p, err := srv.AuthenticateRequest(t.Context(), req)
 			if err != nil {
-				t.Fatalf("srv.AuthenticateRequest() error = %v, want nil", err)
+				t.Fatalf("DigestServer.AuthenticateRequest() error = %v, want nil", err)
 			}
 			if want := (testAccount{ID: "alice"}); p != want {
 				t.Fatalf("principal = %+v, want %+v", p, want)

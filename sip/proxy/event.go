@@ -162,14 +162,14 @@ const errObserved errors.Error = "proxy operation observed"
 // while the ID itself is transient and retained only for the operation's
 // own pending response send.
 type operation struct {
-	id     string
-	seq    uint64
-	elm    *sip.Element
-	route  *Route
-	method sip.RequestMethod
+	id    string
+	seq   uint64
+	elm   *sip.Element
+	route *Route
+	mtd   sip.RequestMethod
 }
 
-func newOper(elm *sip.Element, route *Route, method sip.RequestMethod, reqID string) *operation {
+func newOper(elm *sip.Element, route *Route, mtd sip.RequestMethod, reqID string) *operation {
 	if reqID == "" {
 		// A claimed request always carries the minted claim identity; an
 		// operation created outside the claim pipeline still gets a
@@ -177,10 +177,10 @@ func newOper(elm *sip.Element, route *Route, method sip.RequestMethod, reqID str
 		reqID = util.RandString(24)
 	}
 	return &operation{
-		id:     reqID,
-		elm:    elm,
-		route:  route,
-		method: method,
+		id:    reqID,
+		elm:   elm,
+		route: route,
+		mtd:   mtd,
 	}
 }
 
@@ -193,7 +193,7 @@ func (op *operation) emit(ctx context.Context, prx *Proxy, evt Event) {
 	evt.RequestID = op.id
 	evt.Sequence = op.seq
 	evt.Time = time.Now()
-	evt.Method = op.method
+	evt.Method = op.mtd
 	if op.route != nil {
 		evt.RouteName = op.route.Name
 		evt.Mode = op.route.ForwardMode
@@ -201,10 +201,10 @@ func (op *operation) emit(ctx context.Context, prx *Proxy, evt Event) {
 	prx.emitEvt(sip.ContextWithElement(ctx, op.elm), evt)
 }
 
-// requestID returns the coordinator's observation correlation identity:
+// reqID returns the coordinator's observation correlation identity:
 // the operation ID minted once at the request's claim — or restored from
 // its checkpoint — shared with the envelope claim stamps.
-func (r *Request) requestID() string {
+func (r *Request) reqID() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.id
@@ -241,6 +241,7 @@ func (r *Request) emitObs(ctx context.Context, evt Event) {
 func (r *Request) nextAttemptID(trgtID string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	r.attSeq++
 	return fmt.Sprintf("%s#%d", trgtID, r.attSeq)
 }
@@ -296,8 +297,8 @@ func (r *Request) rebuildRestoredMetadata(snap *RequestSnapshot) map[sip.ClientT
 	// A stored candidate keeps the attribution of the attempt record that
 	// provably owns it; an unattributed aggregate never gains a winner.
 	for _, res := range r.finals {
-		targetID, attID := r.restoredResCorrelation(snap, res, attIDs)
-		stampRes(res, r.stageMeta(StageResponse, targetID, attID))
+		tgtID, attID := r.restoredResCorrelation(snap, res, attIDs)
+		stampRes(res, r.stageMeta(StageResponse, tgtID, attID))
 	}
 	// A settled attempt's recorded outcome response carries its own
 	// attempt attribution.
@@ -374,18 +375,18 @@ func (r *Request) restoredResCorrelation(
 	snap *RequestSnapshot,
 	res *sip.ResponseEnvelope,
 	attIDs map[sip.ClientTransactionKey]string,
-) (targetID, attID string) {
+) (tgtID, attID string) {
 	for i := range snap.Attempts {
 		att := &snap.Attempts[i]
 		if att.Response == nil || !att.Response.Equal(res) {
 			continue
 		}
-		if targetID != "" {
+		if tgtID != "" {
 			return "", ""
 		}
-		targetID, attID = att.TargetID, attIDs[att.Key]
+		tgtID, attID = att.TargetID, attIDs[att.Key]
 	}
-	return targetID, attID
+	return tgtID, attID
 }
 
 // obsAttemptSettled emits the committed outcome of one initial send:
@@ -394,17 +395,12 @@ func (r *Request) restoredResCorrelation(
 // successful initial send of the request, the one-shot RequestForwarded
 // event. It runs on the drain goroutine outside the coordinator guard,
 // right where the send's actual result committed.
-func (r *Request) obsAttemptSettled(
-	ctx context.Context,
-	targetID string,
-	attID string,
-	err error,
-) {
+func (r *Request) obsAttemptSettled(ctx context.Context, tgtID, attID string, err error) {
 	r.emitObs(ctx, Event{
 		Kind:      EventKindForwardAttemptFinished,
-		TargetID:  targetID,
+		TargetID:  tgtID,
 		AttemptID: attID,
-		Error:     errors.Wrap(err),
+		Error:     err,
 	})
 	if err != nil {
 		return
@@ -419,7 +415,7 @@ func (r *Request) obsAttemptSettled(
 	}
 	r.emitObs(ctx, Event{
 		Kind:      EventKindRequestForwarded,
-		TargetID:  targetID,
+		TargetID:  tgtID,
 		AttemptID: attID,
 	})
 }
@@ -442,15 +438,13 @@ func (r *Request) obsCompletionEffectLocked() effect {
 		// Cancellation intent only ever lands on an INVITE coordinator,
 		// whose terminal answer is the generated 487 termination response.
 		sts = sip.ResponseStatusRequestTerminated
-	case r.outcome == OutcomeTimeout &&
-		r.req.Method().Equal(sip.RequestMethodInvite):
+	case r.outcome == OutcomeTimeout && r.req.Method().Equal(sip.RequestMethodInvite):
 		sts = sip.ResponseStatusRequestTimeout
 	}
 	outcome := r.outcome
 	var err error
 	switch outcome {
-	case OutcomeRejected, OutcomeTimeout,
-		OutcomeSendFailure, OutcomeAbandoned:
+	case OutcomeRejected, OutcomeTimeout, OutcomeSendFailure, OutcomeAbandoned:
 		err = r.lastErr
 	case OutcomeResponse, OutcomeCancelled, OutcomeSent:
 		// Non-error outcomes carry no error detail.
@@ -460,7 +454,7 @@ func (r *Request) obsCompletionEffectLocked() effect {
 			Kind:       EventKindRequestCompleted,
 			Outcome:    outcome,
 			StatusCode: int(sts),
-			Error:      errors.Wrap(err),
+			Error:      err,
 		})
 	}
 }
@@ -469,11 +463,12 @@ func (r *Request) obsCompletionEffectLocked() effect {
 // attempt ID — of the attempt that delivered key, when the attempt record
 // is still known. A response whose producing attempt already retired, or
 // a proxy-generated response, carries no correlation.
-func (r *Request) attemptCorrelation(key sip.ClientTransactionKey) (targetID, attID string) {
+func (r *Request) attemptCorrelation(key sip.ClientTransactionKey) (tgtID, attID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if att := r.attempts[key]; att != nil {
-		return att.trgtID, att.attID
+
+	if att := r.atts[key]; att != nil {
+		return att.tgtID, att.attID
 	}
 	return "", ""
 }
@@ -522,8 +517,10 @@ func (prx *Proxy) trackRejectedSend(
 		return
 	}
 	key = rejSendKey(key)
+
 	es.rejMu.Lock()
 	defer es.rejMu.Unlock()
+
 	if es.rejSends == nil {
 		es.rejSends = make(map[sip.ServerTransactionKey]*rejectionSend)
 	}
@@ -553,8 +550,10 @@ func (prx *Proxy) takeRejectedSend(elm *sip.Element, res *sip.ResponseEnvelope) 
 		return nil, false
 	}
 	key = rejSendKey(key)
+
 	es.rejMu.Lock()
 	defer es.rejMu.Unlock()
+
 	rec, ok := es.rejSends[key]
 	if !ok || rec.sts != res.Status() {
 		return nil, false
@@ -576,11 +575,11 @@ func (prx *Proxy) observedReqResult(
 	req *sip.RequestEnvelope,
 	err error,
 ) error {
-	res := reqResult(req, err)
+	res := reqResult(req, errors.Wrap(err))
 	if res == nil || errors.Is(res, errObserved) {
 		return errors.Wrap(res)
 	}
-	prx.observeRejectedOp(ctx, elm, route, req, res)
+	prx.observeRejectedOp(ctx, elm, route, req, errors.Wrap(res))
 	return errors.Wrap(res)
 }
 
@@ -598,15 +597,14 @@ func (prx *Proxy) observeRejectedOp(
 	op := newOper(elm, route, req.Method(), claimID(req))
 	op.emit(ctx, prx, Event{Kind: EventKindRequestHandled})
 	sts := sip.ResponseStatusServerInternalError
-	if rej, ok := errors.AsType[*sip.RequestRejectedError](err); ok &&
-		rej.ResponseStatus().IsValid() {
+	if rej, ok := errors.AsType[*sip.RequestRejectedError](err); ok && rej.ResponseStatus().IsValid() {
 		sts = rej.ResponseStatus()
 	}
 	op.emit(ctx, prx, Event{
 		Kind:       EventKindRequestCompleted,
 		Outcome:    OutcomeRejected,
 		StatusCode: int(sts),
-		Error:      errors.Wrap(err),
+		Error:      err,
 	})
 	if key, keyErr := sip.MakeServerTransactionKey(req); keyErr == nil {
 		prx.trackRejectedSend(elm, key, op, sts)

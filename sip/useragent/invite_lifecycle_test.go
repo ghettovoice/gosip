@@ -31,7 +31,7 @@ func newStandaloneDiag(tb testing.TB, elm *sip.Element, mng *dialog.Manager, elm
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 	if err := mng.RegisterDialog(dlg); err != nil {
-		tb.Fatalf("mng.RegisterDialog() error = %v, want nil", err)
+		tb.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 	}
 	return dlg
 }

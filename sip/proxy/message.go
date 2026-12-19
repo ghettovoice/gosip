@@ -17,20 +17,20 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// requestInput keeps incoming security provenance separate from accepted
+// reqInput keeps incoming security provenance separate from accepted
 // routing state. Both envelopes are owned at the execution boundary; hooks,
 // fingerprints, and Record-Route selection retain their working-request view.
-type requestInput struct {
-	original, working *sip.RequestEnvelope
+type reqInput struct {
+	origin, working *sip.RequestEnvelope
 }
 
 // requiresSIPS reports the original Request-URI's security requirement.
 // Receiving a SIP URI over TLS does not itself require a SIPS Request-URI.
-func requiresSIPS(original *sip.RequestEnvelope) bool {
-	if original == nil {
+func requiresSIPS(orig *sip.RequestEnvelope) bool {
+	if orig == nil {
 		return false
 	}
-	u, ok := original.URI().(*sip.URI)
+	u, ok := orig.URI().(*sip.URI)
 	return ok && u != nil && u.Secured
 }
 
@@ -66,11 +66,11 @@ func validateSecureReq(original, out *sip.RequestEnvelope) error {
 func (*Proxy) prepareTargetReq(
 	ctx context.Context,
 	route *Route,
-	input requestInput,
-	target Target,
+	input reqInput,
+	trgt Target,
 ) (*sip.RequestEnvelope, error) {
-	if target.URI == nil {
-		return nil, errors.ErrorfWrap("proxy target %q has no URI", target.ID)
+	if trgt.URI == nil {
+		return nil, errors.ErrorfWrap("proxy target %q has no URI", trgt.ID)
 	}
 
 	// 1. Make a copy of the received request.
@@ -85,7 +85,7 @@ func (*Proxy) prepareTargetReq(
 		SetRemoteAddr(netip.AddrPort{}).
 		WithMessage(func(r *sip.Request) {
 			// 2. Update the Request-URI.
-			r.URI = sip.CleanRequestURI(target.URI)
+			r.URI = sip.CleanRequestURI(trgt.URI)
 
 			// 3. Update the Max-Forwards header field: an existing value is
 			// decremented exactly once per preparation; an absent header is
@@ -99,14 +99,14 @@ func (*Proxy) prepareTargetReq(
 			}
 
 			// Apply the per-target route set.
-			for _, hop := range slices.Backward(target.Routes) {
+			for _, hop := range slices.Backward(trgt.Routes) {
 				r.Headers.PrependRoute(hop.Clone())
 			}
 		})
 
 	// 5. Optionally add additional header fields.
 	if route != nil && route.AdjustOutboundRequest != nil {
-		if err := route.AdjustOutboundRequest(ctx, input.working, out, target); err != nil {
+		if err := route.AdjustOutboundRequest(ctx, input.working, out, trgt); err != nil {
 			return nil, errors.Wrap(err)
 		}
 		if err := out.Validate(); err != nil {
@@ -138,7 +138,7 @@ func (*Proxy) prepareTargetReq(
 		r.URI = popped.URI
 	})
 
-	if err := validateSecureReq(input.original, out); err != nil {
+	if err := validateSecureReq(input.origin, out); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	return out, nil
@@ -205,10 +205,10 @@ func isBranch(branch string) bool {
 }
 
 const (
-	errLoopDetected       errors.Error = "request loop detected"
-	errNoRecRouteIdentity errors.Error = "no usable record-route identity"
-	errAmbiguousIdentity  errors.Error = "ambiguous record-route identity"
-	errSecureDowngrade    errors.Error = "secure route cannot downgrade"
+	errLoopDetected    errors.Error = "request loop detected"
+	errNoRecRouteIdent errors.Error = "no usable record-route identity"
+	errAmbiguousIdent  errors.Error = "ambiguous record-route identity"
+	errSecureDowngrade errors.Error = "secure route cannot downgrade"
 )
 
 // routeFingerprint computes the loop-detection fingerprint for one outbound
@@ -365,7 +365,7 @@ func (prx *Proxy) chooseRecRoute(ctx context.Context, in, out *sip.RequestEnvelo
 			return nil, errors.Wrap(err)
 		}
 		if hu == nil {
-			return nil, errors.PrefixWrap(errNoRecRouteIdentity, "hook returned nil URI")
+			return nil, errors.PrefixWrap(errNoRecRouteIdent, "hook returned nil URI")
 		}
 		u = hu.Clone().(*sip.URI) //nolint:forcetypeassert // the concrete type is fixed by construction
 	} else {
@@ -377,16 +377,16 @@ func (prx *Proxy) chooseRecRoute(ctx context.Context, in, out *sip.RequestEnvelo
 		}
 		switch len(compat) {
 		case 0:
-			return nil, errors.PrefixWrap(errNoRecRouteIdentity, "no compatible configured identity")
+			return nil, errors.PrefixWrap(errNoRecRouteIdent, "no compatible configured identity")
 		case 1:
 			u = compat[0].Clone().(*sip.URI) //nolint:forcetypeassert // the concrete type is fixed by construction
 		default:
-			return nil, errors.PrefixWrap(errAmbiguousIdentity, "%d compatible configured identities", len(compat))
+			return nil, errors.PrefixWrap(errAmbiguousIdent, "%d compatible configured identities", len(compat))
 		}
 	}
 
 	if !recRouteURIUsable(u) {
-		return nil, errors.PrefixWrap(errNoRecRouteIdentity, "unusable URI %q", u)
+		return nil, errors.PrefixWrap(errNoRecRouteIdent, "unusable URI %q", u)
 	}
 	if secure && !u.Secured {
 		// A secure route is never answered with a weaker advertised URI.
@@ -435,9 +435,9 @@ func recRouteNeedsSecure(in, out *sip.RequestEnvelope) bool {
 	if in != nil && in.Transport().Secured() {
 		return true
 	}
-	var secure bool
-	out.WithMessage(func(r *sip.Request) { secure = nextHopIsSecure(r) })
-	return secure
+	var sec bool
+	out.WithMessage(func(r *sip.Request) { sec = nextHopIsSecure(r) })
+	return sec
 }
 
 // recRouteRequired reports whether an advertised Record-Route must be
@@ -448,9 +448,9 @@ func recRouteRequired(route *Route, in, out *sip.RequestEnvelope) bool {
 	if route != nil && route.RecordRoute {
 		return true
 	}
-	var outSecure bool
-	out.WithMessage(func(r *sip.Request) { outSecure = nextHopIsSecure(r) })
-	return in != nil && in.Transport().Secured() != outSecure
+	var outSec bool
+	out.WithMessage(func(r *sip.Request) { outSec = nextHopIsSecure(r) })
+	return in != nil && in.Transport().Secured() != outSec
 }
 
 // viaSentBy builds the sent-by address for the proxy's own Via hop.
@@ -481,7 +481,7 @@ func (prx *Proxy) finalizeTargetReq(
 	ctx context.Context,
 	elm *sip.Element,
 	route *Route,
-	input requestInput,
+	input reqInput,
 	out *sip.RequestEnvelope,
 	branch string,
 ) error {
@@ -493,12 +493,12 @@ func (prx *Proxy) finalizeTargetReq(
 		return errors.ErrorWrap("proxy outbound request has no owned branch token")
 	}
 
-	if err := validateSecureReq(input.original, out); err != nil {
+	if err := validateSecureReq(input.origin, out); err != nil {
 		return errors.Wrap(err)
 	}
 	var sipsNextHop bool
 	out.WithMessage(func(r *sip.Request) { sipsNextHop = nextHopIsSecure(r) })
-	if (requiresSIPS(input.original) || sipsNextHop) && !tp.Secured() {
+	if (requiresSIPS(input.origin) || sipsNextHop) && !tp.Secured() {
 		return errors.PrefixWrap(errSecureDowngrade, "sips next hop over %s", tp.Proto)
 	}
 	in := input.working

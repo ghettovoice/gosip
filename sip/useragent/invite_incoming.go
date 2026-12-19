@@ -225,8 +225,8 @@ func (in *IncomingInvite) Request() *sip.RequestEnvelope {
 // the final decision fails with [ErrResponseFinal], and a sealed user
 // agent reports [ErrClosed].
 func (in *IncomingInvite) Ringing(ctx context.Context, opts ...RingingOptions) error {
-	o := util.LastSliceElem(opts, RingingOptions{})
-	return errors.Wrap(in.provisional(ctx, sip.ResponseStatusRinging, o.Body, false))
+	ringOpts := util.LastSliceElem(opts, RingingOptions{})
+	return errors.Wrap(in.provisional(ctx, sip.ResponseStatusRinging, ringOpts.Body, false))
 }
 
 // Progress sends a 183 provisional response on the INVITE transaction.
@@ -236,8 +236,8 @@ func (in *IncomingInvite) Ringing(ctx context.Context, opts ...RingingOptions) e
 // [ErrInvalidRequest] before anything is sent. A bodied Progress on an
 // offerless INVITE is likewise rejected with [ErrInvalidRequest].
 func (in *IncomingInvite) Progress(ctx context.Context, opts ...ProgressOptions) error {
-	o := util.LastSliceElem(opts, ProgressOptions{})
-	return errors.Wrap(in.provisional(ctx, sip.ResponseStatusSessionProgress, o.Body, true))
+	progOpts := util.LastSliceElem(opts, ProgressOptions{})
+	return errors.Wrap(in.provisional(ctx, sip.ResponseStatusSessionProgress, progOpts.Body, true))
 }
 
 // Decline sends a final non-2xx response and commits the exchange's
@@ -246,12 +246,12 @@ func (in *IncomingInvite) Progress(ctx context.Context, opts ...ProgressOptions)
 // final decision wins: a concurrent or later final fails with
 // [ErrResponseFinal], and once the decision is committed no provisional
 // may overtake it on the wire.
-func (in *IncomingInvite) Decline(ctx context.Context, status sip.ResponseStatus) error {
+func (in *IncomingInvite) Decline(ctx context.Context, sts sip.ResponseStatus) error {
 	if in.ua.isClosed() {
 		return errors.Wrap(NewClosedError())
 	}
-	if !status.IsFinal() || status.IsSuccessful() {
-		return errors.Wrap(NewInvalidRequestError("invalid decline status %d", status))
+	if !sts.IsFinal() || sts.IsSuccessful() {
+		return errors.Wrap(NewInvalidRequestError("invalid decline status %d", sts))
 	}
 	// The final gate outranks the canceled exchange scope: a release
 	// that committed a final cancels in.ctx, so a losing caller must
@@ -263,7 +263,7 @@ func (in *IncomingInvite) Decline(ctx context.Context, status sip.ResponseStatus
 		return errors.Wrap(NewClosedError())
 	}
 
-	res, err := in.newRes(status, dialog.RequestOptions{}, nil)
+	res, err := in.newRes(sts, dialog.RequestOptions{}, nil)
 	if err != nil {
 		in.release() //nolint:contextcheck // the release runs on the exchange scope, not the caller ctx
 		return errors.Wrap(err)
@@ -699,7 +699,7 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound INVITE"))
 	}
 
-	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
+	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
 	if err != nil {
@@ -771,8 +771,7 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 		return errors.Wrap(sendErr)
 	}))
 	unbindErr := tx.BindErrorHandler(sip.ErrorHandlerFunc(func(_ context.Context, err error) {
-		wrapped := errors.Wrap(err)
-		in.sendErr.Store(&wrapped)
+		in.sendErr.Store(&err)
 	}))
 	in.setUnbind(func() {
 		unbindErr()
@@ -846,7 +845,7 @@ func (ua *UserAgent) dispatchInviteCancel(
 		return true, errors.Wrap(NewInvalidRequestError("no transport for inbound CANCEL"))
 	}
 
-	tx, err := startInboundTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
+	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
 	if err != nil {
@@ -887,8 +886,7 @@ func (ua *UserAgent) trackInvite(elm *sip.Element, key sip.ServerTransactionKey,
 		ua.mu.Lock()
 		current := ua.invites[k]
 		ua.mu.Unlock()
-		if in.tx.State() == sip.TransactionStateTerminated ||
-			(current != nil && current.tx.State() != sip.TransactionStateTerminated) {
+		if in.tx.State() == sip.TransactionStateTerminated || (current != nil && current.tx.State() != sip.TransactionStateTerminated) {
 			return
 		}
 		ua.mu.Lock()

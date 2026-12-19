@@ -26,7 +26,7 @@ func TestQuote(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.Quote(tt.str), tt.want; got != want {
-				t.Errorf("grammar.Quote(%q) = %q, want %q", tt.str, got, want)
+				t.Errorf("Quote(%q) = %q, want %q", tt.str, got, want)
 			}
 		})
 	}
@@ -52,7 +52,7 @@ func TestUnquote(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.Unquote(tt.str), tt.want; got != want {
-				t.Errorf("grammar.Unquote(%q) = %q, want %q", tt.str, got, want)
+				t.Errorf("Unquote(%q) = %q, want %q", tt.str, got, want)
 			}
 		})
 	}
@@ -84,7 +84,7 @@ func TestIsTelephoneNumber(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.IsPhoneNumber(tt.str), tt.want; got != want {
-				t.Errorf("grammar.IsTelephoneNumber(%q) = %v, want %v", tt.str, got, want)
+				t.Errorf("IsPhoneNumber(%q) = %v, want %v", tt.str, got, want)
 			}
 		})
 	}
@@ -109,7 +109,7 @@ func TestIsGlobalTelephoneNumber(t *testing.T) {
 			t.Parallel()
 
 			if got, want := grammar.IsGlobalPhoneNumber(tt.str), tt.want; got != want {
-				t.Errorf("grammar.IsGlobalTelephoneNumber(%q) = %v, want %v", tt.str, got, want)
+				t.Errorf("IsGlobalPhoneNumber(%q) = %v, want %v", tt.str, got, want)
 			}
 		})
 	}
@@ -136,12 +136,12 @@ func BenchmarkCleanTelephoneNumber(b *testing.B) {
 				case string:
 					want, _ := tt.out.(string)
 					if got := grammar.CleanPhoneNumber(in); got != want {
-						b.Errorf("grammar.CleanTelephoneNumber(%q) = %q, want %q", in, got, want)
+						b.Errorf("CleanPhoneNumber(%q) = %q, want %q", in, got, want)
 					}
 				case []byte:
 					want, _ := tt.out.([]byte)
 					if got := grammar.CleanPhoneNumber(in); !bytes.Equal(got, want) {
-						b.Errorf("grammar.CleanTelephoneNumber(%q) = %q, want %q", in, got, want)
+						b.Errorf("CleanPhoneNumber(%q) = %q, want %q", in, got, want)
 					}
 				}
 			}
@@ -184,7 +184,7 @@ func BenchmarkParseRequest(b *testing.B) {
 
 	for b.Loop() {
 		if _, err := grammar.ParseRequest(str); err != nil {
-			b.Errorf("grammar.ParseRequest() error = %v, want nil", err)
+			b.Errorf("ParseRequest() error = %v, want nil", err)
 		}
 	}
 }
@@ -219,7 +219,7 @@ func BenchmarkParseResponse(b *testing.B) {
 
 	for b.Loop() {
 		if _, err := grammar.ParseResponse(str); err != nil {
-			b.Errorf("grammar.ParseResponse() error = %v, want nil", err)
+			b.Errorf("ParseResponse() error = %v, want nil", err)
 		}
 	}
 }

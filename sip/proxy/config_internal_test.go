@@ -33,7 +33,7 @@ func TestProxyTargetPlan_Clone(t *testing.T) {
 
 		cloned, err := cloneTargetPlan(plan)
 		if err != nil {
-			t.Fatalf("proxy.cloneTargetPlan() error = %v, want nil", err)
+			t.Fatalf("cloneTargetPlan() error = %v, want nil", err)
 		}
 
 		if got, want := cloned.Groups[0][0].ID, "1.1"; got != want {
@@ -97,7 +97,7 @@ func TestProxyTargetPlan_Clone(t *testing.T) {
 				t.Parallel()
 
 				if _, err := cloneTargetPlan(tt.plan); err == nil {
-					t.Fatal("proxy.cloneTargetPlan() error = nil, want duplicate target ID error")
+					t.Fatal("cloneTargetPlan() error = nil, want duplicate target ID error")
 				}
 			})
 		}
@@ -116,7 +116,7 @@ func TestProxyTargetPlan_Clone(t *testing.T) {
 
 		cloned, err := cloneTargetPlan(plan)
 		if err != nil {
-			t.Fatalf("proxy.cloneTargetPlan() error = %v, want nil", err)
+			t.Fatalf("cloneTargetPlan() error = %v, want nil", err)
 		}
 
 		if got, want := len(cloned.Groups[0]), 2; got != want {

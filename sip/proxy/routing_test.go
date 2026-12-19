@@ -16,7 +16,7 @@ func newAddrTestProxy(tb testing.TB, identity *sip.URI, domains ...string) *prox
 	}
 	prx, err := proxy.New(nil, opts)
 	if err != nil {
-		tb.Fatalf("proxy.New() error = %v, want nil", err)
+		tb.Fatalf("New() error = %v, want nil", err)
 	}
 	tb.Cleanup(func() { _ = prx.Close() })
 	return prx
@@ -56,7 +56,7 @@ func TestProxy_IsSelfAddr(t *testing.T) {
 
 			prx := newAddrTestProxy(t, &sip.URI{Addr: tt.identity}, "example.com")
 			if got := prx.IsSelfAddr(tt.query, tt.defaultPort); got != tt.want {
-				t.Errorf("prx.IsSelfAddr(%v, %d) = %v, want %v", tt.query, tt.defaultPort, got, tt.want)
+				t.Errorf("Proxy.IsSelfAddr(%v, %d) = %v, want %v", tt.query, tt.defaultPort, got, tt.want)
 			}
 		})
 	}
@@ -87,7 +87,7 @@ func TestProxy_IsServedAddr(t *testing.T) {
 
 			prx := newAddrTestProxy(t, &sip.URI{Addr: self}, "example.com")
 			if got := prx.IsServedAddr(tt.query); got != tt.want {
-				t.Errorf("prx.IsServedAddr(%v) = %v, want %v", tt.query, got, tt.want)
+				t.Errorf("Proxy.IsServedAddr(%v) = %v, want %v", tt.query, got, tt.want)
 			}
 		})
 	}
@@ -120,7 +120,7 @@ func TestProxy_IsResponsibleAddr(t *testing.T) {
 
 			prx := newAddrTestProxy(t, &sip.URI{Addr: self}, "example.com")
 			if got := prx.IsResponsibleAddr(tt.query); got != tt.want {
-				t.Errorf("prx.IsResponsibleAddr(%v) = %v, want %v", tt.query, got, tt.want)
+				t.Errorf("Proxy.IsResponsibleAddr(%v) = %v, want %v", tt.query, got, tt.want)
 			}
 		})
 	}
@@ -130,13 +130,13 @@ func TestProxy_IsResponsibleAddr(t *testing.T) {
 
 		prx := newAddrTestProxy(t, &sip.URI{Addr: self}, "example.com", "pxy.example.net")
 		if !prx.IsSelfAddr(self, 0) {
-			t.Error("prx.IsSelfAddr(self) = false, want true")
+			t.Error("Proxy.IsSelfAddr(self) = false, want true")
 		}
 		if !prx.IsServedAddr(self) {
-			t.Error("prx.IsServedAddr(self) = false, want true")
+			t.Error("Proxy.IsServedAddr(self) = false, want true")
 		}
 		if !prx.IsResponsibleAddr(self) {
-			t.Error("prx.IsResponsibleAddr(self) = false, want true")
+			t.Error("Proxy.IsResponsibleAddr(self) = false, want true")
 		}
 	})
 
@@ -146,13 +146,13 @@ func TestProxy_IsResponsibleAddr(t *testing.T) {
 		prx := newAddrTestProxy(t, nil)
 		for _, addr := range []sip.Addr{self, self5090, served, foreign} {
 			if prx.IsSelfAddr(addr, 5060) {
-				t.Errorf("prx.IsSelfAddr(%v) = true, want false", addr)
+				t.Errorf("Proxy.IsSelfAddr(%v) = true, want false", addr)
 			}
 			if prx.IsServedAddr(addr) {
-				t.Errorf("prx.IsServedAddr(%v) = true, want false", addr)
+				t.Errorf("Proxy.IsServedAddr(%v) = true, want false", addr)
 			}
 			if prx.IsResponsibleAddr(addr) {
-				t.Errorf("prx.IsResponsibleAddr(%v) = true, want false", addr)
+				t.Errorf("Proxy.IsResponsibleAddr(%v) = true, want false", addr)
 			}
 		}
 	})
@@ -172,7 +172,7 @@ func TestProxy_AddressPredicatesOwnConfiguration(t *testing.T) {
 		ServedDomains:   domains,
 	})
 	if err != nil {
-		t.Fatalf("proxy.New() error = %v, want nil", err)
+		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = prx.Close() })
 
@@ -182,25 +182,25 @@ func TestProxy_AddressPredicatesOwnConfiguration(t *testing.T) {
 	domains[0] = "other.example.net"
 
 	if !prx.IsSelfAddr(self, 0) {
-		t.Error("prx.IsSelfAddr(original identity) = false, want true")
+		t.Error("Proxy.IsSelfAddr(original identity) = false, want true")
 	}
 	if !prx.IsServedAddr(served) {
-		t.Error("prx.IsServedAddr(original served domain) = false, want true")
+		t.Error("Proxy.IsServedAddr(original served domain) = false, want true")
 	}
 	if !prx.IsResponsibleAddr(self) {
-		t.Error("prx.IsResponsibleAddr(original identity) = false, want true")
+		t.Error("Proxy.IsResponsibleAddr(original identity) = false, want true")
 	}
 	if !prx.IsResponsibleAddr(served) {
-		t.Error("prx.IsResponsibleAddr(original served domain) = false, want true")
+		t.Error("Proxy.IsResponsibleAddr(original served domain) = false, want true")
 	}
 
 	if prx.IsSelfAddr(foreign, 0) {
-		t.Error("prx.IsSelfAddr(mutated identity) = true, want false")
+		t.Error("Proxy.IsSelfAddr(mutated identity) = true, want false")
 	}
 	if prx.IsServedAddr(foreign) {
-		t.Error("prx.IsServedAddr(mutated domain) = true, want false")
+		t.Error("Proxy.IsServedAddr(mutated domain) = true, want false")
 	}
 	if prx.IsResponsibleAddr(foreign) {
-		t.Error("prx.IsResponsibleAddr(mutated address) = true, want false")
+		t.Error("Proxy.IsResponsibleAddr(mutated address) = true, want false")
 	}
 }

@@ -29,7 +29,7 @@ func TestNonceStore(t *testing.T) {
 		store := newStore(t, 4)
 		nonces, err := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		if err != nil {
-			t.Fatalf("store.issue() error = %v, want nil", err)
+			t.Fatalf("nonceStore.issue() error = %v, want nil", err)
 		}
 		if len(nonces) != 1 || len(nonces[0]) != 32 {
 			t.Fatalf("nonces = %v, want one 32-hex value", nonces)
@@ -38,7 +38,7 @@ func TestNonceStore(t *testing.T) {
 
 		rec, ok := store.snap(nonce)
 		if !ok {
-			t.Fatal("store.snap() = false for issued nonce")
+			t.Fatal("nonceStore.snap() = false for issued nonce")
 		}
 		if rec.realm != realm || rec.algo != "SHA-256" || rec.user != "" || rec.count != 0 {
 			t.Fatalf("snapshot = %+v, want unbound fresh record", rec)
@@ -50,24 +50,24 @@ func TestNonceStore(t *testing.T) {
 
 		outcome, err := store.commit(t.Context(), nonce, realm, "SHA-256", user, 1)
 		if err != nil || outcome != nonceAccepted {
-			t.Fatalf("store.commit() = %v, %v, want accepted", outcome, err)
+			t.Fatalf("nonceStore.commit() = %v, %v, want accepted", outcome, err)
 		}
 		for _, count := range []uint32{0, 1} {
 			if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, count); outcome != nonceInvalid {
-				t.Fatalf("store.commit(count=%d) = %v, want invalid", count, outcome)
+				t.Fatalf("nonceStore.commit(count=%d) = %v, want invalid", count, outcome)
 			}
 		}
 		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", user, 2); outcome != nonceAccepted {
-			t.Fatalf("store.commit(count=2) = %v, want accepted", outcome)
+			t.Fatalf("nonceStore.commit(count=2) = %v, want accepted", outcome)
 		}
 		if outcome, _ := store.commit(t.Context(), nonce, realm, "SHA-256", "mallory", 3); outcome != nonceInvalid {
-			t.Fatalf("store.commit(foreign username) = %v, want invalid", outcome)
+			t.Fatalf("nonceStore.commit(foreign username) = %v, want invalid", outcome)
 		}
 		if outcome, _ := store.commit(t.Context(), nonce, "other.com", "SHA-256", user, 3); outcome != nonceInvalid {
-			t.Fatalf("store.commit(foreign realm) = %v, want invalid", outcome)
+			t.Fatalf("nonceStore.commit(foreign realm) = %v, want invalid", outcome)
 		}
 		if outcome, _ := store.commit(t.Context(), nonce, realm, "MD5", user, 3); outcome != nonceInvalid {
-			t.Fatalf("store.commit(foreign algorithm) = %v, want invalid", outcome)
+			t.Fatalf("nonceStore.commit(foreign algorithm) = %v, want invalid", outcome)
 		}
 	})
 
@@ -78,11 +78,11 @@ func TestNonceStore(t *testing.T) {
 		nonces, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		for range 4 {
 			if _, ok := store.snap(nonces[0]); !ok {
-				t.Fatal("store.snap() = false for issued nonce")
+				t.Fatal("nonceStore.snap() = false for issued nonce")
 			}
 		}
 		if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceAccepted {
-			t.Fatalf("store.commit() after snapshots = %v, want accepted", outcome)
+			t.Fatalf("nonceStore.commit() after snapshots = %v, want accepted", outcome)
 		}
 	})
 
@@ -91,10 +91,10 @@ func TestNonceStore(t *testing.T) {
 
 		store := newStore(t, 4)
 		if _, ok := store.snap("invented"); ok {
-			t.Fatal("store.snap() = true for unissued nonce")
+			t.Fatal("nonceStore.snap() = true for unissued nonce")
 		}
 		if outcome, _ := store.commit(t.Context(), "invented", realm, "SHA-256", user, 1); outcome != nonceInvalid {
-			t.Fatalf("store.commit(invented) = %v, want invalid", outcome)
+			t.Fatalf("nonceStore.commit(invented) = %v, want invalid", outcome)
 		}
 		if _, ok := store.snap("invented"); ok {
 			t.Fatal("commit of invented nonce installed a record")
@@ -106,11 +106,11 @@ func TestNonceStore(t *testing.T) {
 
 		store := newStore(t, 3)
 		if _, err := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute); err != nil {
-			t.Fatalf("store.issue() error = %v, want nil", err)
+			t.Fatalf("nonceStore.issue() error = %v, want nil", err)
 		}
 		nonces, err := store.issue(t.Context(), realm, []string{"SHA-256", "MD5"}, time.Minute)
 		if err != nil {
-			t.Fatalf("store.issue() error = %v, want nil", err)
+			t.Fatalf("nonceStore.issue() error = %v, want nil", err)
 		}
 		if len(nonces) != 2 || nonces[0] == nonces[1] {
 			t.Fatalf("nonces = %v, want two distinct values", nonces)
@@ -119,7 +119,7 @@ func TestNonceStore(t *testing.T) {
 		for i, algo := range []string{"SHA-256", "MD5"} {
 			rec, ok := store.snap(nonces[i])
 			if !ok || rec.algo != algo {
-				t.Fatalf("store.snap(%q) = %+v, %v, want %s record", nonces[i], rec, ok, algo)
+				t.Fatalf("nonceStore.snap(%q) = %+v, %v, want %s record", nonces[i], rec, ok, algo)
 			}
 		}
 	})
@@ -139,7 +139,7 @@ func TestNonceStore(t *testing.T) {
 		}
 		for _, nonce := range []string{second[0], third[0]} {
 			if _, ok := store.snap(nonce); !ok {
-				t.Fatalf("store.snap(%q) = false, want retained", nonce)
+				t.Fatalf("nonceStore.snap(%q) = false, want retained", nonce)
 			}
 		}
 		if len(store.recs) != 2 {
@@ -153,19 +153,19 @@ func TestNonceStore(t *testing.T) {
 			store := newStore(t, 4)
 			nonces, err := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 			if err != nil {
-				t.Fatalf("store.issue() error = %v, want nil", err)
+				t.Fatalf("nonceStore.issue() error = %v, want nil", err)
 			}
 			time.Sleep(2 * time.Minute)
 
 			rec, ok := store.snap(nonces[0])
 			if !ok {
-				t.Fatal("store.snap() = false for expired but retained nonce")
+				t.Fatal("nonceStore.snap() = false for expired but retained nonce")
 			}
 			if time.Now().Before(rec.expires) {
 				t.Fatal("record still within ttl")
 			}
 			if outcome, _ := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1); outcome != nonceExpired {
-				t.Fatalf("store.commit(expired) = %v, want expired", outcome)
+				t.Fatalf("nonceStore.commit(expired) = %v, want expired", outcome)
 			}
 		})
 	})
@@ -177,11 +177,11 @@ func TestNonceStore(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if _, err := store.issue(ctx, realm, []string{"SHA-256"}, time.Minute); !errors.Is(err, context.Canceled) {
-			t.Fatalf("store.issue() error = %v, want %v", err, context.Canceled)
+			t.Fatalf("nonceStore.issue() error = %v, want %v", err, context.Canceled)
 		}
 		nonces, _ := store.issue(t.Context(), realm, []string{"SHA-256"}, time.Minute)
 		if outcome, err := store.commit(ctx, nonces[0], realm, "SHA-256", user, 1); !errors.Is(err, context.Canceled) || outcome == nonceAccepted {
-			t.Fatalf("store.commit() = %v, %v, want canceled", outcome, err)
+			t.Fatalf("nonceStore.commit() = %v, %v, want canceled", outcome, err)
 		}
 	})
 
@@ -198,7 +198,7 @@ func TestNonceStore(t *testing.T) {
 			wg.Go(func() {
 				outcome, err := store.commit(t.Context(), nonces[0], realm, "SHA-256", user, 1)
 				if err != nil {
-					t.Errorf("store.commit() error = %v, want nil", err)
+					t.Errorf("nonceStore.commit() error = %v, want nil", err)
 					return
 				}
 				outcomes <- outcome

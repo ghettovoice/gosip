@@ -156,15 +156,15 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		Headers:  sip.Headers{"Contact": {header.Contact{{URI: bobURI}}}},
 	})
 	if err != nil {
-		t.Fatalf("invEnv.NewResponse(200) error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse(200) on invEnv error = %v, want nil", err)
 	}
 	uas, err := dialog.NewUAS(srv, invMsg, res200.Message())
 	if err != nil {
-		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 	if _, err := srv.SendResponseStateful(ctx, invEnv, res200,
 		sip.SendResponseStatefulOptions{}); err != nil {
-		t.Fatalf("server.SendResponseStateful(200) error = %v, want nil", err)
+		t.Fatalf("server sip.Element.SendResponseStateful(200) error = %v, want nil", err)
 	}
 	if got := nextFinal().Status; got != sip.ResponseStatusOK {
 		t.Fatalf("server outbound INVITE final = %v, want 200", got)
@@ -174,39 +174,39 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	// exchange; the actual wire INVITE and the single final come from it.
 	invRes := <-invResult
 	if invRes.err != nil {
-		t.Fatalf("cln.SendRequestStateful(INVITE) error = %v, want nil", invRes.err)
+		t.Fatalf("sip.Element.SendRequestStateful(INVITE) on cln error = %v, want nil", invRes.err)
 	}
 	sentInvite := invRes.tx.Request().Message()
 	finalRes := invRes.tx.LastResponse().Message()
 	uac, err := dialog.NewUAC(cln, sentInvite, finalRes)
 	if err != nil {
-		t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
+		t.Fatalf("NewUAC() error = %v, want nil", err)
 	}
 	if got := uac.ID(); got != wantUAC {
-		t.Fatalf("uac.ID() = %+v, want %+v", got, wantUAC)
+		t.Fatalf("Dialog.ID() on uac = %+v, want %+v", got, wantUAC)
 	}
 	if got := uas.ID(); got != wantUAS {
-		t.Fatalf("uas.ID() = %+v, want %+v", got, wantUAS)
+		t.Fatalf("Dialog.ID() on uas = %+v, want %+v", got, wantUAS)
 	}
 
 	// The stateless ACK rides the dialog route set straight to the
 	// callee Contact; the server recognizes it without sequence changes.
 	ack, err := uac.NewAck(sentInvite, finalRes)
 	if err != nil {
-		t.Fatalf("uac.NewAck() error = %v, want nil", err)
+		t.Fatalf("Dialog.NewAck() on uac error = %v, want nil", err)
 	}
 	if err := cln.SendRequest(ctx, ack); err != nil {
-		t.Fatalf("cln.SendRequest(ACK) error = %v, want nil", err)
+		t.Fatalf("sip.Element.SendRequest(ACK) on cln error = %v, want nil", err)
 	}
 	ackMsg := nextInbound().Message()
 	if cseq, ok := ackMsg.Headers.CSeq(); !ok || cseq.SeqNum != testInviteSeq || cseq.Method != sip.RequestMethodAck {
 		t.Fatalf("inbound ACK CSeq = %v, want %d ACK", cseq, testInviteSeq)
 	}
 	if !uas.MatchAck(ackMsg) {
-		t.Fatal("uas.MatchAck() = false, want true")
+		t.Fatal("Dialog.MatchAck() on uas = false, want true")
 	}
 	if got, want := uas.Snapshot().RemoteCSeq, uint(testInviteSeq); got != want {
-		t.Fatalf("uas.Snapshot().RemoteCSeq = %d, want %d (ACK consumed nothing)", got, want)
+		t.Fatalf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d (ACK consumed nothing)", got, want)
 	}
 
 	// Ordinary BYE over a second stateful transaction. The loopback
@@ -215,7 +215,7 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	// real source port, same as for the INVITE.
 	bye, err := uac.NewRequest(sip.RequestMethodBye)
 	if err != nil {
-		t.Fatalf("uac.NewRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.NewRequest(BYE) on uac error = %v, want nil", err)
 	}
 	bye.WithMessage(func(r *sip.Request) {
 		if via, ok := r.Headers.FirstVia(); ok && via != nil {
@@ -237,20 +237,20 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		t.Fatalf("inbound BYE CSeq = %v, want 43 BYE", cseq)
 	}
 	if id, err := dialog.IDFromRequest(byeMsg); err != nil {
-		t.Fatalf("dialog.IDFromRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("IDFromRequest(BYE) error = %v, want nil", err)
 	} else if id != wantUAS {
-		t.Fatalf("dialog.IDFromRequest(BYE) = %+v, want %+v", id, wantUAS)
+		t.Fatalf("IDFromRequest(BYE) = %+v, want %+v", id, wantUAS)
 	}
 	if err := uas.ValidateRequest(byeMsg); err != nil {
-		t.Fatalf("uas.ValidateRequest(BYE) error = %v, want nil", err)
+		t.Fatalf("Dialog.ValidateRequest(BYE) on uas error = %v, want nil", err)
 	}
 	bye200, err := byeEnv.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
-		t.Fatalf("byeEnv.NewResponse(200) error = %v, want nil", err)
+		t.Fatalf("sip.RequestEnvelope.NewResponse(200) on byeEnv error = %v, want nil", err)
 	}
 	if _, err := srv.SendResponseStateful(ctx, byeEnv, bye200,
 		sip.SendResponseStatefulOptions{}); err != nil {
-		t.Fatalf("server.SendResponseStateful(BYE 200) error = %v, want nil", err)
+		t.Fatalf("server sip.Element.SendResponseStateful(BYE 200) error = %v, want nil", err)
 	}
 	byeFinal := nextFinal()
 	if got := byeFinal.Status; got != sip.ResponseStatusOK {
@@ -262,7 +262,7 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 
 	byeRes := <-byeResult
 	if byeRes.err != nil {
-		t.Fatalf("cln.SendRequestStateful(BYE) error = %v, want nil", byeRes.err)
+		t.Fatalf("sip.Element.SendRequestStateful(BYE) on cln error = %v, want nil", byeRes.err)
 	}
 	if got := byeRes.tx.LastResponse().Status(); got != sip.ResponseStatusOK {
 		t.Errorf("BYE final status = %v, want 200", got)
@@ -271,7 +271,7 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		t.Errorf("BYE final wire CSeq = %v, want 43 BYE", cseq)
 	}
 	if got, want := uas.Snapshot().RemoteCSeq, uint(43); got != want {
-		t.Errorf("uas.Snapshot().RemoteCSeq = %d, want %d", got, want)
+		t.Errorf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
 	}
 
 	// No outbound response ever carried an ACK CSeq: the two finals
@@ -289,13 +289,13 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	// Explicit consumer teardown is idempotent on both ends.
 	for name, dlg := range map[string]*dialog.Dialog{"uac": uac, "uas": uas} {
 		if err := dlg.Terminate(t.Context(), nil); err != nil {
-			t.Errorf("%s.Terminate() error = %v, want nil", name, err)
+			t.Errorf("%s Dialog.Terminate() error = %v, want nil", name, err)
 		}
 		if err := dlg.Terminate(t.Context(), nil); err != nil {
-			t.Errorf("%s.Terminate() again error = %v, want nil (idempotent)", name, err)
+			t.Errorf("%s Dialog.Terminate() again error = %v, want nil (idempotent)", name, err)
 		}
 		if got := dlg.Snapshot().State; got != dialog.StateTerminated {
-			t.Errorf("%s.Snapshot().State = %v, want %v", name, got, dialog.StateTerminated)
+			t.Errorf("%s Dialog.Snapshot().State = %v, want %v", name, got, dialog.StateTerminated)
 		}
 	}
 	if got := overflow.Load(); got != 0 {

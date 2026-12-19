@@ -27,7 +27,7 @@ func TestMIMEVersion_Render(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Render(); got != tt.want {
-				t.Errorf("hdr.Render() = %q, want %q", got, tt.want)
+				t.Errorf("MIMEVersion.Render() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -53,10 +53,10 @@ func TestMIMEVersion_RenderTo(t *testing.T) {
 			var sb strings.Builder
 			_, err := tt.hdr.RenderTo(&sb)
 			if diff := cmp.Diff(err, tt.wantErr, cmpopts.EquateErrors()); diff != "" {
-				t.Errorf("hdr.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
+				t.Errorf("MIMEVersion.RenderTo(&sb) error = %v, want %v\ndiff (-got +want):\n%v", err, tt.wantErr, diff)
 			}
 			if got := sb.String(); got != tt.wantRes {
-				t.Errorf("sb.String() = %q, want %q", got, tt.wantRes)
+				t.Errorf("strings.Builder.String() = %q, want %q", got, tt.wantRes)
 			}
 		})
 	}
@@ -84,7 +84,7 @@ func TestMIMEVersion_Equal(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Equal(tt.val); got != tt.want {
-				t.Errorf("hdr.Equal(val) = %v, want %v", got, tt.want)
+				t.Errorf("MIMEVersion.Equal(val) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -108,7 +108,7 @@ func TestMIMEVersion_IsValid(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.IsValid(); got != tt.want {
-				t.Errorf("hdr.IsValid() = %v, want %v", got, tt.want)
+				t.Errorf("MIMEVersion.IsValid() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -130,7 +130,7 @@ func TestMIMEVersion_Clone(t *testing.T) {
 			t.Parallel()
 
 			if got := tt.hdr.Clone(); got != tt.hdr {
-				t.Errorf("hdr.Clone() = %+v, want %+v", got, tt.hdr)
+				t.Errorf("MIMEVersion.Clone() = %+v, want %+v", got, tt.hdr)
 			}
 		})
 	}

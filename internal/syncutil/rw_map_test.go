@@ -17,10 +17,10 @@ func checkRWMap(t *testing.T, m *syncutil.RWMap[string, int], want map[string]in
 	t.Helper()
 
 	if diff := cmp.Diff(want, maps.Collect(m.All())); diff != "" {
-		t.Errorf("map.All() mismatch (-want +got):\n%s", diff)
+		t.Errorf("RWMap.All() mismatch (-want +got):\n%s", diff)
 	}
 	if got := m.Len(); got != len(want) {
-		t.Errorf("map.Len() = %d, want %d", got, len(want))
+		t.Errorf("RWMap.Len() = %d, want %d", got, len(want))
 	}
 }
 
@@ -41,43 +41,43 @@ func TestRWMap_ZeroValue(t *testing.T) {
 	var m syncutil.RWMap[string, int]
 
 	if got, ok := m.Load("a"); ok || got != 0 {
-		t.Errorf("map.Load(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("RWMap.Load(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if m.Has("a") {
-		t.Error("map.Has(a) = true, want false")
+		t.Error("RWMap.Has(a) = true, want false")
 	}
 	if !m.HasAll() {
-		t.Error("map.HasAll() = false, want true")
+		t.Error("RWMap.HasAll() = false, want true")
 	}
 	if m.HasAny() {
-		t.Error("map.HasAny() = true, want false")
+		t.Error("RWMap.HasAny() = true, want false")
 	}
 	if m.HasAll("missing") {
-		t.Error("map.HasAll(missing) = true, want false")
+		t.Error("RWMap.HasAll(missing) = true, want false")
 	}
 	if got, ok := m.LoadAndDelete("a"); ok || got != 0 {
-		t.Errorf("map.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("RWMap.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	checkRWMap(t, &m, make(map[string]int))
 
 	clone := m.Clone()
 	if clone == nil {
-		t.Fatal("map.Clone() = nil, want empty map")
+		t.Fatal("RWMap.Clone() = nil, want empty map")
 	}
 	checkRWMap(t, clone, make(map[string]int))
 	clone.Store("x", 1)
 	checkRWMap(t, &m, make(map[string]int))
 
 	if got := m.Clear(); got != &m {
-		t.Errorf("map.Clear() = %p, want receiver %p", got, &m)
+		t.Errorf("RWMap.Clear() = %p, want receiver %p", got, &m)
 	}
 	if got := m.Delete("a"); got != &m {
-		t.Errorf("map.Delete(a) = %p, want receiver %p", got, &m)
+		t.Errorf("RWMap.Delete(a) = %p, want receiver %p", got, &m)
 	}
 
 	m.Store("a", 1)
 	if got, ok := m.Load("a"); !ok || got != 1 {
-		t.Errorf("map.Load(a) after Store = (%d, %t), want (1, true)", got, ok)
+		t.Errorf("RWMap.Load(a) after Store = (%d, %t), want (1, true)", got, ok)
 	}
 }
 
@@ -92,11 +92,11 @@ func TestRWMap_Mutations(t *testing.T) {
 	checkRWMap(t, &m, map[string]int{"a": 2})
 
 	if got, found := m.LoadOrStore("a", 3); got != 2 || !found {
-		t.Errorf("map.LoadOrStore(a, 3) = (%d, %t), want (2, true)", got, found)
+		t.Errorf("RWMap.LoadOrStore(a, 3) = (%d, %t), want (2, true)", got, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 2})
 	if got, found := m.LoadOrStore("b", 3); got != 3 || found {
-		t.Errorf("map.LoadOrStore(b, 3) = (%d, %t), want (3, false)", got, found)
+		t.Errorf("RWMap.LoadOrStore(b, 3) = (%d, %t), want (3, false)", got, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 2, "b": 3})
 
@@ -112,20 +112,20 @@ func TestRWMap_Mutations(t *testing.T) {
 	checkRWMap(t, &m, map[string]int{"a": 6, "b": 5})
 
 	if prev, found := m.Swap("a", 7); prev != 6 || !found {
-		t.Errorf("map.Swap(a, 7) = (%d, %t), want (6, true)", prev, found)
+		t.Errorf("RWMap.Swap(a, 7) = (%d, %t), want (6, true)", prev, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 7, "b": 5})
 	if prev, found := m.Swap("c", 8); prev != 0 || found {
-		t.Errorf("map.Swap(c, 8) = (%d, %t), want (0, false)", prev, found)
+		t.Errorf("RWMap.Swap(c, 8) = (%d, %t), want (0, false)", prev, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 7, "b": 5, "c": 8})
 
 	if got, found := m.LoadAndDelete("b"); got != 5 || !found {
-		t.Errorf("map.LoadAndDelete(b) = (%d, %t), want (5, true)", got, found)
+		t.Errorf("RWMap.LoadAndDelete(b) = (%d, %t), want (5, true)", got, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 7, "c": 8})
 	if got, found := m.LoadAndDelete("b"); got != 0 || found {
-		t.Errorf("map.LoadAndDelete(b) = (%d, %t), want (0, false)", got, found)
+		t.Errorf("RWMap.LoadAndDelete(b) = (%d, %t), want (0, false)", got, found)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 7, "c": 8})
 
@@ -158,23 +158,23 @@ func TestRWMap_Predicates(t *testing.T) {
 		t.Fatal("rejected operation changed map or unexpected predicate count")
 	}
 	if got, _ := m.Load("a"); got != 1 {
-		t.Fatalf("map.Load(a) = %d, want 1", got)
+		t.Fatalf("RWMap.Load(a) = %d, want 1", got)
 	}
 	accept = true
 	if !m.CompareAndSwap("a", 2, check) || calls != 3 {
 		t.Fatal("accepted swap failed or unexpected predicate count")
 	}
 	if got, _ := m.Load("a"); got != 2 {
-		t.Fatalf("map.Load(a) = %d, want 2", got)
+		t.Fatalf("RWMap.Load(a) = %d, want 2", got)
 	}
 	if got := m.Len(); got != 1 {
-		t.Errorf("map.Len() = %d, want 1", got)
+		t.Errorf("RWMap.Len() = %d, want 1", got)
 	}
 	if !m.CompareAndDelete("a", func(actual int) bool { return actual == 2 }) {
 		t.Fatal("accepted deletion failed")
 	}
 	if got := m.Len(); got != 0 {
-		t.Errorf("map.Len() = %d, want 0", got)
+		t.Errorf("RWMap.Len() = %d, want 0", got)
 	}
 }
 
@@ -197,10 +197,10 @@ func TestRWMap_PredicatePanic(t *testing.T) {
 	checkRWMap(t, &m, map[string]int{"a": 1, "b": 2})
 
 	if m.CompareAndDelete("missing", nil) {
-		t.Error("map.CompareAndDelete(missing, nil) = true, want false")
+		t.Error("RWMap.CompareAndDelete(missing, nil) = true, want false")
 	}
 	if m.CompareAndSwap("missing", 9, nil) {
-		t.Error("map.CompareAndSwap(missing, 9, nil) = true, want false")
+		t.Error("RWMap.CompareAndSwap(missing, 9, nil) = true, want false")
 	}
 
 	var sm syncutil.RWMap[string, []int]
@@ -211,7 +211,7 @@ func TestRWMap_PredicatePanic(t *testing.T) {
 		t.Error("map.CompareAndSwap with slices.Equal check = false, want true")
 	}
 	if got, _ := sm.Load("k"); !slices.Equal(got, []int{3}) {
-		t.Errorf("map.Load(k) = %v, want [3]", got)
+		t.Errorf("RWMap.Load(k) = %v, want [3]", got)
 	}
 }
 
@@ -232,7 +232,7 @@ func TestRWMap_LoadOrStoreFunc(t *testing.T) {
 		t.Error("factory called for existing key")
 	}
 	if actual != 1 || !found || err != nil {
-		t.Errorf("map.LoadOrStoreFunc(a) = (%d, %t, %v), want (1, true, nil)", actual, found, err)
+		t.Errorf("RWMap.LoadOrStoreFunc(a) = (%d, %t, %v), want (1, true, nil)", actual, found, err)
 	}
 
 	n := 0
@@ -241,7 +241,7 @@ func TestRWMap_LoadOrStoreFunc(t *testing.T) {
 		return 5, nil
 	})
 	if actual != 5 || found || err != nil || n != 1 {
-		t.Errorf("map.LoadOrStoreFunc(b) = (%d, %t, %v) calls %d, want (5, false, nil) calls 1",
+		t.Errorf("RWMap.LoadOrStoreFunc(b) = (%d, %t, %v) calls %d, want (5, false, nil) calls 1",
 			actual, found, err, n)
 	}
 	checkRWMap(t, &m, map[string]int{"a": 1, "b": 5})
@@ -250,17 +250,17 @@ func TestRWMap_LoadOrStoreFunc(t *testing.T) {
 		return 7, errFactory
 	})
 	if actual != 7 || found || !errors.Is(err, errFactory) {
-		t.Errorf("map.LoadOrStoreFunc(c) = (%d, %t, %v), want (7, false, %v)", actual, found, err, errFactory)
+		t.Errorf("RWMap.LoadOrStoreFunc(c) = (%d, %t, %v), want (7, false, %v)", actual, found, err, errFactory)
 	}
 	if _, ok := m.Load("c"); ok {
-		t.Error("map.Load(c) after factory error = true, want false")
+		t.Error("RWMap.Load(c) after factory error = true, want false")
 	}
 
 	mustPanic(t, func() {
 		_, _, _ = m.LoadOrStoreFunc("d", func() (int, error) { panic("factory panic") })
 	})
 	if _, ok := m.Load("d"); ok {
-		t.Error("map.Load(d) after factory panic = true, want false")
+		t.Error("RWMap.Load(d) after factory panic = true, want false")
 	}
 	m.Store("e", 8)
 	checkRWMap(t, &m, map[string]int{"a": 1, "b": 5, "e": 8})
@@ -332,11 +332,11 @@ func TestRWMap_Copy(t *testing.T) {
 
 		m := newSrc()
 		if got := m.CopyTo(m); got != m {
-			t.Errorf("map.CopyTo(self) = %p, want receiver %p", got, m)
+			t.Errorf("RWMap.CopyTo(self) = %p, want receiver %p", got, m)
 		}
 		checkRWMap(t, m, map[string]int{"a": 1})
 		if got := m.CopyFrom(m); got != m {
-			t.Errorf("map.CopyFrom(self) = %p, want receiver %p", got, m)
+			t.Errorf("RWMap.CopyFrom(self) = %p, want receiver %p", got, m)
 		}
 		checkRWMap(t, m, map[string]int{"a": 1})
 	})
@@ -374,7 +374,7 @@ func TestRWMap_All_Snapshot(t *testing.T) {
 		}
 	}
 	if diff := cmp.Diff(map[string]int{"a": 1, "b": 2, "c": 3}, got); diff != "" {
-		t.Errorf("map.All() yielded mismatch (-want +got):\n%s", diff)
+		t.Errorf("RWMap.All() yielded mismatch (-want +got):\n%s", diff)
 	}
 	checkRWMap(t, &m, map[string]int{"z": 9})
 
@@ -384,7 +384,7 @@ func TestRWMap_All_Snapshot(t *testing.T) {
 		break
 	}
 	if n != 1 {
-		t.Errorf("map.All() early break iterated %d times, want 1", n)
+		t.Errorf("RWMap.All() early break iterated %d times, want 1", n)
 	}
 	m.Store("y", 8)
 	checkRWMap(t, &m, map[string]int{"z": 9, "y": 8})
@@ -401,10 +401,10 @@ func TestRWMap_StoreMany_Self(t *testing.T) {
 
 	m.StoreMany(func(yield func(string, int) bool) {
 		if got, ok := m.Load("a"); !ok || got != 1 {
-			t.Errorf("map.Load(a) inside iterator = (%d, %t), want (1, true)", got, ok)
+			t.Errorf("RWMap.Load(a) inside iterator = (%d, %t), want (1, true)", got, ok)
 		}
 		if !m.Has("b") {
-			t.Error("map.Has(b) inside iterator = false, want true")
+			t.Error("RWMap.Has(b) inside iterator = false, want true")
 		}
 		m.Store("outside", 3)
 		yield("c", 4)
@@ -480,13 +480,13 @@ func TestRWMap_NilReceiver(t *testing.T) {
 	var m *syncutil.RWMap[string, int]
 
 	if got, ok := m.Load("a"); ok || got != 0 {
-		t.Errorf("map.Load(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("RWMap.Load(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if got, ok := m.LoadAndDelete("a"); ok || got != 0 {
-		t.Errorf("map.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("RWMap.LoadAndDelete(a) = (%d, %t), want (0, false)", got, ok)
 	}
 	if got, ok := m.Swap("a", 1); ok || got != 0 {
-		t.Errorf("map.Swap(a, 1) = (%d, %t), want (0, false)", got, ok)
+		t.Errorf("RWMap.Swap(a, 1) = (%d, %t), want (0, false)", got, ok)
 	}
 	called := false
 	pred := func(int) bool { called = true; return true }
@@ -497,40 +497,40 @@ func TestRWMap_NilReceiver(t *testing.T) {
 		t.Error("map.CompareAndSwap invoked predicate or returned true")
 	}
 	if m.Has("a") {
-		t.Error("map.Has(a) = true, want false")
+		t.Error("RWMap.Has(a) = true, want false")
 	}
 	if m.HasAll("a") || m.HasAny("a") {
 		t.Error("map.HasAll/HasAny(a) = true, want false")
 	}
 	if got := m.Clear(); got != nil {
-		t.Errorf("map.Clear() = %p, want nil", got)
+		t.Errorf("RWMap.Clear() = %p, want nil", got)
 	}
 	if got := m.Delete("a"); got != nil {
-		t.Errorf("map.Delete(a) = %p, want nil", got)
+		t.Errorf("RWMap.Delete(a) = %p, want nil", got)
 	}
 	if got := m.Clone(); got != nil {
-		t.Errorf("map.Clone() = %p, want nil", got)
+		t.Errorf("RWMap.Clone() = %p, want nil", got)
 	}
 	if got := m.Len(); got != 0 {
-		t.Errorf("map.Len() = %d, want 0", got)
+		t.Errorf("RWMap.Len() = %d, want 0", got)
 	}
 	if n := len(maps.Collect(m.All())); n != 0 {
-		t.Errorf("map.All() yielded %d items, want 0", n)
+		t.Errorf("RWMap.All() yielded %d items, want 0", n)
 	}
 
 	var dst syncutil.RWMap[string, int]
 	dst.Store("a", 1)
 	if got := m.CopyTo(&dst); got != nil {
-		t.Errorf("map.CopyTo(dst) = %p, want nil", got)
+		t.Errorf("RWMap.CopyTo(dst) = %p, want nil", got)
 	}
 	if got := dst.CopyTo(nil); got != &dst {
-		t.Errorf("map.CopyTo(nil) = %p, want receiver %p", got, &dst)
+		t.Errorf("RWMap.CopyTo(nil) = %p, want receiver %p", got, &dst)
 	}
 	if got := m.CopyFrom(&dst); got != nil {
-		t.Errorf("map.CopyFrom(dst) = %p, want nil", got)
+		t.Errorf("RWMap.CopyFrom(dst) = %p, want nil", got)
 	}
 	if got := dst.CopyFrom(nil); got != nil {
-		t.Errorf("map.CopyFrom(nil) = %p, want nil", got)
+		t.Errorf("RWMap.CopyFrom(nil) = %p, want nil", got)
 	}
 	checkRWMap(t, &dst, map[string]int{"a": 1})
 }
@@ -699,15 +699,15 @@ func TestRWMap_Membership(t *testing.T) {
 			t.Parallel()
 
 			if got := m.HasAll(tt.keys...); got != tt.wantAll {
-				t.Errorf("map.HasAll(%v) = %t, want %t", tt.keys, got, tt.wantAll)
+				t.Errorf("RWMap.HasAll(%v) = %t, want %t", tt.keys, got, tt.wantAll)
 			}
 			if got := m.HasAny(tt.keys...); got != tt.wantAny {
-				t.Errorf("map.HasAny(%v) = %t, want %t", tt.keys, got, tt.wantAny)
+				t.Errorf("RWMap.HasAny(%v) = %t, want %t", tt.keys, got, tt.wantAny)
 			}
 		})
 	}
 	if !m.Has("a") || m.Has("missing") {
-		t.Error("map.Has() returned incorrect membership")
+		t.Error("RWMap.Has() returned incorrect membership")
 	}
 	checkRWMap(t, &m, map[string]int{"a": 1, "b": 2})
 }

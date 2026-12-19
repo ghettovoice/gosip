@@ -102,7 +102,7 @@ func TestElement_ManagersInitializedOnce(t *testing.T) {
 
 	elm := &Element{}
 	if elm.Logger() == nil {
-		t.Fatal("elm.Logger() = nil, want initialized element")
+		t.Fatal("Element.Logger() = nil, want initialized element")
 	}
 
 	tpm := elm.tpm
@@ -120,11 +120,11 @@ func TestElement_ManagersInitializedOnce(t *testing.T) {
 	_ = slices.Collect(elm.AllClientTransactions())
 	_ = slices.Collect(elm.AllServerTransactions())
 	if _, ok := elm.LookupTransportMetadata(UDPMetadata().Proto); ok {
-		t.Error("elm.LookupTransportMetadata(UDP) = true, want no transports")
+		t.Error("Element.LookupTransportMetadata(UDP) = true, want no transports")
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	// Post-close queries still observe the same instances.
@@ -141,7 +141,7 @@ func TestElement_ManagersInitializedOnce(t *testing.T) {
 	// the nil argument before the lifecycle, so the closed state is verified
 	// through the private lifecycle state instead.
 	if err := txm.checkRunning(); !errors.Is(err, ErrTransactionManagerClosed) {
-		t.Errorf("txm.checkRunning() error = %v, want %v", err, ErrTransactionManagerClosed)
+		t.Errorf("TransactionManager.checkRunning() error = %v, want %v", err, ErrTransactionManagerClosed)
 	}
 	tpm.lcMu.Lock()
 	tpmState := tpm.state
@@ -201,7 +201,7 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 
 		release, ok := elm.admitCb()
 		if !ok {
-			t.Fatal("elm.admitCallback() rejected on a running element")
+			t.Fatal("Element.admitCb() rejected on a running element")
 		}
 
 		released := false
@@ -217,10 +217,10 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 			select {
 			case err := <-closeDone:
 				if err != nil {
-					t.Errorf("elm.Close() error = %v, want nil", err)
+					t.Errorf("Element.Close() error = %v, want nil", err)
 				}
 			case <-time.After(5 * time.Second):
-				t.Error("elm.Close() did not finish after releasing the callback lease")
+				t.Error("Element.Close() did not finish after releasing the callback lease")
 			}
 		})
 
@@ -240,7 +240,7 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 		select {
 		case err := <-closeDone:
 			closeRead = true
-			t.Fatalf("elm.Close() = %v completed while a callback lease is outstanding, want blocked", err)
+			t.Fatalf("Element.Close() = %v completed while a callback lease is outstanding, want blocked", err)
 		default:
 		}
 
@@ -251,17 +251,17 @@ func TestElement_CallbackLeaseBlocksClose(t *testing.T) {
 		case err := <-closeDone:
 			closeRead = true
 			if err != nil {
-				t.Fatalf("elm.Close() error = %v, want nil", err)
+				t.Fatalf("Element.Close() error = %v, want nil", err)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for elm.Close()")
+			t.Fatal("timed out waiting for Element.Close()")
 		}
 
 		if _, ok := elm.admitCb(); ok {
-			t.Error("elm.admitCallback() admitted after close, want sealed")
+			t.Error("Element.admitCb() admitted after close, want sealed")
 		}
 		if _, ok := elm.admitOp(); ok {
-			t.Error("elm.admitOp() admitted after close, want rejected")
+			t.Error("Element.admitOp() admitted after close, want rejected")
 		}
 	})
 }
@@ -276,25 +276,25 @@ func TestElement_CallbackAdmissionSealed(t *testing.T) {
 
 	release, ok := elm.admitCb()
 	if !ok {
-		t.Fatal("elm.admitCallback() rejected on a running element")
+		t.Fatal("Element.admitCb() rejected on a running element")
 	}
 	release()
 
 	opRelease, ok := elm.admitOp()
 	if !ok {
-		t.Fatal("elm.admitOp() rejected on a running element")
+		t.Fatal("Element.admitOp() rejected on a running element")
 	}
 	opRelease()
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	if _, ok := elm.admitCb(); ok {
-		t.Error("elm.admitCallback() admitted after close, want sealed")
+		t.Error("Element.admitCb() admitted after close, want sealed")
 	}
 	if _, ok := elm.admitOp(); ok {
-		t.Error("elm.admitOp() admitted after close, want rejected")
+		t.Error("Element.admitOp() admitted after close, want rejected")
 	}
 }
 
@@ -315,7 +315,7 @@ func TestElement_AdaptersAfterSeal(t *testing.T) {
 	wrappedOutReq := elemOutReqInceptor{elm: elm, intc: outReq}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 
 	wrappedCln.HandleClientTransaction(ctx, nil)
@@ -344,14 +344,14 @@ func TestElement_LifecycleStates(t *testing.T) {
 	}
 
 	if err := elm.Start(t.Context()); err != nil {
-		t.Fatalf("elm.Start() error = %v, want nil", err)
+		t.Fatalf("Element.Start() error = %v, want nil", err)
 	}
 	if got := elm.state.Load(); got != elmStateRunning {
 		t.Fatalf("state after Start = %d, want %d (running)", got, elmStateRunning)
 	}
 
 	if err := elm.Close(); err != nil {
-		t.Fatalf("elm.Close() error = %v, want nil", err)
+		t.Fatalf("Element.Close() error = %v, want nil", err)
 	}
 	if got := elm.state.Load(); got != elmStateClosed {
 		t.Fatalf("state after Close = %d, want %d (closed)", got, elmStateClosed)
