@@ -67,8 +67,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocContact(t, useragent.Options{
-			AOR: bob,
+		endpointB := newWireUAWithLocContact(t, bob, useragent.Options{
 			OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 				bRecv.Add(1)
 				return in.Respond(ctx, sip.ResponseStatusMovedTemporarily, sip.ResponseOptions{
@@ -315,8 +314,7 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	endpointB := newWireUAWithLocContact(t, useragent.Options{
-		AOR: bob,
+	endpointB := newWireUAWithLocContact(t, bob, useragent.Options{
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			return in.Respond(ctx, sip.ResponseStatusOK)
 		},

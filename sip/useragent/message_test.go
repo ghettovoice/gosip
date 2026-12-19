@@ -84,7 +84,7 @@ func newMsgSender(tb testing.TB, components ...sip.ElementComponent) *msgSenderF
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
 	aor := msgAOR(tb)
-	endpoint := newWireUA(tb, useragent.Options{AOR: aor, Contact: contact, Components: components})
+	endpoint := newWireUA(tb, aor, useragent.Options{Contact: contact, Components: components})
 	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: aor}
 }
 
@@ -99,8 +99,7 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocContact(t, useragent.Options{
-			AOR: bob,
+		endpointB := newWireUAWithLocContact(t, bob, useragent.Options{
 			OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 				return in.Respond(ctx, sip.ResponseStatusOK)
 			},
@@ -311,14 +310,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		elmCtx := t.Context()
 		target := uriFor(msgPeerAddr(t, peer))
 
-		closedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
+		closedUA, err := useragent.New(msgAOR(t))
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if err := closedUA.Close(); err != nil {
 			t.Fatalf("UserAgent.Close() on closedUA error = %v, want nil", err)
 		}
-		unstartedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
+		unstartedUA, err := useragent.New(msgAOR(t))
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}

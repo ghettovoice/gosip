@@ -43,8 +43,7 @@ func TestStandaloneEndpoint_RejectsUserAgentComponent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	ua, err := useragent.New(useragent.Options{
-		AOR:        aor,
+	ua, err := useragent.New(aor, useragent.Options{
 		Components: []sip.ElementComponent{&externalStandaloneEndpoint{}},
 	})
 	if ua != nil {

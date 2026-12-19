@@ -153,10 +153,7 @@ func (lis *endpointListener) Close() error {
 func newEndpointTestUA(tb testing.TB, opts Options) *UserAgent {
 	tb.Helper()
 
-	if opts.AOR == nil {
-		opts.AOR = mustEndpointURI(tb, "sip:alice@example.com")
-	}
-	ua, err := New(opts)
+	ua, err := New(mustEndpointURI(tb, "sip:alice@example.com"), opts)
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}
@@ -168,7 +165,7 @@ func TestUserAgent_EndpointStart(t *testing.T) {
 
 	tp := newEndpointTransport(sip.UDPMetadata())
 	ua := newEndpointTestUA(t, Options{
-		Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+		Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		Transports: []sip.Transport{tp},
 	})
 	t.Cleanup(func() { _ = ua.Close() })
@@ -215,7 +212,7 @@ func TestUserAgent_EndpointStartRollback(t *testing.T) {
 	udpTP.listenErrs = []error{nil, bindErr}
 	comp := &recordingComponent{}
 	ua := newEndpointTestUA(t, Options{
-		Listeners: []ListenerOptions{
+		Listeners: []ListenerConfig{
 			{Protocol: "UDP", Address: "127.0.0.1:0"},
 			{Protocol: "UDP", Address: "127.0.0.1:1"},
 		},
@@ -257,7 +254,7 @@ func TestUserAgent_EndpointRuntimeError(t *testing.T) {
 	errCh := make(chan error, 1)
 	tp := newEndpointTransport(sip.UDPMetadata())
 	ua := newEndpointTestUA(t, Options{
-		Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+		Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		Transports: []sip.Transport{tp},
 		OnRuntimeError: func(_ context.Context, err error) {
 			errCh <- err
@@ -453,7 +450,7 @@ func TestUserAgent_EndpointShutdownOrder(t *testing.T) {
 	tp := newEndpointTransport(sip.UDPMetadata())
 	comp := &recordingComponent{}
 	ua := newEndpointTestUA(t, Options{
-		Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+		Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		Transports: []sip.Transport{tp},
 		Components: []sip.ElementComponent{comp},
 	})
@@ -519,7 +516,7 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 		base := newEndpointTransport(sip.UDPMetadata())
 		tp := &blockedListenTransport{endpointTransport: base, entered: make(chan struct{})}
 		ua := newEndpointTestUA(t, Options{
-			Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+			Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 			Transports: []sip.Transport{tp},
 		})
 		startErr := make(chan error, 1)
@@ -553,7 +550,7 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 
 		tp := newEndpointTransport(sip.UDPMetadata())
 		ua := newEndpointTestUA(t, Options{
-			Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+			Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 			Transports: []sip.Transport{tp},
 		})
 		if err := ua.Start(t.Context()); err != nil {

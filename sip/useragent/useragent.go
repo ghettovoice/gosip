@@ -22,6 +22,10 @@ type UserAgent struct {
 	//nolint:unused // the ownership marker is consumed through interface assertion outside this package
 	standaloneEndpoint
 
+	// aor is the immutable user-agent-owned copy of the construction
+	// address of record.
+	aor *sip.URI
+
 	// opts is the normalized user-agent-owned copy of the construction
 	// options.
 	opts Options
@@ -113,9 +117,9 @@ func (ua *UserAgent) isClosed() bool {
 // capability value, so mutating a returned slice never leaks into the
 // next call.
 func (ua *UserAgent) capabils() sip.ElementCapabilities {
-	// opts is immutable after construction, so the never-initialized
+	// aor is immutable after construction, so the never-initialized
 	// guard is a plain read, not a lock-sensitive check.
-	if ua.opts.AOR == nil {
+	if ua.aor == nil {
 		return sip.ElementCapabilities{}
 	}
 
@@ -194,7 +198,7 @@ func (ua *UserAgent) trackInbound(in inboundResponder) (release func(), admitted
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
 
-	if ua.closed || ua.opts.AOR == nil {
+	if ua.closed || ua.aor == nil {
 		return nil, false
 	}
 	if ua.inbounds == nil {

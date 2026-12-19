@@ -33,11 +33,11 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 
 	var initialInvites, publications atomic.Int32
 	accepted := make(chan acceptResult, 1)
-	endpointA := newWireUAWithLocContact(t, useragent.Options{
+	endpointA := newWireUAWithLocContact(t, nil, useragent.Options{
 		OnInvite:   func(context.Context, *useragent.IncomingInvite) { initialInvites.Add(1) },
 		OnReInvite: onReInviteA,
 	})
-	endpointB := newWireUAWithLocContact(t, useragent.Options{
+	endpointB := newWireUAWithLocContact(t, nil, useragent.Options{
 		OnInvite: func(ctx context.Context, in *useragent.IncomingInvite) {
 			initialInvites.Add(1)
 			sess, err := in.Accept(ctx, useragent.AcceptOptions{Body: inviteAnswer})
@@ -159,7 +159,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	outOffer, outAnswer := reInviteBody("outbound offer"), reInviteBody("outbound answer")
 	inOffer, inAnswer := reInviteBody("inbound offer"), reInviteBody("inbound answer")
 	onReInvite, handled := recordWireReInvite(inAnswer)
-	endpoint := newWireUAWithLocContact(t, useragent.Options{OnReInvite: onReInvite})
+	endpoint := newWireUAWithLocContact(t, nil, useragent.Options{OnReInvite: onReInvite})
 	localURI := uriFor(endpoint.addr)
 	ackAtUA := observeWireReInviteAcks(t, endpoint.elm)
 	ua := endpoint.ua

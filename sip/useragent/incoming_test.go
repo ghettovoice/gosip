@@ -27,8 +27,7 @@ type wireFixture struct {
 func newWireFixture(tb testing.TB, opts useragent.Options) *wireFixture {
 	tb.Helper()
 
-	opts.AOR = testAOR(tb)
-	endpoint := newWireUAWithLocContact(tb, opts)
+	endpoint := newWireUAWithLocContact(tb, nil, opts)
 	return &wireFixture{wireEndpoint: endpoint, ua: endpoint.ua, peer: newRawPeer(tb)}
 }
 

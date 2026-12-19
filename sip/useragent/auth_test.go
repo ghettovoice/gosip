@@ -78,8 +78,7 @@ func newDigestReceiver(tb testing.TB) *digestReceiverFixture {
 	if err != nil {
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	d.wireEndpoint = newWireUAWithLocContact(tb, useragent.Options{
-		AOR:       bob,
+	d.wireEndpoint = newWireUAWithLocContact(tb, bob, useragent.Options{
 		OnMessage: d.onMsg,
 	})
 	return d

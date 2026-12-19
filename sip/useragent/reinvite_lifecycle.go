@@ -18,7 +18,7 @@ type reInviteWork interface {
 
 func (ua *UserAgent) trackReInviteWork(work reInviteWork) (release func(), admitted bool) {
 	ua.mu.Lock()
-	if ua.closed || ua.opts.AOR == nil {
+	if ua.closed || ua.aor == nil {
 		ua.mu.Unlock()
 		return nil, false
 	}

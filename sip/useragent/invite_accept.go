@@ -16,7 +16,8 @@ import (
 type AcceptOptions struct {
 	// Body is the accepting 2xx payload: the answer to the INVITE's
 	// offer, or — on an offerless INVITE — the local offer the matching
-	// ACK must answer.
+	// ACK must answer. A supplied ContentType is validated even when Data
+	// is empty.
 	Body Body
 	// Negotiator supplies offer/answer callbacks for this acceptance; a
 	// nil value falls back to the user agent's [Options.Negotiator].
@@ -54,7 +55,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 
 	// An explicit body is detached and validated up front; every
 	// offer/answer callback runs outside the response send slot.
-	explicit := len(accOpts.Body.Data) > 0
+	explicit := len(accOpts.Body.Data) > 0 || accOpts.Body.ContentType != ""
 	if explicit {
 		if _, err := normalizeBody(accOpts.Body); err != nil {
 			return nil, errors.Wrap(err)

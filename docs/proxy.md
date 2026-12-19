@@ -392,7 +392,7 @@ of all values after `proxy.New` returns.
 | `TimerC` | Bounds the lifetime of each proxied INVITE attempt. Zero selects a five-minute default; explicit values must be greater than three minutes. |
 | `StatelessKey` | Application-supplied stable secret/namespace required for explicit stateless routes. |
 | `DetectLoops` | Enables routing-fingerprint comparison across all locally owned usable Vias; foreign proxy markers alone are not loop evidence. |
-| `RecordRouteURI` | Supplies the advertised Record-Route URI for a forwarded request; nil selects a configured local identity. |
+| `RecordRouteURI` | Supplies the advertised Record-Route URI when the proxy inserts Record-Route (requested by the route or required at a SIP/SIPS boundary). Without a hook, exactly one usable configured local identity must match the required scheme; zero or multiple matches fail request processing. |
 | `ResolveDelivery` | Binds a custom delivery reference to an existing transport resource; nil accepts only ordinary next-hop delivery. |
 | `ResolveStatelessDestination` | Resolves an application-guaranteed stable stateless destination for a target. |
 

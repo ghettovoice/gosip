@@ -46,7 +46,7 @@ func sessAOR(tb testing.TB) *sip.URI {
 func newSessUA(tb testing.TB) *UserAgent {
 	tb.Helper()
 
-	ua, err := New(Options{AOR: sessAOR(tb)})
+	ua, err := New(sessAOR(tb))
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}
@@ -505,11 +505,11 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	aor := sessAOR(t)
 	// Two constructed user agents own distinct private managers; New
 	// attaches nothing to any element.
-	ua1, err := New(Options{AOR: aor})
+	ua1, err := New(aor)
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	ua2, err := New(Options{AOR: aor})
+	ua2, err := New(aor)
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
@@ -545,13 +545,12 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 	}{
 		{
 			name: "message handler with options auto answer",
-			opts: Options{AOR: aor, OnMessage: func(context.Context, *IncomingMessage) error { return nil }},
+			opts: Options{OnMessage: func(context.Context, *IncomingMessage) error { return nil }},
 			want: []sip.RequestMethod{sip.RequestMethodBye, sip.RequestMethodMessage, sip.RequestMethodOptions},
 		},
 		{
 			name: "invite handler",
 			opts: Options{
-				AOR:       aor,
 				OnInvite:  noopInvite,
 				OnMessage: func(context.Context, *IncomingMessage) error { return nil },
 			},
@@ -564,12 +563,12 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 		},
 		{
 			name: "bare options auto answer",
-			opts: Options{AOR: aor},
+			opts: Options{},
 			want: []sip.RequestMethod{sip.RequestMethodBye, sip.RequestMethodOptions},
 		},
 		{
 			name: "options auto answer disabled",
-			opts: Options{AOR: aor, DisableOptionsAutoAnswer: true},
+			opts: Options{DisableOptionsAutoAnswer: true},
 			want: []sip.RequestMethod{sip.RequestMethodBye},
 		},
 	}
@@ -577,7 +576,7 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ua, err := New(tt.opts)
+			ua, err := New(aor, tt.opts)
 			if err != nil {
 				t.Fatalf("New() error = %v, want nil", err)
 			}
@@ -606,8 +605,7 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 
 	var inviteCalls atomic.Int32
 	msgCh := make(chan *IncomingMessage, 1)
-	ua, err := New(Options{
-		AOR:               sessAOR(t),
+	ua, err := New(sessAOR(t), Options{
 		MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool { return true },
 		OnInvite: func(context.Context, *IncomingInvite) {
 			inviteCalls.Add(1)

@@ -254,7 +254,6 @@ UserAgent construction and startup:
 
 ```go
 opts := useragent.Options{
-    AOR:            aor,      // required, the local identity
     Contact:        contact,  // optional; INVITE falls back to AOR
     Authenticator:  auth,     // optional, sip.ClientAuthenticator
     RedirectPolicy: policy,   // optional, bounded 3xx follower
@@ -265,8 +264,8 @@ opts := useragent.Options{
     },
 }
 opts.Transports = []sip.Transport{tp}
-opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
-ua, err := useragent.New(opts)
+opts.Listeners = []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
+ua, err := useragent.New(aor, opts)
 if err == nil {
     err = ua.Start(ctx)
 }
@@ -466,7 +465,7 @@ Client registration is split between the shared `sip/registration` package
 and the user-agent endpoint:
 
 - A standalone registration is constructed as
-  `registration.New(elm, registration.Options{...})` and started explicitly
+  `registration.New(elm, aor, contact, registrar, registration.Options{...})` and started explicitly
   with `Registration.Start(ctx)`. It borrows the supplied Element; `Stop`
   and manager lifecycle operations never close that Element.
 - `registration.Manager` is optional. Applications that need lookup or

@@ -28,8 +28,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 	t.Parallel()
 
 	var in *IncomingInvite
-	ua, err := New(Options{
-		AOR: sessAOR(t),
+	ua, err := New(sessAOR(t), Options{
 		MatchLocalRequest: func(_ context.Context, req *sip.RequestEnvelope) bool {
 			return req.URI().Equal(&sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")})
 		},

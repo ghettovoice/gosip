@@ -287,7 +287,7 @@ func TestRegistration_Start_Retransmission(t *testing.T) {
 		}
 
 		respondBindingContacts(t, retransmission, header.Contact{
-			bindingContactAddr(reg.opts.Contact, new("600")),
+			bindingContactAddr(reg.Bindings()[0].Snapshot().Contact, new("600")),
 		}, 0)
 		got := awaitStart(t, done)
 		if got.err != nil {

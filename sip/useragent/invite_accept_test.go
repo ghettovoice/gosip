@@ -455,8 +455,7 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				if err != nil {
 					t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
 				}
-				w := newWireUAWithTransport(t, useragent.Options{
-					AOR:               testAOR(t),
+				w := newWireUAWithTransport(t, nil, useragent.Options{
 					MatchLocalRequest: func(context.Context, *sip.RequestEnvelope) bool { return true },
 					OnInvite:          func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 				}, base, sip.TCPMetadata().Proto)
@@ -588,8 +587,7 @@ func TestIncomingInvite_ProvisionalAfterAcceptReservation_Integration(t *testing
 	t.Parallel()
 
 	invCh := make(chan *useragent.IncomingInvite, 1)
-	endpoint := newWireUAWithLocContact(t, useragent.Options{
-		AOR:      testAOR(t),
+	endpoint := newWireUAWithLocContact(t, nil, useragent.Options{
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) { invCh <- in },
 	})
 	peer := newRawPeer(t)
@@ -1023,8 +1021,7 @@ func TestIncomingInvite_OfferIn2xx_Integration(t *testing.T) {
 		t.Parallel()
 
 		invCh := make(chan *useragent.IncomingInvite, 1)
-		endpoint := newWireUAWithLocContact(t, useragent.Options{
-			AOR: testAOR(t),
+		endpoint := newWireUAWithLocContact(t, nil, useragent.Options{
 			OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 				invCh <- in
 			},

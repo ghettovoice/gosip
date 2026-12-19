@@ -73,7 +73,7 @@ func TestUserAgent_InviteRejectsBeforeMakeOffer(t *testing.T) {
 			func(tb testing.TB) *UserAgent {
 				tb.Helper()
 
-				ua, err := New(Options{AOR: sessAOR(tb)})
+				ua, err := New(sessAOR(tb))
 				if err != nil {
 					tb.Fatalf("New() error = %v, want nil", err)
 				}
@@ -136,7 +136,7 @@ func TestUserAgent_InviteShutdownCancelsMakeOffer(t *testing.T) {
 			}
 			t.Cleanup(func() { close(spy.release) })
 
-			ua, err := New(Options{AOR: sessAOR(t), Negotiator: spy})
+			ua, err := New(sessAOR(t), Options{Negotiator: spy})
 			if err != nil {
 				t.Fatalf("New() error = %v, want nil", err)
 			}
@@ -181,8 +181,7 @@ func TestUserAgent_InviteShutdownCancelsMakeOffer(t *testing.T) {
 func TestUserAgent_InviteFailedPreparationReleasesWorker(t *testing.T) {
 	t.Parallel()
 
-	ua, err := New(Options{
-		AOR:        sessAOR(t),
+	ua, err := New(sessAOR(t), Options{
 		Negotiator: &offerSpy{err: errors.Error("offer refused")},
 	})
 	if err != nil {

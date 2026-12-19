@@ -22,18 +22,17 @@ func TestUserAgent_Capabilities(t *testing.T) {
 	}{
 		{
 			name: "default options",
-			opts: Options{AOR: aor},
+			opts: Options{},
 			want: []sip.RequestMethod{sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name: "message handler",
-			opts: Options{AOR: aor, OnMessage: noopCapabilitiesReqHandler},
+			opts: Options{OnMessage: noopCapabilitiesReqHandler},
 			want: []sip.RequestMethod{sip.RequestMethodMessage, sip.RequestMethodOptions, sip.RequestMethodBye},
 		},
 		{
 			name: "message handler without options auto answer",
 			opts: Options{
-				AOR:                      aor,
 				OnMessage:                noopCapabilitiesReqHandler,
 				DisableOptionsAutoAnswer: true,
 			},
@@ -41,13 +40,12 @@ func TestUserAgent_Capabilities(t *testing.T) {
 		},
 		{
 			name: "options auto answer disabled",
-			opts: Options{AOR: aor, DisableOptionsAutoAnswer: true},
+			opts: Options{DisableOptionsAutoAnswer: true},
 			want: []sip.RequestMethod{sip.RequestMethodBye},
 		},
 		{
 			name: "options handler without auto answer",
 			opts: Options{
-				AOR:                      aor,
 				OnOptions:                noopCapabilitiesReqHandler,
 				DisableOptionsAutoAnswer: true,
 			},
@@ -59,7 +57,7 @@ func TestUserAgent_Capabilities(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ua, err := New(tt.opts)
+			ua, err := New(aor, tt.opts)
 			if err != nil {
 				t.Fatalf("New() error = %v, want nil", err)
 			}
@@ -70,7 +68,7 @@ func TestUserAgent_Capabilities(t *testing.T) {
 		})
 	}
 
-	ua, err := New(Options{AOR: aor, OnMessage: noopCapabilitiesReqHandler})
+	ua, err := New(aor, Options{OnMessage: noopCapabilitiesReqHandler})
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
@@ -92,8 +90,7 @@ func TestUserAgent_Capabilities(t *testing.T) {
 func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 	t.Parallel()
 
-	ua, err := New(Options{
-		AOR:        sessAOR(t),
+	ua, err := New(sessAOR(t), Options{
 		OnMessage:  noopCapabilitiesReqHandler,
 		Components: []sip.ElementComponent{stubCapsProvider{methods: []sip.RequestMethod{sip.RequestMethodInvite}}},
 	})

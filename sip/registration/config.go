@@ -34,11 +34,13 @@ type BindingOptions struct {
 
 // RedirectPolicy bounds automatic redirect following by a registration.
 type RedirectPolicy struct {
-	// MaxDepth bounds the number of followed redirect hops. Zero selects the default.
+	// MaxDepth bounds the number of followed redirect hops. Zero selects
+	// five hops.
 	MaxDepth int
-	// MaxAttempts bounds the total number of request sends. Zero selects the default.
+	// MaxAttempts bounds the total number of request sends. Zero selects
+	// ten sends.
 	MaxAttempts int
-	// Timeout bounds the whole redirect chain. Zero selects the default.
+	// Timeout bounds the whole redirect chain. Zero selects 32 seconds.
 	Timeout time.Duration
 	// AllowTarget decides whether a redirect target may be followed. It is required.
 	AllowTarget func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error)
@@ -46,20 +48,16 @@ type RedirectPolicy struct {
 
 // Options configures a standalone SIP registration.
 type Options struct {
-	// AOR is the registered address of record. It is required.
-	AOR *sip.URI
-	// Contact is the explicitly owned contact registered for AOR. It is required.
-	Contact *sip.URI
-	// Registrar is the SIP/SIPS registrar Request-URI. It is required and must
-	// not carry userinfo.
-	Registrar *sip.URI
 	// Binding configures the initial binding.
 	Binding BindingOptions
-	// Authenticator supplies credentials for registrar challenges.
+	// Authenticator supplies credentials for registrar challenges. Nil
+	// disables authentication retries.
 	Authenticator sip.ClientAuthenticator
-	// MaxAuthAttempts bounds authentication retries. Zero selects the default.
+	// MaxAuthAttempts bounds authentication retries. Zero selects three
+	// retries; negative is invalid.
 	MaxAuthAttempts int
-	// RedirectPolicy bounds opt-in redirect following.
+	// RedirectPolicy bounds opt-in redirect following. Nil disables
+	// redirect following.
 	RedirectPolicy *RedirectPolicy
 	// Logger configures exchange logging. Nil inherits the Element logger.
 	Logger *slog.Logger
@@ -73,9 +71,6 @@ func cloneRegURI(u *sip.URI) *sip.URI {
 }
 
 func cloneOpts(o Options) Options {
-	o.AOR = cloneRegURI(o.AOR)
-	o.Contact = cloneRegURI(o.Contact)
-	o.Registrar = cloneRegURI(o.Registrar)
 	if o.RedirectPolicy != nil {
 		policy := *o.RedirectPolicy
 		o.RedirectPolicy = &policy
@@ -124,20 +119,23 @@ func normalizeBindOpts(o *BindingOptions) {
 	}
 }
 
-func validateOpts(o Options) error {
-	if err := validateURI("AOR", o.AOR); err != nil {
+func validateRegURIs(aor, contact, registrar *sip.URI) error {
+	if err := validateURI("AOR", aor); err != nil {
 		return errors.Wrap(err)
 	}
-	if err := validateBindContact(o.Contact); err != nil {
+	if err := validateBindContact(contact); err != nil {
 		return errors.Wrap(err)
 	}
-	if err := validateURI("registrar", o.Registrar); err != nil {
+	if err := validateURI("registrar", registrar); err != nil {
 		return errors.Wrap(err)
 	}
-	if !o.Registrar.User.IsZero() {
+	if !registrar.User.IsZero() {
 		return errors.Wrap(newInvalidRegErr("registrar URI carries userinfo"))
 	}
+	return nil
+}
 
+func validateOpts(o Options) error {
 	if err := validateBindOpts(o.Binding); err != nil {
 		return errors.Wrap(err)
 	}

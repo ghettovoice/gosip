@@ -29,12 +29,13 @@ const (
 	defRedirectTimeout = 32 * time.Second
 )
 
-// ListenerOptions configures one network listener owned by a [UserAgent].
-type ListenerOptions struct {
-	// Protocol is the listener transport protocol.
+// ListenerConfig describes one network listener owned by a [UserAgent].
+type ListenerConfig struct {
+	// Protocol is the listener transport protocol. It is required and must
+	// match a configured transport.
 	Protocol sip.TransportProto
-	// Address is the local bind address. An explicit port zero selects a
-	// system-assigned port.
+	// Address is the local bind address. It is required and must be
+	// nonempty. An explicit port zero selects a system-assigned port.
 	Address string
 }
 
@@ -51,16 +52,14 @@ type RegistrationConfig struct {
 
 // Options configures a [UserAgent].
 type Options struct {
-	// AOR is the local identity URI carried into outgoing
-	// requests. It is required and must be a valid SIP URI.
-	AOR *sip.URI
 	// Contact supplies the Contact header for outgoing OPTIONS and INVITE
 	// requests and for inbound INVITE responses that establish a dialog.
 	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. For
 	// INVITE, the address of record is the fallback when Contact is nil;
 	// this address must be reachable by the peer. Nil omits Contact on OPTIONS.
-	// Configured registrations require a nonnil valid Contact because the same
-	// address is the owned registration Contact.
+	// Configured and dynamic registrations both require an explicit
+	// reachable Contact because the same address is the owned registration
+	// Contact.
 	Contact *sip.URI
 	// Authenticator supplies credentials answering 401/407 challenges.
 	// Nil disables authentication retry: a challenge response is the
@@ -105,7 +104,7 @@ type Options struct {
 	Logger *slog.Logger
 	// Listeners configures the endpoint's inbound network listeners. An
 	// empty list makes the endpoint outbound-only.
-	Listeners []ListenerOptions
+	Listeners []ListenerConfig
 	// Transports configures the endpoint's transports.
 	// The built-in UDP transport is used only when this list is empty.
 	// Each listener must have a matching transport.
@@ -148,25 +147,35 @@ type RedirectPolicy struct {
 	AllowTarget func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error)
 }
 
-// New creates a [UserAgent] endpoint.
+// New creates a [UserAgent] endpoint for aor, the local identity URI
+// carried into outgoing requests. It is required and must be a valid SIP
+// URI; the constructor copies it, so later changes to the caller's URI do
+// not affect the running user agent.
 //
-// The options are validated and copied: later changes to the caller's
-// URIs or policy do not affect the running user agent. The constructor
+// The options are validated and copied the same way. The constructor
 // creates the owned element but performs no runtime setup; [UserAgent.Start]
 // tracks transports, attaches the private endpoint adapter, binds listeners,
 // and starts network work.
 //
-// Options are optional: no value selects the zero [Options], and when
-// several values are supplied the last whole value wins — option fields
-// are not merged.
-func New(opts ...Options) (*UserAgent, error) {
+// Options are optional: no value — and an explicit zero [Options] alike —
+// selects the zero [Options], and when several values are supplied the
+// last whole value wins — option fields are not merged.
+func New(aor *sip.URI, opts ...Options) (*UserAgent, error) {
+	if aor == nil {
+		return nil, errors.Wrap(NewInvalidConfigError("missing address of record"))
+	}
+	if !aor.IsValid() {
+		return nil, errors.Wrap(NewInvalidConfigError("invalid address of record %q", aor))
+	}
 	uaOpts := util.LastSliceElem(opts, Options{})
 	if err := uaOpts.validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	uaOpts.normalize()
 
+	aorClone := aor.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	ua := &UserAgent{
+		aor:    aorClone,
 		opts:   uaOpts,
 		elm:    &sip.Element{BaseLogger: uaOpts.Logger},
 		dlgMng: &dialog.Manager{},
@@ -187,12 +196,6 @@ func New(opts ...Options) (*UserAgent, error) {
 
 // validate reports whether the options describe a usable user agent.
 func (o *Options) validate() error {
-	if o.AOR == nil {
-		return errors.Wrap(NewInvalidConfigError("missing address of record"))
-	}
-	if !o.AOR.IsValid() {
-		return errors.Wrap(NewInvalidConfigError("invalid address of record %q", o.AOR))
-	}
 	if o.Contact != nil && !o.Contact.IsValid() {
 		return errors.Wrap(NewInvalidConfigError("invalid contact %q", o.Contact))
 	}
@@ -255,7 +258,6 @@ func (o *Options) validateComps() error {
 // copies and applies the documented defaults. It runs only after
 // [Options.validate] accepted the options.
 func (o *Options) normalize() {
-	o.AOR = o.AOR.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	if o.Contact != nil {
 		o.Contact = o.Contact.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	}

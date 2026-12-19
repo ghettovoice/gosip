@@ -151,8 +151,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		t.Parallel()
 
 		registrar := registrarURI(t, "registrar")
-		_, err := New(Options{
-			AOR:           &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")},
+		_, err := New(&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}, Options{
 			Contact:       &sip.URI{},
 			Registrations: []RegistrationConfig{{Registrar: registrar}},
 		})
@@ -160,8 +159,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 			t.Errorf("New(invalid Contact) error = %v, want ErrInvalidConfig", err)
 		}
 
-		_, err = New(Options{
-			AOR:     &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")},
+		_, err = New(&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}, Options{
 			Contact: regTestContact(),
 			Registrations: []RegistrationConfig{
 				{Registrar: registrar},
@@ -178,8 +176,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 
 		registrar := registrarURI(t, "stable-registrar")
 		cfg := RegistrationConfig{Registrar: registrar}
-		ua, err := New(Options{
-			AOR:           &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")},
+		ua, err := New(&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}, Options{
 			Contact:       regTestContact(),
 			Registrations: []RegistrationConfig{cfg},
 		})
@@ -202,7 +199,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		registrar := registrarURI(t, "failed-bind")
 		ua := newInviteAttemptUA(t, Options{
 			Contact:       regTestContact(),
-			Listeners:     []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+			Listeners:     []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 			Transports:    []sip.Transport{tp},
 			Registrations: []RegistrationConfig{{Registrar: registrar}},
 		})
@@ -230,7 +227,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		registrar := registrarURI(t, "cancel-before-commit")
 		ua := newInviteAttemptUA(t, Options{
 			Contact:       regTestContact(),
-			Listeners:     []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+			Listeners:     []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 			Transports:    []sip.Transport{tp},
 			Registrations: []RegistrationConfig{{Registrar: registrar}},
 		})
@@ -624,11 +621,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
 
-			nestedReg, err := registration.New(fx.elm, registration.Options{
-				AOR:       fx.ua.opts.AOR,
-				Contact:   fx.ua.opts.Contact,
-				Registrar: registrarURI(t, "nested-startup"),
-			})
+			nestedReg, err := registration.New(fx.elm, fx.ua.aor, fx.ua.opts.Contact, registrarURI(t, "nested-startup"))
 			if err != nil {
 				t.Fatalf("registration.New() error = %v, want nil", err)
 			}

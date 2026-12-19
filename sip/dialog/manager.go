@@ -61,8 +61,9 @@ type RegisterOptions struct {
 	// transaction of a registered UAS dialog for ACK and normal Timer L
 	// expiry observation. It is validated against the dialog's captured
 	// initial INVITE key before registration; a mismatch reports
-	// [ErrInvalidRegistration]. Nil, including a typed nil, means no
-	// explicit transaction. The transaction value must be comparable (a
+	// [ErrInvalidRegistration]. Nil means no explicit transaction.
+	// Non-nil values must be usable transactions (do not pass a typed
+	// nil). The transaction value must be comparable (a
 	// pointer is sufficient). Registration neither starts nor closes it.
 	// Timer L observation requires the transaction to implement
 	// AcceptedExpired() bool and report normal expiry.
@@ -90,9 +91,6 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 	}
 
 	tx := util.LastSliceElem(opts, RegisterOptions{}).InitialServerInviteTransaction
-	if util.IsNil(tx) {
-		tx = nil
-	}
 	if tx != nil {
 		if err := dialogcore.ValidateInitialInviteTransaction(dlg, tx); err != nil {
 			return errors.Wrap(newInvalidRegErr(err))

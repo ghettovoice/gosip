@@ -572,7 +572,7 @@ func TestIncomingInvite_CancelMatch_Integration(t *testing.T) {
 
 		// A distinct endpoint with the same address of record has no
 		// ownership of the first endpoint's INVITE transaction.
-		endpoint2 := newWireUA(t, useragent.Options{AOR: testAOR(t)})
+		endpoint2 := newWireUA(t, nil, useragent.Options{})
 		peer2 := newRawPeer(t)
 
 		invite := newInviteReq(t, uriFor(fx.addr), uriFor(peerAddr(fx.peer)))

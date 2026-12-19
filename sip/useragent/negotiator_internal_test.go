@@ -178,7 +178,7 @@ func TestInviteContact_Selection(t *testing.T) {
 	}
 	offer := Body{Data: []byte("opaque-offer"), ContentType: "application/sdp; charset=utf-8"}
 
-	ua, err := New(Options{AOR: aor, Contact: contact})
+	ua, err := New(aor, Options{Contact: contact})
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
@@ -278,7 +278,7 @@ func TestInviteContact_Selection(t *testing.T) {
 
 	// Without a configured contact the invite falls back to the address
 	// of record — still exactly one Contact.
-	ua2, err := New(Options{AOR: aor})
+	ua2, err := New(aor)
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}

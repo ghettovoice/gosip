@@ -19,7 +19,7 @@ func (ua *UserAgent) inviteContact() *sip.URI {
 	if ua.opts.Contact != nil {
 		return ua.opts.Contact.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	}
-	return ua.opts.AOR.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
+	return ua.aor.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 }
 
 // buildInviteReq builds the initial INVITE an outgoing invite
@@ -51,7 +51,7 @@ func (ua *UserAgent) buildInviteReq(target sip.AnyURI, offer Body) (*sip.Request
 	req, err := sip.NewRequest(
 		sip.RequestMethodInvite,
 		target.Clone(),
-		ua.opts.AOR.Clone(),
+		ua.aor.Clone(),
 		target.Clone(),
 		sip.RequestOptions{
 			RPort:   true,

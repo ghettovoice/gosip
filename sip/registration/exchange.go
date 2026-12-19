@@ -104,8 +104,8 @@ func (r *Registration) buildReq(tgt *sip.URI, changes []contactChange, seq uint)
 	req, err := sip.NewRequest(
 		sip.RequestMethodRegister,
 		cloneRegURI(tgt),
-		cloneRegURI(r.opts.AOR),
-		cloneRegURI(r.opts.AOR),
+		cloneRegURI(r.aor),
+		cloneRegURI(r.aor),
 		sip.RequestOptions{
 			CallID:   r.callID,
 			LocalTag: r.locTag,
@@ -507,7 +507,7 @@ func (r *Registration) exchange(
 	r.mu.Unlock()
 	trgt := route.trgt
 	if trgt == nil {
-		trgt = sip.CleanRequestURI(r.opts.Registrar)
+		trgt = sip.CleanRequestURI(r.registrar)
 	}
 	// Once a registrar may hold the Contact, keep subsequent changes at that registrar.
 	canRedirect := route.trgt == nil && !slices.ContainsFunc(changes, func(change contactChange) bool {

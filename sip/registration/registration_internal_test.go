@@ -25,12 +25,10 @@ func TestNew(t *testing.T) {
 		policy := &RedirectPolicy{
 			AllowTarget: func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error) { return true, nil },
 		}
-		reg := newTestReg(t, fx, Options{
-			AOR:            aor,
-			Contact:        contact,
-			Registrar:      registrar,
-			RedirectPolicy: policy,
-		})
+		reg, err := New(fx.elm, aor, contact, registrar, Options{RedirectPolicy: policy})
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
 
 		aor.User = sip.MakeUserInfo("mutated")
 		contact.Addr = sip.MakeHostAddr("mutated.example.test")
@@ -38,20 +36,47 @@ func TestNew(t *testing.T) {
 		policy.MaxDepth = 99
 
 		wantAOR, wantContact, wantRegistrar := testURIs()
-		if !reg.opts.AOR.Equal(wantAOR) {
-			t.Errorf("reg.opts.AOR = %v, want constructor copy %v", reg.opts.AOR, wantAOR)
+		if !reg.aor.Equal(wantAOR) {
+			t.Errorf("reg.aor = %v, want constructor copy %v", reg.aor, wantAOR)
 		}
-		if !reg.opts.Contact.Equal(wantContact) {
-			t.Errorf("reg.opts.Contact = %v, want constructor copy %v", reg.opts.Contact, wantContact)
-		}
-		if !reg.opts.Registrar.Equal(wantRegistrar) {
-			t.Errorf("reg.opts.Registrar = %v, want constructor copy %v", reg.opts.Registrar, wantRegistrar)
+		if !reg.registrar.Equal(wantRegistrar) {
+			t.Errorf("reg.registrar = %v, want constructor copy %v", reg.registrar, wantRegistrar)
 		}
 		if reg.opts.RedirectPolicy.MaxDepth == 99 {
 			t.Error("reg.opts.RedirectPolicy reflects caller mutation, want constructor copy")
 		}
-		if bindings := reg.Bindings(); len(bindings) != 1 || bindings[0].Snapshot().Contact == nil {
-			t.Errorf("Registration.Bindings() = %v, want one inert initial binding with Contact", bindings)
+		bindings := reg.Bindings()
+		if len(bindings) != 1 {
+			t.Fatalf("Registration.Bindings() = %v, want one inert initial binding", bindings)
+		}
+		if got := bindings[0].Snapshot().Contact; got == nil || !got.Equal(wantContact) {
+			t.Errorf("initial binding Contact = %v, want constructor copy %v", got, wantContact)
+		}
+		fx.quiet(t, "after New")
+	})
+
+	t.Run("no options", func(t *testing.T) {
+		t.Parallel()
+
+		fx := newWireFixture(t, nil)
+		aor, contact, registrar := testURIs()
+		reg, err := New(fx.elm, aor, contact, registrar)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+
+		bindings := reg.Bindings()
+		if len(bindings) != 1 || bindings[0].Snapshot().Contact == nil || !bindings[0].Snapshot().Contact.Equal(contact) {
+			t.Errorf("Registration.Bindings() = %v, want one inert initial binding with the constructor Contact", bindings)
+		}
+		if got := reg.opts.Binding.TTL; got != 10*time.Minute {
+			t.Errorf("reg.opts.Binding.TTL = %v, want %v", got, 10*time.Minute)
+		}
+		if got := reg.opts.Binding.RefreshFraction; got != .5 {
+			t.Errorf("reg.opts.Binding.RefreshFraction = %v, want %v", got, .5)
+		}
+		if reg.opts.Binding.ManualRefresh {
+			t.Error("reg.opts.Binding.ManualRefresh = true, want false")
 		}
 		fx.quiet(t, "after New")
 	})
@@ -60,50 +85,48 @@ func TestNew(t *testing.T) {
 		t.Parallel()
 
 		fx := newWireFixture(t, nil)
-		first := validOpts()
-		first.Binding.TTL = 10 * time.Second
-		first.Contact.User = sip.MakeUserInfo("first")
-		second := validOpts()
-		second.Contact.User = sip.MakeUserInfo("second")
+		aor, contact, registrar := testURIs()
+		first := Options{Binding: BindingOptions{TTL: 10 * time.Second}}
+		second := Options{}
 
-		reg := newTestReg(t, fx, first, second)
+		reg, err := New(fx.elm, aor, contact, registrar, first, second)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
 		if got := reg.opts.Binding.TTL; got != 10*time.Minute {
 			t.Errorf("reg.opts.Binding.TTL = %v, want %v", got, 10*time.Minute)
-		}
-		if user := reg.opts.Contact.User.String(); user != "second" {
-			t.Errorf("reg.opts.Contact user = %q, want %q", user, "second")
 		}
 	})
 
 	allowTarget := func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error) { return true, nil }
 	tests := []struct {
 		name   string
-		mutate func(*Options)
+		mutate func(*regTestConfig)
 	}{
-		{"missing AOR", func(o *Options) { o.AOR = nil }},
-		{"invalid AOR", func(o *Options) { o.AOR = &sip.URI{} }},
-		{"missing Contact", func(o *Options) { o.Contact = nil }},
-		{"invalid Contact", func(o *Options) { o.Contact = &sip.URI{} }},
-		{"missing Registrar", func(o *Options) { o.Registrar = nil }},
-		{"invalid Registrar", func(o *Options) { o.Registrar = &sip.URI{} }},
-		{"Registrar with userinfo", func(o *Options) { o.Registrar.User = sip.MakeUserInfo("registrar") }},
-		{"negative TTL", func(o *Options) { o.Binding.TTL = -time.Second }},
-		{"fractional-second TTL", func(o *Options) { o.Binding.TTL = 1500 * time.Millisecond }},
-		{"NaN refresh fraction", func(o *Options) { o.Binding.RefreshFraction = math.NaN() }},
-		{"infinite refresh fraction", func(o *Options) { o.Binding.RefreshFraction = math.Inf(1) }},
-		{"out-of-range refresh fraction", func(o *Options) { o.Binding.RefreshFraction = 1 }},
-		{"negative auth attempts", func(o *Options) { o.MaxAuthAttempts = -1 }},
-		{"negative redirect depth", func(o *Options) {
+		{"missing AOR", func(o *regTestConfig) { o.AOR = nil }},
+		{"invalid AOR", func(o *regTestConfig) { o.AOR = &sip.URI{} }},
+		{"missing Contact", func(o *regTestConfig) { o.Contact = nil }},
+		{"invalid Contact", func(o *regTestConfig) { o.Contact = &sip.URI{} }},
+		{"missing Registrar", func(o *regTestConfig) { o.Registrar = nil }},
+		{"invalid Registrar", func(o *regTestConfig) { o.Registrar = &sip.URI{} }},
+		{"Registrar with userinfo", func(o *regTestConfig) { o.Registrar.User = sip.MakeUserInfo("registrar") }},
+		{"negative TTL", func(o *regTestConfig) { o.Binding.TTL = -time.Second }},
+		{"fractional-second TTL", func(o *regTestConfig) { o.Binding.TTL = 1500 * time.Millisecond }},
+		{"NaN refresh fraction", func(o *regTestConfig) { o.Binding.RefreshFraction = math.NaN() }},
+		{"infinite refresh fraction", func(o *regTestConfig) { o.Binding.RefreshFraction = math.Inf(1) }},
+		{"out-of-range refresh fraction", func(o *regTestConfig) { o.Binding.RefreshFraction = 1 }},
+		{"negative auth attempts", func(o *regTestConfig) { o.MaxAuthAttempts = -1 }},
+		{"negative redirect depth", func(o *regTestConfig) {
 			o.RedirectPolicy = &RedirectPolicy{MaxDepth: -1, AllowTarget: allowTarget}
 		}},
-		{"negative redirect attempts", func(o *Options) {
+		{"negative redirect attempts", func(o *regTestConfig) {
 			o.RedirectPolicy = &RedirectPolicy{MaxAttempts: -1, AllowTarget: allowTarget}
 		}},
-		{"negative redirect timeout", func(o *Options) {
+		{"negative redirect timeout", func(o *regTestConfig) {
 			o.RedirectPolicy = &RedirectPolicy{Timeout: -time.Second, AllowTarget: allowTarget}
 		}},
-		{"redirect policy without AllowTarget", func(o *Options) { o.RedirectPolicy = &RedirectPolicy{} }},
-		{"outbound instance in Contact URI", func(o *Options) {
+		{"redirect policy without AllowTarget", func(o *regTestConfig) { o.RedirectPolicy = &RedirectPolicy{} }},
+		{"outbound instance in Contact URI", func(o *regTestConfig) {
 			o.Contact.Params = make(sip.Values).Set("+sip.instance", "urn:uuid:test")
 		}},
 	}
@@ -112,9 +135,9 @@ func TestNew(t *testing.T) {
 			t.Parallel()
 
 			fx := newWireFixture(t, nil)
-			opts := validOpts()
-			tt.mutate(&opts)
-			reg, err := New(fx.elm, opts)
+			cfg := validOpts()
+			tt.mutate(&cfg)
+			reg, err := New(fx.elm, cfg.AOR, cfg.Contact, cfg.Registrar, cfg.Options)
 			if err == nil {
 				t.Fatalf("New() error = nil, want invalid input error")
 			}
@@ -129,10 +152,11 @@ func TestNew(t *testing.T) {
 		t.Parallel()
 
 		var elm *sip.Element
-		if reg, err := New(elm, validOpts()); reg != nil || !errors.Is(err, errInvalidReg) {
+		aor, contact, registrar := testURIs()
+		if reg, err := New(elm, aor, contact, registrar); reg != nil || !errors.Is(err, errInvalidReg) {
 			t.Errorf("New(nil *sip.Element) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
-		reg, err := New(nil, validOpts())
+		reg, err := New(nil, aor, contact, registrar)
 		if reg != nil || !errors.Is(err, errInvalidReg) {
 			t.Errorf("New(nil) = %p, %v; want nil, %v", reg, err, errInvalidReg)
 		}
@@ -162,7 +186,8 @@ func TestRegistration_Start_CustomSender(t *testing.T) {
 		}
 		return nil, wantErr
 	})
-	reg, err := New(sender, validOpts())
+	cfg := validOpts()
+	reg, err := New(sender, cfg.AOR, cfg.Contact, cfg.Registrar, cfg.Options)
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}

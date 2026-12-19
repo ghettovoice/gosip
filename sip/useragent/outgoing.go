@@ -40,7 +40,7 @@ func (ua *UserAgent) buildReq(
 		hdrs.Set(ct)
 	}
 
-	req, err := sip.NewRequest(mtd, tgt, ua.opts.AOR, tgt, sip.RequestOptions{
+	req, err := sip.NewRequest(mtd, tgt, ua.aor, tgt, sip.RequestOptions{
 		RPort:   true,
 		Headers: hdrs,
 		Body:    body,

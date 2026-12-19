@@ -29,7 +29,7 @@ func testAOR(tb testing.TB) *sip.URI {
 func TestUserAgent_Lifecycle(t *testing.T) {
 	t.Parallel()
 
-	ua, err := useragent.New(useragent.Options{AOR: testAOR(t)})
+	ua, err := useragent.New(testAOR(t))
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}

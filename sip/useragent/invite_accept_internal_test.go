@@ -48,7 +48,6 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 				timing := sip.TimingConfig{T1: 100 * time.Millisecond}
 				invCh := make(chan *IncomingInvite, 1)
 				fx := newInviteMemFixture(t, Options{
-					AOR:                sessAOR(t),
 					InviteServerTiming: timing,
 					OnInvite:           func(_ context.Context, in *IncomingInvite) { invCh <- in },
 				})
@@ -238,7 +237,7 @@ type acceptedUASFixture struct {
 func newAcceptedUASFixture(tb testing.TB, timing sip.TimingConfig, callID string) acceptedUASFixture {
 	tb.Helper()
 
-	ua, err := New(Options{AOR: sessAOR(tb), InviteServerTiming: timing})
+	ua, err := New(sessAOR(tb), Options{InviteServerTiming: timing})
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}
@@ -369,8 +368,7 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)
-	ua, err := New(Options{
-		AOR:      sessAOR(t),
+	ua, err := New(sessAOR(t), Options{
 		OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
 	})
 	if err != nil {
@@ -425,7 +423,6 @@ func TestIncomingInvite_AcceptDuringEarlySetup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		invCh := make(chan *IncomingInvite, 1)
 		fx := newInviteMemFixture(t, Options{
-			AOR:      sessAOR(t),
 			OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in },
 		})
 		ua := fx.ua
@@ -554,7 +551,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)
-	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
+	ua, err := New(sessAOR(t), Options{OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
@@ -604,7 +601,7 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testi
 	t.Parallel()
 
 	invCh := make(chan *IncomingInvite, 1)
-	ua, err := New(Options{AOR: sessAOR(t), OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
+	ua, err := New(sessAOR(t), Options{OnInvite: func(_ context.Context, in *IncomingInvite) { invCh <- in }})
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
@@ -942,4 +939,69 @@ func TestIncomingInvite_FailedFirstPreview(t *testing.T) {
 		synctest.Wait()
 		fx.quiet(t, "after preview re-establish")
 	})
+}
+
+func TestIncomingInvite_AcceptContentTypeWithoutData(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		contentType string
+		wantErr     bool
+	}{
+		{"invalid", "not a media type", true},
+		{"valid", "application/sdp", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gotIn := make(chan *IncomingInvite, 1)
+				fx := newInviteMemFixture(t, Options{
+					OnInvite: func(_ context.Context, in *IncomingInvite) { gotIn <- in },
+				})
+				finals := make(chan *sip.ResponseEnvelope, 4)
+				captureReInviteRess(fx, sip.ResponseSenderFunc(func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+					if res.Status().IsFinal() {
+						finals <- res
+					}
+					return nil
+				}))
+
+				inv := sessInvite(t, "typed-empty-accept@example.test")
+				inv.Headers.Set(header.Contact{{URI: sessPeerURI(memPeerAddr, "alice")}})
+				fx.deliver(t, sip.NewRequestEnvelope(inv).
+					SetTransport(sip.UDPMetadata()).
+					SetLocalAddr(memLocAddr).
+					SetRemoteAddr(memPeerAddr))
+				in := testutil.WaitResult(t, gotIn, "incoming INVITE")
+
+				sess, err := in.Accept(t.Context(), AcceptOptions{Body: Body{ContentType: tt.contentType}})
+				if tt.wantErr {
+					if sess != nil || !errors.Is(err, ErrInvalidRequest) {
+						t.Fatalf("IncomingInvite.Accept() = (%v, %v), want (nil, %v)", sess, err, ErrInvalidRequest)
+					}
+					// The final slot stays open: a plain accept still succeeds.
+					if _, err := in.Accept(t.Context()); err != nil {
+						t.Fatalf("IncomingInvite.Accept() after rejected typed body error = %v, want nil", err)
+					}
+					return
+				}
+
+				if sess == nil || err != nil {
+					t.Fatalf("IncomingInvite.Accept() = (%v, %v), want session, nil", sess, err)
+				}
+				res := testutil.WaitResult(t, finals, "accepting final").Message()
+				if res.Status != sip.ResponseStatusOK {
+					t.Fatalf("accepting final status = %v, want %v", res.Status, sip.ResponseStatusOK)
+				}
+				if len(res.Body) != 0 {
+					t.Errorf("accepting final body length = %d, want 0", len(res.Body))
+				}
+				ct, ok := res.Headers.ContentType()
+				if !ok || ct.RenderValue() != "application/sdp" {
+					t.Errorf("accepting final ContentType = %v, %t; want application/sdp, true", ct, ok)
+				}
+			})
+		})
+	}
 }

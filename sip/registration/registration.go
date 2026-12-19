@@ -39,8 +39,10 @@ type StatefulRequestSender interface {
 // initial REGISTER exchange at most once. The registration borrows, but does
 // not close, the sender passed to [New].
 type Registration struct {
-	snd  StatefulRequestSender
-	opts Options
+	snd       StatefulRequestSender
+	aor       *sip.URI
+	registrar *sip.URI
+	opts      Options
 
 	mu      sync.Mutex
 	owner   *Manager
@@ -61,13 +63,20 @@ type Registration struct {
 
 // New constructs a registration without sending network traffic.
 //
+// The aor, contact, and registrar URIs are all required and must be valid
+// SIP/SIPS URIs; the registrar must not carry userinfo, and the initial
+// contact cannot carry SIP Outbound parameters. The sender must be a usable
+// stateful request sender: a nil sender, including a typed nil, is invalid.
+//
 // Options are optional, and the last whole value wins. The configuration is
 // validated and copied; later caller mutation does not affect the
-// registration. A zero-value registration is not valid for use. A nil sender,
-// including a typed nil, is invalid.
-func New(snd StatefulRequestSender, opts ...Options) (*Registration, error) {
+// registration. A zero-value registration is not valid for use.
+func New(snd StatefulRequestSender, aor, contact, registrar *sip.URI, opts ...Options) (*Registration, error) {
 	if util.IsNil(snd) {
 		return nil, errors.Wrap(newInvalidRegErr("nil request sender"))
+	}
+	if err := validateRegURIs(aor, contact, registrar); err != nil {
+		return nil, errors.Wrap(err)
 	}
 
 	regOpts := util.LastSliceElem(opts, Options{})
@@ -80,18 +89,20 @@ func New(snd StatefulRequestSender, opts ...Options) (*Registration, error) {
 	//nolint:gosec // cancellation is registration-owned and invoked by Stop or manager Close
 	lcCtx, cncLC := context.WithCancel(context.Background())
 	reg := &Registration{
-		snd:      snd,
-		opts:     regOpts,
-		callID:   sip.GenerateCallID(0, "registration"),
-		locTag:   sip.GenerateTag(0),
-		lcCtx:    lcCtx,
-		cancelLC: cncLC,
+		snd:       snd,
+		aor:       cloneRegURI(aor),
+		registrar: cloneRegURI(registrar),
+		opts:      regOpts,
+		callID:    sip.GenerateCallID(0, "registration"),
+		locTag:    sip.GenerateTag(0),
+		lcCtx:     lcCtx,
+		cancelLC:  cncLC,
 	}
 	initial := &Binding{
 		reg:  reg,
 		opts: regOpts.Binding,
 		snap: BindingSnapshot{
-			Contact: cloneRegURI(regOpts.Contact),
+			Contact: cloneRegURI(contact),
 		},
 	}
 	reg.binds = []*Binding{initial}

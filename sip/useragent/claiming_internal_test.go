@@ -75,7 +75,6 @@ func TestUserAgent_Claiming(t *testing.T) {
 				ua = new(UserAgent)
 			} else {
 				opts := Options{
-					AOR:                      aor,
 					DisableOptionsAutoAnswer: tt.disableAutoOpts,
 					Transports:               []sip.Transport{&recordingTransp{meta: sip.UDPMetadata()}},
 				}
@@ -86,7 +85,7 @@ func TestUserAgent_Claiming(t *testing.T) {
 					opts.OnOptions = handler
 				}
 				var err error
-				ua, err = New(opts)
+				ua, err = New(aor, opts)
 				if err != nil {
 					t.Fatalf("New() error = %v, want nil", err)
 				}
@@ -170,7 +169,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		ua, err := New(Options{AOR: aor})
+		ua, err := New(aor)
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
@@ -200,8 +199,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 
 		var calls atomic.Int32
 		gotIn := make(chan *IncomingInvite, 1)
-		ua, err := New(Options{
-			AOR: aor,
+		ua, err := New(aor, Options{
 			OnInvite: func(_ context.Context, in *IncomingInvite) {
 				calls.Add(1)
 				gotIn <- in
@@ -249,8 +247,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 		t.Parallel()
 
 		var calls atomic.Int32
-		ua, err := New(Options{
-			AOR: aor,
+		ua, err := New(aor, Options{
 			OnInvite: func(context.Context, *IncomingInvite) {
 				calls.Add(1)
 			},

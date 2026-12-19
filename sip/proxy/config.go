@@ -188,8 +188,11 @@ type Options struct {
 	StatelessKey []byte
 	// DetectLoops enables optional loop detection.
 	DetectLoops bool
-	// RecordRouteURI optionally supplies the advertised Record-Route URI for a
-	// forwarded request. Nil selects a configured local identity.
+	// RecordRouteURI optionally supplies the advertised Record-Route URI
+	// when the proxy inserts Record-Route (requested by the route or
+	// required at a SIP/SIPS boundary). Without a hook, exactly one usable
+	// configured local identity must match the required scheme; zero or
+	// multiple matches fail request processing.
 	RecordRouteURI func(context.Context, *sip.RequestEnvelope, *sip.RequestEnvelope) (*sip.URI, error)
 	// ResolveDelivery binds a custom delivery reference to an existing
 	// transport resource. Nil accepts only ordinary next-hop delivery.

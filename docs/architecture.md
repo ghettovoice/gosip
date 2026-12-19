@@ -437,7 +437,7 @@ OPTIONS, and INVITE operations with bounded authentication retry and redirect
 following, plus inbound handling, managed dialogs, sessions, and re-INVITE
 updates.
 
-- `New(opts)` validates and copies configuration and takes ownership of the
+- `New(aor, opts...)` validates and copies configuration and takes ownership of the
   configured endpoint inputs without network I/O. `Start(ctx)` is the
   one-shot admission point: it tracks transports, attaches configured
   components in order, binds explicit listeners, and starts the private

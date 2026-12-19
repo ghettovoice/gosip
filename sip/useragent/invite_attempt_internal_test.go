@@ -29,10 +29,7 @@ const wireAttemptTimeout = 4 * time.Second
 func newInviteAttemptUA(tb testing.TB, o Options) *UserAgent {
 	tb.Helper()
 
-	if o.AOR == nil {
-		o.AOR = &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}
-	}
-	ua, err := New(o)
+	ua, err := New(&sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}, o)
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}

@@ -24,11 +24,10 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	}
 
 	var localCalls atomic.Int32
-	receiver, err := useragent.New(useragent.Options{
-		AOR:        testAOR(t),
+	receiver, err := useragent.New(testAOR(t), useragent.Options{
 		Contact:    contact,
 		Transports: []sip.Transport{tp},
-		Listeners:  []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+		Listeners:  []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			localCalls.Add(1)
 			return in.Respond(ctx, sip.ResponseStatusOK)
@@ -47,7 +46,7 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sip.ParseURI(sender) error = %v, want nil", err)
 	}
-	sender, err := useragent.New(useragent.Options{AOR: senderAOR})
+	sender, err := useragent.New(senderAOR)
 	if err != nil {
 		t.Fatalf("New(sender) error = %v, want nil", err)
 	}
@@ -123,7 +122,7 @@ func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {
 
 	localCalls := make(chan *sip.RequestEnvelope, 4)
 	fallbackReasons := make(chan useragent.UnhandledReason, 4)
-	endpoint := newWireUAWithLocContact(t, useragent.Options{
+	endpoint := newWireUAWithLocContact(t, nil, useragent.Options{
 		Components: []sip.ElementComponent{prx},
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			localCalls <- in.Request()
@@ -225,7 +224,7 @@ func TestUserAgent_EndpointDialogIsolation_Integration(t *testing.T) {
 			invites <- in
 		},
 	})
-	endpointB := newWireUAWithLocContact(t, useragent.Options{
+	endpointB := newWireUAWithLocContact(t, nil, useragent.Options{
 		OnUnhandledRequest: func(ctx context.Context, unhandled *useragent.UnhandledRequest) (bool, error) {
 			if !unhandled.Request().Method().Equal(sip.RequestMethodBye) {
 				return false, nil

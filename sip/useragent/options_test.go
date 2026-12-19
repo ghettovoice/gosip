@@ -54,8 +54,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sip.ParseURI() error = %v, want nil", err)
 		}
-		endpointB := newWireUAWithLocContact(t, useragent.Options{
-			AOR:        bob,
+		endpointB := newWireUAWithLocContact(t, bob, useragent.Options{
 			OnMessage:  noopReqHandler,
 			Components: []sip.ElementComponent{probe},
 		})
@@ -126,8 +125,8 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				opts := useragent.Options{AOR: msgAOR(t), Contact: tt.contact}
-				endpoint := newWireUA(t, opts)
+				opts := useragent.Options{Contact: tt.contact}
+				endpoint := newWireUA(t, msgAOR(t), opts)
 				peer := newRawPeer(t)
 				target := uriFor(msgPeerAddr(t, peer))
 
@@ -292,14 +291,14 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		elmCtx := t.Context()
 		target := uriFor(msgPeerAddr(t, peer))
 
-		closedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
+		closedUA, err := useragent.New(msgAOR(t))
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 		if err := closedUA.Close(); err != nil {
 			t.Fatalf("UserAgent.Close() on closedUA error = %v, want nil", err)
 		}
-		unstartedUA, err := useragent.New(useragent.Options{AOR: msgAOR(t)})
+		unstartedUA, err := useragent.New(msgAOR(t))
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}

@@ -26,8 +26,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	}
 	policy := &RedirectPolicy{AllowTarget: allow}
 
-	ua, err := New(Options{
-		AOR:            aor,
+	ua, err := New(aor, Options{
 		Contact:        contact,
 		RedirectPolicy: policy,
 	})
@@ -41,7 +40,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	if ua.opts.MaxAuthAttempts != 3 {
 		t.Fatalf("ua.opts.MaxAuthAttempts = %d, want 3", ua.opts.MaxAuthAttempts)
 	}
-	if ua.opts.AOR == aor || ua.opts.Contact == contact || ua.opts.RedirectPolicy == policy {
+	if ua.aor == aor || ua.opts.Contact == contact || ua.opts.RedirectPolicy == policy {
 		t.Fatal("useragent.New kept a caller-owned pointer")
 	}
 
@@ -50,7 +49,7 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	contact.Addr = sip.MakeHostAddr("attacker.example.com")
 	policy.MaxDepth = 1
 
-	if got := ua.opts.AOR.User.Username(); got != "alice" {
+	if got := ua.aor.User.Username(); got != "alice" {
 		t.Fatalf("uri.UserInfo.Username() = %q, want %q", got, "alice")
 	}
 	if got := ua.opts.Contact.Addr.Host(); got != "192.0.2.1" {
@@ -150,12 +149,11 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 	tpB := &recordingTransp{meta: sip.UDPMetadata()}
 	compA := &recordingComponent{}
 	compB := &recordingComponent{}
-	listenersA := []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}}
+	listenersA := []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}
 	transportsA := []sip.Transport{tpA}
 	componentsA := []sip.ElementComponent{compA}
 
-	a, err := New(Options{
-		AOR:        aor,
+	a, err := New(aor, Options{
 		Contact:    contact,
 		Listeners:  listenersA,
 		Transports: transportsA,
@@ -164,9 +162,8 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	b, err := New(Options{
-		AOR:        mustEndpointURI(t, "sip:bob@example.com"),
-		Listeners:  []ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+	b, err := New(mustEndpointURI(t, "sip:bob@example.com"), Options{
+		Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		Transports: []sip.Transport{tpB},
 		Components: []sip.ElementComponent{compB},
 	})
@@ -202,8 +199,8 @@ func TestNew_OwnsEndpoint(t *testing.T) {
 	if a.opts.Components[0] != compA {
 		t.Fatal("ua.opts.Components[0] changed after caller slice mutation")
 	}
-	if got := a.opts.AOR.User.Username(); got != "alice" {
-		t.Fatalf("ua.opts.AOR.User.Username() = %q, want %q", got, "alice")
+	if got := a.aor.User.Username(); got != "alice" {
+		t.Fatalf("ua.aor.User.Username() = %q, want %q", got, "alice")
 	}
 	if got := a.opts.Contact.Addr.Host(); got != "192.0.2.1" {
 		t.Fatalf("ua.opts.Contact.Addr.Host() = %q, want %q", got, "192.0.2.1")
@@ -235,7 +232,6 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 		{
 			name: "typed nil transport",
 			opts: Options{
-				AOR:            aor,
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{nilTP},
 			},
@@ -243,14 +239,12 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 		{
 			name: "typed nil component",
 			opts: Options{
-				AOR:        aor,
 				Components: []sip.ElementComponent{nilComp},
 			},
 		},
 		{
 			name: "duplicate canonical transport protocol",
 			opts: Options{
-				AOR:            aor,
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{validTP, lowerTP},
 			},
@@ -259,7 +253,6 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 		{
 			name: "invalid transport protocol",
 			opts: Options{
-				AOR:            aor,
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{invalidTP},
 			},
@@ -268,19 +261,17 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 		{
 			name: "empty bind address",
 			opts: Options{
-				AOR:            aor,
 				RedirectPolicy: policy,
 				Transports:     []sip.Transport{validTP},
-				Listeners:      []ListenerOptions{{Protocol: "UDP"}},
+				Listeners:      []ListenerConfig{{Protocol: "UDP"}},
 			},
 			probes: []*recordingTransp{validTP},
 		},
 		{
 			name: "tcp listener with only default udp transport",
 			opts: Options{
-				AOR:            aor,
 				RedirectPolicy: policy,
-				Listeners:      []ListenerOptions{{Protocol: "TCP", Address: "127.0.0.1:5060"}},
+				Listeners:      []ListenerConfig{{Protocol: "TCP", Address: "127.0.0.1:5060"}},
 			},
 		},
 	}
@@ -289,7 +280,7 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ua, err := New(tt.opts)
+			ua, err := New(aor, tt.opts)
 			if err == nil {
 				t.Fatal("New() error = nil, want error")
 			}
@@ -317,8 +308,7 @@ func TestNew_RejectsEndpointAsComponent(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = child.Close() })
 
-	parent, err := New(Options{
-		AOR:        mustEndpointURI(t, "sip:parent@example.com"),
+	parent, err := New(mustEndpointURI(t, "sip:parent@example.com"), Options{
 		Components: []sip.ElementComponent{child},
 	})
 	if !errors.Is(err, ErrInvalidConfig) {

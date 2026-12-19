@@ -24,91 +24,88 @@ func TestNew(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		aor     *sip.URI
 		opts    []useragent.Options
 		wantErr bool
 	}{
 		{
-			name: "valid address of record",
-			opts: []useragent.Options{{AOR: aor}},
+			name: "explicit zero options",
+			aor:  aor,
+			opts: []useragent.Options{{}},
 		},
 		{
-			name:    "no options",
-			opts:    nil,
-			wantErr: true,
+			name: "no options",
+			aor:  aor,
 		},
 		{
 			name:    "nil address of record",
-			opts:    []useragent.Options{{}},
+			aor:     nil,
 			wantErr: true,
 		},
 		{
 			name:    "invalid address of record",
-			opts:    []useragent.Options{{AOR: &sip.URI{}}},
+			aor:     &sip.URI{},
 			wantErr: true,
 		},
 		{
 			name: "invalid contact",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:     aor,
 				Contact: &sip.URI{},
 			}},
 			wantErr: true,
 		},
 		{
 			name: "negative max auth attempts",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:             aor,
 				MaxAuthAttempts: -1,
 			}},
 			wantErr: true,
 		},
 		{
 			name: "redirect policy without target check",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:            aor,
 				RedirectPolicy: &useragent.RedirectPolicy{},
 			}},
 			wantErr: true,
 		},
 		{
 			name: "redirect policy negative max depth",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:            aor,
 				RedirectPolicy: &useragent.RedirectPolicy{AllowTarget: allowTarget, MaxDepth: -1},
 			}},
 			wantErr: true,
 		},
 		{
 			name: "redirect policy negative max attempts",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:            aor,
 				RedirectPolicy: &useragent.RedirectPolicy{AllowTarget: allowTarget, MaxAttempts: -1},
 			}},
 			wantErr: true,
 		},
 		{
 			name: "redirect policy negative timeout",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:            aor,
 				RedirectPolicy: &useragent.RedirectPolicy{AllowTarget: allowTarget, Timeout: -time.Second},
 			}},
 			wantErr: true,
 		},
 		{
 			name: "typed nil contact is unset",
+			aor:  aor,
 			opts: []useragent.Options{{
-				AOR:     aor,
 				Contact: nilContact,
 			}},
 		},
 		{
-			name:    "trailing empty options lose address of record",
-			opts:    []useragent.Options{{AOR: aor}, {}},
-			wantErr: true,
-		},
-		{
-			name: "trailing options with address of record",
-			opts: []useragent.Options{{}, {AOR: aor}},
+			name: "trailing empty options keep address of record",
+			aor:  aor,
+			opts: []useragent.Options{{Contact: &sip.URI{}}, {}},
 		},
 	}
 
@@ -116,7 +113,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ua, err := useragent.New(tt.opts...)
+			ua, err := useragent.New(tt.aor, tt.opts...)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("New() error = nil, want error")
@@ -142,7 +139,7 @@ func TestNew(t *testing.T) {
 	}
 
 	// New binds nothing: a fresh element still advertises no methods.
-	ua, err := useragent.New(useragent.Options{AOR: aor})
+	ua, err := useragent.New(aor)
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}

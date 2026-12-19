@@ -12,11 +12,7 @@
 // that the binding is ready: successful Contact and expiry confirmation are
 // reported through the binding snapshot and events.
 //
-//	reg, err := registration.New(elm, registration.Options{
-//		AOR:       aor,
-//		Contact:   contact,
-//		Registrar: registrar,
-//	})
+//	reg, err := registration.New(elm, aor, contact, registrar)
 //	if err != nil {
 //		return err
 //	}

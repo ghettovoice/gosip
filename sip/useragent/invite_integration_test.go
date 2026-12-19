@@ -400,7 +400,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 
 			negB := &scriptNegotiator{offer: inviteAnswer}
 			accepted := make(chan acceptResult, 1)
-			endpointB := newWireUAWithLocContact(t, useragent.Options{
+			endpointB := newWireUAWithLocContact(t, nil, useragent.Options{
 				Negotiator: negB,
 				OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 					go func() {
@@ -414,7 +414,7 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			tapB := newWireTap(t, endpointB.elm)
 
 			negA := &scriptNegotiator{offer: inviteOffer}
-			endpointA := newWireUAWithLocContact(t, useragent.Options{
+			endpointA := newWireUAWithLocContact(t, nil, useragent.Options{
 				Negotiator: negA,
 				Components: []sip.ElementComponent{txrA},
 			})
@@ -644,7 +644,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	}
 
 	leg.txrB = &wireTxRecorder{}
-	endpointB := newWireUAWithLocContact(tb, useragent.Options{
+	endpointB := newWireUAWithLocContact(tb, nil, useragent.Options{
 		OnInvite: func(_ context.Context, in *useragent.IncomingInvite) {
 			in.OnCancel(func() { close(leg.canceled) })
 			leg.gotIn <- in
@@ -654,7 +654,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	addrB := endpointB.addr
 	endpointB.ua.BindDialogHandler(useragent.DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { leg.uasEarly <- d }))
 
-	endpointA := newWireUAWithLocContact(tb, useragent.Options{})
+	endpointA := newWireUAWithLocContact(tb, nil, useragent.Options{})
 	leg.tapA = newWireTap(tb, endpointA.elm)
 	uaA := endpointA.ua
 

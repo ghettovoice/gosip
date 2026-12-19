@@ -22,10 +22,7 @@ func (ua *UserAgent) newReg(registrar *sip.URI, opts RegisterOptions) (*registra
 			AllowTarget: p.AllowTarget,
 		}
 	}
-	reg, err := registration.New(ua.elm, registration.Options{
-		AOR:             ua.opts.AOR,
-		Contact:         ua.opts.Contact,
-		Registrar:       registrar,
+	reg, err := registration.New(ua.elm, ua.aor, ua.opts.Contact, registrar, registration.Options{
 		Binding:         opts,
 		Authenticator:   ua.opts.Authenticator,
 		MaxAuthAttempts: ua.opts.MaxAuthAttempts,
@@ -48,7 +45,7 @@ func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Regis
 	ua.mu.Lock()
 	err := ua.admitEndpointLocked()
 	manager := ua.regMng
-	aor := ua.opts.AOR
+	aor := ua.aor
 	ua.mu.Unlock()
 	if err != nil || manager == nil || aor == nil {
 		return nil, false
@@ -56,7 +53,10 @@ func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Regis
 	return manager.LookupRegistration(aor, registrar)
 }
 
-// Register starts one initial REGISTER exchange for registrar.
+// Register starts one initial REGISTER exchange for registrar. The registrar
+// is required and must be a valid SIP/SIPS Request-URI without userinfo. The
+// exchange registers the user agent's explicit [Options.Contact], which must
+// be configured and reachable by the registrar.
 //
 // The operation admits the registration without blocking on network I/O. Its
 // context belongs only to the initial exchange: cancellation after a confirmed

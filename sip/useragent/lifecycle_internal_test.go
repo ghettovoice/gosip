@@ -21,7 +21,7 @@ func newLifecycleTestUA(tb testing.TB) *UserAgent {
 	if err != nil {
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
-	ua, err := New(Options{AOR: aor})
+	ua, err := New(aor)
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}

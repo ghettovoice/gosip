@@ -107,7 +107,6 @@ func redirectSenderOpts(tb testing.TB, policy *useragent.RedirectPolicy, authn s
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
 	return useragent.Options{
-		AOR:            msgAOR(tb),
 		Contact:        contact,
 		Authenticator:  authn,
 		RedirectPolicy: policy,
@@ -118,7 +117,7 @@ func redirectSenderOpts(tb testing.TB, policy *useragent.RedirectPolicy, authn s
 func newRedirectSender(tb testing.TB, policy *useragent.RedirectPolicy, auth sip.ClientAuthenticator) *msgSenderFixture {
 	tb.Helper()
 
-	endpoint := newWireUA(tb, redirectSenderOpts(tb, policy, auth))
+	endpoint := newWireUA(tb, msgAOR(tb), redirectSenderOpts(tb, policy, auth))
 	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: msgAOR(tb)}
 }
 
@@ -804,7 +803,7 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		var gateCalls []*sip.URI
 		meta := sip.UDPMetadata()
 		meta.Flags.SetSecured(true)
-		endpoint := newWireUAWithMetadata(t, redirectSenderOpts(t, &useragent.RedirectPolicy{
+		endpoint := newWireUAWithMetadata(t, msgAOR(t), redirectSenderOpts(t, &useragent.RedirectPolicy{
 			Timeout:     10 * time.Second,
 			AllowTarget: approveAll(&gateCalls),
 		}, nil), meta)

@@ -278,7 +278,7 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 	}
 
 	ruri := req.URI()
-	local := ua.opts.AOR.Equal(ruri) || (ua.opts.Contact != nil && ua.opts.Contact.Equal(ruri))
+	local := ua.aor.Equal(ruri) || (ua.opts.Contact != nil && ua.opts.Contact.Equal(ruri))
 	if !local && ua.opts.MatchLocalRequest != nil {
 		detached := req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
 		local = ua.opts.MatchLocalRequest(ctx, detached)

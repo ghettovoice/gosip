@@ -164,15 +164,24 @@ func testURIs() (aor, contact, registrar *sip.URI) {
 		&sip.URI{Addr: sip.MakeHostAddr("registrar.example.test")}
 }
 
-func validOpts() Options {
-	aor, contact, registrar := testURIs()
-	return Options{AOR: aor, Contact: contact, Registrar: registrar}
+// regTestConfig carries the constructor identity URIs next to the options
+// so table entries can vary either one.
+type regTestConfig struct {
+	AOR       *sip.URI
+	Contact   *sip.URI
+	Registrar *sip.URI
+	Options
 }
 
-func newTestReg(tb testing.TB, fx *wireFixture, opts ...Options) *Registration {
+func validOpts() regTestConfig {
+	aor, contact, registrar := testURIs()
+	return regTestConfig{AOR: aor, Contact: contact, Registrar: registrar}
+}
+
+func newTestReg(tb testing.TB, fx *wireFixture, cfg regTestConfig) *Registration {
 	tb.Helper()
 
-	reg, err := New(fx.elm, opts...)
+	reg, err := New(fx.elm, cfg.AOR, cfg.Contact, cfg.Registrar, cfg.Options)
 	if err != nil {
 		tb.Fatalf("New() error = %v, want nil", err)
 	}

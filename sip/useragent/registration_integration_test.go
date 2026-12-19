@@ -141,8 +141,7 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	registrar := uriFor(msgPeerAddr(t, peer))
 	registrar.User = sip.UserInfo{} // registration registrar Request-URIs reject userinfo
 	aor := msgAOR(t)
-	endpoint := newWireUAWithLocContact(t, useragent.Options{
-		AOR:           aor,
+	endpoint := newWireUAWithLocContact(t, aor, useragent.Options{
 		Authenticator: newDigestClient(t, "secret"),
 		Registrations: []useragent.RegistrationConfig{{Registrar: registrar}},
 	})

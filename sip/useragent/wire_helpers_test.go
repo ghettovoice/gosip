@@ -194,50 +194,51 @@ type wireEndpoint struct {
 }
 
 // newWireUA constructs and starts a user agent endpoint on loopback UDP.
-func newWireUA(tb testing.TB, opts useragent.Options) *wireEndpoint {
+func newWireUA(tb testing.TB, aor *sip.URI, opts useragent.Options) *wireEndpoint {
 	tb.Helper()
-	return newWireUAWithMetadata(tb, opts, sip.UDPMetadata())
+	return newWireUAWithMetadata(tb, aor, opts, sip.UDPMetadata())
 }
 
 // newWireUAWithMetadata constructs and starts a user agent endpoint on a
 // loopback connectionless transport with the supplied metadata.
-func newWireUAWithMetadata(tb testing.TB, opts useragent.Options, meta sip.TransportMetadata) *wireEndpoint {
+func newWireUAWithMetadata(tb testing.TB, aor *sip.URI, opts useragent.Options, meta sip.TransportMetadata) *wireEndpoint {
 	tb.Helper()
 
 	base, _ := newWireUDPBase(tb, meta)
-	return newWireUAWithTransport(tb, opts, base, meta.Proto)
+	return newWireUAWithTransport(tb, aor, opts, base, meta.Proto)
 }
 
 // newWireUAWithLocContact starts a UDP endpoint whose Contact explicitly
 // names its preselected loopback listener.
-func newWireUAWithLocContact(tb testing.TB, opts useragent.Options) *wireEndpoint {
+func newWireUAWithLocContact(tb testing.TB, aor *sip.URI, opts useragent.Options) *wireEndpoint {
 	tb.Helper()
 
 	base, addr := newWireUDPBase(tb, sip.UDPMetadata())
 	if opts.Contact == nil {
 		opts.Contact = uriFor(addr)
 	}
-	return newWireUAWithTransport(tb, opts, base, sip.UDPMetadata().Proto)
+	return newWireUAWithTransport(tb, aor, opts, base, sip.UDPMetadata().Proto)
 }
 
 // newWireUAWithTransport constructs and starts a user agent endpoint on
 // the supplied transport with one loopback managed listener.
 func newWireUAWithTransport(
 	tb testing.TB,
+	aor *sip.URI,
 	opts useragent.Options,
 	base sip.Transport,
 	proto sip.TransportProto,
 ) *wireEndpoint {
 	tb.Helper()
 
-	if opts.AOR == nil {
-		opts.AOR = testAOR(tb)
+	if aor == nil {
+		aor = testAOR(tb)
 	}
 	tp := &wireUATransport{Transport: base, listenAddr: make(chan netip.AddrPort, 1)}
 	tp.bindInboundObserver()
 	opts.Transports = append([]sip.Transport{tp}, opts.Transports...)
-	opts.Listeners = append([]useragent.ListenerOptions{{Protocol: proto, Address: "127.0.0.1:0"}}, opts.Listeners...)
-	ua, err := useragent.New(opts)
+	opts.Listeners = append([]useragent.ListenerConfig{{Protocol: proto, Address: "127.0.0.1:0"}}, opts.Listeners...)
+	ua, err := useragent.New(aor, opts)
 	if err != nil {
 		_ = tp.Close()
 		tb.Fatalf("New() error = %v, want nil", err)

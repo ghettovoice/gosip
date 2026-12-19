@@ -122,7 +122,7 @@ func TestManager_TrackRegistration(t *testing.T) {
 	})
 }
 
-func optionsForUser(user string) Options {
+func optionsForUser(user string) regTestConfig {
 	opts := validOpts()
 	opts.AOR.User = sip.MakeUserInfo(user)
 	opts.Contact.User = sip.MakeUserInfo(user)
@@ -179,7 +179,7 @@ func TestManager_Close(t *testing.T) {
 			}
 
 			for user, reg := range map[string]*Registration{"inert": inert, "timer": timerReg, "active": active} {
-				if got, ok := mng.LookupRegistration(reg.opts.AOR, reg.opts.Registrar); ok || got != nil {
+				if got, ok := mng.LookupRegistration(reg.aor, reg.registrar); ok || got != nil {
 					t.Errorf("Manager.LookupRegistration(%s after Close) = (%v, %v), want nil and false", user, got, ok)
 				}
 			}

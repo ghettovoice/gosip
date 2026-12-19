@@ -52,8 +52,7 @@ func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixtur
 		tb.Fatalf("sip.ParseURI() error = %v, want nil", err)
 	}
 	aor := msgAOR(tb)
-	endpoint := newWireUA(tb, useragent.Options{
-		AOR:           aor,
+	endpoint := newWireUA(tb, aor, useragent.Options{
 		Contact:       cnt,
 		Authenticator: auth,
 	})

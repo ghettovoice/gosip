@@ -51,7 +51,7 @@ func (m *Manager) TrackRegistration(reg *Registration) error {
 	}
 
 	for _, existing := range m.regs {
-		if sameRegKey(existing.opts.AOR, existing.opts.Registrar, reg.opts.AOR, reg.opts.Registrar) {
+		if sameRegKey(existing.aor, existing.registrar, reg.aor, reg.registrar) {
 			return errors.Wrap(newRegConflictErr("duplicate registration identity"))
 		}
 	}
@@ -77,7 +77,7 @@ func (m *Manager) LookupRegistration(aor, registrar *sip.URI) (*Registration, bo
 	}
 
 	for _, reg := range m.regs {
-		if !sameRegKey(reg.opts.AOR, reg.opts.Registrar, aor, registrar) {
+		if !sameRegKey(reg.aor, reg.registrar, aor, registrar) {
 			continue
 		}
 		reg.mu.Lock()

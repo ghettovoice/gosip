@@ -52,14 +52,13 @@ and handlers, then starts the endpoint:
 
 ```go
 opts := useragent.Options{
-    AOR:       aor,
     Contact:   contact,
     OnMessage: onMessage,
 }
 opts.Transports = []sip.Transport{tp}
-opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
+opts.Listeners = []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
 
-ua, err := useragent.New(opts)
+ua, err := useragent.New(aor, opts)
 if err != nil {
     // Invalid configuration; no endpoint or network runtime exists.
     return err
@@ -69,6 +68,9 @@ if err := ua.Start(ctx); err != nil {
 }
 ```
 
+`useragent.New` takes the local address of record as its first argument.
+The URI is required and must be a valid SIP URI; the constructor copies
+it, so later caller mutation does not affect the running user agent.
 `useragent.New` accepts optional variadic `useragent.Options` values:
 omitted, the zero options apply; when several values are supplied the
 last whole value wins — fields are not merged. The constructor validates
@@ -83,7 +85,6 @@ is never called.
 
 | Field | Meaning |
 | --- | --- |
-| `AOR` | Local identity URI carried into outgoing requests. Required; must be a valid SIP URI. |
 | `Contact` | URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. For INVITE the address of record is the fallback when Contact is nil — the supplied address must be reachable by the peer. Nil emits no Contact header on OPTIONS. |
 | `Authenticator` | `sip.ClientAuthenticator` answering 401/407 challenges. Nil disables authentication retry: a challenge response is the final outcome. |
 | `RedirectPolicy` | `*useragent.RedirectPolicy` bounding automatic 3xx following. Nil disables redirect following: a redirect response is the final outcome. |
@@ -140,10 +141,9 @@ A minimal UDP endpoint can rely on the built-in transport and ask only for a
 listener:
 
 ```go
-ua, err := useragent.New(useragent.Options{
-    AOR:       aor,
+ua, err := useragent.New(aor, useragent.Options{
     Contact:   contact,
-    Listeners: []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:5060"}},
+    Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:5060"}},
 })
 if err != nil {
     return err
@@ -172,11 +172,11 @@ if err != nil {
     return err
 }
 
-opts := useragent.Options{AOR: aor, Contact: contact}
+opts := useragent.Options{Contact: contact}
 opts.Transports = []sip.Transport{tp}
-opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "203.0.113.10:5060"}}
+opts.Listeners = []useragent.ListenerConfig{{Protocol: "UDP", Address: "203.0.113.10:5060"}}
 opts.Components = []sip.ElementComponent{prx}
-ua, err := useragent.New(opts)
+ua, err := useragent.New(aor, opts)
 if err != nil {
     return err
 }
@@ -233,8 +233,7 @@ Configured registrations share the user agent's authenticator,
 authentication-attempt bound, and redirect policy:
 
 ```go
-ua, err := useragent.New(useragent.Options{
-    AOR:       aor,
+ua, err := useragent.New(aor, useragent.Options{
     Contact:   contact,
     Listeners: listeners,
     Registrations: []useragent.RegistrationConfig{{
@@ -271,13 +270,18 @@ response to reconstruct state later.
 
 Do not call `Registration.Start` on a handle already scheduled by the user
 agent. Standalone users construct `registration.Registration` directly with
-`registration.New(elm, ...)` and call its `Start`; the registration borrows
-that Element and never closes it. `registration.Manager` is optional for
-standalone lookup and coordinated shutdown. Inside a user agent the manager
-is owned by the endpoint and is not an Element component.
+`registration.New(elm, aor, contact, registrar, ...)` and call its `Start`;
+the registration borrows that Element and never closes it. The standalone
+constructor applies the package bounds: ten minutes requested lifetime,
+refresh at half the confirmed lifetime, three authentication retries, and
+five redirect hops, ten sends, and 32 seconds for an opt-in redirect policy.
+`registration.Manager` is optional for standalone lookup and coordinated
+shutdown. Inside a user agent the manager is owned by the endpoint and is
+not an Element component.
 
 A dynamic registration can be added to a started user agent when that
-registrar is not already configured:
+registrar is not already configured. It requires the endpoint's explicit,
+reachable Contact — configure one in `useragent.Options` before registering:
 
 ```go
 op, err := ua.Register(ctx, registrar, useragent.RegisterOptions{
@@ -306,13 +310,16 @@ removal, and cancellation after a confirmed commit never disables binding
 maintenance.
 
 The returned `registration.Registration` exposes stable binding handles.
-Use `Registration.AddBinding` for another Contact, `Binding.Refresh` for an explicit
-refresh, `Replace` for a different Contact, and `Unregister` for confirmed
-zero-expiry removal. Once a registrar may hold the Contact, subsequent changes
-stay at that registrar. Replacement and removal never follow redirects:
-another registrar cannot confirm that the old Contact was removed. Automatic mode
-refreshes at half the granted lifetime by default: a 120 second grant
-schedules refresh near 60 seconds. A refresh
+Use `Registration.AddBinding` for another Contact, `Binding.Refresh` for an
+explicit refresh, `Replace` for a different Contact, and `Unregister` for
+confirmed zero-expiry removal. Omitting the options to `AddBinding` inherits
+the registration's binding settings; an explicit `BindingOptions{}` uses the
+package defaults (10 minutes, refresh at half the confirmed lifetime, and
+automatic refresh and recovery enabled). Once a registrar may hold the
+Contact, subsequent changes stay at that registrar. Replacement and removal
+never follow redirects: another registrar cannot confirm that the old
+Contact was removed. Automatic mode refreshes at half the granted lifetime
+by default: a 120 second grant schedules refresh near 60 seconds. A refresh
 failure does not extend the existing expiry. Retryable failures use bounded
 recovery while the old expiry continues to run; a permanent rejection does
 not spin forever. `ManualRefresh` disables automatic refresh and recovery,

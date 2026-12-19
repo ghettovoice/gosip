@@ -64,21 +64,21 @@ func exampleUDP() (sip.Transport, *sip.URI, error) {
 // exampleEndpoint configures one public user-agent endpoint on explicit UDP
 // transport and listener resources, then starts it. New performs no network
 // work; Start transfers the configured resources to the endpoint.
-func exampleEndpoint(opts useragent.Options) (*useragent.UserAgent, *sip.URI, error) {
+func exampleEndpoint(aor *sip.URI, opts useragent.Options) (*useragent.UserAgent, *sip.URI, error) {
 	tp, contact, err := exampleUDP()
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
 	if opts.Contact == nil {
-		if opts.AOR != nil {
-			contact.User = opts.AOR.User
+		if aor != nil {
+			contact.User = aor.User
 		}
 		opts.Contact = contact
 	}
 	opts.Transports = []sip.Transport{tp}
-	opts.Listeners = []useragent.ListenerOptions{{Protocol: "UDP", Address: "127.0.0.1:0"}}
+	opts.Listeners = []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}
 
-	ua, err := useragent.New(opts)
+	ua, err := useragent.New(aor, opts)
 	if err != nil {
 		return nil, nil, errors.JoinWrap(err, tp.Close())
 	}
@@ -108,8 +108,7 @@ func ExampleUserAgent_Message_integration() {
 		fmt.Println("error:", err)
 		return
 	}
-	uaBob, bobContact, err := exampleEndpoint(useragent.Options{
-		AOR: bobAOR,
+	uaBob, bobContact, err := exampleEndpoint(bobAOR, useragent.Options{
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			return in.Respond(ctx, sip.ResponseStatusOK)
 		},
@@ -129,7 +128,7 @@ func ExampleUserAgent_Message_integration() {
 		fmt.Println("error:", err)
 		return
 	}
-	uaAlice, _, err := exampleEndpoint(useragent.Options{AOR: aliceAOR})
+	uaAlice, _, err := exampleEndpoint(aliceAOR, useragent.Options{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -171,8 +170,7 @@ func ExampleUserAgent_Invite_integration() {
 		fmt.Println("error:", err)
 		return
 	}
-	uaBob, bobContact, err := exampleEndpoint(useragent.Options{
-		AOR: bobAOR,
+	uaBob, bobContact, err := exampleEndpoint(bobAOR, useragent.Options{
 		OnInvite: func(ctx context.Context, in *useragent.IncomingInvite) {
 			if _, err := in.Accept(ctx); err != nil {
 				fmt.Println("error:", err)
@@ -194,7 +192,7 @@ func ExampleUserAgent_Invite_integration() {
 		fmt.Println("error:", err)
 		return
 	}
-	uaAlice, _, err := exampleEndpoint(useragent.Options{AOR: aliceAOR})
+	uaAlice, _, err := exampleEndpoint(aliceAOR, useragent.Options{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -247,8 +245,7 @@ func ExampleRegistrationConfig() {
 		return
 	}
 
-	ua, err := useragent.New(useragent.Options{
-		AOR:     aor,
+	ua, err := useragent.New(aor, useragent.Options{
 		Contact: contact,
 		Registrations: []useragent.RegistrationConfig{{
 			Registrar: registrar,
