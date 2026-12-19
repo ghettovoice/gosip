@@ -15,8 +15,8 @@ import (
 )
 
 // InviteHandler handles an initial INVITE request claimed by the user
-// agent on the receiving element's inbound chain. The handler is
-// invoked once per admitted initial INVITE server transaction; it may
+// agent. The handler is invoked once per admitted initial INVITE server
+// transaction; it may
 // answer immediately through the retained [IncomingInvite] or keep the
 // responder and decide later, until a final response commits the
 // exchange, a matching CANCEL or the owning user agent ends it, or the
@@ -55,16 +55,13 @@ type ProgressOptions struct {
 // 487 when no final was committed yet and notifies the bound
 // [IncomingInvite.OnCancel] observers exactly once.
 type IncomingInvite struct {
-	// ua is the owning user agent; elm is the element that received the
-	// INVITE. req is the wire envelope still owned by the dispatching
-	// element, and tx is the INVITE server transaction admitted for it.
-	ua  *UserAgent
-	elm *sip.Element
-	req *sip.RequestEnvelope
-	tx  sip.ServerTransaction
-	// key is the actual INVITE server transaction key the CANCEL
-	// correlation retains under the receiving element.
-	key   sip.ServerTransactionKey
+	// ua is the owning user agent; its immutable element is the sole
+	// processing element. req is the wire envelope still owned by the
+	// dispatching element, and tx is the INVITE server transaction
+	// admitted for it.
+	ua    *UserAgent
+	req   *sip.RequestEnvelope
+	tx    sip.ServerTransaction
 	toTag string
 
 	// ctx is the exchange scope: it is canceled when the responder is
@@ -146,13 +143,6 @@ type IncomingInvite struct {
 	// releaseInboundGraceful before the release runs; an empty slot
 	// marks a release that must not touch the wire.
 	gracefulSend atomic.Pointer[context.Context]
-}
-
-// inviteTxKey is the CANCEL-correlation ownership key: the receiving
-// element plus the actual INVITE server transaction key.
-type inviteTxKey struct {
-	elm *sip.Element
-	key sip.ServerTransactionKey
 }
 
 // inviteSendWait is the backstop bound for observing one wire send's
@@ -502,12 +492,12 @@ func (in *IncomingInvite) ensureEarly(res *sip.ResponseEnvelope) (*sessBranch, e
 		return in.branch, nil
 	}
 
-	dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
+	dlg, err := dialog.NewUAS(in.ua.elm, in.req.Message(), res.Message())
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	branch := newSessBranch(dlg, in.elm)
+	branch := newSessBranch(dlg)
 	if err := in.ua.registerBranch(in.ctx, branch, true); err != nil {
 		// A failed registration already sealed the branch and finished
 		// the dialog locally; nothing was published.
@@ -686,20 +676,19 @@ func requiresTag(hdrs sip.Headers, tag string) bool {
 	return false
 }
 
-// dispatchInvite claims one initial untagged INVITE: it admits and
-// starts the INVITE server transaction, retains CANCEL-correlation
-// ownership under the receiving element and the actual transaction key,
-// and hands the retained responder to [Options.OnInvite]. A request
+// dispatchInvite claims one initial untagged INVITE: it starts the server
+// transaction, tracks it for CANCEL correlation, and hands the responder
+// to [Options.OnInvite]. A request
 // requiring unsupported reliable provisionals is answered 420 before the
 // responder is ever exposed. Retransmissions are absorbed by the
 // transaction match and never reach the handler twice.
-func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope) error {
-	tp, ok := elm.LookupTransportForRequest(req)
+func (ua *UserAgent) dispatchInvite(ctx context.Context, req *sip.RequestEnvelope) error {
+	tp, ok := ua.elm.LookupTransportForRequest(req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound INVITE"))
 	}
 
-	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
+	tx, err := ua.startInTx(ctx, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
 	if err != nil {
@@ -711,10 +700,8 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 
 	in := &IncomingInvite{
 		ua:    ua,
-		elm:   elm,
 		req:   req,
 		tx:    tx,
-		key:   tx.Key(),
 		toTag: sip.GenerateTag(0),
 	}
 	in.ctx, in.cancel = context.WithCancel(ctx)
@@ -739,9 +726,10 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 	// transaction terminates. The termination binding lives with the
 	// transaction — it is never part of the released unbind — so a late
 	// CANCEL on a terminated exchange falls through as a miss.
-	ua.trackInvite(elm, in.key, in)
+	key := tx.Key()
+	ua.trackInvite(key, in)
 	onTerminated := func() {
-		ua.untrackInvite(elm, in.key, in)
+		ua.untrackInvite(key, in)
 		release()
 	}
 	tx.BindStateHandler(sip.TransactionStateHandlerFunc(func(_ context.Context, _, to sip.TransactionState) {
@@ -813,15 +801,13 @@ func (ua *UserAgent) dispatchInvite(ctx context.Context, elm *sip.Element, req *
 }
 
 // dispatchInviteCancel matches an inbound CANCEL against an initial INVITE
-// or re-INVITE owner: only the receiving element and the actual INVITE
-// server transaction key — derived by substituting the request method
-// back to INVITE — claim the request. A claimed CANCEL gets its own
-// server transaction and a stateful 200 in either final-decision order;
-// the 487 decision belongs to the retained responder. A miss — or a
-// CANCEL on another element — passes unchanged to the next receiver.
+// or re-INVITE owner: only the actual INVITE server transaction key —
+// derived by substituting the request method back to INVITE — claims the
+// request. A claimed CANCEL gets its own server transaction and a stateful
+// 200 in either final-decision order; the 487 decision belongs to the
+// retained responder. A miss leaves the request to the unhandled path.
 func (ua *UserAgent) dispatchInviteCancel(
 	ctx context.Context,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 ) (claimed bool, err error) {
 	key, err := sip.MakeServerTransactionKey(req)
@@ -831,21 +817,21 @@ func (ua *UserAgent) dispatchInviteCancel(
 	}
 
 	key.Method = string(sip.RequestMethodInvite)
-	in := ua.lookupInvite(elm, key)
+	in := ua.lookupInvite(key)
 	var rein *inReInviteWire
 	if in == nil {
-		rein = ua.lookupReInviteCancel(elm, key)
+		rein = ua.lookupReInviteCancel(key)
 		if rein == nil {
 			return false, nil
 		}
 	}
 
-	tp, ok := elm.LookupTransportForRequest(req)
+	tp, ok := ua.elm.LookupTransportForRequest(req)
 	if !ok {
 		return true, errors.Wrap(NewInvalidRequestError("no transport for inbound CANCEL"))
 	}
 
-	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{
+	tx, err := ua.startInTx(ctx, req, tp, sip.ServerTransactionOptions{
 		Timing: ua.opts.InviteServerTiming,
 	})
 	if err != nil {
@@ -879,22 +865,21 @@ func (ua *UserAgent) cancelInboundReInvite(ctx context.Context, r *inReInviteWir
 }
 
 // trackInvite retains CANCEL-correlation ownership of the INVITE server
-// transaction key under the receiving element.
-func (ua *UserAgent) trackInvite(elm *sip.Element, key sip.ServerTransactionKey, in *IncomingInvite) {
-	k := inviteTxKey{elm: elm, key: key}
+// transaction key.
+func (ua *UserAgent) trackInvite(key sip.ServerTransactionKey, in *IncomingInvite) {
 	for {
 		ua.mu.Lock()
-		current := ua.invites[k]
+		current := ua.invites[key]
 		ua.mu.Unlock()
 		if in.tx.State() == sip.TransactionStateTerminated || (current != nil && current.tx.State() != sip.TransactionStateTerminated) {
 			return
 		}
 		ua.mu.Lock()
-		if ua.invites[k] == current {
+		if ua.invites[key] == current {
 			if ua.invites == nil {
-				ua.invites = make(map[inviteTxKey]*IncomingInvite)
+				ua.invites = make(map[sip.ServerTransactionKey]*IncomingInvite)
 			}
-			ua.invites[k] = in
+			ua.invites[key] = in
 			ua.mu.Unlock()
 			return
 		}
@@ -904,26 +889,25 @@ func (ua *UserAgent) trackInvite(elm *sip.Element, key sip.ServerTransactionKey,
 
 // untrackInvite drops the CANCEL-correlation ownership when the owned
 // INVITE transaction terminates without removing a replacement owner.
-func (ua *UserAgent) untrackInvite(elm *sip.Element, key sip.ServerTransactionKey, in *IncomingInvite) {
+func (ua *UserAgent) untrackInvite(key sip.ServerTransactionKey, in *IncomingInvite) {
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
 
-	k := inviteTxKey{elm: elm, key: key}
-	if ua.invites[k] == in {
-		delete(ua.invites, k)
+	if ua.invites[key] == in {
+		delete(ua.invites, key)
 	}
 }
 
 // lookupInvite resolves the retained responder owning the INVITE
-// transaction key on the receiving element.
-func (ua *UserAgent) lookupInvite(elm *sip.Element, key sip.ServerTransactionKey) *IncomingInvite {
+// transaction key.
+func (ua *UserAgent) lookupInvite(key sip.ServerTransactionKey) *IncomingInvite {
 	ua.mu.Lock()
-	in := ua.invites[inviteTxKey{elm: elm, key: key}]
+	in := ua.invites[key]
 	ua.mu.Unlock()
 
 	// The terminal transition may have committed before its observer ran.
 	if in != nil && in.tx.State() == sip.TransactionStateTerminated {
-		ua.untrackInvite(elm, key, in)
+		ua.untrackInvite(key, in)
 		return nil
 	}
 	return in

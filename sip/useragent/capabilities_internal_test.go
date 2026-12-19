@@ -93,18 +93,19 @@ func TestUserAgent_Capabilities_ElementAggregation(t *testing.T) {
 	t.Parallel()
 
 	ua, err := New(Options{
-		AOR:       sessAOR(t),
-		OnMessage: noopCapabilitiesReqHandler,
+		AOR:        sessAOR(t),
+		OnMessage:  noopCapabilitiesReqHandler,
+		Components: []sip.ElementComponent{stubCapsProvider{methods: []sip.RequestMethod{sip.RequestMethodInvite}}},
 	})
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
+	if err := ua.Start(t.Context()); err != nil {
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
 
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
-	elm.UseComponent(endpointAdapter{ua: ua})
-	elm.UseComponent(stubCapsProvider{methods: []sip.RequestMethod{sip.RequestMethodInvite}})
-
+	elm := ua.elm
 	caps := elm.Capabilities()
 	for _, method := range []sip.RequestMethod{
 		sip.RequestMethodMessage,

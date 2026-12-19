@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
-	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
@@ -19,10 +18,6 @@ import (
 type sessBranch struct {
 	// dlg is the branch dialog bound at construction.
 	dlg *dialog.Dialog
-	// elm is the branch's original outbound element, retained immutable
-	// from construction so the exact endpoint identity survives routing
-	// snapshots: a receiving element may differ from the outbound one.
-	elm *sip.Element
 
 	mu     sync.Mutex
 	sess   *Session
@@ -34,9 +29,9 @@ type sessBranch struct {
 }
 
 // newSessBranch wraps d in the session-attachment gate used by branch
-// registration, retaining the branch's original outbound element.
-func newSessBranch(dlg *dialog.Dialog, elm *sip.Element) *sessBranch {
-	return &sessBranch{dlg: dlg, elm: elm}
+// registration.
+func newSessBranch(dlg *dialog.Dialog) *sessBranch {
+	return &sessBranch{dlg: dlg}
 }
 
 // ownerUA returns the user agent that published the branch, or nil when

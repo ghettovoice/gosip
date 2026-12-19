@@ -61,8 +61,7 @@ func (ua *UserAgent) dispatchInReInvite(
 ) error {
 	wireCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &inReInviteWire{tx: tx, wireCtx: wireCtx, cancel: cancel}
-	elm, _ := sip.ElementFromContext(ctx)
-	k := inviteTxKey{elm: elm, key: tx.Key()}
+	k := tx.Key()
 	ua.mu.Lock()
 	if ua.closed {
 		ua.mu.Unlock()
@@ -70,7 +69,7 @@ func (ua *UserAgent) dispatchInReInvite(
 		return nil
 	}
 	if ua.inReInviteWires == nil {
-		ua.inReInviteWires = make(map[inviteTxKey]*inReInviteWire)
+		ua.inReInviteWires = make(map[sip.ServerTransactionKey]*inReInviteWire)
 	}
 	// Element registration prevents two live matching transactions for the
 	// same key, so a replacement can only belong to a retired predecessor.

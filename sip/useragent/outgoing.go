@@ -51,7 +51,7 @@ func (ua *UserAgent) buildReq(
 	return sip.NewRequestEnvelope(req), nil
 }
 
-// runOp performs the operation's send through elm and resolves with the
+// runOp performs the operation's send on the owning element and resolves with the
 // transaction's final response. The element owns RFC 3263 candidate failover
 // inside a single logical send, so a send error — a transport or timeout
 // failure, or the 503 that ends confirmation — propagates with its
@@ -67,10 +67,11 @@ func (ua *UserAgent) buildReq(
 // sibling while a 6xx global failure ends the chain.
 func (ua *UserAgent) runOp(
 	ctx context.Context,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	opts OperationOptions,
 ) (*sip.ResponseEnvelope, error) {
+	elm := ua.elm
+
 	// The progress adapter reports only received 101-199 responses — the
 	// element cannot surface a bare 100 — and hands the application a deep
 	// clone. It is suppressed once the operation context is done: a

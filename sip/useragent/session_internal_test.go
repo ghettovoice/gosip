@@ -84,7 +84,7 @@ func newBoundSess(
 	if err != nil {
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
-	branch := newSessBranch(dlg, elm)
+	branch := newSessBranch(dlg)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
@@ -130,7 +130,7 @@ func newBoundUASSess(
 	if err != nil {
 		tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
-	branch := newSessBranch(dlg, elm)
+	branch := newSessBranch(dlg)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}

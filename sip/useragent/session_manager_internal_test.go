@@ -19,7 +19,6 @@ import (
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
-	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 // sessReadTimeout bounds every wire read and event wait in the session
@@ -273,7 +272,7 @@ func TestSessionManager_Association(t *testing.T) {
 	t.Cleanup(func() { elm.Close() })
 
 	d, _ := newSessDiag(t, elm, "call-assoc@example.test", sip.ResponseStatusOK)
-	b := newSessBranch(d, nil)
+	b := newSessBranch(d)
 
 	var setupCalls atomic.Int32
 	var confCalls atomic.Int32
@@ -349,7 +348,7 @@ func TestSessionManager_Association(t *testing.T) {
 	// for the abandoned branch, its dialog is finished locally without
 	// BYE, the original route is untouched, and no session attaches.
 	orphan, _ := newSessDiag(t, elm, "call-assoc@example.test", sip.ResponseStatusOK)
-	ob := newSessBranch(orphan, nil)
+	ob := newSessBranch(orphan)
 	if err := ua.registerBranch(t.Context(), ob, true); !errors.Is(err, dialog.ErrDuplicateRegistration) {
 		t.Fatalf("UserAgent.registerBranch() duplicate error = %v, want %v", err, dialog.ErrDuplicateRegistration)
 	}
@@ -369,7 +368,7 @@ func TestSessionManager_Association(t *testing.T) {
 	// An early branch carries no session; promoting it to confirmed
 	// retains the same dialog and does not rerun setup.
 	earlyD, earlyInv := newSessDiag(t, elm, "call-early@example.test", sip.ResponseStatusSessionProgress)
-	eb := newSessBranch(earlyD, nil)
+	eb := newSessBranch(earlyD)
 	if eb.sess != nil {
 		t.Fatal("early branch carries a session, want none")
 	}
@@ -405,7 +404,7 @@ func TestSessionManager_Association(t *testing.T) {
 		t.Fatal("sessBranch.attachSess() on the promoted branch = false, want true")
 	}
 	other, _ := newSessDiag(t, elm, "call-other@example.test", sip.ResponseStatusOK)
-	xb := newSessBranch(other, nil)
+	xb := newSessBranch(other)
 	if xb.attachSess(shared) {
 		t.Fatal("sessBranch.attachSess() on xb of an owned session on another branch = true, want false")
 	}
@@ -420,7 +419,7 @@ func TestSessionManager_Association(t *testing.T) {
 
 	// A terminated branch admits no attachment.
 	dead, _ := newSessDiag(t, elm, "call-dead@example.test", sip.ResponseStatusOK)
-	db := newSessBranch(dead, nil)
+	db := newSessBranch(dead)
 	if err := dead.Terminate(t.Context(), nil); err != nil {
 		t.Fatalf("dialog.Dialog.Terminate() on dead error = %v, want nil", err)
 	}
@@ -431,7 +430,7 @@ func TestSessionManager_Association(t *testing.T) {
 	// A cleanup-only registration skips the bound setup handlers: only
 	// the route publishes.
 	clean, _ := newSessDiag(t, elm, "call-clean@example.test", sip.ResponseStatusOK)
-	if err := ua.registerBranch(t.Context(), newSessBranch(clean, nil), false); err != nil {
+	if err := ua.registerBranch(t.Context(), newSessBranch(clean), false); err != nil {
 		t.Fatalf("UserAgent.registerBranch() cleanup error = %v, want nil", err)
 	}
 	if got := setupCalls.Load(); got != 6 {
@@ -448,7 +447,7 @@ func TestSessionManager_Association(t *testing.T) {
 	unbindBlock()
 	unbindBlock()
 	fresh, _ := newSessDiag(t, elm, "call-fresh@example.test", sip.ResponseStatusOK)
-	if err := ua.registerBranch(t.Context(), newSessBranch(fresh, nil), true); err != nil {
+	if err := ua.registerBranch(t.Context(), newSessBranch(fresh), true); err != nil {
 		t.Fatalf("UserAgent.registerBranch() after unbind error = %v, want nil", err)
 	}
 	if got := setupCalls.Load(); got != 6 {
@@ -461,7 +460,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 	ua := newSessUA(t)
 	t.Cleanup(func() { _ = ua.Close() })
 	early, _ := newSessDiag(t, ua.elm, "lookup-early@example.test", sip.ResponseStatusRinging)
-	if err := ua.registerBranch(t.Context(), newSessBranch(early, nil), true); err != nil {
+	if err := ua.registerBranch(t.Context(), newSessBranch(early), true); err != nil {
 		t.Fatalf("UserAgent.registerBranch(early) on ua error = %v, want nil", err)
 	}
 	id := early.ID()
@@ -488,7 +487,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 		t.Errorf("LookupDialog(other fork) = %p, %t, want nil, false", got, ok)
 	}
 	cleanup, _ := newSessDiag(t, ua.elm, "lookup-cleanup@example.test", sip.ResponseStatusOK)
-	if err := ua.registerBranch(t.Context(), newSessBranch(cleanup, nil), false); err != nil {
+	if err := ua.registerBranch(t.Context(), newSessBranch(cleanup), false); err != nil {
 		t.Fatalf("UserAgent.registerBranch(cleanup) on ua error = %v, want nil", err)
 	}
 	if got, ok := ua.LookupDialog(cleanup.ID()); got != nil || ok {
@@ -605,9 +604,6 @@ func TestUserAgent_DialogComposition(t *testing.T) {
 func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	t.Parallel()
 
-	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	peer := newSessPeer(t)
-
 	var inviteCalls atomic.Int32
 	msgCh := make(chan *IncomingMessage, 1)
 	ua, err := New(Options{
@@ -627,10 +623,8 @@ func TestUserAgent_DialogIngressViaUA_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	t.Cleanup(func() { _ = ua.Close() })
-	if unbind := elm.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
-		t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
-	}
+	elm, addr := startLoopbackUA(t, ua)
+	peer := newSessPeer(t)
 	// Whatever the user agent chain passes through is recorded and
 	// claimed by the sink mounted behind it on the same element.
 	sink := &sessSink{seen: make(chan sip.RequestMethod, 8)}

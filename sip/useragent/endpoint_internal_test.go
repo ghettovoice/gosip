@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"sync"
 	"testing"
@@ -610,4 +611,44 @@ func TestUserAgent_EndpointRejectsElementMount(t *testing.T) {
 			unbind()
 		})
 	}
+}
+
+// startLoopbackUA starts ua and serves a kernel-assigned loopback UDP
+// listener on its owned element. The listener is closed and joined before
+// the user agent closes, and expected shutdown errors are tolerated.
+func startLoopbackUA(tb testing.TB, ua *UserAgent) (*sip.Element, netip.AddrPort) {
+	tb.Helper()
+
+	if err := ua.Start(tb.Context()); err != nil {
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+	tb.Cleanup(func() { _ = ua.Close() })
+
+	elm := ua.elm
+	lis, err := elm.Listen(tb.Context(), "UDP", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatalf("sip.Element.Listen() error = %v, want nil", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- lis.Serve(context.WithoutCancel(tb.Context())) }()
+	tb.Cleanup(func() {
+		if err := lis.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			tb.Errorf("sip.TransportListener.Close() error = %v, want nil", err)
+		}
+		select {
+		case err := <-done:
+			if err != nil &&
+				!errors.Is(err, net.ErrClosed) &&
+				!errors.Is(err, context.Canceled) &&
+				!errors.Is(err, transport.ErrTransportClosed) &&
+				!errors.Is(err, transport.ErrNetworkClosed) {
+				tb.Errorf("sip.TransportListener.Serve() error = %v, want transport closed", err)
+			}
+		case <-time.After(wireAttemptTimeout):
+			tb.Error("sip.TransportListener.Serve() did not stop within the wire timeout")
+		}
+	})
+
+	return elm, lis.LocalAddr()
 }

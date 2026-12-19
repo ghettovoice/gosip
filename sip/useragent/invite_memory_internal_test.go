@@ -64,9 +64,8 @@ func (tp *inviteMemTransp) SendResponse(ctx context.Context, res *sip.ResponseEn
 	return nil
 }
 
-// inviteMemFixture is the socket-free INVITE operation testbed: a real
-// element with the memory transport tracked, a mounted user agent, and
-// the captured outbound stream.
+// inviteMemFixture is a started user agent with an in-memory transport
+// and a captured outbound request stream.
 type inviteMemFixture struct {
 	ua   *UserAgent
 	elm  *sip.Element
@@ -75,8 +74,7 @@ type inviteMemFixture struct {
 	out  chan inviteWireReq
 }
 
-// newInviteMemFixture builds an element that resolves every outbound
-// request to the memory transport and mounts a real user agent on it.
+// newInviteMemFixture starts a user agent whose sends use the memory transport.
 func newInviteMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	tb.Helper()
 	return newLocatedInviteMemFixture(tb, o, nil)

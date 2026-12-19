@@ -26,9 +26,6 @@ type inviteBranchKey struct {
 // state keeps its own synchronization.
 type inviteBranch struct {
 	att *inviteAttempt
-	// elm is the attempt's outbound element, retained for the branch's
-	// stateless ACK sends. The branch never owns or closes it.
-	elm *sip.Element
 	// sb gates the at-most-one session attachment around the dialog;
 	// it also carries the publishing user agent set by registerBranch.
 	sb *sessBranch
@@ -83,15 +80,6 @@ type inviteBranch struct {
 // diag is the branch's dialog.
 func (b *inviteBranch) diag() *dialog.Dialog { return b.sb.dlg }
 
-// attemptElem returns the outbound element the observed attempt ran
-// on, or nil for an anomalous event.
-func attemptElem(evt inviteAttemptEvent) *sip.Element {
-	if evt.att == nil || evt.att.leg == nil || evt.att.leg.obs == nil {
-		return nil
-	}
-	return evt.att.leg.obs.elm
-}
-
 // handleRes dispatches one observed response event: detached progress
 // for 101–199, early-dialog work for provisionals, and branch
 // negotiation, ACK, and publication work for 2xx. Non-2xx finals carry
@@ -124,15 +112,14 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 	key := inviteBranchKey{att: evt.att, id: id}
 	branch := op.branch(key)
 	if branch == nil {
-		elm := attemptElem(evt)
-		dlg, err := dialog.NewUAC(elm, evt.req.Message(), res)
+		dlg, err := dialog.NewUAC(op.ua.elm, evt.req.Message(), res)
 		if err != nil {
 			// A provisional that cannot establish a dialog — malformed,
 			// or without a usable Contact — never becomes a branch.
 			return
 		}
 
-		branch = &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(dlg, elm)}
+		branch = &inviteBranch{att: evt.att, sb: newSessBranch(dlg)}
 		op.setBranch(key, branch)
 		dialogcore.SetTiming(dlg, op.timing)
 		// A provisional arriving after the cancellation commit still
@@ -261,16 +248,15 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 }
 
 // newBranch constructs the dialog branch for a 2xx that never saw an early
-// response: [dialog.NewUAC] on the attempt's element produces a directly
+// response: [dialog.NewUAC] on the owning element produces a directly
 // confirmed dialog. It reports nil for a non-establishing 2xx.
 func (op *InviteOperation) newBranch(key inviteBranchKey, evt inviteAttemptEvent, res *sip.Response) *inviteBranch {
-	elm := attemptElem(evt)
-	dlg, err := dialog.NewUAC(elm, evt.req.Message(), res)
+	dlg, err := dialog.NewUAC(op.ua.elm, evt.req.Message(), res)
 	if err != nil {
 		return nil
 	}
 
-	branch := &inviteBranch{att: evt.att, elm: elm, sb: newSessBranch(dlg, elm)}
+	branch := &inviteBranch{att: evt.att, sb: newSessBranch(dlg)}
 	op.setBranch(key, branch)
 	return branch
 }
@@ -412,7 +398,7 @@ func (op *InviteOperation) sendAck(branch *inviteBranch) {
 	}
 
 	ack, _ := branch.prepared.Clone().(*sip.RequestEnvelope)
-	if err := branch.elm.SendRequestStateless(op.wireCtx, ack); err != nil {
+	if err := op.ua.elm.SendRequestStateless(op.wireCtx, ack); err != nil {
 		return
 	}
 

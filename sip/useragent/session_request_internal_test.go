@@ -14,7 +14,6 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 // sessReqRes is the outcome of one Session.Request call under test.
@@ -57,7 +56,7 @@ func newRoutedBoundSess(
 		tb.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 	}
 
-	branch := newSessBranch(dlg, elm)
+	branch := newSessBranch(dlg)
 	if err := ua.registerBranch(tb.Context(), branch, false); err != nil {
 		tb.Fatalf("UserAgent.registerBranch() error = %v, want nil", err)
 	}
@@ -222,10 +221,7 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 	t.Parallel()
 
 	ua := newSessUA(t)
-	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	if unbind := elmA.UseComponent(endpointAdapter{ua: ua}); unbind == nil {
-		t.Fatal("sip.Element.UseComponent() unbind = nil, want non-nil")
-	}
+	elmA, addrA := startLoopbackUA(t, ua)
 	// The sink mounted behind the agent records anything the managed
 	// route lets through: a claimed in-dialog request is answered by the
 	// dialog itself, never proxied downstream or handed to an

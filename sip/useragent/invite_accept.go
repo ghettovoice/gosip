@@ -159,11 +159,11 @@ func (in *IncomingInvite) acceptBranch(res *sip.ResponseEnvelope) (*sessBranch, 
 	if in.branch != nil {
 		return in.branch, true, nil
 	}
-	dlg, err := dialog.NewUAS(in.elm, in.req.Message(), res.Message())
+	dlg, err := dialog.NewUAS(in.ua.elm, in.req.Message(), res.Message())
 	if err != nil {
 		return nil, false, errors.Wrap(err)
 	}
-	in.branch = newSessBranch(dlg, in.elm)
+	in.branch = newSessBranch(dlg)
 	return in.branch, false, nil
 }
 

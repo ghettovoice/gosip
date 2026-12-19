@@ -43,8 +43,7 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			}
 
 			branch := &inviteBranch{
-				elm:    elm,
-				sb:     newSessBranch(uac, elm),
+				sb:     newSessBranch(uac),
 				usable: true,
 			}
 

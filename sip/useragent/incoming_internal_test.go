@@ -48,8 +48,7 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 	t.Parallel()
 
 	ua := newLifecycleTestUA(t)
-	elm := &sip.Element{}
-	t.Cleanup(func() { elm.Close() })
+	elm := ua.elm
 
 	sendErr := errors.New("stub send failure")
 	tp := &stubSendFailTransp{err: sendErr}
@@ -63,7 +62,7 @@ func TestIncomingMessage_Respond_SendFailureKeepsGateOpen(t *testing.T) {
 		t.Fatalf("sip.ServerTransaction.Start() error = %v, want nil", err)
 	}
 
-	in := &IncomingMessage{ua: ua, elm: elm, req: req}
+	in := &IncomingMessage{ua: ua, req: req}
 	in.ctx, in.cancel = context.WithCancel(t.Context())
 	release, admitted := ua.trackInbound(in)
 	if !admitted {

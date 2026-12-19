@@ -33,11 +33,6 @@ func TestErrors(t *testing.T) {
 			},
 		},
 		{
-			name:     "missing element",
-			sentinel: useragent.ErrMissingElement,
-			newErr:   useragent.NewMissingElementError,
-		},
-		{
 			name:     "closed",
 			sentinel: useragent.ErrClosed,
 			newErr:   useragent.NewClosedError,

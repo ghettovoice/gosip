@@ -18,7 +18,6 @@ import (
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 // wireAttemptTimeout bounds every wire wait so a missing datagram fails the
@@ -182,14 +181,13 @@ type inviteAttemptOutcome struct {
 func runInviteAttemptsAsync(
 	ctx context.Context,
 	ua *UserAgent,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	timing sip.TimingConfig,
 	obs *inviteAttemptObserver,
 ) <-chan inviteAttemptOutcome {
 	out := make(chan inviteAttemptOutcome, 1)
 	go func() {
-		res, err := ua.runInviteAttempts(ctx, nil, elm, req, timing, obs, nil)
+		res, err := ua.runInviteAttempts(ctx, nil, req, timing, obs, nil)
 		out <- inviteAttemptOutcome{res: res, err: err}
 	}()
 	return out
@@ -302,10 +300,9 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 
 	ctx := t.Context()
 	ua := newInviteAttemptUA(t, Options{})
-	elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
+	elm, _ := startLoopbackUA(t, ua)
 
-	obs := newInviteAttemptObserver(ua, elm)
+	obs := newInviteAttemptObserver(ua)
 	t.Cleanup(obs.close)
 
 	// Before the transaction's initial send returns, the outbound
@@ -358,7 +355,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	target := inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:1"))
 	reqEnv := newInviteAttemptReq(t, ua, target)
 
-	res, err := ua.runInviteAttempts(ctx, nil, elm, reqEnv, sip.TimingConfig{}, obs, nil)
+	res, err := ua.runInviteAttempts(ctx, nil, reqEnv, sip.TimingConfig{}, obs, nil)
 	if err != nil {
 		t.Fatalf("UserAgent.runInviteAttempts() error = %v, want nil", err)
 	}
@@ -483,7 +480,7 @@ func TestInviteAttempts_PreStart_Integration(t *testing.T) {
 	}
 
 	// A context stamped for a different observer claims that observer only.
-	obs2 := newInviteAttemptObserver(ua, elm)
+	obs2 := newInviteAttemptObserver(ua)
 	t.Cleanup(obs2.close)
 	leg2 := obs2.beginLeg()
 	ctx2 := context.WithValue(ctx, inviteAttemptCtxKey{}, leg2)
@@ -571,16 +568,15 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		ctx := t.Context()
 		auth := &countingAuthenticator{}
 		ua := newInviteAttemptUA(t, Options{Authenticator: auth, MaxAuthAttempts: 2})
-		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
+		startLoopbackUA(t, ua)
 
 		peer := newWirePeer(t)
-		obs := newInviteAttemptObserver(ua, elm)
+		obs := newInviteAttemptObserver(ua)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
 		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(peer.addr()))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, sip.TimingConfig{}, obs)
+		outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, sip.TimingConfig{}, obs)
 
 		leg1 := peer.nextInvite(t, 1)
 		peer.send(t, leg1, wireRes(t, leg1.req, sip.ResponseStatusUnauthorized, sip.ResponseOptions{
@@ -652,16 +648,15 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 		ctx := t.Context()
 		auth := &countingAuthenticator{}
 		ua := newInviteAttemptUA(t, Options{Authenticator: auth, MaxAuthAttempts: 1})
-		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
+		startLoopbackUA(t, ua)
 
 		peer := newWirePeer(t)
-		obs := newInviteAttemptObserver(ua, elm)
+		obs := newInviteAttemptObserver(ua)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
 		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(peer.addr()))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, sip.TimingConfig{}, obs)
+		outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, sip.TimingConfig{}, obs)
 
 		for _, seq := range []uint{1, 2} {
 			wr := peer.nextInvite(t, seq)
@@ -706,15 +701,14 @@ func TestInviteAttempts_Retries_Integration(t *testing.T) {
 			},
 		}
 		ua := newInviteAttemptUA(t, Options{RedirectPolicy: policy})
-		elm, _ := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-		t.Cleanup(elm.UseComponent(endpointAdapter{ua: ua}))
+		startLoopbackUA(t, ua)
 
-		obs := newInviteAttemptObserver(ua, elm)
+		obs := newInviteAttemptObserver(ua)
 		t.Cleanup(obs.close)
 		stop := collectAttemptEvts(t, obs)
 
 		reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(peerA.addr()))
-		outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, sip.TimingConfig{}, obs)
+		outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, sip.TimingConfig{}, obs)
 
 		leg1 := peerA.nextInvite(t, 1)
 		peerA.send(t, leg1, wireRes(t, leg1.req, sip.ResponseStatusMovedTemporarily, sip.ResponseOptions{
@@ -806,14 +800,14 @@ func TestInviteAttempts_Failover(t *testing.T) {
 				{Transport: sip.UDPMetadata().Proto, Addr: memPeerAddr},
 			}}}
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
-			ua, elm := fx.ua, fx.elm
+			ua := fx.ua
 
-			obs := newInviteAttemptObserver(ua, elm)
+			obs := newInviteAttemptObserver(ua)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
 			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, timing, obs)
 
 			respond(t, fx, memPeerAddr, sip.ResponseStatusOK, "ok")
 
@@ -844,14 +838,14 @@ func TestInviteAttempts_Failover(t *testing.T) {
 				{Transport: sip.UDPMetadata().Proto, Addr: peerB},
 			}}}
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
-			ua, elm := fx.ua, fx.elm
+			ua := fx.ua
 
-			obs := newInviteAttemptObserver(ua, elm)
+			obs := newInviteAttemptObserver(ua)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
 			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, timing, obs)
 
 			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "downstream")
 			respond(t, fx, peerB, sip.ResponseStatusOK, "ok")
@@ -897,14 +891,14 @@ func TestInviteAttempts_Failover(t *testing.T) {
 				{Transport: sip.UDPMetadata().Proto, Addr: peerB},
 			}}}
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
-			ua, elm := fx.ua, fx.elm
+			ua := fx.ua
 
-			obs := newInviteAttemptObserver(ua, elm)
+			obs := newInviteAttemptObserver(ua)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
 			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, timing, obs)
 
 			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "503-first")
 			respond(t, fx, peerB, sip.ResponseStatusServiceUnavailable, "503-last")
@@ -936,14 +930,14 @@ func TestInviteAttempts_Failover(t *testing.T) {
 				{Transport: sip.UDPMetadata().Proto, Addr: netip.MustParseAddrPort("127.0.0.1:9")},
 			}}}
 			fx := newLocatedInviteMemFixture(t, Options{}, lctr)
-			ua, elm := fx.ua, fx.elm
+			ua := fx.ua
 
-			obs := newInviteAttemptObserver(ua, elm)
+			obs := newInviteAttemptObserver(ua)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
 			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-			out := awaitOutcome(t, runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs))
+			out := awaitOutcome(t, runInviteAttemptsAsync(ctx, ua, reqEnv, timing, obs))
 
 			if out.err == nil {
 				t.Fatal("UserAgent.runInviteAttempts() error = nil, want a transport/timeout error")
@@ -977,14 +971,14 @@ func TestInviteAttempts_Failover(t *testing.T) {
 				},
 			}}
 			fx := newLocatedInviteMemFixture(t, Options{Authenticator: auth, MaxAuthAttempts: 1}, lctr)
-			ua, elm := fx.ua, fx.elm
+			ua := fx.ua
 
-			obs := newInviteAttemptObserver(ua, elm)
+			obs := newInviteAttemptObserver(ua)
 			t.Cleanup(obs.close)
 			stop := collectAttemptEvts(t, obs)
 
 			reqEnv := newInviteAttemptReq(t, ua, inviteAttemptTarget(netip.MustParseAddrPort("127.0.0.1:5060")))
-			outCh := runInviteAttemptsAsync(ctx, ua, elm, reqEnv, timing, obs)
+			outCh := runInviteAttemptsAsync(ctx, ua, reqEnv, timing, obs)
 
 			respond(t, fx, memPeerAddr, sip.ResponseStatusServiceUnavailable, "downstream")
 			respond(t, fx, peerB, sip.ResponseStatusUnauthorized, "challenged")

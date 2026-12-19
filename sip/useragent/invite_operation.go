@@ -52,7 +52,6 @@ type InviteOptions struct {
 // every admitted event. Published sessions outlive it.
 type InviteOperation struct {
 	ua     *UserAgent
-	elm    *sip.Element
 	timing sip.TimingConfig
 	neg    OfferAnswerNegotiator
 	opts   InviteOptions
@@ -158,14 +157,13 @@ func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...Invi
 	wireParent, wireCancel := context.WithCancel(context.WithoutCancel(opCtx))
 	op := &InviteOperation{
 		ua:         ua,
-		elm:        elm,
 		timing:     opOpts.Timing,
 		neg:        neg,
 		opts:       opOpts,
 		opCtx:      opCtx,
 		cancel:     cancel,
 		wireCancel: wireCancel,
-		obs:        newInviteAttemptObserver(ua, elm),
+		obs:        newInviteAttemptObserver(ua),
 		notify:     newInviteNotifyQueue(),
 		done:       make(chan struct{}),
 		exited:     make(chan struct{}),
@@ -297,7 +295,7 @@ func (op *InviteOperation) coordinate(
 	}()
 
 	go func() {
-		res, err := op.ua.runInviteAttempts(op.opCtx, op.wireCtx, op.elm, req, op.timing, op.obs, cancelWithCause)
+		res, err := op.ua.runInviteAttempts(op.opCtx, op.wireCtx, req, op.timing, op.obs, cancelWithCause)
 		op.sendFinished(res, errors.Wrap(err))
 	}()
 

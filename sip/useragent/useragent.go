@@ -57,15 +57,14 @@ type UserAgent struct {
 	pendingCloseOnce sync.Once
 	pendingCloseErr  error
 
-	// invites retains CANCEL correlation ownership, keyed by the
-	// receiving element and INVITE server transaction key. Entries drop
+	// invites correlates CANCEL to an INVITE on the owned element. Entries drop
 	// on transaction termination, not on the committed final, so a late
 	// CANCEL still gets its own response. Re-INVITE correlation lives in
 	// inReInviteWires instead.
-	invites map[inviteTxKey]*IncomingInvite
+	invites map[sip.ServerTransactionKey]*IncomingInvite
 	// inReInviteWires retains server transactions for wire revocation and CANCEL
 	// correlation, not graceful drain.
-	inReInviteWires map[inviteTxKey]*inReInviteWire
+	inReInviteWires map[sip.ServerTransactionKey]*inReInviteWire
 	// outReInviteWires retains managed client transactions for wire
 	// revocation at close; entries retire on transaction termination.
 	outReInviteWires map[*outReInviteWire]struct{}

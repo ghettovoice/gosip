@@ -171,8 +171,7 @@ func (leg *inviteAttemptLeg) retire() {
 // produced a successful response stays bound until the transaction
 // terminates — Timer M covers the rest of its response window.
 type inviteAttemptObserver struct {
-	ua  *UserAgent
-	elm *sip.Element
+	ua *UserAgent
 
 	// notify signals an idle-to-nonempty queue transition; done unblocks
 	// waiters once the stream is closed. A single consumer drains the
@@ -186,10 +185,9 @@ type inviteAttemptObserver struct {
 	closed bool
 }
 
-func newInviteAttemptObserver(ua *UserAgent, elm *sip.Element) *inviteAttemptObserver {
+func newInviteAttemptObserver(ua *UserAgent) *inviteAttemptObserver {
 	return &inviteAttemptObserver{
 		ua:     ua,
-		elm:    elm,
 		notify: make(chan struct{}, 1),
 		done:   make(chan struct{}),
 		atts:   make(map[sip.ClientTransactionKey]*inviteAttempt),
@@ -406,23 +404,19 @@ func (obs *inviteAttemptObserver) discardPending() {
 	obs.mu.Unlock()
 }
 
-// handleClnTx implements the pre-Start client-transaction
-// admission half of the private endpoint adapter. The transaction manager
-// invokes it after a client transaction is registered and before it starts, inside the send context
-// the attempt runner stamped with the owning INVITE leg. Only INVITE
-// transactions created under a stamped context on the observer's element
-// are admitted; foreign, non-INVITE, and cross-element transactions are
-// left untouched.
+// handleClnTx admits client INVITE transactions on the owned element before
+// they start. Only a send context stamped for this agent can bind an
+// observer.
 func (ua *UserAgent) handleClnTx(ctx context.Context, tx sip.ClientTransaction) {
 	if util.IsNil(tx) || tx.Type() != sip.TransactionTypeClientInvite {
+		return
+	}
+	if elm, ok := sip.ElementFromContext(ctx); !ok || elm != ua.elm {
 		return
 	}
 
 	if cl, ok := ctx.Value(reInviteClnCtxKey{}).(*reInviteClient); ok &&
 		cl != nil && cl.ua == ua {
-		if elm, ok := sip.ElementFromContext(ctx); !ok || elm != cl.elm {
-			return
-		}
 		cl.bind(tx)
 		return
 	}
@@ -432,17 +426,13 @@ func (ua *UserAgent) handleClnTx(ctx context.Context, tx sip.ClientTransaction) 
 		return
 	}
 
-	if elm, ok := sip.ElementFromContext(ctx); !ok || elm != leg.obs.elm {
-		return
-	}
-
 	leg.obs.admit(leg, tx)
 }
 
-// runInviteAttempts performs an outbound INVITE operation's logical sends
-// through elm while feeding every observed attempt event to observer. Each
-// logical send — the initial request and every authentication or redirect retry
-// — runs on a stamped leg context so the transactions the element creates are
+// runInviteAttempts sends each logical INVITE leg on the owned element and
+// feeds its transaction events to obs. Each logical send - the initial
+// request and every authentication or redirect retry - runs on a stamped
+// leg context so the transactions the element creates are
 // admitted by the pre-Start observer; the observer, never [sip.Element]'s
 // progress hook, is the only source of provisional and 2xx events.
 //
@@ -461,14 +451,13 @@ func (ua *UserAgent) handleClnTx(ctx context.Context, tx sip.ClientTransaction) 
 // cancelCtx is the operation-owned wire-cleanup scope forwarded to the element
 // as [sip.SendRequestStatefulOptions.CancelContext]: it bounds the element's
 // automatic CANCEL after the send context ends without tying that work to the
-// canceled send. cancelOperation, when non-nil, commits the operation's own
+// canceled send. cancelOp, when non-nil, commits the operation's own
 // context with the private [errInviteRedirectDeadline] cause when the policy's
 // send clock wins — ending publication and arming the cleanup deadline while
 // the wire scope itself stays open for the admitted CANCEL and late ACK/BYE.
 func (ua *UserAgent) runInviteAttempts(
 	ctx context.Context,
 	cancelCtx context.Context,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	timing sip.TimingConfig,
 	obs *inviteAttemptObserver,
@@ -521,7 +510,7 @@ func (ua *UserAgent) runInviteAttempts(
 		legCtx, legCancel := context.WithCancel(stamped)
 		leg.cancel = legCancel
 
-		tx, unavailable, err := ua.sendInviteLeg(legCtx, cancelCtx, elm, req, timing)
+		tx, unavailable, err := ua.sendInviteLeg(legCtx, cancelCtx, req, timing)
 		legCancel()
 		leg.retire()
 
@@ -559,7 +548,7 @@ func (ua *UserAgent) runInviteAttempts(
 	}
 }
 
-// sendInviteLeg performs one logical INVITE send through elm and reports
+// sendInviteLeg sends one logical INVITE leg and reports
 // the selected transaction together with the 503 captured while the send
 // exhausted its candidates. The 503 snapshot is the response part of the
 // send result, not a decision input: transport and timeout failures carry
@@ -568,12 +557,11 @@ func (ua *UserAgent) runInviteAttempts(
 func (ua *UserAgent) sendInviteLeg(
 	ctx context.Context,
 	cancelCtx context.Context,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	timing sip.TimingConfig,
 ) (sip.ClientTransaction, *sip.ResponseEnvelope, error) {
 	var unavailable *sip.ResponseEnvelope
-	tx, err := elm.SendRequestStateful(ctx, req, sip.SendRequestStatefulOptions{
+	tx, err := ua.elm.SendRequestStateful(ctx, req, sip.SendRequestStatefulOptions{
 		Timing:        timing,
 		Logger:        ua.opts.Logger,
 		CancelContext: cancelCtx,

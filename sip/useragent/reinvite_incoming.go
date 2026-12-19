@@ -75,7 +75,7 @@ func (s *Session) recvReInvite(
 		in.endReInviteWire()
 		return nil
 	}
-	canceled := ua.attachReInviteResponder(ctx, in)
+	canceled := ua.attachReInviteResponder(in)
 	returned := make(chan struct{})
 	go func() { //nolint:contextcheck // waits on the exchange's decision and wire scopes
 		defer release()
@@ -99,13 +99,8 @@ func (s *Session) recvReInvite(
 // wire record and reports whether a CANCEL already claimed the
 // transaction. The record is mutated only when it still belongs to this
 // exact transaction.
-func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingReInvite) (canceled bool) {
-	elm, ok := sip.ElementFromContext(ctx)
-	if !ok {
-		return false
-	}
-
-	k := inviteTxKey{elm: elm, key: in.tx.Key()}
+func (ua *UserAgent) attachReInviteResponder(in *IncomingReInvite) (canceled bool) {
+	k := in.tx.Key()
 
 	ua.mu.Lock()
 	defer ua.mu.Unlock()
@@ -118,9 +113,9 @@ func (ua *UserAgent) attachReInviteResponder(ctx context.Context, in *IncomingRe
 	return r.canceled
 }
 
-func (ua *UserAgent) lookupReInviteCancel(elm *sip.Element, key sip.ServerTransactionKey) *inReInviteWire {
+func (ua *UserAgent) lookupReInviteCancel(key sip.ServerTransactionKey) *inReInviteWire {
 	ua.mu.Lock()
-	r := ua.inReInviteWires[inviteTxKey{elm: elm, key: key}]
+	r := ua.inReInviteWires[key]
 	ua.mu.Unlock()
 	// The transaction may have terminated before its watcher removed the entry.
 	if r != nil && r.tx.State() == sip.TransactionStateTerminated {

@@ -28,7 +28,6 @@ const (
 // eligible final response.
 type UnhandledRequest struct {
 	ua     *UserAgent
-	elm    *sip.Element
 	req    *sip.RequestEnvelope
 	reason UnhandledReason
 
@@ -55,11 +54,11 @@ func (r *UnhandledRequest) ensureTxLocked(ctx context.Context) error {
 	if r.tx != nil {
 		return nil
 	}
-	tp, ok := r.elm.LookupTransportForRequest(r.req)
+	tp, ok := r.ua.elm.LookupTransportForRequest(r.req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}
-	tx, err := startInTx(ctx, r.elm, r.req, tp, sip.ServerTransactionOptions{})
+	tx, err := r.ua.startInTx(ctx, r.req, tp, sip.ServerTransactionOptions{})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -158,19 +157,20 @@ func (r *UnhandledRequest) Respond(ctx context.Context, status sip.ResponseStatu
 func (ua *UserAgent) handleUnhandled(
 	ctx context.Context,
 	next sip.RequestReceiver,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	reason UnhandledReason,
 ) error {
-	if ua.opts.OnUnhandledRequest == nil || elm == nil {
+	if ua.opts.OnUnhandledRequest == nil {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
 	if err := ua.admitEndpoint(); err != nil {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
 
-	fallback := &UnhandledRequest{ua: ua, elm: elm, req: req, reason: reason}
-	handled, hookErr := ua.opts.OnUnhandledRequest(ctx, fallback)
+	fallback := &UnhandledRequest{ua: ua, req: req, reason: reason}
+	// The hook runs on the owning element's scope; downstream receivers
+	// still see the exact original context.
+	handled, hookErr := ua.opts.OnUnhandledRequest(sip.ContextWithElement(ctx, ua.elm), fallback)
 	committed := fallback.finish()
 
 	if committed {

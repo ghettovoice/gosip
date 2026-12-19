@@ -16,7 +16,7 @@ import (
 
 func TestReInviteCancel_Inbound(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"pending", "accepted", "wrong element", "retired"} {
+	for _, scenario := range []string{"pending", "accepted", "wrong element", "retired", "no element"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -82,9 +82,11 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 					if err := call.in.Accept(t.Context(), memAnswer); !errors.Is(err, ErrResponseFinal) {
 						t.Errorf("Accept() after CANCEL error = %v, want %v", err, ErrResponseFinal)
 					}
-				case "wrong element", "retired":
-					elm := fx.elm
-					if scenario == "retired" {
+				case "wrong element", "retired", "no element":
+					ctx := t.Context()
+					switch scenario {
+					case "retired":
+						ctx = sip.ContextWithElement(ctx, fx.elm)
 						if err := call.in.Decline(t.Context()); err != nil {
 							t.Fatalf("IncomingReInvite.Decline() error = %v, want nil", err)
 						}
@@ -94,20 +96,27 @@ func TestReInviteCancel_Inbound(t *testing.T) {
 						}
 						fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 2)))
 						call = testutil.WaitResult(t, calls, "new OnReInvite")
-					} else {
-						elm = &sip.Element{}
+					case "wrong element":
+						ctx = sip.ContextWithElement(ctx, &sip.Element{})
 					}
 
-					var passed *sip.RequestEnvelope
-					next := sip.RequestReceiverFunc(func(_ context.Context, req *sip.RequestEnvelope) error {
+					var (
+						passed  *sip.RequestEnvelope
+						sameCtx bool
+					)
+					next := sip.RequestReceiverFunc(func(cbCtx context.Context, req *sip.RequestEnvelope) error {
+						sameCtx = cbCtx == ctx
 						passed = req
 						return nil
 					})
-					if err := fx.ua.interceptInboundRequest(sip.ContextWithElement(t.Context(), elm), next, cancelReq); err != nil {
+					if err := fx.ua.interceptInboundRequest(ctx, next, cancelReq); err != nil {
 						t.Fatalf("CANCEL dispatch error = %v, want nil", err)
 					}
 					if passed != cancelReq || call.ctx.Err() != nil {
 						t.Errorf("CANCEL passed to next = %t, pending context error = %v; want true, nil", passed == cancelReq, call.ctx.Err())
+					}
+					if !sameCtx {
+						t.Errorf("next received a changed context, want the original ingress context")
 					}
 				}
 

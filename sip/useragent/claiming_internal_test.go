@@ -40,7 +40,9 @@ func TestUserAgent_Claiming(t *testing.T) {
 		disableAutoOpts bool
 		closed          bool
 		zero            bool
+		foreign         bool
 		wantErr         error
+		wantCalls       int
 	}{
 		{name: "message without handler passes through", method: sip.RequestMethodMessage, wantErr: errClaimNext},
 		{name: "options without auto answer passes through", method: sip.RequestMethodOptions, disableAutoOpts: true, wantErr: errClaimNext},
@@ -49,26 +51,34 @@ func TestUserAgent_Claiming(t *testing.T) {
 		{name: "unknown method passes through", method: sip.RequestMethod("FOO"), onMessage: true, onOptions: true, wantErr: errClaimNext},
 		{name: "closed passes through", method: sip.RequestMethodMessage, onMessage: true, closed: true, wantErr: errClaimNext},
 		{name: "zero value passes through", method: sip.RequestMethodMessage, zero: true, wantErr: errClaimNext},
-		{name: "message claimed", method: sip.RequestMethodMessage, onMessage: true, wantErr: ErrMissingElement},
-		{name: "options claimed", method: sip.RequestMethodOptions, onOptions: true, wantErr: ErrMissingElement},
-		{name: "options auto answer claimed", method: sip.RequestMethodOptions, wantErr: ErrMissingElement},
+		{name: "message claimed without context element", method: sip.RequestMethodMessage, onMessage: true, wantCalls: 1},
+		{name: "options claimed without context element", method: sip.RequestMethodOptions, onOptions: true, wantCalls: 1},
+		{name: "options auto answer claimed without context element", method: sip.RequestMethodOptions},
+		{name: "foreign element passes through", method: sip.RequestMethodMessage, onMessage: true, foreign: true, wantErr: errClaimNext},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			var ua *UserAgent
 			var handlerCalls atomic.Int32
-			handler := RequestHandler(func(context.Context, *IncomingMessage) error {
+			handler := RequestHandler(func(ctx context.Context, in *IncomingMessage) error {
 				handlerCalls.Add(1)
-				return nil
+				if got, _ := sip.ElementFromContext(ctx); got != ua.elm {
+					t.Errorf("handler context element = %v, want the owning user agent element", got)
+				}
+				return in.Respond(ctx, sip.ResponseStatusOK)
 			})
 
-			var ua *UserAgent
 			if tt.zero {
 				ua = new(UserAgent)
 			} else {
-				opts := Options{AOR: aor, DisableOptionsAutoAnswer: tt.disableAutoOpts}
+				opts := Options{
+					AOR:                      aor,
+					DisableOptionsAutoAnswer: tt.disableAutoOpts,
+					Transports:               []sip.Transport{&recordingTransp{meta: sip.UDPMetadata()}},
+				}
 				if tt.onMessage {
 					opts.OnMessage = handler
 				}
@@ -80,6 +90,10 @@ func TestUserAgent_Claiming(t *testing.T) {
 				if err != nil {
 					t.Fatalf("New() error = %v, want nil", err)
 				}
+				t.Cleanup(func() { _ = ua.Close() })
+				if err := ua.Start(t.Context()); err != nil {
+					t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+				}
 				if tt.closed {
 					if err := ua.Close(); err != nil {
 						t.Fatalf("UserAgent.Close() error = %v, want nil", err)
@@ -88,6 +102,14 @@ func TestUserAgent_Claiming(t *testing.T) {
 			}
 
 			ctx := t.Context()
+			if tt.foreign {
+				// A foreign element marker — one that does not even carry
+				// the request's UDP transport — must pass the request
+				// through untouched instead of claiming it.
+				foreignElm := &sip.Element{}
+				t.Cleanup(func() { _ = foreignElm.Close() })
+				ctx = sip.ContextWithElement(ctx, foreignElm)
+			}
 			req := newClaimTestReq(t, tt.method)
 			var nextCalls atomic.Int32
 			var gotReq *sip.RequestEnvelope
@@ -106,8 +128,11 @@ func TestUserAgent_Claiming(t *testing.T) {
 			if errors.Is(err, errClaimNext) && (nextCalls.Load() != 1 || gotReq != req || !sameCtx.Load()) {
 				t.Fatal("pass-through replaced the request envelope or context")
 			}
-			if errors.Is(err, ErrMissingElement) && (nextCalls.Load() != 0 || handlerCalls.Load() != 0) {
-				t.Fatal("missing-element claim reached next or the handler")
+			if tt.wantErr == nil && nextCalls.Load() != 0 {
+				t.Errorf("next receiver calls = %d, want 0 for a claimed request", nextCalls.Load())
+			}
+			if got := handlerCalls.Load(); got != int32(tt.wantCalls) {
+				t.Errorf("handler calls = %d, want %d", got, tt.wantCalls)
 			}
 		})
 	}
@@ -137,24 +162,20 @@ func claimCallID(tb testing.TB, req *sip.RequestEnvelope) string {
 	return string(callID)
 }
 
-//nolint:tparallel // subtests share the synthetic element context
 func TestIncomingInvite_Claim(t *testing.T) {
 	t.Parallel()
 
 	aor := sessAOR(t)
-	elm := &sip.Element{}
-	t.Cleanup(func() { _ = elm.Close() })
-	if err := elm.TrackTransport(&recordingTransp{meta: sip.UDPMetadata()}); err != nil {
-		t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
-	}
-	ctx := sip.ContextWithElement(t.Context(), elm)
 
-	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) { //nolint:paralleltest // shares the synthetic element context
+	t.Run("unclaimed without handler reaches next unchanged", func(t *testing.T) {
+		t.Parallel()
+
 		ua, err := New(Options{AOR: aor})
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
+		ctx := t.Context()
 		req := claimInviteReq(t, "")
 		var nextCalls atomic.Int32
 		var gotReq *sip.RequestEnvelope
@@ -174,7 +195,9 @@ func TestIncomingInvite_Claim(t *testing.T) {
 		}
 	})
 
-	t.Run("claimed invite invokes handler once", func(t *testing.T) { //nolint:paralleltest // shares the synthetic element context
+	t.Run("claimed invite invokes handler once", func(t *testing.T) {
+		t.Parallel()
+
 		var calls atomic.Int32
 		gotIn := make(chan *IncomingInvite, 1)
 		ua, err := New(Options{
@@ -188,6 +211,10 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
+		if err := ua.elm.TrackTransport(&recordingTransp{meta: sip.UDPMetadata()}); err != nil {
+			t.Fatalf("sip.Element.TrackTransport() error = %v, want nil", err)
+		}
+		ctx := t.Context()
 		req := claimInviteReq(t, "")
 		var nextCalls atomic.Int32
 		next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
@@ -218,7 +245,9 @@ func TestIncomingInvite_Claim(t *testing.T) {
 		}
 	})
 
-	t.Run("tagged invite falls through", func(t *testing.T) { //nolint:paralleltest // shares the synthetic element context
+	t.Run("tagged invite falls through", func(t *testing.T) {
+		t.Parallel()
+
 		var calls atomic.Int32
 		ua, err := New(Options{
 			AOR: aor,
@@ -230,6 +259,7 @@ func TestIncomingInvite_Claim(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 		t.Cleanup(func() { _ = ua.Close() })
+		ctx := t.Context()
 		req := claimInviteReq(t, "foreign")
 		var nextCalls atomic.Int32
 		next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {

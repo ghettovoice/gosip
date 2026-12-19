@@ -19,7 +19,6 @@ import (
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
-	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
 // wireInvite builds the raw inbound INVITE a loopback peer sends to the
@@ -145,7 +144,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 			if err := fx.ua.dlgMng.RegisterDialog(fx.dlg); err != nil {
 				t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 			}
-			sb := newSessBranch(fx.dlg, nil)
+			sb := newSessBranch(fx.dlg)
 			sb.setOwner(fx.ua)
 			sess := newSess(sb, timing)
 
@@ -377,8 +376,7 @@ func TestIncomingInvite_AcceptOnClosedExchange_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	elmA, addrA := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	elmA.UseComponent(endpointAdapter{ua: ua})
+	_, addrA := startLoopbackUA(t, ua)
 	peer := newSessPeer(t)
 
 	inv := wireInvite(t, peer, "accept-twice@example.test")
@@ -560,9 +558,7 @@ func TestIncomingInvite_ProvisionalRollbackPreservesExposedBranch_Integration(t 
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	t.Cleanup(func() { _ = ua.Close() })
-	elm.UseComponent(endpointAdapter{ua: ua})
+	elm, addr := startLoopbackUA(t, ua)
 	peer := newSessPeer(t)
 
 	const callID = "provisional-rollback@example.test"
@@ -612,9 +608,7 @@ func TestIncomingInvite_QueuedProvisionalReestablishesRoute_Integration(t *testi
 	if err != nil {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
-	elm, addr := siptest.NewLoopbackUDPElement(t, sip.UDPMetadata())
-	t.Cleanup(func() { _ = ua.Close() })
-	elm.UseComponent(endpointAdapter{ua: ua})
+	elm, addr := startLoopbackUA(t, ua)
 	peer := newSessPeer(t)
 	elm.UseComponent(sip.OutboundResponseInterceptorFunc(func(
 		ctx context.Context, next sip.ResponseSender, res *sip.ResponseEnvelope, opts ...sip.SendResponseOptions,

@@ -25,10 +25,9 @@ type RequestHandler func(context.Context, *IncomingMessage) error
 // respond after it returns, until a final response commits the handle,
 // the transaction terminates, or the owning user agent shuts down.
 type IncomingMessage struct {
-	// ua is the owning user agent and elm the element that received the
-	// request; both are resolved per claim by the inbound dispatch.
+	// ua is the owning user agent; its immutable element is the sole
+	// processing element of the request.
 	ua  *UserAgent
-	elm *sip.Element
 	req *sip.RequestEnvelope
 
 	// ctx is the inbound scope handed to the handler; it is canceled on
@@ -168,7 +167,7 @@ func (in *IncomingMessage) Respond(ctx context.Context, sts sip.ResponseStatus, 
 	// reports a transport failure only through the transaction's error
 	// pipeline, so observe it through the bound error handler.
 	in.sendErr.Store(nil)
-	_, err := in.elm.RespondStateful(ctx, in.req, sts, sip.RespondStatefulOptions{ResponseOptions: resOpts})
+	_, err := in.ua.elm.RespondStateful(ctx, in.req, sts, sip.RespondStatefulOptions{ResponseOptions: resOpts})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -225,10 +224,20 @@ type claimTarget struct {
 // claim guard, so managed routes stay live during the graceful drain
 // that seals new agent work.
 func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
+	// A foreign element cannot dispatch through this endpoint.
+	ingress, _ := sip.ElementFromContext(ctx)
+	if ua.elm == nil || (ingress != nil && ingress != ua.elm) {
+		return errors.Wrap(next.RecvRequest(ctx, req))
+	}
+	// Without ingress identity, do not correlate CANCEL to a live exchange.
+	if ingress == nil && req != nil && req.Method().Equal(sip.RequestMethodCancel) {
+		return errors.Wrap(next.RecvRequest(ctx, req))
+	}
+
 	if ua.dlgMng != nil {
-		scoped := ctx
+		scoped := sip.ContextWithElement(ctx, ua.elm)
 		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
-			scoped = dialogcore.WithInboundReInviteDispatch(ctx, ua.dispatchInReInvite)
+			scoped = dialogcore.WithInboundReInviteDispatch(scoped, ua.dispatchInReInvite)
 		}
 		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(
 			scoped,
@@ -252,23 +261,16 @@ func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.Reque
 // the AOR, the explicit Contact, or the application's detached alias view;
 // misses are offered to the synchronous fallback before passing downstream.
 func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
-	if ua.opts.AOR == nil {
-		return errors.Wrap(next.RecvRequest(ctx, req))
-	}
-
-	elm, _ := sip.ElementFromContext(ctx)
 	method := req.Method()
 	if method.Equal(sip.RequestMethodCancel) {
-		if elm != nil {
-			claimed, err := ua.dispatchInviteCancel(ctx, elm, req)
-			if claimed {
-				return errors.Wrap(err)
-			}
+		claimed, err := ua.dispatchInviteCancel(ctx, req)
+		if claimed {
+			return errors.Wrap(err)
 		}
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, req, UnhandledReasonNoExchange))
 	}
 	if method.Equal(sip.RequestMethodAck) || (method.Equal(sip.RequestMethodInvite) && inviteToTagged(req.Message().Headers)) {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoExchange))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, req, UnhandledReasonNoExchange))
 	}
 
 	if ua.isClosed() {
@@ -282,20 +284,18 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 		local = ua.opts.MatchLocalRequest(ctx, detached)
 	}
 	if !local {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNotLocal))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, req, UnhandledReasonNotLocal))
 	}
 
 	ct, claimed := ua.claim(req)
 	if !claimed {
-		return errors.Wrap(ua.handleUnhandled(ctx, next, elm, req, UnhandledReasonNoHandler))
+		return errors.Wrap(ua.handleUnhandled(ctx, next, req, UnhandledReasonNoHandler))
 	}
-	if elm == nil {
-		return errors.Wrap(NewMissingElementError())
-	}
+	ctx = sip.ContextWithElement(ctx, ua.elm)
 	if ct.invite {
-		return errors.Wrap(ua.dispatchInvite(ctx, elm, req))
+		return errors.Wrap(ua.dispatchInvite(ctx, req))
 	}
-	return errors.Wrap(ua.dispatchInbound(ctx, elm, req, ct))
+	return errors.Wrap(ua.dispatchInbound(ctx, req, ct))
 }
 
 // claim reports whether the user agent claims req and, when it does, the
@@ -333,16 +333,16 @@ func inviteToTagged(hdrs sip.Headers) bool {
 	return false
 }
 
-// startInTx registers and starts a claimed request's transaction. A nil
-// transaction with no error means an existing transaction owns the request.
-func startInTx(
+// startInTx registers and starts a claimed request's transaction on the
+// owning element. A nil transaction with no error means an existing
+// transaction owns the request.
+func (ua *UserAgent) startInTx(
 	ctx context.Context,
-	elm *sip.Element,
 	req *sip.RequestEnvelope,
 	tp sip.ServerTransport,
 	opts sip.ServerTransactionOptions,
 ) (sip.ServerTransaction, error) {
-	tx, err := elm.NewServerTransaction(ctx, req, tp, opts)
+	tx, err := ua.elm.NewServerTransaction(ctx, req, tp, opts)
 	if errors.Is(err, sip.ErrTransactionDuplicate) {
 		return nil, nil //nolint:nilnil // a duplicate is already consumed
 	}
@@ -362,13 +362,13 @@ func startInTx(
 // with the transaction-bound inbound context before it returns —
 // retransmissions are absorbed by the transaction match and never reach
 // the target twice.
-func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req *sip.RequestEnvelope, ct *claimTarget) error {
-	tp, ok := elm.LookupTransportForRequest(req)
+func (ua *UserAgent) dispatchInbound(ctx context.Context, req *sip.RequestEnvelope, ct *claimTarget) error {
+	tp, ok := ua.elm.LookupTransportForRequest(req)
 	if !ok {
 		return errors.Wrap(NewInvalidRequestError("no transport for inbound request"))
 	}
 
-	tx, err := startInTx(ctx, elm, req, tp, sip.ServerTransactionOptions{})
+	tx, err := ua.startInTx(ctx, req, tp, sip.ServerTransactionOptions{})
 	if err != nil {
 		return errors.Wrap(err)
 	}
@@ -376,7 +376,7 @@ func (ua *UserAgent) dispatchInbound(ctx context.Context, elm *sip.Element, req 
 		return nil
 	}
 
-	in := &IncomingMessage{ua: ua, elm: elm, req: req}
+	in := &IncomingMessage{ua: ua, req: req}
 	in.ctx, in.cancel = context.WithCancel(ctx)
 
 	release, admitted := ua.trackInbound(in)

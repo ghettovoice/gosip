@@ -61,7 +61,7 @@ func (ua *UserAgent) Options(ctx context.Context, trgt sip.AnyURI, opts ...Optio
 	}
 
 	op, err := ua.startOp(ctx, opOpts.OperationOptions, func(opCtx context.Context) (*sip.ResponseEnvelope, error) {
-		return errors.Wrap2(ua.runOp(opCtx, elm, req, opOpts.OperationOptions))
+		return errors.Wrap2(ua.runOp(opCtx, req, opOpts.OperationOptions))
 	})
 	if err != nil {
 		return nil, errors.Wrap(err)

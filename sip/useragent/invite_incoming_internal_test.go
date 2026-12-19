@@ -41,24 +41,22 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 	t.Cleanup(func() { _ = ua.Close() })
 
 	cancelTransactions := 0
-	elm := &sip.Element{
-		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-			req *sip.RequestEnvelope,
-			tp sip.ServerTransport,
-			opts ...sip.ServerTransactionOptions,
-		) (sip.ServerTransaction, error) {
-			if req.Method().Equal(sip.RequestMethodCancel) {
-				cancelTransactions++
-				return errors.Wrap2(sip.NewServerTransaction(req, tp, opts...))
-			}
-			tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
-			if err != nil {
-				return nil, errors.Wrap(err)
-			}
-			return termOnStartInviteTx{tx}, nil
-		}),
-	}
-	t.Cleanup(func() { _ = elm.Close() })
+	elm := ua.elm
+	elm.ServerTransactionFactory = sip.ServerTransactionFactoryFunc(func(
+		req *sip.RequestEnvelope,
+		tp sip.ServerTransport,
+		opts ...sip.ServerTransactionOptions,
+	) (sip.ServerTransaction, error) {
+		if req.Method().Equal(sip.RequestMethodCancel) {
+			cancelTransactions++
+			return errors.Wrap2(sip.NewServerTransaction(req, tp, opts...))
+		}
+		tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
+		if err != nil {
+			return nil, errors.Wrap(err)
+		}
+		return termOnStartInviteTx{tx}, nil
+	})
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
 		PublicAddr: sip.MakeHostAddr("127.0.0.1"),
 	})
@@ -85,7 +83,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 	if got := in.tx.State(); got != sip.TransactionStateTerminated {
 		t.Fatalf("INVITE state = %v, want terminated", got)
 	}
-	key := inviteTxKey{elm: elm, key: in.key}
+	key := in.tx.Key()
 	loadOwner := func() *IncomingInvite {
 		ua.mu.Lock()
 		defer ua.mu.Unlock()
@@ -99,7 +97,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 	// contains the responder, but the transaction is already dead.
 	ua.mu.Lock()
 	if ua.invites == nil {
-		ua.invites = make(map[inviteTxKey]*IncomingInvite)
+		ua.invites = make(map[sip.ServerTransactionKey]*IncomingInvite)
 	}
 	ua.invites[key] = in
 	ua.mu.Unlock()
@@ -124,7 +122,7 @@ func TestIncomingInvite_CancelCorrelationExpires(t *testing.T) {
 func TestIncomingInvite_CancelCorrelationReplacement(t *testing.T) {
 	t.Parallel()
 
-	ua, elm := &UserAgent{}, &sip.Element{}
+	ua := &UserAgent{}
 	req := sip.NewRequestEnvelope(sessInvite(t, "cancel-replacement@example.test")).
 		SetTransport(sip.UDPMetadata()).
 		SetLocalAddr(netip.MustParseAddrPort("127.0.0.1:5060")).
@@ -140,15 +138,15 @@ func TestIncomingInvite_CancelCorrelationReplacement(t *testing.T) {
 	}
 	key := oldTx.Key()
 	old, replacement := &IncomingInvite{tx: oldTx}, &IncomingInvite{tx: replacementTx}
-	ua.trackInvite(elm, key, old)
+	ua.trackInvite(key, old)
 	if err := oldTx.Terminate(t.Context(), nil); err != nil {
 		t.Fatalf("old INVITE Terminate() error = %v, want nil", err)
 	}
-	ua.trackInvite(elm, key, replacement)
-	ua.untrackInvite(elm, key, old)
+	ua.trackInvite(key, replacement)
+	ua.untrackInvite(key, old)
 
 	ua.mu.Lock()
-	got := ua.invites[inviteTxKey{elm: elm, key: key}]
+	got := ua.invites[key]
 	ua.mu.Unlock()
 	if got != replacement {
 		t.Fatalf("CANCEL correlation owner = %p, want replacement %p", got, replacement)
@@ -156,8 +154,8 @@ func TestIncomingInvite_CancelCorrelationReplacement(t *testing.T) {
 
 	// A delayed old dispatch must not overwrite the already published
 	// replacement, even before its termination fallback runs.
-	ua.trackInvite(elm, key, old)
-	if got := ua.lookupInvite(elm, key); got != replacement {
+	ua.trackInvite(key, old)
+	if got := ua.lookupInvite(key); got != replacement {
 		t.Fatalf("CANCEL correlation after stale publication = %p, want replacement %p", got, replacement)
 	}
 }
@@ -180,20 +178,18 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 	ua := newSessUA(t)
 	t.Cleanup(func() { _ = ua.Close() })
 	binding, resume := make(chan struct{}), make(chan struct{})
-	elm := &sip.Element{
-		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-			req *sip.RequestEnvelope,
-			tp sip.ServerTransport,
-			opts ...sip.ServerTransactionOptions,
-		) (sip.ServerTransaction, error) {
-			tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
-			if err != nil {
-				return nil, errors.Wrap(err)
-			}
-			return pauseInviteErrBindTx{tx, binding, resume}, nil
-		}),
-	}
-	t.Cleanup(func() { _ = elm.Close() })
+	elm := ua.elm
+	elm.ServerTransactionFactory = sip.ServerTransactionFactoryFunc(func(
+		req *sip.RequestEnvelope,
+		tp sip.ServerTransport,
+		opts ...sip.ServerTransactionOptions,
+	) (sip.ServerTransaction, error) {
+		tx, err := sip.NewInviteServerTransaction(req, tp, opts...)
+		if err != nil {
+			return nil, errors.Wrap(err)
+		}
+		return pauseInviteErrBindTx{tx, binding, resume}, nil
+	})
 	openBind := sync.OnceFunc(func() { close(resume) })
 	t.Cleanup(openBind)
 	tp, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
@@ -215,9 +211,9 @@ func TestIncomingInvite_UnsupportedExtensionLosesFinalGate(t *testing.T) {
 		t.Fatalf("sip.MakeServerTransactionKey() error = %v, want nil", err)
 	}
 	dispatched := make(chan error, 1)
-	go func() { dispatched <- errors.Wrap(ua.dispatchInvite(t.Context(), elm, req)) }()
+	go func() { dispatched <- errors.Wrap(ua.dispatchInvite(t.Context(), req)) }()
 	testutil.WaitClosed(t, binding, "UA bind before unsupported-extension final")
-	in := ua.lookupInvite(elm, key)
+	in := ua.lookupInvite(key)
 	if in == nil || !in.commitFinal() {
 		t.Fatal("CANCEL could not reserve the INVITE final")
 	}

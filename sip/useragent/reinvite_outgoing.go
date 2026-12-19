@@ -35,7 +35,6 @@ type reInviteClient struct {
 	ua   *UserAgent
 	sess *Session
 	slot *reInviteSlot
-	elm  *sip.Element
 
 	notify          chan struct{}
 	done            chan struct{}
@@ -78,9 +77,6 @@ func newReInviteClient(ctx context.Context, ua *UserAgent, sess *Session, slot *
 		pendingCtx:      pendingCtx,
 		endPending:      endPending,
 		timing:          timing,
-	}
-	if branch := sess.branch.Load(); branch != nil {
-		cl.elm = branch.elm
 	}
 	return cl
 }
@@ -444,7 +440,7 @@ func (w *reInviteWire) sendAck() error {
 		return errors.Wrap(w.ackErr)
 	}
 	env, _ := w.ack.Clone().(*sip.RequestEnvelope)
-	if err := w.cl.elm.SendRequestStateless(w.ackCtx, env); err != nil {
+	if err := w.cl.ua.elm.SendRequestStateless(w.ackCtx, env); err != nil {
 		return errors.Wrap(err)
 	}
 	if !w.ackSent {
@@ -612,12 +608,12 @@ func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) 
 // fallback. Retries apply only to candidates that created no
 // transaction; the first transaction is returned even when its first
 // send failed.
-func startReInviteTx(
-	ctx, wireCtx context.Context,
-	elm *sip.Element,
+func (cl *reInviteClient) startReInviteTx(
+	ctx context.Context,
 	attempts iter.Seq[*sip.RequestAttempt],
 	timing sip.TimingConfig,
 ) (sip.ClientTransaction, error) {
+	elm := cl.ua.elm
 	var last error
 	for att := range attempts {
 		if att.IsRFC2543Fallback() {
@@ -643,7 +639,7 @@ func startReInviteTx(
 			_ = tx.Terminate(context.WithoutCancel(ctx), errors.Wrap(err))
 			return tx, errors.Wrap(err)
 		}
-		return tx, errors.Wrap(tx.Start(sip.ContextWithTransaction(wireCtx, tx)))
+		return tx, errors.Wrap(tx.Start(sip.ContextWithTransaction(cl.pendingCtx, tx))) //nolint:contextcheck // the transaction lifetime belongs to the pending wire scope, not the per-attempt ctx
 	}
 	if last == nil {
 		return nil, errors.ErrorfWrap("dialog %v send produced no transaction", sip.RequestMethodInvite)
@@ -670,11 +666,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 	defer stopSend()
 
 	sendCtx := context.WithValue(sendBase, reInviteClnCtxKey{}, cl)
-	route, tx, startErr := dialogcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(),
-		func(ctx context.Context, atts iter.Seq[*sip.RequestAttempt], timing sip.TimingConfig) (sip.ClientTransaction, error) {
-			return errors.Wrap2(startReInviteTx(ctx, cl.pendingCtx, cl.elm, atts, timing))
-		},
-	)
+	route, tx, startErr := dialogcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(), cl.startReInviteTx)
 	if cause := callerCtx.Err(); cause != nil && (tx == nil || errors.Is(startErr, cause)) {
 		startErr = NewCanceledError(cause)
 	}
@@ -771,7 +763,7 @@ func (cl *reInviteClient) awaitCancel(ctx context.Context, tx sip.ClientTransact
 // sendCancel waits for the exact INVITE's eligibility off the caller's
 // path. Once eligible, CANCEL gets its own retransmission budget.
 func (cl *reInviteClient) sendCancel(ctx context.Context, tx sip.ClientTransaction) {
-	cnc, err := cl.elm.NewCancelClientTransaction(ctx, tx, sip.ClientTransactionOptions{Timing: cl.timing})
+	cnc, err := cl.ua.elm.NewCancelClientTransaction(ctx, tx, sip.ClientTransactionOptions{Timing: cl.timing})
 	if err != nil {
 		return
 	}

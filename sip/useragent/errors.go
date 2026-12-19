@@ -42,19 +42,6 @@ func NewInvalidRequestError(args ...any) error {
 	)
 }
 
-// ErrMissingElement reports inbound dispatch without the processing element
-// in its internal context. Public operations use the endpoint's own element.
-const ErrMissingElement errors.Error = "missing element"
-
-// NewMissingElementError creates an [ErrMissingElement] error classified
-// as a user agent error.
-func NewMissingElementError() error {
-	return errclass.Classify(
-		errors.Prefix(ErrMissingElement),
-		ErrClass,
-	)
-}
-
 // ErrStarted reports a duplicate or concurrent endpoint startup.
 const ErrStarted errors.Error = "useragent already started"
 
