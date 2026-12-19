@@ -91,8 +91,8 @@ func exampleEndpoint(aor *sip.URI, opts useragent.Options) (*useragent.UserAgent
 	return ua, contact, nil
 }
 
-func shutdownExample(ua *useragent.UserAgent) error {
-	ctx, stop := context.WithTimeout(context.Background(), time.Second)
+func shutdownExample(ua *useragent.UserAgent, timeout time.Duration) error {
+	ctx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()
 	if err := ua.Shutdown(ctx); err != nil {
 		return errors.JoinWrap(err, ua.Close())
@@ -118,7 +118,7 @@ func ExampleUserAgent_Message_integration() {
 		return
 	}
 	defer func() {
-		if err := shutdownExample(uaBob); err != nil {
+		if err := shutdownExample(uaBob, time.Second); err != nil {
 			fmt.Println("error:", err)
 		}
 	}()
@@ -134,7 +134,7 @@ func ExampleUserAgent_Message_integration() {
 		return
 	}
 	defer func() {
-		if err := shutdownExample(uaAlice); err != nil {
+		if err := shutdownExample(uaAlice, time.Second); err != nil {
 			fmt.Println("error:", err)
 		}
 	}()
@@ -182,7 +182,7 @@ func ExampleUserAgent_Invite_integration() {
 		return
 	}
 	defer func() {
-		if err := shutdownExample(uaBob); err != nil {
+		if err := shutdownExample(uaBob, time.Second); err != nil {
 			fmt.Println("error:", err)
 		}
 	}()
@@ -197,16 +197,22 @@ func ExampleUserAgent_Invite_integration() {
 		fmt.Println("error:", err)
 		return
 	}
+	// Leave room for Timer F on BYE and Timer M during shutdown.
+	const timeout = 5 * time.Second
 	defer func() {
-		if err := shutdownExample(uaAlice); err != nil {
+		if err := shutdownExample(uaAlice, timeout); err != nil {
 			fmt.Println("error:", err)
 		}
 	}()
 
-	opCtx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	opCtx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()
 	op, err := uaAlice.Invite(opCtx, sip.CleanRequestURI(bobContact), useragent.InviteOptions{
-		Timing: sip.TimingConfig{T1: 10 * time.Millisecond, T4: 100 * time.Millisecond, TimeD: 200 * time.Millisecond},
+		Timing: sip.TimingConfig{
+			T1:    50 * time.Millisecond,
+			T4:    100 * time.Millisecond,
+			TimeD: 200 * time.Millisecond,
+		},
 	})
 	if err != nil {
 		fmt.Println("error:", err)
@@ -218,7 +224,10 @@ func ExampleUserAgent_Invite_integration() {
 		return
 	}
 	fmt.Println("established:", session != nil)
-	fmt.Println("terminated:", session.Terminate(opCtx, nil))
+
+	termCtx, stopTerm := context.WithTimeout(context.Background(), timeout)
+	defer stopTerm()
+	fmt.Println("terminated:", session.Terminate(termCtx, nil))
 
 	// Output:
 	// established: true
