@@ -20,6 +20,10 @@ func NewLogListener(ls net.Listener, logger *slog.Logger, lvl slog.Level) net.Li
 		return ls
 	}
 
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	return &logLis{
 		Listener: ls,
 		log:      logger.With(slog.Any("listener", ls)),
@@ -65,6 +69,10 @@ type logConn struct {
 func NewLogConn(conn net.Conn, logger *slog.Logger, lvl slog.Level) net.Conn {
 	if c, ok := AsConn[*logConn](conn); ok {
 		return c
+	}
+
+	if logger == nil {
+		logger = slog.Default()
 	}
 
 	return &logConn{
@@ -163,6 +171,10 @@ type logPktConn struct {
 func NewLogPacketConn(conn net.PacketConn, logger *slog.Logger, lvl slog.Level) net.PacketConn {
 	if _, ok := AsPacketConn[*logPktConn](conn); ok {
 		return conn
+	}
+
+	if logger == nil {
+		logger = slog.Default()
 	}
 
 	return &logPktConn{

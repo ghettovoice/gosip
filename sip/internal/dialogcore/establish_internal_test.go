@@ -1,6 +1,9 @@
 package dialogcore
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -28,6 +31,28 @@ func newStagedUAS() *Dialog {
 		ackedCh:  make(chan struct{}),
 		gateCh:   make(chan struct{}),
 		sendGate: make(chan struct{}, 1),
+	}
+}
+
+func TestDialog_LogValueRedactsPassword(t *testing.T) {
+	t.Parallel()
+
+	d := newStagedUAS()
+	d.loc.URI = &sip.URI{User: sip.MakeUserPasswordInfo("alice", "local-secret"), Addr: sip.MakeHostAddr("example.test")}
+	d.rmt.URI = &sip.URI{User: sip.MakeUserPasswordInfo("bob", "remote-secret"), Addr: sip.MakeHostAddr("example.test")}
+
+	var sink bytes.Buffer
+	slog.New(slog.NewJSONHandler(&sink, nil)).InfoContext(t.Context(), "dialog", slog.Any("dialog", d))
+	got := sink.String()
+	for _, want := range []string{"sip:alice:***@example.test", "sip:bob:***@example.test"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("dialog log missing masked URI %s", want)
+		}
+	}
+	for _, secret := range []string{"local-secret", "remote-secret"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("dialog log contains password %s", secret)
+		}
 	}
 }
 

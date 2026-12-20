@@ -477,12 +477,12 @@ func (r *Request) rejectUpstream(
 			res, resErr := req.NewResponse(sts, rej.RespondOptions().ResponseOptions)
 			if resErr != nil {
 				r.prx.logger(ctx).DebugContext(ctx, "proxy abandonment response generation failed",
-					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
+					slog.Any("proxy_metadata", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", resErr),
 				)
 			} else if err := r.sendUpstream(ctx, res, "", ""); err != nil {
 				r.prx.logger(ctx).DebugContext(ctx, "proxy abandonment response forwarding failed",
-					slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
+					slog.Any("proxy_metadata", r.stageMeta(StageUpstream, "", "")),
 					slog.Any("error", err),
 				)
 			}
@@ -490,7 +490,7 @@ func (r *Request) rejectUpstream(
 	}
 	if err := tx.Terminate(ctx, nil); err != nil {
 		r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
-			slog.Any("proxy", r.stageMeta(StageUpstream, "", "")),
+			slog.Any("proxy_metadata", r.stageMeta(StageUpstream, "", "")),
 			slog.Any("error", err),
 		)
 	}

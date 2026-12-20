@@ -3,8 +3,10 @@ package useragent
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -275,7 +277,9 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
+				var logs bytes.Buffer
 				fx := newInviteMemFixture(t, Options{
+					Logger:     slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 					Negotiator: &offerSpy{answer: tc.answer, answerErr: tc.answerErr},
 				})
 
@@ -321,6 +325,9 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 				}
 				if res == nil || !res.Status().Equal(sip.ResponseStatusOK) {
 					t.Fatalf("InviteOperation.Wait() response = %v, want the accepted 200", res)
+				}
+				if got := logs.String(); !strings.Contains(got, `"msg":"user agent invite completed"`) || !strings.Contains(got, `"outcome":"no_usable_session"`) {
+					t.Errorf("INVITE log = %q, want no usable session outcome", got)
 				}
 			})
 		})

@@ -114,7 +114,7 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		t.Parallel()
 
 		rcv := newDigestReceiver(t)
-		fx := newAuthSender(t, newDigestClient(t, "secret"))
+		fx := newAuthSender(t, newDigestClient(t, "secret"), nil)
 
 		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
@@ -157,7 +157,7 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		t.Parallel()
 
 		rcv := newDigestReceiver(t)
-		fx := newAuthSender(t, newDigestClient(t, "wrong-secret"))
+		fx := newAuthSender(t, newDigestClient(t, "wrong-secret"), nil)
 
 		ctx := t.Context()
 		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{

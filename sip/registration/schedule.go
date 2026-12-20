@@ -1,6 +1,7 @@
 package registration
 
 import (
+	"log/slog"
 	"syscall"
 	"time"
 
@@ -91,6 +92,7 @@ func (b *Binding) refreshScheduled(gen uint64) {
 	}
 	// Timer-driven maintenance is independent of the caller context that
 	// originally started or refreshed the registration.
+	r.opts.Logger.DebugContext(r.lcCtx, "scheduled registration refresh due", slog.String("call_id", r.callID))
 	_, _ = b.refresh(r.lcCtx, &gen)
 }
 

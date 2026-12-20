@@ -103,12 +103,12 @@ func (tpm *TransportManager) close() error {
 		})
 	}
 
-	for _, tp := range tpm.tps.All() {
+	for proto, tp := range tpm.tps.All() {
 		run(func() {
 			if err := tp.Close(); err != nil {
 				collectErr(errors.Errorf("close transport %q: %w", tp.Metadata().Proto, err))
 			}
-			tpm.untrackTp(tp)
+			tpm.untrackTp(proto)
 		})
 	}
 
@@ -117,6 +117,10 @@ func (tpm *TransportManager) close() error {
 	return errors.JoinPrefixWrap("transport manager close errors:", errs...)
 }
 
+// TrackTransport registers tp as the owner of its canonical transport
+// protocol. Transport implementations must be comparable: tracking the same
+// instance again is a no-op, while a different instance for an already owned
+// protocol fails with [ErrTransportConflict].
 func (tpm *TransportManager) TrackTransport(tp Transport) error {
 	if tp == nil {
 		return errors.ErrorWrap("nil transport")
@@ -129,20 +133,24 @@ func (tpm *TransportManager) TrackTransport(tp Transport) error {
 		return errors.Wrap(NewTransportManagerClosedError())
 	}
 
-	tpm.trackTp(tp)
-	return nil
-}
-
-func (tpm *TransportManager) trackTp(tp Transport) {
-	key := tp.Metadata().Proto.Canonic()
-	if _, ok := tpm.tps.LoadOrStore(key, tp); ok {
-		return
+	proto := tp.Metadata().Proto.Canonic()
+	if prev, ok := tpm.tps.Load(proto); ok {
+		if prev == tp {
+			return nil
+		}
+		return errors.Wrap(NewTransportConflictError("protocol %s", proto))
 	}
+
+	tpm.tps.Store(proto, tp)
 	tpm.bindTpIncepts(tp)
 
 	tpm.log().Debug("transport tracked", slog.Any("transport", tp))
+	return nil
 }
 
+// UntrackTransport removes tp only when it is the exact instance owning its
+// canonical transport protocol. A missing registration is a no-op, while a
+// different instance for the same protocol fails with [ErrTransportConflict].
 func (tpm *TransportManager) UntrackTransport(tp Transport) error {
 	if tp == nil {
 		return errors.ErrorWrap("nil transport")
@@ -155,13 +163,21 @@ func (tpm *TransportManager) UntrackTransport(tp Transport) error {
 		return errors.Wrap(NewTransportManagerClosedError())
 	}
 
-	tpm.untrackTp(tp)
+	proto := tp.Metadata().Proto.Canonic()
+	stored, ok := tpm.tps.Load(proto)
+	if !ok {
+		return nil
+	}
+	if stored != tp {
+		return errors.Wrap(NewTransportConflictError("protocol %s", proto))
+	}
+
+	tpm.untrackTp(proto)
 	return nil
 }
 
-func (tpm *TransportManager) untrackTp(tp Transport) {
-	key := tp.Metadata().Proto.Canonic()
-	stored, ok := tpm.tps.LoadAndDelete(key)
+func (tpm *TransportManager) untrackTp(proto TransportProto) {
+	stored, ok := tpm.tps.LoadAndDelete(proto)
 	if !ok {
 		return
 	}
@@ -169,7 +185,7 @@ func (tpm *TransportManager) untrackTp(tp Transport) {
 	// because it was used as the binding key during tracking
 	tpm.unbindTpIncepts(stored)
 
-	tpm.log().Debug("transport untracked", slog.Any("transport", tp))
+	tpm.log().Debug("transport untracked", slog.Any("transport", stored))
 }
 
 // LookupTransport returns the tracked transport for proto, if present.

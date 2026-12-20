@@ -458,7 +458,7 @@ func (r *Request) drain(ctx context.Context) {
 			r.mu.Unlock()
 
 			r.prx.logger(ctx).ErrorContext(ctx, "panic occurred in proxy request drain",
-				slog.Any("proxy", md),
+				slog.Any("proxy_metadata", md),
 				slog.Any("error", p),
 				slog.Any("stack", log.StringValue(debug.Stack())),
 			)
@@ -741,7 +741,7 @@ func (r *Request) applySelectionLocked(ctx context.Context, evt workEvent) []eff
 	}
 	if evt.err != nil {
 		r.prx.logger(ctx).WarnContext(ctx, "proxy target selection failed",
-			slog.Any("proxy", r.stageMetaLocked(StageForward, "", "")),
+			slog.Any("proxy_metadata", r.stageMetaLocked(StageForward, "", "")),
 			slog.Any("error", evt.err),
 		)
 		return r.failLocked(errors.Wrap(evt.err))
@@ -970,7 +970,7 @@ func (r *Request) processResEffect(key sip.ClientTransactionKey, res *sip.Respon
 			// attempt correlation.
 			tgtID, attID := r.attemptCorrelation(key)
 			r.prx.logger(ctx).DebugContext(ctx, "proxy response forwarding failed",
-				slog.Any("proxy", r.stageMeta(StageUpstream, tgtID, attID)),
+				slog.Any("proxy_metadata", r.stageMeta(StageUpstream, tgtID, attID)),
 				slog.Any("error", err),
 			)
 		}
@@ -1088,7 +1088,7 @@ func (r *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction,
 	cncReq, err := sip.NewCancelRequestEnvelope(tx.Request())
 	if err != nil {
 		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
-			slog.Any("proxy", md),
+			slog.Any("proxy_metadata", md),
 			slog.Any("transaction", tx),
 			slog.Any("error", err),
 		)
@@ -1107,7 +1107,7 @@ func (r *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction,
 		return
 	default:
 		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation failed",
-			slog.Any("proxy", md),
+			slog.Any("proxy_metadata", md),
 			slog.Any("transaction", tx),
 			slog.Any("error", err),
 		)
@@ -1115,7 +1115,7 @@ func (r *Request) cancelAttemptTx(ctx context.Context, tx sip.ClientTransaction,
 	}
 	if err := cncTx.Start(sip.ContextWithTransaction(ctx, cncTx)); err != nil {
 		r.prx.logger(ctx).WarnContext(ctx, "proxy branch cancellation transaction start failed",
-			slog.Any("proxy", md),
+			slog.Any("proxy_metadata", md),
 			slog.Any("transaction", cncTx),
 			slog.Any("error", err),
 		)
@@ -1246,7 +1246,7 @@ func (r *Request) applyFinResLocked(context.Context) []effect {
 		return []effect{func(ctx context.Context) {
 			if err := r.processRes(ctx, sip.ClientTransactionKey{}, res); err != nil {
 				r.prx.logger(ctx).DebugContext(ctx, "proxy final response forwarding failed",
-					slog.Any("proxy", md),
+					slog.Any("proxy_metadata", md),
 					slog.Any("error", err),
 				)
 			}
@@ -1270,14 +1270,14 @@ func (r *Request) applyFinResLocked(context.Context) []effect {
 		res, err := req.NewResponse(genSts)
 		if err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy generated response build failed",
-				slog.Any("proxy", md),
+				slog.Any("proxy_metadata", md),
 				slog.Any("error", err),
 			)
 			return
 		}
 		if err := r.sendUpstream(ctx, res, "", ""); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy generated response forwarding failed",
-				slog.Any("proxy", md),
+				slog.Any("proxy_metadata", md),
 				slog.Any("error", err),
 			)
 		}
@@ -1464,7 +1464,7 @@ func (r *Request) finishLocked() []effect {
 				func(ctx context.Context) {
 					if err := tx.Terminate(ctx, nil); err != nil {
 						r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
-							slog.Any("proxy", md),
+							slog.Any("proxy_metadata", md),
 							slog.Any("error", err),
 						)
 					}
@@ -2094,7 +2094,7 @@ func (r *Request) shutdown(ctx context.Context) {
 	for i, tx := range clnTxs {
 		if err := tx.Terminate(ctx, nil); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy branch transaction retirement failed",
-				slog.Any("proxy", txMDs[i]),
+				slog.Any("proxy_metadata", txMDs[i]),
 				slog.Any("error", err),
 			)
 		}
@@ -2102,7 +2102,7 @@ func (r *Request) shutdown(ctx context.Context) {
 	if srvTx != nil && !srvGone {
 		if err := srvTx.Terminate(ctx, nil); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy upstream transaction retirement failed",
-				slog.Any("proxy", srvMD),
+				slog.Any("proxy_metadata", srvMD),
 				slog.Any("error", err),
 			)
 		}

@@ -122,7 +122,7 @@ func (prx *Proxy) admitMatchedCancel(
 		// correlates the line.
 		md, _ := MetadataFrom(reqEnv.Metadata())
 		prx.logger(ctx).DebugContext(ctx, "proxy cancel acknowledgement send failed",
-			slog.Any("proxy", md),
+			slog.Any("proxy_metadata", md),
 			slog.Any("error", err),
 		)
 	}
@@ -179,7 +179,7 @@ func (prx *Proxy) forwardAck(ctx context.Context, elm *sip.Element, route *Route
 			// no related link is recorded for a dispatched ACK.
 			md, _ := MetadataFrom(req.Metadata())
 			prx.logger(ctx).DebugContext(ctx, "proxy ack dispatch to the invite transaction failed",
-				slog.Any("proxy", md),
+				slog.Any("proxy_metadata", md),
 				slog.Any("error", err),
 			)
 		}

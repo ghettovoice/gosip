@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
@@ -135,6 +136,19 @@ func (ua *UserAgent) runOp(
 		}
 		if next == nil {
 			return out, nil
+		}
+		if logger := ua.opts.Logger; logger.Enabled(ctx, slog.LevelDebug) {
+			reason := "redirect"
+			if isAuthChal(res.Status()) {
+				reason = "authentication"
+			}
+			callID, _ := req.Headers().CallID()
+			logger.DebugContext(ctx, "user agent retrying request",
+				slog.Any("method", req.Method()),
+				slog.String("call_id", string(callID)),
+				slog.String("reason", reason),
+				slog.Int("status_code", int(res.Status())),
+			)
 		}
 		req = next
 	}

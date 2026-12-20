@@ -2,6 +2,7 @@ package registration
 
 import (
 	"context"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -175,8 +176,14 @@ func (r *Registration) performBindExchange(
 		commitInput = errors.Join(exchangeErr, ctxErr(ctx))
 	}
 	commitErr := r.commitBindLocked(bnd, sent, res, errors.Wrap(commitInput), observedAt, replacement, rem, locCanceled)
+	unregistered := rem && commitErr == nil && bnd.removed && len(r.binds) == 0
 	r.mu.Unlock()
 	r.finishExchange(done, errors.Wrap(exchangeErr))
+	if unregistered {
+		r.opts.Logger.InfoContext(ctx, "registration unregistered", slog.String("call_id", r.callID))
+	} else {
+		r.logBindingResult(ctx, res, commitErr)
+	}
 	return res, errors.Wrap(commitErr)
 }
 

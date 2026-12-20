@@ -3,6 +3,7 @@ package registration
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"math"
 	"net/netip"
 	"slices"
@@ -550,12 +551,23 @@ func (r *Registration) exchange(
 			}
 			chals.remember(res)
 			authRetries++
+			r.opts.Logger.DebugContext(exchangeCtx, "registration retrying REGISTER",
+				slog.String("call_id", r.callID),
+				slog.String("reason", "authentication"),
+				slog.Int("status_code", int(sts)),
+			)
 			continue
 		}
 
 		if floor, retry := r.intervalRetryFloor(trgt, changes, res, intervalRetried, redirects); retry {
 			intervalRetried = true
 			r.rememberIntervalFloor(trgt, floor)
+			r.opts.Logger.DebugContext(exchangeCtx, "registration retrying REGISTER",
+				slog.String("call_id", r.callID),
+				slog.String("reason", "min_expires"),
+				slog.Int("status_code", int(sts)),
+				slog.Duration("min_expires", floor),
+			)
 			continue
 		}
 
@@ -571,6 +583,11 @@ func (r *Registration) exchange(
 		}
 		trgt = cloneRegURI(next)
 		chals = regChalSlots{}
+		r.opts.Logger.DebugContext(exchangeCtx, "registration retrying REGISTER",
+			slog.String("call_id", r.callID),
+			slog.String("reason", "redirect"),
+			slog.Int("status_code", int(sts)),
+		)
 	}
 }
 

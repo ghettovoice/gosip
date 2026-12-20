@@ -961,8 +961,10 @@ func TestProxy_IdentitySecurity(t *testing.T) {
 	newProxy := func(tb testing.TB, opts Options, ids ...*sip.URI) (*sip.Element, *Proxy) {
 		tb.Helper()
 		elm := &sip.Element{
-			BaseCapabilities: sip.ElementCapabilities{
-				Options: []header.OptionTag{"timer"},
+			ElementOptions: sip.ElementOptions{
+				Capabilities: sip.ElementCapabilities{
+					Options: []header.OptionTag{"timer"},
+				},
 			},
 		}
 		tb.Cleanup(func() { _ = elm.Close() })

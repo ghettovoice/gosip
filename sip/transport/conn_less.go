@@ -132,11 +132,7 @@ func (ls *ConnLessListener) Serve(ctx context.Context) error {
 			}
 
 			if err := ls.Close(); err != nil {
-				ls.log.WarnContext(
-					ctx, "failed to close listener",
-					slog.Any("listener", ls),
-					slog.Any("error", err),
-				)
+				ls.log.WarnContext(ctx, "failed to close listener", slog.Any("error", err))
 			}
 		case <-ls.closed:
 		}

@@ -1,8 +1,12 @@
 package useragent
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +62,129 @@ func TestNewCopiesAndNormalizes(t *testing.T) {
 	if ua.opts.RedirectPolicy.MaxDepth != 5 {
 		t.Fatalf("ua.opts.RedirectPolicy.MaxDepth = %d, want 5", ua.opts.RedirectPolicy.MaxDepth)
 	}
+}
+
+func TestNew_ElementOptions(t *testing.T) {
+	t.Parallel()
+
+	aor, err := sip.ParseURI("sip:alice@example.com")
+	if err != nil {
+		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
+	}
+
+	id := sip.NextElementID()
+	methods := []sip.RequestMethod{sip.RequestMethodRegister}
+	ua, err := New(aor, Options{
+		InstanceID: id,
+		Capabilities: sip.ElementCapabilities{
+			Methods: methods,
+		},
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
+
+	methods[0] = sip.RequestMethodInvite
+
+	if got := ua.elm.ID(); got != id {
+		t.Errorf("owned element ID = %v, want %v", got, id)
+	}
+	caps := ua.elm.Capabilities()
+	if len(caps.Methods) != 1 || caps.Methods[0] != sip.RequestMethodRegister {
+		t.Errorf("owned element capability methods = %v, want [%v]", caps.Methods, sip.RequestMethodRegister)
+	}
+}
+
+func TestNew_LoggerIdentity(t *testing.T) {
+	t.Parallel()
+
+	aor, err := sip.ParseURI("sip:alice:log-secret@example.com")
+	if err != nil {
+		t.Fatalf("sip.ParseURI() error = %v, want nil", err)
+	}
+	assertLog := func(tb testing.TB, got, msg string) {
+		tb.Helper()
+		if !strings.Contains(got, msg) {
+			tb.Errorf("log output = %q, want message %q", got, msg)
+		}
+		if !strings.Contains(got, "user_agent.ptr=") {
+			tb.Errorf("log output = %q, want user-agent instance identity", got)
+		}
+	}
+
+	t.Run("element base logger and exchange override", func(t *testing.T) {
+		t.Parallel()
+
+		var elemSink, exchangeSink, appSink bytes.Buffer
+		elemLogger := slog.New(slog.NewTextHandler(&elemSink, nil))
+		exchangeLogger := slog.New(slog.NewTextHandler(&exchangeSink, nil))
+		ua, err := New(aor, Options{
+			ElementOptions: sip.ElementOptions{
+				Logger: elemLogger,
+			},
+			Logger: exchangeLogger,
+		})
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+		t.Cleanup(func() { _ = ua.Close() })
+		if ua.opts.Logger == nil {
+			t.Fatal("ua.opts.Logger = nil, want the exchange override")
+		}
+
+		ua.elm.Logger().Info("element log")
+		ua.opts.Logger.Info("exchange log")
+		ua.opts.Logger.Info("user-agent log")
+		slog.New(slog.NewTextHandler(&appSink, nil)).Info("application log", slog.Any("user_agent", ua))
+
+		if got, want := appSink.String(), fmt.Sprintf("user_agent.ptr=%p", ua); !strings.Contains(got, want) {
+			t.Errorf("application log output = %q, want containing %q", got, want)
+		}
+		if got := appSink.String(); !strings.Contains(got, "sip:alice:***@example.com") || strings.Contains(got, "log-secret") {
+			t.Errorf("application log output = %q, want masked AoR password", got)
+		}
+
+		elementOut := elemSink.String()
+		assertLog(t, elementOut, "element log")
+		if strings.Contains(elementOut, "exchange log") {
+			t.Errorf("element log output = %q, want no exchange message", elementOut)
+		}
+		exchangeOut := exchangeSink.String()
+		assertLog(t, exchangeOut, "exchange log")
+		assertLog(t, exchangeOut, "user-agent log")
+		if strings.Contains(exchangeOut, "element log") {
+			t.Errorf("exchange log output = %q, want no element message", exchangeOut)
+		}
+	})
+
+	t.Run("element base logger without exchange override", func(t *testing.T) {
+		t.Parallel()
+
+		var elementSink bytes.Buffer
+		elementLogger := slog.New(slog.NewTextHandler(&elementSink, nil))
+		ua, err := New(aor, Options{Logger: elementLogger})
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+		t.Cleanup(func() { _ = ua.Close() })
+
+		ua.elm.Logger().Info("element log")
+		assertLog(t, elementSink.String(), "element log")
+	})
+
+	t.Run("default logger", func(t *testing.T) {
+		t.Parallel()
+
+		ua, err := New(aor)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+		t.Cleanup(func() { _ = ua.Close() })
+		if ua.opts.Logger == nil {
+			t.Fatal("ua.log = nil, want the default own logger")
+		}
+	})
 }
 
 type recordingTransp struct {

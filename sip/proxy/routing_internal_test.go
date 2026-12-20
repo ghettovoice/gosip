@@ -17,9 +17,11 @@ func newValidationProxy(tb testing.TB) (*sip.Element, *Proxy) {
 	tb.Helper()
 
 	elm := &sip.Element{
-		BaseCapabilities: sip.ElementCapabilities{
-			Options:   []header.OptionTag{"timer"},
-			MIMETypes: []header.MIMERange{{Type: "application", Subtype: "sdp"}},
+		ElementOptions: sip.ElementOptions{
+			Capabilities: sip.ElementCapabilities{
+				Options:   []header.OptionTag{"timer"},
+				MIMETypes: []header.MIMERange{{Type: "application", Subtype: "sdp"}},
+			},
 		},
 	}
 	tb.Cleanup(func() { _ = elm.Close() })

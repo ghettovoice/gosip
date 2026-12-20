@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -140,10 +141,12 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	// A raced remote BYE may already own the terminal result. Publish it
 	// before returning even if the session's watcher has not run yet.
 	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
-		sess.finish(errors.Wrap(sessOutcome(term)))
+		sess.finish(errors.Wrap(sessOutcome(term))) //nolint:contextcheck // session termination is lifecycle-owned and has no caller context
 		return sess, errors.Wrap(term.Error)
 	}
-	sess.publish()
+	if sess.publish() {
+		in.ua.opts.Logger.InfoContext(ctx, "user agent session established", slog.Any("dialog", sess.Dialog()))
+	}
 	return sess, nil
 }
 
@@ -213,7 +216,7 @@ func (in *IncomingInvite) publishAccepted(
 	// registry. The assignment is idempotent on the early-promotion
 	// path, where provisional registration already set it.
 	branch.setOwner(in.ua)
-	sess := newSess(branch, in.acceptTiming())
+	sess := newSess(branch, in.acceptTiming()) //nolint:contextcheck // the session watcher is lifecycle-owned and has no caller context
 	if sess.Dialog() == nil {
 		return nil, errors.Wrap(NewClosedError())
 	}

@@ -188,6 +188,7 @@ func NewUnhandledMessage(args ...any) error {
 // Transport errors.
 const (
 	ErrNoTransport            errors.Error = "no transport resolved"
+	ErrTransportConflict      errors.Error = "transport registration conflict"
 	ErrTransportManagerClosed errors.Error = "transport manager closed"
 )
 
@@ -201,6 +202,15 @@ func NewNoTransportError(args ...any) error {
 		errors.Prefix(ErrNoTransport, args...),
 		ErrClassTransport,
 		errclass.ClassNotFound,
+	)
+}
+
+// NewTransportConflictError creates a transport registration conflict error.
+func NewTransportConflictError(args ...any) error {
+	return errclass.Classify(
+		errors.GetCaller().Prefix(ErrTransportConflict, args...),
+		ErrClassTransport,
+		errclass.ClassConflict,
 	)
 }
 

@@ -133,15 +133,19 @@ func TestUserAgent_RegistrationStart(t *testing.T) {
 
 type heldListenTransp struct {
 	*endpointTransport
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
+	entered    chan struct{}
+	release    chan struct{}
+	returned   chan struct{}
+	once       sync.Once
+	returnOnce sync.Once
 }
 
 func (tp *heldListenTransp) Listen(ctx context.Context, addr string) (sip.TransportListener, error) {
 	tp.once.Do(func() { close(tp.entered) })
 	<-tp.release
-	return tp.endpointTransport.Listen(ctx, addr)
+	lis, err := tp.endpointTransport.Listen(ctx, addr)
+	tp.returnOnce.Do(func() { close(tp.returned) })
+	return lis, err
 }
 
 func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
@@ -223,6 +227,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 			endpointTransport: newEndpointTransport(sip.UDPMetadata()),
 			entered:           make(chan struct{}),
 			release:           make(chan struct{}),
+			returned:          make(chan struct{}),
 		}
 		registrar := registrarURI(t, "cancel-before-commit")
 		ua := newInviteAttemptUA(t, Options{
@@ -240,7 +245,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 
 		ua.mu.Lock()
 		close(tp.release)
-		testutil.WaitClosed(t, tp.serveStarted, "managed listener Serve")
+		testutil.WaitClosed(t, tp.returned, "managed listener bind")
 		cancelStart()
 		ua.mu.Unlock()
 
@@ -252,6 +257,9 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		}
 		if got := tp.counters().sendCalls; got != 0 {
 			t.Errorf("SendRequest calls after canceled Start = %d, want 0", got)
+		}
+		if got := tp.counters().serveCalls; got != 0 {
+			t.Errorf("listener Serve calls after canceled Start = %d, want 0", got)
 		}
 	})
 }

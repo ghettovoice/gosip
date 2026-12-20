@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -143,9 +144,57 @@ func (prx *Proxy) BindEventHandler(hnd EventHandler) (unbind func()) {
 // effect already committed — and spawns no per-observer goroutine. No
 // observer holds a routing veto.
 func (prx *Proxy) emitEvt(ctx context.Context, evt Event) {
+	if evt.Kind == EventKindForwardAttemptFinished || evt.Kind == EventKindRequestCompleted {
+		prx.logOutcome(ctx, evt)
+	} else if evt.Kind == EventKindResponseForwarded && sip.ResponseStatus(evt.StatusCode).IsSuccessful() {
+		mode := evt.Mode
+		if evt.RequestID == "" {
+			mode = ForwardModeStateless
+		}
+		prx.logger(ctx).InfoContext(ctx, "proxy final response forwarded",
+			slog.Any("proxy_metadata", Metadata{
+				RequestID: evt.RequestID,
+				RouteName: evt.RouteName,
+				Mode:      mode,
+				TargetID:  evt.TargetID,
+				AttemptID: evt.AttemptID,
+				Stage:     StageUpstream,
+			}),
+			slog.Any("method", evt.Method),
+			slog.Int("status_code", evt.StatusCode),
+		)
+	}
 	for h := range prx.onEvt.All() {
 		h.HandleEvent(ctx, evt)
 	}
+}
+
+func (prx *Proxy) logOutcome(ctx context.Context, evt Event) {
+	logger := prx.logger(ctx)
+	if !logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+	md := Metadata{
+		RequestID: evt.RequestID,
+		RouteName: evt.RouteName,
+		Mode:      evt.Mode,
+		TargetID:  evt.TargetID,
+		AttemptID: evt.AttemptID,
+		Stage:     StageForward,
+	}
+	if evt.Kind == EventKindForwardAttemptFinished {
+		logger.DebugContext(ctx, "proxy forward attempt finished",
+			slog.Any("proxy_metadata", md),
+			slog.Bool("sent", evt.Error == nil),
+		)
+		return
+	}
+	md.Stage = StageUpstream
+	logger.DebugContext(ctx, "proxy request completed",
+		slog.Any("proxy_metadata", md),
+		slog.String("outcome", evt.Outcome.String()),
+		slog.Int("status_code", evt.StatusCode),
+	)
 }
 
 // errObserved marks an error whose operation already emitted every

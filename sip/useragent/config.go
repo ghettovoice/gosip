@@ -8,6 +8,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
+	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/registration"
@@ -52,6 +53,10 @@ type RegistrationConfig struct {
 
 // Options configures a [UserAgent].
 type Options struct {
+	// ElementOptions configures the owned SIP element. A nil
+	// ElementOptions.Logger falls back to Options.Logger.
+	sip.ElementOptions
+
 	// Contact supplies the Contact header for outgoing OPTIONS and INVITE
 	// requests and for inbound INVITE responses that establish a dialog.
 	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. For
@@ -98,9 +103,8 @@ type Options struct {
 	// passes through unchanged and the agent never synthesizes SDP or
 	// any other offer or answer content.
 	Negotiator OfferAnswerNegotiator
-	// Logger is the logger handed to the exchange's client
-	// transactions. Nil lets each transaction inherit the element's
-	// logger.
+	// Logger configures user-agent diagnostics and exchange client
+	// transactions. Nil uses [log.Default].
 	Logger *slog.Logger
 	// Listeners configures the endpoint's inbound network listeners. An
 	// empty list makes the endpoint outbound-only.
@@ -167,20 +171,28 @@ func New(aor *sip.URI, opts ...Options) (*UserAgent, error) {
 	if !aor.IsValid() {
 		return nil, errors.Wrap(NewInvalidConfigError("invalid address of record %q", aor))
 	}
+
 	uaOpts := util.LastSliceElem(opts, Options{})
 	if err := uaOpts.validate(); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	uaOpts.normalize()
-
-	aorClone := aor.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
+	//nolint:forcetypeassert // Clone preserves the concrete type
 	ua := &UserAgent{
-		aor:    aorClone,
+		aor:    aor.Clone().(*sip.URI),
 		opts:   uaOpts,
-		elm:    &sip.Element{BaseLogger: uaOpts.Logger},
+		elm:    &sip.Element{ElementOptions: uaOpts.ElementOptions},
 		dlgMng: &dialog.Manager{},
 		regMng: &registration.Manager{},
 	}
+
+	ua.opts.Logger = uaOpts.Logger.With(slog.Any("user_agent", ua))
+	if ua.elm.ElementOptions.Logger == nil {
+		ua.elm.ElementOptions.Logger = ua.opts.Logger
+	} else {
+		ua.elm.ElementOptions.Logger = ua.elm.ElementOptions.Logger.With(slog.Any("user_agent", ua))
+	}
+
 	for i, cfg := range uaOpts.Registrations {
 		reg, err := ua.newReg(cfg.Registrar, cfg.Options)
 		if err == nil {
@@ -258,25 +270,39 @@ func (o *Options) validateComps() error {
 // copies and applies the documented defaults. It runs only after
 // [Options.validate] accepted the options.
 func (o *Options) normalize() {
+	o.Capabilities = sip.ElementCapabilities{
+		Methods:   o.Capabilities.NewAllowHeader(),
+		Options:   o.Capabilities.NewSupportedHeader(),
+		MIMETypes: o.Capabilities.NewAcceptHeader(),
+	}
+
 	if o.Contact != nil {
 		o.Contact = o.Contact.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	}
+
 	if o.MaxAuthAttempts == 0 {
 		o.MaxAuthAttempts = defMaxAuthAttempts
 	}
+
 	if o.RedirectPolicy != nil {
 		p := *o.RedirectPolicy
 		p.normalize()
 		o.RedirectPolicy = &p
 	}
+
 	o.Listeners = slices.Clone(o.Listeners)
 	o.Transports = slices.Clone(o.Transports)
 	o.Components = slices.Clone(o.Components)
+
 	o.Registrations = slices.Clone(o.Registrations)
 	for i := range o.Registrations {
 		if o.Registrations[i].Registrar != nil {
 			o.Registrations[i].Registrar = o.Registrations[i].Registrar.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 		}
+	}
+
+	if o.Logger == nil {
+		o.Logger = log.Default()
 	}
 }
 

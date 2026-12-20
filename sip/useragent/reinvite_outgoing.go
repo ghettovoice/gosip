@@ -3,6 +3,7 @@ package useragent
 import (
 	"context"
 	"iter"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -286,7 +287,7 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClnEvent, bool) {
 // conflicting exchange, [dialog.ErrInvalidState] for a dialog not yet ready
 // (initial ACK pending) or already closing, and [ErrClosed] on a terminated
 // session.
-func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelope, error) {
+func (s *Session) ReInvite(ctx context.Context, offer Body) (res *sip.ResponseEnvelope, err error) {
 	if len(offer.Data) == 0 {
 		return nil, errors.Wrap(NewInvalidRequestError("empty re-INVITE offer"))
 	}
@@ -327,6 +328,7 @@ func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelo
 		s.reInvite.finish(slot)
 		return nil, errors.Wrap(NewClosedError())
 	}
+	defer func() { logReInviteResult(ctx, ua.opts.Logger, dlg, res, err) }()
 	closing := dialogcore.CloseStarted(dlg)
 	go func() {
 		defer release()
@@ -345,6 +347,38 @@ func (s *Session) ReInvite(ctx context.Context, offer Body) (*sip.ResponseEnvelo
 		cl.cancel(errors.Wrap(NewClosedError()))
 		return errors.Wrap2(cl.result())
 	}
+}
+
+const logOutcomeCanceled = "canceled"
+
+func logReInviteResult(ctx context.Context, logger *slog.Logger, dlg *dialogcore.Dialog, res *sip.ResponseEnvelope, err error) {
+	if !logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+	var sts sip.ResponseStatus
+	if res != nil {
+		sts = res.Status()
+	}
+	outcome := "accepted"
+	switch {
+	case errors.Is(err, ErrCanceled):
+		outcome = logOutcomeCanceled
+	case err != nil && sts.IsSuccessful():
+		outcome = "accepted_but_failed"
+	case err != nil || res == nil:
+		outcome = "failed"
+	case !sts.IsSuccessful():
+		outcome = "rejected"
+	}
+	var response slog.Attr
+	if res != nil {
+		response = slog.Any("response", res)
+	}
+	logger.DebugContext(ctx, "user agent re-invite completed",
+		slog.Any("dialog", dlg),
+		slog.String("outcome", outcome),
+		response,
+	)
 }
 
 // reInviteWire holds the worker's response-window state: the first

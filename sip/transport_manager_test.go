@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
 )
 
@@ -432,6 +433,48 @@ func TestTransportManager_TrackGetUntrack(t *testing.T) {
 
 	if err := mgr.UntrackTransport(udp); err != nil {
 		t.Fatalf("TransportManager.UntrackTransport(udp second time) error = %v, want nil", err)
+	}
+}
+
+func TestTransportManager_TrackTransport_Identity(t *testing.T) {
+	t.Parallel()
+
+	var mgr sip.TransportManager
+	first := newSpyTransp(sip.UDPMetadata())
+	second := newSpyTransp(sip.UDPMetadata())
+
+	if err := mgr.TrackTransport(first); err != nil {
+		t.Fatalf("TransportManager.TrackTransport(first) error = %v, want nil", err)
+	}
+	if err := mgr.TrackTransport(first); err != nil {
+		t.Fatalf("TransportManager.TrackTransport(first again) error = %v, want nil", err)
+	}
+	trackErr := mgr.TrackTransport(second)
+	if !errors.Is(trackErr, sip.ErrTransportConflict) {
+		t.Fatalf("TransportManager.TrackTransport(second same protocol) error = %v, want %v", trackErr, sip.ErrTransportConflict)
+	}
+	if !errors.Is(trackErr, sip.ErrClassTransport) {
+		t.Fatalf("TransportManager.TrackTransport(second same protocol) error = %v, want transport class", trackErr)
+	}
+	if !errclass.IsConflict(trackErr) {
+		t.Fatalf("TransportManager.TrackTransport(second same protocol) error = %v, want conflict class", trackErr)
+	}
+	if err := mgr.UntrackTransport(second); !errors.Is(err, sip.ErrTransportConflict) {
+		t.Fatalf("TransportManager.UntrackTransport(second same protocol) error = %v, want %v", err, sip.ErrTransportConflict)
+	}
+
+	if got, ok := mgr.LookupTransport("UDP"); !ok || got != first {
+		t.Fatalf("TransportManager.LookupTransport(UDP) = (%v, %v), want the first instance", got, ok)
+	}
+
+	if err := mgr.Close(); err != nil {
+		t.Fatalf("TransportManager.Close() error = %v, want nil", err)
+	}
+	if got := first.counts().closeCalls; got != 1 {
+		t.Errorf("first transport close calls = %d, want 1", got)
+	}
+	if got := second.counts().closeCalls; got != 0 {
+		t.Errorf("second transport close calls = %d, want 0", got)
 	}
 }
 

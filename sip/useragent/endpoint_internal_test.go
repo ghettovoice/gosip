@@ -1,9 +1,12 @@
 package useragent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -211,7 +214,9 @@ func TestUserAgent_EndpointStartRollback(t *testing.T) {
 	tcpTP := newEndpointTransport(sip.TCPMetadata())
 	udpTP.listenErrs = []error{nil, bindErr}
 	comp := &recordingComponent{}
+	var logs bytes.Buffer
 	ua := newEndpointTestUA(t, Options{
+		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Listeners: []ListenerConfig{
 			{Protocol: "UDP", Address: "127.0.0.1:0"},
 			{Protocol: "UDP", Address: "127.0.0.1:1"},
@@ -224,6 +229,9 @@ func TestUserAgent_EndpointStartRollback(t *testing.T) {
 	err := ua.Start(t.Context())
 	if !errors.Is(err, bindErr) {
 		t.Fatalf("UserAgent.Start() error = %v, want %v", err, bindErr)
+	}
+	if got := logs.String(); !strings.Contains(got, `"msg":"user agent startup rolled back"`) || !strings.Contains(got, "controlled bind failure") {
+		t.Errorf("startup log = %q, want rollback and bind failure", got)
 	}
 	udpCounters := udpTP.counters()
 	if udpCounters.serveCalls != 0 {

@@ -96,7 +96,7 @@ is never called.
 | `OnReInvite` | Handler for offered re-INVITE requests on established sessions, independent of `OnInvite`. Nil answers a matching re-INVITE with 405. |
 | `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and re-INVITE server transactions and matched CANCEL requests, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
 | `Negotiator` | `useragent.OfferAnswerNegotiator` consulted by the initial INVITE exchange over opaque `useragent.Body` values. Nil disables negotiation: an explicit body passes through unchanged and the stack never synthesizes offer or answer content. |
-| `Logger` | Logger handed to the exchange's client transactions; nil lets each transaction inherit the element's logger. |
+| `Logger` | Logger configures user-agent diagnostics and exchange client transactions. Nil uses [log.Default]. |
 | `Listeners` | Explicit inbound network listeners. Empty means the endpoint is outbound-only; no listener is bound implicitly. |
 | `Transports` | Transports owned by the endpoint. Empty selects the built-in UDP transport; every configured listener must have a matching transport. |
 | `Components` | Optional Element components attached before the user agent's private inbound adapter. |
@@ -104,6 +104,27 @@ is never called.
 | `MatchLocalRequest` | Optional extension of the built-in local Request-URI identity match, evaluated on a detached clone. It is a routing alias hook, not authorization. |
 | `OnUnhandledRequest` | Synchronous fallback for a request the endpoint did not route. It may answer once or pass the request downstream. |
 | `Registrations` | Managed registrar bindings started after successful endpoint startup. Every entry requires a registrar Request-URI and uses the endpoint AOR, explicit Contact, authenticator, authentication bound, and redirect policy. |
+
+`useragent.Options` embeds `sip.ElementOptions`, so the owned Element's
+construction options travel with the endpoint options. A nil
+`ElementOptions.Logger` falls back to `Options.Logger`; `Options.Logger`
+also configures user-agent diagnostics and exchange client transactions. Base capabilities
+are detached during construction, so later mutation of the caller's slices
+does not change the owned Element:
+
+```go
+methods := []sip.RequestMethod{sip.RequestMethodRegister}
+opts := useragent.Options{
+    ElementOptions: sip.ElementOptions{
+        InstanceID: sip.NextElementID(),
+        Capabilities: sip.ElementCapabilities{
+            Methods: methods,
+        },
+    },
+    Contact: contact,
+}
+ua, err := useragent.New(aor, opts)
+```
 
 `useragent.RedirectPolicy` bounds redirect following by an operation.
 Every limit is explicit: a chain never exceeds the configured depth,
@@ -123,11 +144,15 @@ fails without consuming the start, so the caller may retry with a live
 context. Once startup is admitted, any construction, bind, or runtime start
 failure seals the endpoint and rolls back the resources it owns. Startup
 tracks transports, attaches configured components in list order, binds each
-configured listener, and starts the private Element. Canceling the caller's
-context while startup is still in progress fails startup and rolls back the
-partially transferred resources. When startup completes successfully, Start
-cancels only the startup admission scope as bookkeeping; because the Element
-runtime is detached, that cancellation does not stop a live listener.
+configured listener, and starts the private Element. Element-managed listener
+serves and dormant transaction starts remain parked behind startup admission:
+they activate only after the successful startup commit, and a failed or
+canceled startup closes the Element without serving a managed listener.
+Canceling the caller's context while startup is still in progress fails
+startup and rolls back the partially transferred resources. When startup
+completes successfully, Start cancels only the startup admission scope as
+bookkeeping; because the Element runtime is detached, that cancellation does
+not stop a live listener.
 
 Configured components run before the user agent's private adapter in the
 inbound chain. This is the composition point for optional roles: a standalone

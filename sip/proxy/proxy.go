@@ -131,14 +131,14 @@ func (prx *Proxy) LogValue() slog.Value {
 	)
 }
 
-// logger resolves the processing logger from the canonical processing
-// context: the element installed by the interception or request context wins,
-// then any context-carried logger, then the package default.
+// logger uses the context logger, then the configured logger, then the
+// element logger, and finally the package default.
 func (prx *Proxy) logger(ctx context.Context) *slog.Logger {
-	if elm, ok := sip.ElementFromContext(ctx); ok {
-		return log.LoggerFromValues(ctx, elm)
+	var elem any
+	if e, ok := sip.ElementFromContext(ctx); ok {
+		elem = e
 	}
-	return log.LoggerFromValues(ctx)
+	return log.LoggerFromValues(ctx, prx.opts.Logger, elem).With(slog.Any("proxy", prx))
 }
 
 func (prx *Proxy) InterceptInboundRequest(
@@ -182,7 +182,7 @@ func (prx *Proxy) InterceptInboundRequest(
 
 	prx.logger(ctx).DebugContext(ctx, "proxy route resolved",
 		slog.Any("inbound_request", req),
-		slog.Any("proxy_route", route),
+		slog.Any("proxy_metadata", md),
 	)
 
 	// For all new inbound requests, including any with unknown methods,

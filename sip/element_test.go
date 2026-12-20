@@ -24,6 +24,7 @@ import (
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/element"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/transport"
 	"github.com/ghettovoice/gosip/uri"
@@ -1374,8 +1375,8 @@ func TestElement_ZeroValueLazy_Init(t *testing.T) {
 	if elm.URIConverter != nil {
 		t.Errorf("elm.URIConverter = %v after init, want unchanged nil", elm.URIConverter)
 	}
-	if elm.BaseLogger != nil {
-		t.Errorf("elm.BaseLogger = %v after init, want unchanged nil", elm.BaseLogger)
+	if elm.ElementOptions.Logger != nil {
+		t.Errorf("elm.BaseLogger = %v after init, want unchanged nil", elm.ElementOptions.Logger)
 	}
 }
 
@@ -1440,29 +1441,31 @@ func TestElement_ExplicitConfig(t *testing.T) {
 	id := sip.NextElementID()
 
 	var logBuf bytes.Buffer
-	baseLogger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	var clnFactoryCalls, srvFactoryCalls atomic.Int32
 	elm := &sip.Element{
-		InstanceID: id,
-		BaseLogger: baseLogger,
-		ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
-			req *sip.RequestEnvelope,
-			tp sip.ClientTransport,
-			opts ...sip.ClientTransactionOptions,
-		) (sip.ClientTransaction, error) {
-			clnFactoryCalls.Add(1)
-			return sip.NewClientTransaction(req, tp, opts...)
-		}),
-		ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
-			req *sip.RequestEnvelope,
-			tp sip.ServerTransport,
-			opts ...sip.ServerTransactionOptions,
-		) (sip.ServerTransaction, error) {
-			srvFactoryCalls.Add(1)
-			return sip.NewServerTransaction(req, tp, opts...)
-		}),
-		StaleTransactionTimeout: 123 * time.Second,
+		ElementOptions: sip.ElementOptions{
+			InstanceID: id,
+			Logger:     logger,
+			ClientTransactionFactory: sip.ClientTransactionFactoryFunc(func(
+				req *sip.RequestEnvelope,
+				tp sip.ClientTransport,
+				opts ...sip.ClientTransactionOptions,
+			) (sip.ClientTransaction, error) {
+				clnFactoryCalls.Add(1)
+				return sip.NewClientTransaction(req, tp, opts...)
+			}),
+			ServerTransactionFactory: sip.ServerTransactionFactoryFunc(func(
+				req *sip.RequestEnvelope,
+				tp sip.ServerTransport,
+				opts ...sip.ServerTransactionOptions,
+			) (sip.ServerTransaction, error) {
+				srvFactoryCalls.Add(1)
+				return sip.NewServerTransaction(req, tp, opts...)
+			}),
+			StaleTransactionTimeout: 123 * time.Second,
+		},
 	}
 	t.Cleanup(func() { elm.Close() })
 
@@ -1623,10 +1626,12 @@ func TestElement_BaseCapabilitiesSnapshot(t *testing.T) {
 	}}
 
 	elm := &sip.Element{
-		BaseCapabilities: sip.ElementCapabilities{
-			Methods:   methods,
-			Options:   options,
-			MIMETypes: mimeTypes,
+		ElementOptions: sip.ElementOptions{
+			Capabilities: sip.ElementCapabilities{
+				Methods:   methods,
+				Options:   options,
+				MIMETypes: mimeTypes,
+			},
 		},
 	}
 	t.Cleanup(func() { elm.Close() })
@@ -3667,6 +3672,99 @@ func (c *lcStartCloser) Close() error {
 	return nil
 }
 
+type errCloser struct {
+	err    error
+	closes atomic.Int32
+}
+
+func (c *errCloser) Close() error {
+	c.closes.Add(1)
+	return c.err
+}
+
+func TestElement_Close_ReturnsComponentErrors(t *testing.T) {
+	t.Parallel()
+
+	firstErr := errors.Error("first close failure")
+	secondErr := errors.Error("second close failure")
+	first := &errCloser{err: firstErr}
+	second := &errCloser{err: secondErr}
+
+	elm := &sip.Element{}
+	elm.UseComponent(first)
+	elm.UseComponent(second)
+
+	err := elm.Close()
+	if !errors.Is(err, firstErr) {
+		t.Errorf("Element.Close() error = %v, want wrap of first component error", err)
+	}
+	if !errors.Is(err, secondErr) {
+		t.Errorf("Element.Close() error = %v, want wrap of second component error", err)
+	}
+	if got := first.closes.Load(); got != 1 {
+		t.Errorf("first component close calls = %d, want 1", got)
+	}
+	if got := second.closes.Load(); got != 1 {
+		t.Errorf("second component close calls = %d, want 1", got)
+	}
+}
+
+func TestElement_Start_WaitsForActivation(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"commit", "close before commit"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				ready := make(chan struct{})
+
+				stubLis := newStartStubLis()
+				stubTp := newStartStubTransp()
+				stubTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
+					return stubLis, nil
+				}
+
+				elm := &sip.Element{}
+				t.Cleanup(func() { _ = elm.Close() })
+				if err := elm.TrackTransport(stubTp); err != nil {
+					t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
+				}
+				if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
+					t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
+				}
+
+				if err := elm.Start(element.WithActivation(ctx, ready)); err != nil {
+					t.Fatalf("Element.Start() error = %v, want nil", err)
+				}
+				synctest.Wait()
+				if got := stubLis.serveCalls.Load(); got != 0 {
+					t.Fatalf("listener serve calls before activation = %d, want 0", got)
+				}
+
+				if name == "commit" {
+					close(ready)
+					synctest.Wait()
+					if got := stubLis.serveCalls.Load(); got != 1 {
+						t.Fatalf("listener serve calls after activation = %d, want 1", got)
+					}
+					return
+				}
+
+				if err := elm.Close(); err != nil {
+					t.Fatalf("Element.Close() error = %v, want nil", err)
+				}
+				close(ready)
+				synctest.Wait()
+				if got := stubLis.serveCalls.Load(); got != 0 {
+					t.Fatalf("listener serve calls after close = %d, want 0", got)
+				}
+			})
+		})
+	}
+}
+
 func TestElement_Start_StartsDormantTransactions(t *testing.T) {
 	t.Parallel()
 
@@ -4757,6 +4855,44 @@ func TestElement_UntrackTransport_ReadyPrunesPreparedListeners(t *testing.T) {
 	}
 	if got := stubLis.serveCalls.Load(); got != 1 {
 		t.Errorf("manual startStubListener.Serve() calls = %d, want 1", got)
+	}
+}
+
+func TestElement_UntrackTransport_WrongInstanceKeepsListener(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	stubLis := newStartStubLis()
+	trackedTp := newStartStubTransp()
+	trackedTp.listenFn = func(context.Context, string) (sip.TransportListener, error) {
+		return stubLis, nil
+	}
+	wrongTp := newStartStubTransp()
+
+	elm := &sip.Element{}
+	t.Cleanup(func() { _ = elm.Close() })
+	if err := elm.TrackTransport(trackedTp); err != nil {
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
+	}
+	if err := elm.ListenManaged(ctx, "UDP", "127.0.0.1:5060"); err != nil {
+		t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
+	}
+
+	if err := elm.UntrackTransport(wrongTp); !errors.Is(err, sip.ErrTransportConflict) {
+		t.Fatalf("Element.UntrackTransport(wrong instance) error = %v, want %v", err, sip.ErrTransportConflict)
+	}
+
+	if err := elm.Start(ctx); err != nil {
+		t.Fatalf("Element.Start() error = %v, want nil", err)
+	}
+	testutil.WaitResult(t, stubLis.serveCtxs, "listener serve context")
+	if err := elm.Close(); err != nil {
+		t.Fatalf("Element.Close() error = %v, want nil", err)
+	}
+
+	if got := stubLis.serveCalls.Load(); got != 1 {
+		t.Errorf("listener serve calls = %d, want 1", got)
 	}
 }
 

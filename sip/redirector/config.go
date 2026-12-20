@@ -39,16 +39,16 @@ type Route struct {
 // validate reports whether the route is a usable redirector route.
 // A route without a contact resolver, or with a non-zero constant Status
 // outside the supported redirect set, is rejected.
-func (r *Route) validate() error {
+func (r Route) validate() error {
 	if r.ResolveContacts == nil {
 		return errors.Wrap(errclass.Classify(
-			errors.ErrorfWrap("invalid redirector route %q: nil contact resolver", r.Name),
+			errors.Errorf("invalid redirector route %q: nil contact resolver", r.Name),
 			sip.ErrClassElement,
 		))
 	}
 	if r.Status != 0 && !redirectStatusSupported(r.Status) {
 		return errors.Wrap(errclass.Classify(
-			errors.ErrorfWrap("invalid redirector route %q: unsupported status %d", r.Name, r.Status),
+			errors.Errorf("invalid redirector route %q: unsupported status %d", r.Name, r.Status),
 			sip.ErrClassElement,
 		))
 	}
@@ -69,9 +69,15 @@ func redirectStatusSupported(sts sip.ResponseStatus) bool {
 	}
 }
 
+func (r Route) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("name", r.Name),
+	)
+}
+
 // Options configures a [Redirector].
 type Options struct {
-	// Logger is the fallback logger used when the processing context
-	// carries none. Nil selects the package default logger.
+	// Logger overrides the element logger when the context carries no logger.
+	// Nil uses the element logger or, without an element, the package default.
 	Logger *slog.Logger
 }

@@ -1,10 +1,13 @@
 package registration
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -151,11 +154,7 @@ func TestNew(t *testing.T) {
 	t.Run("nil sender", func(t *testing.T) {
 		t.Parallel()
 
-		var elm *sip.Element
 		aor, contact, registrar := testURIs()
-		if reg, err := New(elm, aor, contact, registrar); reg != nil || !errors.Is(err, errInvalidReg) {
-			t.Errorf("New(nil *sip.Element) = %p, %v; want nil, %v", reg, err, errInvalidReg)
-		}
 		reg, err := New(nil, aor, contact, registrar)
 		if reg != nil || !errors.Is(err, errInvalidReg) {
 			t.Errorf("New(nil) = %p, %v; want nil, %v", reg, err, errInvalidReg)
@@ -194,6 +193,51 @@ func TestRegistration_Start_CustomSender(t *testing.T) {
 	t.Cleanup(reg.Stop)
 	if res, err := reg.Start(t.Context()); res != nil || !errors.Is(err, wantErr) {
 		t.Errorf("Registration.Start() = %v, %v; want nil, %v", res, err, wantErr)
+	}
+}
+
+func TestRegistration_Start_Logger(t *testing.T) {
+	t.Parallel()
+
+	for _, withLogger := range []bool{false, true} {
+		name := "use default logger"
+		if withLogger {
+			name = "use registration logger"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var sink bytes.Buffer
+			var opts Options
+			if withLogger {
+				opts.Logger = slog.New(slog.NewJSONHandler(&sink, nil))
+			}
+			wantErr := errors.New("injected send failure")
+			sender := statefulSenderStub(func(ctx context.Context, _ *sip.RequestEnvelope, opts ...sip.SendRequestStatefulOptions) (sip.ClientTransaction, error) {
+				if len(opts) != 1 || opts[0].Logger == nil {
+					t.Errorf("send options = %+v, want one options value with a logger", opts)
+				} else if withLogger {
+					opts[0].Logger.InfoContext(ctx, "register probe")
+				}
+				return nil, wantErr
+			})
+			aor, contact, registrar := testURIs()
+			aor.User = sip.MakeUserPasswordInfo("alice", "test-password")
+			reg, err := New(sender, aor, contact, registrar, opts)
+			if err != nil {
+				t.Fatalf("New() error = %v, want nil", err)
+			}
+			t.Cleanup(reg.Stop)
+			if _, err := reg.Start(t.Context()); !errors.Is(err, wantErr) {
+				t.Fatalf("Registration.Start() error = %v, want %v", err, wantErr)
+			}
+			if withLogger {
+				got := sink.String()
+				if !strings.Contains(got, `"aor":"sip:alice:***@example.test"`) || strings.Contains(got, "test-password") {
+					t.Errorf("registration log = %q, want masked AoR password", got)
+				}
+			}
+		})
 	}
 }
 

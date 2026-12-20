@@ -1,7 +1,10 @@
 package useragent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -312,7 +315,10 @@ func TestUserAgent_ShutdownNoWaitRequired(t *testing.T) {
 func TestUserAgent_ShutdownTwice(t *testing.T) {
 	t.Parallel()
 
-	ua := newLifecycleTestUA(t)
+	var logs bytes.Buffer
+	ua := newEndpointTestUA(t, Options{
+		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
+	})
 
 	if err := ua.Shutdown(t.Context()); err != nil {
 		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
@@ -339,6 +345,9 @@ func TestUserAgent_ShutdownTwice(t *testing.T) {
 	ua.mu.Unlock()
 	if second != first {
 		t.Fatal("second UserAgent.Shutdown() replaced ua.drained, want the channel created once at seal")
+	}
+	if got := logs.String(); strings.Count(got, `"msg":"user agent shutdown completed"`) != 1 || !strings.Contains(got, `"forced":false`) {
+		t.Errorf("shutdown log = %q, want one graceful completion", got)
 	}
 }
 

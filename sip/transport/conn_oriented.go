@@ -177,11 +177,7 @@ func (ls *ConnOrientedListener) Serve(ctx context.Context) error {
 			}
 
 			if err := ls.Close(); err != nil {
-				ls.log.WarnContext(
-					ctx, "failed to close listener",
-					slog.Any("listener", ls),
-					slog.Any("error", err),
-				)
+				ls.log.WarnContext(ctx, "failed to close listener", slog.Any("error", err))
 			}
 		case <-ls.closed:
 		}
@@ -367,10 +363,7 @@ func NewConn(
 	)(base).(netutil.ContextConn)
 	c.idleTmr = timeutil.NewWatchdog(c.idleTimeout, func() {
 		if err := c.Close(); err != nil {
-			c.log.Warn("failed to close connection",
-				slog.Any("connection", c),
-				slog.Any("error", err),
-			)
+			c.log.Warn("failed to close connection", slog.Any("error", err))
 		}
 	})
 	c.idleTmr.Start()

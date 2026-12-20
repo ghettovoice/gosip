@@ -34,7 +34,7 @@ func (r *Request) armTmrCLocked(ctx context.Context, st *targetState) {
 	st.tmrC = time.AfterFunc(dur, func() {
 		if err := r.onTmrC(ctx, st); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", r.stageMeta(StageForward, st.trgt.ID, "")),
+				slog.Any("proxy_metadata", r.stageMeta(StageForward, st.trgt.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -57,7 +57,7 @@ func (r *Request) armRestoredTmrCLocked(ctx context.Context, st *targetState) {
 	st.tmrC = time.AfterFunc(time.Until(deadline), func() {
 		if err := r.onTmrC(ctx, st); err != nil {
 			r.prx.logger(ctx).DebugContext(ctx, "proxy timer C expiry dropped",
-				slog.Any("proxy", r.stageMeta(StageForward, st.trgt.ID, "")),
+				slog.Any("proxy_metadata", r.stageMeta(StageForward, st.trgt.ID, "")),
 				slog.Any("error", err),
 			)
 		}
@@ -180,7 +180,7 @@ func (r *Request) applyTmrCLocked(_ context.Context, evt workEvent) []effect {
 			effects = append(effects, func(ctx context.Context) {
 				if err := tx.Terminate(ctx, nil); err != nil {
 					r.prx.logger(ctx).DebugContext(ctx, "proxy timer C branch transaction retirement failed",
-						slog.Any("proxy", md),
+						slog.Any("proxy_metadata", md),
 						slog.Any("error", err),
 					)
 				}

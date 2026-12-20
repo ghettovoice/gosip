@@ -23,6 +23,19 @@ const (
 	UnhandledReasonNoExchange
 )
 
+func (r UnhandledReason) logName() string {
+	switch r {
+	case UnhandledReasonNotLocal:
+		return "not_local"
+	case UnhandledReasonNoHandler:
+		return "no_handler"
+	case UnhandledReasonNoExchange:
+		return "no_exchange"
+	default:
+		return "unknown"
+	}
+}
+
 // UnhandledRequest is the synchronous fallback view of an unclaimed inbound
 // request. Respond is valid only until the hook returns and only for an
 // eligible final response.
@@ -160,6 +173,12 @@ func (ua *UserAgent) handleUnhandled(
 	req *sip.RequestEnvelope,
 	reason UnhandledReason,
 ) error {
+	if reason != UnhandledReasonNotLocal || ua.opts.OnUnhandledRequest != nil {
+		ua.opts.Logger.DebugContext(ctx, "user agent request not claimed",
+			slog.Any("method", req.Method()),
+			slog.String("reason", reason.logName()),
+		)
+	}
 	if ua.opts.OnUnhandledRequest == nil {
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
@@ -174,7 +193,7 @@ func (ua *UserAgent) handleUnhandled(
 	committed := fallback.finish()
 
 	if committed {
-		if hookErr != nil && ua.opts.Logger != nil {
+		if hookErr != nil {
 			ua.opts.Logger.WarnContext(ctx, "unhandled request hook failed after committed response", slog.Any("error", hookErr))
 		}
 		return nil
@@ -184,9 +203,7 @@ func (ua *UserAgent) handleUnhandled(
 			return nil
 		}
 		if req.Method().Equal(sip.RequestMethodAck) {
-			if ua.opts.Logger != nil {
-				ua.opts.Logger.WarnContext(ctx, "unhandled ACK hook failed", slog.Any("error", hookErr))
-			}
+			ua.opts.Logger.WarnContext(ctx, "unhandled ACK hook failed", slog.Any("error", hookErr))
 			return nil
 		}
 		fallback.mu.Lock()

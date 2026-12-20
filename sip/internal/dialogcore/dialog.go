@@ -2,6 +2,7 @@ package dialogcore
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -182,6 +183,32 @@ type Dialog struct {
 
 // ID returns the dialog's immutable identity.
 func (d *Dialog) ID() ID { return d.id }
+
+func (d *Dialog) LogValue() slog.Value {
+	if d == nil {
+		return slog.Value{}
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return slog.GroupValue(
+		slog.String("id", d.id.String()),
+		slog.Any("local", logNameAddr(d.loc)),
+		slog.Any("remote", logNameAddr(d.rmt)),
+	)
+}
+
+func logNameAddr(addr header.NameAddr) header.NameAddr {
+	if u, ok := addr.URI.(*sip.URI); ok && u != nil {
+		if _, hasPassword := u.User.Password(); hasPassword {
+			masked := *u
+			masked.User = sip.MakeUserPasswordInfo(u.User.Username(), "***")
+			addr.URI = &masked
+		}
+	}
+	return addr
+}
 
 // MarkAppVisible marks a registered user-agent branch as visible to the application.
 func MarkAppVisible(dlg *Dialog) {

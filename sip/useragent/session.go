@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -42,11 +43,12 @@ type Session struct {
 	// and the internal association's retirement — a closed Done already
 	// guarantees the registry drop — while subscriber callbacks always
 	// dispatch detached and outside the lock.
-	mu      sync.Mutex
-	state   sessState
-	outcome error
-	done    chan struct{}
-	evtSubs shared.CallbackManager[SessionEventHandler]
+	mu        sync.Mutex
+	state     sessState
+	outcome   error
+	published bool
+	done      chan struct{}
+	evtSubs   shared.CallbackManager[SessionEventHandler]
 
 	// reInvite is sealed as soon as dialog close starts.
 	// Its lock is leaf: no gate code ever calls back
@@ -85,13 +87,22 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	return s
 }
 
-// publish makes an attached session available to the user agent's lookup.
-func (s *Session) publish() {
-	if branch := s.branch.Load(); branch != nil {
-		if ua := branch.ownerUA(); ua != nil {
+// publish makes an attached active session available to the user agent's
+// lookup exactly once and reports whether this call published it.
+func (s *Session) publish() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != sessStateActive || s.published {
+		return false
+	}
+	if b := s.branch.Load(); b != nil {
+		if ua := b.ownerUA(); ua != nil {
 			ua.sessReg.publish(s)
+			s.published = true
+			return true
 		}
 	}
+	return false
 }
 
 // Dialog returns the session's bound dialog, or nil when the session
@@ -131,7 +142,7 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 		// the session so the caller and the subscribers observe the same
 		// sticky result.
 		outcome := sessOutcome(term)
-		if s.finish(errors.Wrap(outcome)) {
+		if s.finish(errors.Wrap(outcome)) { //nolint:contextcheck // session termination is lifecycle-owned and has no caller context
 			return errors.Wrap(outcome)
 		}
 		return errors.Wrap(s.result())
@@ -205,12 +216,16 @@ func (s *Session) finish(outcome error) bool {
 	s.reInvite.seal()
 	s.state = sessStateClosed
 	s.outcome = outcome
-	if b := s.branch.Load(); b != nil {
-		if ua := b.ownerUA(); ua != nil {
+	b := s.branch.Load()
+	var ua *UserAgent
+	if b != nil {
+		ua = b.ownerUA()
+		if ua != nil {
 			ua.sessReg.remove(s)
 		}
 	}
 	close(s.done)
+	published := s.published
 	subs := slices.Collect(s.evtSubs.All())
 	s.evtSubs = shared.CallbackManager[SessionEventHandler]{}
 	s.mu.Unlock()
@@ -218,6 +233,21 @@ func (s *Session) finish(outcome error) bool {
 	evt := SessionTerminatedEvent{Error: outcome}
 	for _, h := range subs {
 		go h.HandleSessionEvent(evt)
+	}
+	if ua != nil {
+		ctx := context.Background()
+		lvl := slog.LevelDebug
+		if published {
+			lvl = slog.LevelInfo
+		}
+		if logger := ua.opts.Logger; logger.Enabled(ctx, lvl) {
+			term, _ := dialogcore.TerminalResult(b.dlg)
+			logger.Log(ctx, lvl, "user agent session terminated",
+				slog.Any("dialog", b.dlg),
+				slog.String("reason", term.Reason.String()),
+				slog.Bool("failed", outcome != nil),
+			)
+		}
 	}
 	return true
 }

@@ -6,9 +6,9 @@ package redirector
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
-	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -65,19 +65,28 @@ func NewMissingElementError() error {
 // several values are supplied the last whole value wins — option fields
 // are not merged.
 func New(routes []Route, opts ...Options) (*Redirector, error) {
-	ownedRoutes := slices.Clone(routes)
-	for i := range ownedRoutes {
-		if err := ownedRoutes[i].validate(); err != nil {
+	rts := make([]Route, len(routes))
+	for i := range routes {
+		if err := routes[i].validate(); err != nil {
 			return nil, errors.Wrap(err)
 		}
+		rts[i] = routes[i]
 	}
 
 	rdrOpts := util.LastSliceElem(opts, Options{})
-
 	return &Redirector{
-		routes: ownedRoutes,
+		routes: rts,
 		log:    rdrOpts.Logger,
 	}, nil
+}
+
+func (rdr *Redirector) LogValue() slog.Value {
+	if rdr == nil {
+		return slog.Value{}
+	}
+	return slog.GroupValue(
+		slog.String("ptr", fmt.Sprintf("%p", rdr)),
+	)
 }
 
 // Close seals the redirector's lifecycle. It is the component close hook
@@ -188,7 +197,7 @@ func (rdr *Redirector) routeReq(ctx context.Context, route *Route, req *sip.Requ
 	if route.AuthorizeRequest != nil {
 		if err := route.AuthorizeRequest(ctx, req); err != nil {
 			rdr.logger(ctx).DebugContext(ctx, "redirector request rejected",
-				slog.String("route", route.Name),
+				slog.Any("route", route),
 				slog.Any("inbound_request", req),
 				slog.Any("error", err),
 			)
@@ -202,7 +211,7 @@ func (rdr *Redirector) routeReq(ctx context.Context, route *Route, req *sip.Requ
 		switch {
 		case err != nil:
 			rdr.logger(ctx).WarnContext(ctx, "redirector contact resolution failed",
-				slog.String("route", route.Name),
+				slog.Any("route", route),
 				slog.Any("inbound_request", req),
 				slog.Any("error", err),
 			)
@@ -213,13 +222,13 @@ func (rdr *Redirector) routeReq(ctx context.Context, route *Route, req *sip.Requ
 			sts = sip.ResponseStatusNotFound
 		default:
 			rdr.logger(ctx).DebugContext(ctx, "redirector route resolved",
-				slog.String("route", route.Name),
+				slog.Any("route", route),
 				slog.Any("inbound_request", req),
 			)
 			sts, err = selectStatus(ctx, route, req, contacts)
 			if err != nil {
 				rdr.logger(ctx).WarnContext(ctx, "redirector status selection failed",
-					slog.String("route", route.Name),
+					slog.Any("route", route),
 					slog.Any("inbound_request", req),
 					slog.Any("error", err),
 				)
@@ -258,14 +267,10 @@ func selectStatus(
 
 	sts := route.SelectStatus(ctx, req, contacts)
 	if !redirectStatusSupported(sts) {
-		return 0, errclass.Classify(
-			errors.ErrorfWrap(
-				"invalid redirector route %q: unsupported selected status %d",
-				route.Name,
-				sts,
-			),
+		return 0, errors.Wrap(errclass.Classify(
+			errors.Errorf("invalid redirector route %q: unsupported selected status %d", route.Name, sts),
 			sip.ErrClassElement,
-		)
+		))
 	}
 	return sts, nil
 }
@@ -296,12 +301,12 @@ func (rdr *Redirector) respond(
 	return nil
 }
 
-// logger resolves the processing logger from the interception context: a
-// context-carried logger wins, then the owning element's logger, then the
-// configured [Options.Logger] fallback, then the package default.
+// logger uses the context logger, then the configured logger, then the
+// element logger, and finally the package default.
 func (rdr *Redirector) logger(ctx context.Context) *slog.Logger {
-	if elm, ok := sip.ElementFromContext(ctx); ok {
-		return log.LoggerFromValues(ctx, elm)
+	var elem any
+	if e, ok := sip.ElementFromContext(ctx); ok {
+		elem = e
 	}
-	return log.LoggerFromValues(ctx, rdr.log)
+	return log.LoggerFromValues(ctx, rdr.log, elem).With(slog.Any("redirector", rdr))
 }

@@ -1,7 +1,10 @@
 package useragent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -173,12 +176,17 @@ func drainSameTx(tb testing.TB, fx *inviteMemFixture, firsts ...inviteWireReq) {
 func TestSession_ConcurrentTerminate(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newInviteMemFixture(t, Options{})
+		var logs bytes.Buffer
+		fx := newInviteMemFixture(t, Options{
+			Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		})
 		ua, elmA := fx.ua, fx.elm
 		peer := &sessPeer{addr: memPeerAddr}
 
 		s1, d1 := newBoundSess(t, ua, elmA, peer, "call-conc@example.test", sessTiming)
 		s2, d2 := newBoundSess(t, ua, elmA, peer, "call-sib@example.test", sessTiming)
+		s1.publish()
+		s2.publish()
 
 		// Both associations are live in the internal session registry.
 		if !ua.sessReg.has(s1) || !ua.sessReg.has(s2) {
@@ -299,6 +307,10 @@ func TestSession_ConcurrentTerminate(t *testing.T) {
 			t.Fatalf("repeated Terminate() error = %v, want nil", err)
 		}
 		drainSameTx(t, fx, got)
+		synctest.Wait()
+		if got := logs.String(); strings.Count(got, `"level":"INFO","msg":"user agent session terminated"`) != 1 || !strings.Contains(got, `"reason":"local_bye"`) {
+			t.Errorf("session termination log = %q, want one INFO local BYE termination", got)
+		}
 
 		// The sibling still closes on its own path.
 		sibErr := make(chan error, 1)

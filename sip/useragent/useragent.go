@@ -2,6 +2,8 @@ package useragent
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -95,6 +97,25 @@ type UserAgent struct {
 	// newSess and is retired by its own terminal transition,
 	// independently of public termination callbacks.
 	sessReg sessRegistry
+}
+
+// LogValue implements [slog.LogValuer] with the user agent's instance identity.
+func (ua *UserAgent) LogValue() slog.Value {
+	if ua == nil {
+		return slog.Value{}
+	}
+	aor := ua.aor
+	if aor != nil {
+		if _, hasPassword := aor.User.Password(); hasPassword {
+			masked := *aor
+			masked.User = sip.MakeUserPasswordInfo(aor.User.Username(), "***")
+			aor = &masked
+		}
+	}
+	return slog.GroupValue(
+		slog.String("ptr", fmt.Sprintf("%p", ua)),
+		slog.Any("aor", aor),
+	)
 }
 
 // isClosed reports whether the user agent's lifecycle is already sealed.
@@ -314,8 +335,11 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 		defer cancel()
 	}
 
+	var ran, forced bool
 	ua.shutdownOnce.Do(func() {
-		drainErr := ua.drainUA(ctx)
+		ran = true
+		drainForced, drainErr := ua.drainUA(ctx)
+		forced = drainForced
 		ua.stopStartup()
 		var regErr error
 		if ua.regMng != nil {
@@ -327,12 +351,19 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 		}
 		ua.shutdownErr = errors.Join(drainErr, regErr, ua.elm.Shutdown(ctx), ua.closePending())
 	})
+	if ran && ua.elm != nil {
+		ua.opts.Logger.InfoContext(ctx, "user agent shutdown completed",
+			slog.Bool("forced", forced),
+			slog.Bool("failed", ua.shutdownErr != nil),
+		)
+	}
 	return errors.Wrap(ua.shutdownErr)
 }
 
 // drainUA seals and drains only user-agent work; endpoint teardown remains
-// the public lifecycle's responsibility.
-func (ua *UserAgent) drainUA(ctx context.Context) error {
+// the public lifecycle's responsibility. It reports whether the UA drain
+// switched to forced cleanup.
+func (ua *UserAgent) drainUA(ctx context.Context) (forced bool, err error) {
 	work := ua.snapshotInviteWork()
 	defer ua.endReInviteTxs() //nolint:contextcheck // wire revocation is lifecycle cleanup independent of the drain ctx
 	for _, stop := range work.stops {
@@ -357,7 +388,7 @@ func (ua *UserAgent) drainUA(ctx context.Context) error {
 		if work.mng != nil {
 			_ = work.mng.Close()
 		}
-		return errors.Wrap(ctx.Err())
+		return true, errors.Wrap(ctx.Err())
 	}
 
 	// Every admitted worker exited — the INVITE operations' observers,
@@ -375,12 +406,13 @@ func (ua *UserAgent) drainUA(ctx context.Context) error {
 			// wait's expiry reports the caller's context error; a
 			// settled forced drain is a completed shutdown.
 			_ = work.mng.Close()
+			forced = true
 		}
 	}
 	// The settled drain implies the session closes resolved: their
 	// dialogs committed under the manager sweep or earlier.
 	sessWG.Wait()
-	return nil
+	return forced, nil
 }
 
 // Close forcefully seals the user agent endpoint. It cancels admitted UA

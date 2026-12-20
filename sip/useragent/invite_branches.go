@@ -3,6 +3,7 @@ package useragent
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"sync/atomic"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -450,7 +451,7 @@ func (op *InviteOperation) publish(branch *inviteBranch) {
 		op.firstRes = cloneOpRes(branch.res)
 	}
 	op.sessions = append(op.sessions, sess)
-	sess.publish()
+	published := sess.publish()
 	op.mu.Unlock()
 
 	if first {
@@ -458,6 +459,9 @@ func (op *InviteOperation) publish(branch *inviteBranch) {
 	}
 	if cb := op.opts.OnSession; cb != nil {
 		op.notify.push(func() { cb(op.opCtx, sess) })
+	}
+	if published {
+		op.ua.opts.Logger.InfoContext(op.opCtx, "user agent session established", slog.Any("dialog", sess.Dialog()))
 	}
 }
 

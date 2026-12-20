@@ -18,11 +18,51 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/element"
 )
 
 type ElementID = uuid.UUID
 
 func NextElementID() ElementID { return uuid.New() }
+
+// ElementOptions configures an [Element]. The zero value selects the
+// documented defaults; options must be assigned before the element's first
+// use and must not be changed afterwards.
+type ElementOptions struct {
+	// InstanceID is the unique identifier of the element instance.
+	// If zero, a new ID is generated on first use.
+	InstanceID ElementID
+	// Capabilities is the initial capabilities of the element.
+	// Empty by default.
+	Capabilities ElementCapabilities
+	// ServerLocator is used to locate remote servers for request routing.
+	// If nil, a new [RemoteElementLocator] is created with [Element.DNSResolver]
+	// and current transport metadata.
+	ServerLocator RemoteServerLocator
+	// DNSResolver is used only to create new [RemoteElementLocator] when
+	// [Element.ServerLocator] is nil. If nil, [dns.DefaultResolver] is used.
+	DNSResolver DNSResolver
+	// URIConverter is used to convert URIs to SIP URIs.
+	// If nil, [DefaultURIConverter] is used.
+	URIConverter URIConverter
+	// Logger is the base logger used by the element. If nil, the [log.Default]
+	// is used.
+	Logger *slog.Logger
+	// ServerTransactionFactory is the server transaction factory.
+	// If nil, a [NewServerTransaction] is used.
+	ServerTransactionFactory ServerTransactionFactory
+	// ClientTransactionFactory is the client transaction factory.
+	// If nil, a [NewClientTransaction] is used.
+	ClientTransactionFactory ClientTransactionFactory
+	// StaleTransactionTimeout is the emergency transaction cleanup timeout.
+	// See [TransactionManager.StaleTransactionTimeout] for its semantics.
+	// If zero, 1 hour is used. If negative, automatic stale cleanup is disabled.
+	StaleTransactionTimeout time.Duration
+	// TransactionStartTimeout limits how long a registered transaction may remain unstarted.
+	// If 0, 1 minute is used. If negative, unstarted transactions are never terminated
+	// automatically.
+	TransactionStartTimeout time.Duration
+}
 
 // Element is the composition root for SIP transport, routing, and transaction processing.
 //
@@ -39,39 +79,7 @@ func NextElementID() ElementID { return uuid.New() }
 // Configuration fields must be assigned before the first use of the element and must
 // not be changed afterwards; an Element must not be copied after first use.
 type Element struct {
-	// InstanceID is the unique identifier of the element instance.
-	// If zero, a new ID is generated on first use.
-	InstanceID ElementID
-	// BaseCapabilities is the initial capabilities of the element.
-	// Empty by default.
-	BaseCapabilities ElementCapabilities
-	// ServerLocator is used to locate remote servers for request routing.
-	// If nil, a new [RemoteElementLocator] is created with [Element.DNSResolver]
-	// and current transport metadata.
-	ServerLocator RemoteServerLocator
-	// DNSResolver is used only to create new [RemoteElementLocator] when
-	// [Element.ServerLocator] is nil. If nil, [dns.DefaultResolver] is used.
-	DNSResolver DNSResolver
-	// URIConverter is used to convert URIs to SIP URIs.
-	// If nil, [DefaultURIConverter] is used.
-	URIConverter URIConverter
-	// BaseLogger is the base logger used by the element. If nil, the [log.Default]
-	// is used.
-	BaseLogger *slog.Logger
-	// ServerTransactionFactory is the server transaction factory.
-	// If nil, a [NewServerTransaction] is used.
-	ServerTransactionFactory ServerTransactionFactory
-	// ClientTransactionFactory is the client transaction factory.
-	// If nil, a [NewClientTransaction] is used.
-	ClientTransactionFactory ClientTransactionFactory
-	// StaleTransactionTimeout is the emergency transaction cleanup timeout.
-	// See [TransactionManager.StaleTransactionTimeout] for its semantics.
-	// If zero, 1 hour is used. If negative, automatic stale cleanup is disabled.
-	StaleTransactionTimeout time.Duration
-	// TransactionStartTimeout limits how long a registered transaction may remain unstarted.
-	// If 0, 1 minute is used. If negative, unstarted transactions are never terminated
-	// automatically.
-	TransactionStartTimeout time.Duration
+	ElementOptions
 
 	id      ElementID
 	tpm     *TransportManager
@@ -172,13 +180,13 @@ func (elm *Element) init() {
 		elm.uriConv = defURIConverter
 	}
 
-	baseLog := elm.BaseLogger
-	if baseLog == nil {
-		baseLog = log.Default()
+	logger := elm.ElementOptions.Logger
+	if logger == nil {
+		logger = log.Default()
 	}
 	// The element attribute must use the prebuilt log value instead of the
 	// element itself: resolving elm as a slog.LogValuer would re-enter initOnce.
-	elm.log = baseLog.With(slog.Any("element", elm.logVal()))
+	elm.log = logger.With(slog.Any("element", elm.logVal()))
 
 	elm.tpm = &TransportManager{Logger: elm.log}
 
@@ -199,9 +207,9 @@ func (elm *Element) init() {
 	}
 
 	elm.baseCapabils = ElementCapabilities{
-		Methods: slices.Clone(elm.BaseCapabilities.Methods),
-		Options: slices.Clone(elm.BaseCapabilities.Options),
-		MIMETypes: util.CloneSliceFunc(elm.BaseCapabilities.MIMETypes, func(m header.MIMERange) header.MIMERange {
+		Methods: slices.Clone(elm.ElementOptions.Capabilities.Methods),
+		Options: slices.Clone(elm.ElementOptions.Capabilities.Options),
+		MIMETypes: util.CloneSliceFunc(elm.ElementOptions.Capabilities.MIMETypes, func(m header.MIMERange) header.MIMERange {
 			return m.Clone()
 		}),
 	}
@@ -229,11 +237,12 @@ func (elm *Element) LogValue() slog.Value {
 	return elm.logVal()
 }
 
-// logVal returns the log representation of the element.
-// It only reads the already initialized runtime fields, so it can be used
-// while lazy initialization is in progress.
+// logVal reads initialized fields without re-entering lazy initialization.
 func (elm *Element) logVal() slog.Value {
-	return slog.GroupValue(slog.String("ptr", fmt.Sprintf("%p", elm)), slog.Any("id", elm.id))
+	return slog.GroupValue(
+		slog.String("ptr", fmt.Sprintf("%p", elm)),
+		slog.Any("id", elm.id),
+	)
 }
 
 func (elm *Element) InterceptOutboundRequest(
@@ -408,10 +417,18 @@ func (elm *Element) Start(ctx context.Context) error {
 	clnTxs := slices.Collect(elm.AllClientTransactions())
 	srvTxs := slices.Collect(elm.AllServerTransactions())
 
-	startTx := func(tx Transaction) {
+	run := func(fn func()) {
 		// Group entries are added while the operation lease above is held, so
 		// Close drains admitted operations before it waits on the group.
 		elm.runWG.Go(func() {
+			if element.WaitForActivation(runCtx) {
+				fn()
+			}
+		})
+	}
+
+	startTx := func(tx Transaction) {
+		run(func() {
 			if tx.Started() {
 				return
 			}
@@ -431,7 +448,7 @@ func (elm *Element) Start(ctx context.Context) error {
 
 	for _, entry := range liss {
 		lis := entry.lis
-		elm.runWG.Go(func() {
+		run(func() {
 			if err := lis.Serve(runCtx); err != nil {
 				elm.reportRunErr(runCtx, errors.Wrap(NewListenerServeError(lis.LocalAddr(), lis.Metadata(), err)))
 			}
@@ -565,6 +582,7 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 
 	txmErr := elm.txm.Close()
 	tpmErr := elm.tpm.Close()
+	errs := []error{txmErr, tpmErr}
 
 	// Admitted operations may still interact with components; wait for them to
 	// finish, then drain the managed Start/Serve goroutines: runtime group
@@ -588,15 +606,12 @@ func (elm *Element) close(cncRun context.CancelFunc) error {
 		}
 		if c, ok := entry.comp.(io.Closer); ok {
 			if closeErr := c.Close(); closeErr != nil {
-				elm.log.Warn("failed to close component",
-					slog.Any("error", closeErr),
-					slog.Any("component", entry.comp),
-				)
+				errs = append(errs, errors.Errorf("close component %T: %w", entry.comp, closeErr))
 			}
 		}
 	}
 
-	return errors.JoinPrefixWrap("element close errors:", txmErr, tpmErr)
+	return errors.JoinPrefixWrap("element close errors:", errs...)
 }
 
 // Shutdown gracefully shuts down the element.
@@ -643,6 +658,11 @@ func (elm *Element) Shutdown(ctx context.Context) error {
 	return errors.Wrap(elm.shutdownErr)
 }
 
+// TrackTransport registers tp as the owner of its canonical transport
+// protocol. Transport ownership is instance-sensitive and implementations
+// must be comparable: tracking the same instance again is a no-op, while a
+// different instance for an already owned protocol fails with
+// [ErrTransportConflict].
 func (elm *Element) TrackTransport(tp Transport) error {
 	elm.ensureInit()
 
@@ -669,6 +689,11 @@ func (elm *Element) TrackTransport(tp Transport) error {
 // the transport is untracked discards its fresh listener and fails with
 // [ErrNoTransport], even if the same protocol is tracked again before the
 // bind returns.
+//
+// Transport ownership is instance-sensitive and implementations must be
+// comparable: only the exact tracked instance can detach the protocol. A
+// missing registration is a no-op, while a matching protocol owned by a
+// different instance fails with [ErrTransportConflict].
 func (elm *Element) UntrackTransport(tp Transport) error {
 	elm.ensureInit()
 
@@ -678,7 +703,7 @@ func (elm *Element) UntrackTransport(tp Transport) error {
 	}
 	defer release()
 
-	if util.IsNil(tp) {
+	if tp == nil {
 		return errors.ErrorWrap("nil transport")
 	}
 
@@ -692,6 +717,15 @@ func (elm *Element) UntrackTransport(tp Transport) error {
 	case st >= elmStateClosing:
 		elm.lcMu.Unlock()
 		return errors.Wrap(NewElementClosedError())
+	}
+	stored, ok := elm.tpm.LookupTransport(proto)
+	if !ok {
+		elm.lcMu.Unlock()
+		return nil
+	}
+	if stored != tp {
+		elm.lcMu.Unlock()
+		return errors.Wrap(NewTransportConflictError("protocol %s", proto))
 	}
 	if elm.lisRev == nil {
 		elm.lisRev = make(map[TransportProto]elemListenerRev)

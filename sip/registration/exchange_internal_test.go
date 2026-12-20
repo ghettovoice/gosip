@@ -1,9 +1,12 @@
 package registration
 
 import (
+	"bytes"
 	"context"
 	"iter"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -146,6 +149,8 @@ func TestRegistration_Start_RequestSequence(t *testing.T) {
 		fx := newWireFixture(t, nil)
 		opts := validOpts()
 		opts.Authenticator = auth
+		var logs bytes.Buffer
+		opts.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		reg := newTestReg(t, fx, opts)
 
 		done := startAsync(t.Context(), reg)
@@ -193,6 +198,20 @@ func TestRegistration_Start_RequestSequence(t *testing.T) {
 			t.Errorf("regAuthenticator.AuthenticateRequest() calls = %d, want 2 (challenge and saved reapply)", calls)
 		}
 		fx.quiet(t, "after REGISTER sequence")
+		for _, want := range []string{
+			`"reason":"authentication"`,
+			`"reason":"min_expires"`,
+			`"level":"INFO","msg":"registration confirmed"`,
+		} {
+			if !strings.Contains(logs.String(), want) {
+				t.Errorf("registration log missing %s", want)
+			}
+		}
+		reg.Stop()
+		reg.Stop()
+		if got := strings.Count(logs.String(), `"level":"INFO","msg":"registration stopped"`); got != 1 {
+			t.Errorf("registration stopped log count = %d, want 1", got)
+		}
 	})
 
 	t.Run("sequential challenges", func(t *testing.T) {

@@ -27,6 +27,10 @@ func (tp *lcCountingTransp) Close() error {
 	return nil
 }
 
+type internalTCPTransp struct{ *internalTransp }
+
+func (*internalTCPTransp) Metadata() sip.TransportMetadata { return sip.TCPMetadata() }
+
 func newLifecycleTestProxy(
 	tb testing.TB,
 	route Route,
@@ -531,7 +535,7 @@ func TestProxy_Close(t *testing.T) {
 			if got := compSpy.closeCalls.Load(); got != 0 {
 				t.Fatal("proxy close closed an element component")
 			}
-			if err := elm.TrackTransport(newInternalTransp()); err != nil {
+			if err := elm.TrackTransport(&internalTCPTransp{internalTransp: newInternalTransp()}); err != nil {
 				t.Fatalf("element unusable after proxy close: %v", err)
 			}
 			if err := frnTx.Terminate(ctx, nil); err != nil {

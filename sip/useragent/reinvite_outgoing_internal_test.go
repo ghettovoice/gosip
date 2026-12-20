@@ -3,7 +3,9 @@ package useragent
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -364,7 +366,10 @@ func TestSession_ReInviteFailure(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
-				fx := newInviteMemFixture(t, Options{})
+				var logs bytes.Buffer
+				fx := newInviteMemFixture(t, Options{
+					Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+				})
 				sess := reInviteSess(t, fx, timing)
 
 				targetBefore := sess.Dialog().Snapshot().RemoteTarget
@@ -398,6 +403,12 @@ func TestSession_ReInviteFailure(t *testing.T) {
 				}
 				if got.res == nil || !got.res.Status().Equal(tc.sts) {
 					t.Fatalf("Session.ReInvite() response = %v, want the %v", got.res, tc.sts)
+				}
+				if tc.wantErr {
+					synctest.Wait()
+					if got := logs.String(); !strings.Contains(got, `"msg":"user agent re-invite completed"`) || !strings.Contains(got, `"outcome":"accepted_but_failed"`) {
+						t.Errorf("re-INVITE log = %q, want accepted_but_failed", got)
+					}
 				}
 				if target := sess.Dialog().Snapshot().RemoteTarget; target.String() != targetBefore.String() {
 					t.Fatalf("dialog.Dialog.Snapshot().RemoteTarget = %v, want unchanged %v", target, targetBefore)

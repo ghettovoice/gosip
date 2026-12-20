@@ -100,7 +100,7 @@ type Metadata struct {
 
 // LogValue renders md as one [slog.GroupValue] so correlation-aware
 // logs record the whole stamp through a single attribute, for example
-// slog.Any("proxy", md).
+// slog.Any("proxy_metadata", md).
 //
 // The group keys mirror the serialized field names in a stable order —
 // request_id, related_request_id, target_id, attempt_id, route_name,

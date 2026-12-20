@@ -654,12 +654,16 @@ Serialization and access follow these rules:
   `map[string]any` a JSON decode restores. It validates mode and stage,
   rejects malformed known fields, ignores unknown fields so newer
   producers stay readable, and never mutates the source map.
-- `proxy.Metadata` implements `slog.LogValuer`: a correlation-aware proxy
-  log record attaches the boundary's stamp once as `slog.Any("proxy", md)`,
-  rendering a single `proxy` group — request, related, target, attempt,
-  route, mode, and stage fields, with empty correlation fields omitted.
-  It is never split into separate correlation attributes, and arbitrary
+- `proxy.Metadata` implements `slog.LogValuer`. Proxy log records attach
+  the component identity under `proxy` and the boundary's stamp under
+  `proxy_metadata` (including the claim stamp when a route is resolved).
+  The stamp includes the request, related, target, attempt, route, mode,
+  and stage fields, omitting empty correlation fields. Arbitrary
   application metadata stored on the envelope is never logged.
+  At DEBUG, the proxy also logs each forward attempt's send result and
+  the committed outcome of the request. The committed SIP status does not
+  imply the response was delivered upstream.
+  At INFO, only successfully relayed 2xx finals are logged.
 
 The stamp is local, non-authenticated observation data with explicit
 non-goals: it is not cross-network transport (metadata lives on the

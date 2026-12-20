@@ -214,6 +214,9 @@ type Options struct {
 	// an unmatched CANCEL stays on its mandatory stateless path and fails
 	// routing instead.
 	ResolveStatelessDestination func(context.Context, *sip.RequestEnvelope, Target) (BoundDelivery, error)
+	// Logger overrides the element logger when the context carries no logger.
+	// Nil uses the element logger or, without an element, the package default.
+	Logger *slog.Logger
 }
 
 const (

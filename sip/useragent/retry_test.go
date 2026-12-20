@@ -3,6 +3,8 @@ package useragent_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"slices"
@@ -44,7 +46,7 @@ var noRetransmitTiming = sip.TimingConfig{T1: time.Minute}
 // newAuthSender builds a wire element and a sender user agent configured
 // with auth. It mirrors newMsgSender, and the configured contact proves a
 // MESSAGE retry clone never gains one.
-func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixture {
+func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator, logger *slog.Logger) *msgSenderFixture {
 	tb.Helper()
 
 	cnt, err := sip.ParseURI("sip:alice@pc.ua.test")
@@ -53,6 +55,7 @@ func newAuthSender(tb testing.TB, auth sip.ClientAuthenticator) *msgSenderFixtur
 	}
 	aor := msgAOR(tb)
 	endpoint := newWireUA(tb, aor, useragent.Options{
+		Logger:        logger,
 		Contact:       cnt,
 		Authenticator: auth,
 	})
@@ -159,7 +162,17 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			stampAuthCreds(req, res)
 			return nil
 		}}
-		fx := newAuthSender(t, stub)
+		var sawRetry atomic.Bool
+		logger := slog.New(slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{ //nolint:sloglint // ReplaceAttr is the retry observation hook
+			Level: slog.LevelDebug,
+			ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
+				if len(groups) == 0 && attr.Key == slog.MessageKey && attr.Value.String() == "user agent retrying request" {
+					sawRetry.Store(true)
+				}
+				return attr
+			},
+		}))
+		fx := newAuthSender(t, stub, logger)
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
@@ -248,6 +261,9 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		if got := stub.calls.Load(); got != 1 {
 			t.Fatalf("authenticator calls = %d, want 1", got)
 		}
+		if !sawRetry.Load() {
+			t.Error("missing DEBUG log for authentication retry")
+		}
 	})
 
 	t.Run("server then proxy challenge", func(t *testing.T) {
@@ -263,7 +279,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			stampAuthCreds(req, res)
 			return nil
 		}}
-		fx := newAuthSender(t, stub)
+		fx := newAuthSender(t, stub, nil)
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
@@ -339,7 +355,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			stampAuthCreds(req, res)
 			return nil
 		}}
-		fx := newAuthSender(t, stub)
+		fx := newAuthSender(t, stub, nil)
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
@@ -433,7 +449,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		) error {
 			return errStubAuth
 		}}
-		fx := newAuthSender(t, stub)
+		fx := newAuthSender(t, stub, nil)
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
@@ -482,7 +498,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			<-ctx.Done()
 			return nil
 		}}
-		fx := newAuthSender(t, stub)
+		fx := newAuthSender(t, stub, nil)
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
@@ -536,7 +552,7 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 			stampAuthCreds(req, res)
 			return nil
 		}}
-		fx := newAuthSender(t, stub)
+		fx := newAuthSender(t, stub, nil)
 		peer := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 

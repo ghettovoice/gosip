@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -315,7 +316,7 @@ func (op *InviteOperation) coordinate(
 		// scope bounds how long that wait lasts — a forced teardown or
 		// the armed cleanup deadline ends it without waiting on dead
 		// transactions.
-		op.settle()
+		op.settle(req)
 		for {
 			evt, ok := op.obs.next(op.wireCtx)
 			if !ok || op.wireCtx.Err() != nil || op.forcedCleanup() {
@@ -328,7 +329,7 @@ func (op *InviteOperation) coordinate(
 	op.obs.close()
 	op.obs.discardPending()
 	op.sweepBranches()
-	op.settle()
+	op.settle(req)
 }
 
 // handleEvt dispatches one observer event: responses drive the branch
@@ -451,7 +452,7 @@ const errInviteRedirectDeadline errors.Error = "invite redirect policy deadline 
 // ErrInviteNoUsableSession when no successful fork could publish. The
 // forced commit can precede the operation context's end, so the
 // mu-held flags settle it when the ctx still looks live.
-func (op *InviteOperation) settle() {
+func (op *InviteOperation) settle(req *sip.RequestEnvelope) {
 	op.mu.Lock()
 	if op.settled {
 		op.mu.Unlock()
@@ -461,15 +462,19 @@ func (op *InviteOperation) settle() {
 
 	var res *sip.ResponseEnvelope
 	var rerr error
+	outcome := "established"
 	switch {
 	case errors.Is(context.Cause(op.opCtx), errInviteRedirectDeadline):
 		// The policy's send clock committed the operation; report the
 		// deadline itself, never a caller cancellation.
 		rerr = context.DeadlineExceeded
+		outcome = "deadline"
 	case op.opCtx.Err() != nil:
 		rerr = NewCanceledError(op.opCtx.Err())
+		outcome = "canceled"
 	case op.canceling || op.forced:
 		rerr = NewCanceledError(context.Canceled)
+		outcome = "canceled"
 	case len(op.sessions) > 0:
 		res = op.firstRes
 	default:
@@ -477,12 +482,16 @@ func (op *InviteOperation) settle() {
 		switch {
 		case op.sendErr != nil:
 			rerr = op.sendErr
+			outcome = "send_failed"
 		case res == nil:
 			rerr = NewNoFinalResponseError()
+			outcome = "no_final_response"
 		case res.Status().IsSuccessful():
 			rerr = NewInviteNoUsableSessionError()
+			outcome = "no_usable_session"
 		default:
 			rerr = NewInviteDeclinedError()
+			outcome = "declined"
 		}
 	}
 
@@ -491,6 +500,19 @@ func (op *InviteOperation) settle() {
 	op.mu.Unlock()
 
 	close(op.done)
+
+	if logger := op.ua.opts.Logger; logger.Enabled(op.opCtx, slog.LevelDebug) {
+		callID, _ := req.Headers().CallID()
+		var response slog.Attr
+		if res != nil {
+			response = slog.Any("response", res)
+		}
+		logger.DebugContext(op.opCtx, "user agent invite completed",
+			slog.String("call_id", string(callID)),
+			slog.String("outcome", outcome),
+			response,
+		)
+	}
 }
 
 // First waits for the first published session or the operation's

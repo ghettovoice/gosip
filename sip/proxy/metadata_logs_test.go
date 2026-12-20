@@ -56,11 +56,15 @@ func (s *logSink) lines() [][]byte {
 }
 
 // newLogSink returns the capture sink and an element whose
-// [sip.Element.BaseLogger] writes every Debug record into it.
+// [sip.ElementOptions.Logger] writes every Debug record into it.
 func newLogSink() (*logSink, *sip.Element) {
 	sink := &logSink{}
 	logger := slog.New(slog.NewJSONHandler(sink, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return sink, &sip.Element{BaseLogger: logger}
+	return sink, &sip.Element{
+		ElementOptions: sip.ElementOptions{
+			Logger: logger,
+		},
+	}
 }
 
 // logRec is one decoded JSON log record together with its raw line.
@@ -113,7 +117,7 @@ func logRecsByMsg(recs []logRec, msg string) []logRec {
 	return out
 }
 
-// wantGroup renders the expected proxy group of md as the JSON decoder sees it:
+// wantGroup renders the expected proxy_metadata group of md as the JSON decoder sees it:
 // empty correlation fields stay absent and mode keeps its readable
 // [proxy.ForwardMode] name.
 func wantGroup(md proxy.Metadata) map[string]any {
@@ -138,9 +142,7 @@ func wantGroup(md proxy.Metadata) map[string]any {
 	return grp
 }
 
-// assertLogRec asserts one expected proxy log record: the severity stays as
-// before, exactly one proxy group is attached, and the group equals want's
-// [proxy.Metadata.LogValue] rendering.
+// assertLogRec checks instance identity and the separate correlation stamp.
 func assertLogRec(tb testing.TB, e logRec, level string, want proxy.Metadata) {
 	tb.Helper()
 
@@ -150,33 +152,35 @@ func assertLogRec(tb testing.TB, e logRec, level string, want proxy.Metadata) {
 	if cnt := bytes.Count(e.line, []byte(`"proxy":`)); cnt != 1 {
 		tb.Fatalf("proxy group count = %d, want 1: %s", cnt, e.line)
 	}
-	grp, ok := e.rec["proxy"].(map[string]any)
+	inst, ok := e.rec["proxy"].(map[string]any)
 	if !ok {
 		tb.Fatalf("log record has no proxy group: %s", e.line)
 	}
+	if ptr, _ := inst["ptr"].(string); ptr == "" {
+		tb.Errorf("proxy group has no instance identity: %s", e.line)
+	}
+	if cnt := bytes.Count(e.line, []byte(`"proxy_metadata":`)); cnt != 1 {
+		tb.Fatalf("proxy_metadata group count = %d, want 1: %s", cnt, e.line)
+	}
+	grp, ok := e.rec["proxy_metadata"].(map[string]any)
+	if !ok {
+		tb.Fatalf("log record has no proxy_metadata group: %s", e.line)
+	}
 	if diff := cmp.Diff(wantGroup(want), grp); diff != "" {
-		tb.Errorf("proxy group mismatch (-want +got):\n%s", diff)
+		tb.Errorf("proxy_metadata group mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// assertRouteResolvedRec asserts the route-resolution record: severity
-// DEBUG, the claiming route logs through the proxy_route attribute, and
-// the inbound envelope is attached. The record carries no proxy group —
-// the claim stamp itself lives on the envelope, not on the line.
-func assertRouteResolvedRec(tb testing.TB, e logRec, routeName string) {
+// assertRouteResolvedRec checks the claim stamp and inbound envelope.
+func assertRouteResolvedRec(tb testing.TB, e logRec, claim proxy.Metadata) {
 	tb.Helper()
 
-	if got := e.rec["level"]; got != "DEBUG" {
-		tb.Errorf("log level = %v, want %q", got, "DEBUG")
-	}
-	if got := e.rec["proxy_route"]; got != routeName {
-		tb.Errorf("proxy_route = %v, want %q", got, routeName)
-	}
+	assertLogRec(tb, e, "DEBUG", claim)
 	if _, ok := e.rec["inbound_request"]; !ok {
 		tb.Errorf("log record has no inbound_request group: %s", e.line)
 	}
-	if _, ok := e.rec["proxy"]; ok {
-		tb.Errorf("log record carries a proxy group, want none: %s", e.line)
+	if _, ok := e.rec["proxy_route"]; ok {
+		tb.Errorf("log record has a legacy proxy_route attribute: %s", e.line)
 	}
 }
 
@@ -190,18 +194,6 @@ func mustLogRec(tb testing.TB, recs []logRec, msg string) logRec {
 		tb.Fatalf("%q records = %d, want 1", msg, len(got))
 	}
 	return got[0]
-}
-
-// countLogPrxRecs returns the number of records carrying any proxy
-// group, so lines outside the correlation-aware sites stay unattributed.
-func countLogPrxRecs(recs []logRec) int {
-	cnt := 0
-	for _, e := range recs {
-		if _, ok := e.rec["proxy"]; ok {
-			cnt++
-		}
-	}
-	return cnt
 }
 
 // mustClaimMD reads the claim-stage stamp the proxy stored on req.
@@ -288,14 +280,11 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			intercept(t, ctx, elm, prx, req)
 			synctest.Wait()
 
-			mustClaimMD(t, req)
+			claim := mustClaimMD(t, req)
 			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
-			assertRouteResolvedRec(t, resolved, "log-claim")
-			if got := countLogPrxRecs(recs); got != 0 {
-				t.Fatalf("records carrying a proxy group = %d, want 0", got)
-			}
+			assertRouteResolvedRec(t, resolved, claim)
 		})
 	})
 
@@ -335,14 +324,11 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
-			assertRouteResolvedRec(t, resolved, "log-selection")
+			assertRouteResolvedRec(t, resolved, claim)
 
 			failed := mustLogRec(t, recs, "proxy target selection failed")
 			assertLogRec(t, failed, "WARN", wantFwd)
 
-			if got := countLogPrxRecs(recs); got != 1 {
-				t.Fatalf("records carrying a proxy group = %d, want 1", got)
-			}
 			// The abandoned request answers upstream with a mapped 500.
 			if got := len(drainRess(tp)); got != 1 {
 				t.Fatalf("upstream responses=%d, want 1", got)
@@ -417,7 +403,7 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
-			assertRouteResolvedRec(t, resolved, "log-upstream")
+			assertRouteResolvedRec(t, resolved, mustClaimMD(t, req))
 
 			// The failed provisional send keeps the owning attempt's
 			// correlation; the failed committed final is answered without a
@@ -432,6 +418,29 @@ func TestProxy_MetadataLogs(t *testing.T) {
 				Stage:     proxy.StageUpstream,
 			})
 
+			attempt := mustLogRec(t, recs, "proxy forward attempt finished")
+			assertLogRec(t, attempt, "DEBUG", fwd)
+			if got := attempt.rec["sent"]; got != true {
+				t.Errorf("forward attempt sent = %v, want true", got)
+			}
+			completed := mustLogRec(t, recs, "proxy request completed")
+			assertLogRec(t, completed, "DEBUG", proxy.Metadata{
+				RequestID: fwd.RequestID,
+				RouteName: fwd.RouteName,
+				Mode:      fwd.Mode,
+				Stage:     proxy.StageUpstream,
+			})
+			if got := completed.rec["outcome"]; got != "response" {
+				t.Errorf("proxy outcome = %v, want response", got)
+			}
+			if got := completed.rec["status_code"]; got != float64(sip.ResponseStatusServerInternalError) {
+				t.Errorf("proxy status_code = %v, want 500", got)
+			}
+
+			if got := len(logRecsByMsg(recs, "proxy final response forwarded")); got != 0 {
+				t.Errorf("proxy final response forwarded records = %d, want 0 for failed upstream send", got)
+			}
+
 			finalFailed := mustLogRec(t, recs, "proxy final response forwarding failed")
 			assertLogRec(t, finalFailed, "DEBUG", proxy.Metadata{
 				RequestID: fwd.RequestID,
@@ -439,9 +448,72 @@ func TestProxy_MetadataLogs(t *testing.T) {
 				Mode:      fwd.Mode,
 				Stage:     proxy.StageUpstream,
 			})
+		})
+	})
 
-			if got := countLogPrxRecs(recs); got != 2 {
-				t.Fatalf("records carrying a proxy group = %d, want 2", got)
+	t.Run("upstream stamp on successful final response relay", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			sink, elm := newLogSink()
+
+			route := &proxy.Route{
+				Name:        "log-upstream-success",
+				ForwardMode: proxy.ForwardModeStateful,
+				ResolveRequestTargets: func(context.Context, *sip.RequestEnvelope) (proxy.TargetPlan, error) {
+					return proxy.TargetPlan{Groups: [][]proxy.Target{
+						{statelessLitTarget("A", "10.0.0.9")},
+					}}, nil
+				},
+			}
+			_, prx, tp := newConfiguredTestProxy(t, route, proxy.Options{ServedDomains: served}, elm)
+
+			req := newInInviteReq(t, "UDP", sip.MagicCookie+".log-upstream-success", laddr, raddr)
+			plantSecret(req)
+			intercept(t, ctx, elm, prx, req)
+			synctest.Wait()
+
+			sends := drainReqs(tp)
+			if got := len(sends); got != 1 {
+				t.Fatalf("outbound sends=%d, want 1", got)
+			}
+			fwd, ok := proxy.MetadataFrom(sends[0].Metadata())
+			if !ok || fwd.Stage != proxy.StageForward {
+				t.Fatalf("MetadataFrom(outbound copy) = (%+v, %t), want a forward stamp", fwd, ok)
+			}
+
+			key, err := sip.MakeClientTransactionKey(sends[0])
+			if err != nil {
+				t.Fatalf("sip.MakeClientTransactionKey() error = %v, want nil", err)
+			}
+			txA, ok := elm.LookupClientTransaction(key)
+			if !ok {
+				t.Fatal("forwarding client transaction not registered")
+			}
+			if err := txA.RecvResponse(ctx, newInRes(t, sends[0], sip.ResponseStatusOK)); err != nil {
+				t.Fatalf("sip.ClientTransaction.RecvResponse(200) error = %v, want nil", err)
+			}
+			synctest.Wait()
+			if got := len(drainRess(tp)); got != 1 {
+				t.Fatalf("upstream responses=%d, want 1", got)
+			}
+
+			recs := logRecs(t, sink)
+			forwarded := mustLogRec(t, recs, "proxy final response forwarded")
+			assertLogRec(t, forwarded, "INFO", proxy.Metadata{
+				RequestID: fwd.RequestID,
+				RouteName: fwd.RouteName,
+				Mode:      fwd.Mode,
+				TargetID:  fwd.TargetID,
+				AttemptID: fwd.AttemptID,
+				Stage:     proxy.StageUpstream,
+			})
+			if got := forwarded.rec["method"]; got != string(sip.RequestMethodInvite) {
+				t.Errorf("proxy method = %v, want INVITE", got)
+			}
+			if got := forwarded.rec["status_code"]; got != float64(sip.ResponseStatusOK) {
+				t.Errorf("proxy status_code = %v, want 200", got)
 			}
 		})
 	})
@@ -479,14 +551,10 @@ func TestProxy_MetadataLogs(t *testing.T) {
 			recs := logRecs(t, sink)
 
 			resolved := mustLogRec(t, recs, "proxy route resolved")
-			assertRouteResolvedRec(t, resolved, "log-panic")
+			assertRouteResolvedRec(t, resolved, want)
 
 			panicked := mustLogRec(t, recs, "panic occurred in proxy request drain")
 			assertLogRec(t, panicked, "ERROR", want)
-
-			if got := countLogPrxRecs(recs); got != 1 {
-				t.Fatalf("records carrying a proxy group = %d, want 1", got)
-			}
 		})
 	})
 }

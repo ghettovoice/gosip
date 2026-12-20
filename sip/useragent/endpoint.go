@@ -3,9 +3,11 @@ package useragent
 import (
 	"context"
 	"io"
+	"log/slog"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/element"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
@@ -49,7 +51,11 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	elm := ua.elm
 	ua.mu.Unlock()
 
-	tracked, attached, startErr := ua.startEndpoint(startupCtx)
+	activation := make(chan struct{})
+	tracked, attached, startErr := ua.prepareEndpoint(startupCtx)
+	if startErr == nil {
+		startErr = elm.Start(element.WithActivation(startupCtx, activation))
+	}
 
 	ua.mu.Lock()
 	if startErr == nil {
@@ -61,11 +67,17 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		default:
 			ua.started = true
 			ua.cancelStartup = nil
+			configuredRegistrations := len(ua.configuredRegs)
 			//nolint:contextcheck // configured maintenance belongs to the registration lifecycle, not the startup caller
 			ua.startConfiguredRegsLocked()
 			ua.mu.Unlock()
+			close(activation)
 			cancelStartup()
 			close(startupDone)
+			ua.opts.Logger.InfoContext(ctx, "user agent started",
+				slog.Int("listeners", len(ua.opts.Listeners)),
+				slog.Int("configured_registrations", configuredRegistrations),
+			)
 			return nil
 		}
 	}
@@ -81,6 +93,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	closeErr := elm.Close() //nolint:contextcheck // rollback Close is lifecycle cleanup and cannot wait on the startup ctx
 	cleanupErr := ua.closeUnattached(tracked, attached)
 	close(startupDone)
+	ua.opts.Logger.DebugContext(ctx, "user agent startup rolled back", slog.Any("error", startErr))
 	return errors.JoinPrefixWrap("startup user agent:", startErr, regErr, closeErr, cleanupErr)
 }
 
@@ -95,11 +108,11 @@ func (ua *UserAgent) startConfiguredRegsLocked() {
 	}
 }
 
-// startEndpoint transfers configured resources to the private element in
+// prepareEndpoint transfers configured resources to the private element in
 // startup order. tracked and attached count the prefix of the option slices
 // whose ownership the element accepted, so rollback closes only the rest
 // directly. An implicitly created UDP transport is not part of either count.
-func (ua *UserAgent) startEndpoint(ctx context.Context) (tracked, attached int, err error) {
+func (ua *UserAgent) prepareEndpoint(ctx context.Context) (tracked, attached int, err error) {
 	elm := ua.elm
 
 	if len(ua.opts.Transports) == 0 {
@@ -134,9 +147,6 @@ func (ua *UserAgent) startEndpoint(ctx context.Context) (tracked, attached int, 
 		if err := elm.ListenManaged(ctx, lis.Protocol, lis.Address); err != nil {
 			return tracked, attached, errors.Wrap(err)
 		}
-	}
-	if err := elm.Start(ctx); err != nil {
-		return tracked, attached, errors.Wrap(err)
 	}
 	return tracked, attached, nil
 }

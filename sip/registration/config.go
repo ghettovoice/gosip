@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 )
 
@@ -59,7 +60,7 @@ type Options struct {
 	// RedirectPolicy bounds opt-in redirect following. Nil disables
 	// redirect following.
 	RedirectPolicy *RedirectPolicy
-	// Logger configures exchange logging. Nil inherits the Element logger.
+	// Logger configures registration and exchange logging. Nil uses [log.Default].
 	Logger *slog.Logger
 }
 
@@ -156,6 +157,9 @@ func validateOpts(o Options) error {
 
 func normalizeOpts(o *Options) {
 	normalizeBindOpts(&o.Binding)
+	if o.Logger == nil {
+		o.Logger = log.Default()
+	}
 	if o.MaxAuthAttempts == 0 {
 		o.MaxAuthAttempts = defMaxAuthAttempts
 	}

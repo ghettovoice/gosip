@@ -302,10 +302,20 @@ Responses to requests sent statefully are matched by
 
 ### 5.5 Element (`sip/element.go`)
 
-`Element` is the composition root. The zero value is usable; configuration
-fields (factories, `DNSResolver`, `URIConverter`, `BaseLogger`,
-`StaleTransactionTimeout`, `TransactionStartTimeout`, `BaseCapabilities`)
-must be set before first use.
+`Element` is the composition root. The zero value is usable. Configuration
+uses the embedded `sip.ElementOptions` value (factories, `DNSResolver`,
+`URIConverter`, `Logger`, `StaleTransactionTimeout`,
+`TransactionStartTimeout`, `Capabilities`) and must be set before first
+use:
+
+```go
+elm := &sip.Element{
+    ElementOptions: sip.ElementOptions{
+        Logger:                  logger,
+        StaleTransactionTimeout: time.Hour,
+    },
+}
+```
 
 Responsibilities:
 
@@ -335,7 +345,7 @@ registration order. An explicit **draining phase does not exist yet** — see
 `TODO.md`.
 
 Capabilities (`sip/element_capabilities.go`): `ElementCapabilities`
-(methods, option tags, MIME types) merged from `BaseCapabilities` and every
+(methods, option tags, MIME types) merged from `Capabilities` and every
 component implementing `Capabilities()`; recompute is
 revision-guarded against concurrent registration.
 
@@ -438,11 +448,13 @@ following, plus inbound handling, managed dialogs, sessions, and re-INVITE
 updates.
 
 - `New(aor, opts...)` validates and copies configuration and takes ownership of the
-  configured endpoint inputs without network I/O. `Start(ctx)` is the
+  configured endpoint inputs without network I/O. `useragent.Options` embeds
+  `sip.ElementOptions` for the owned Element. `Start(ctx)` is the
   one-shot admission point: it tracks transports, attaches configured
   components in order, binds explicit listeners, and starts the private
-  Element. Empty transport configuration selects the built-in UDP transport;
-  no listener is implicit.
+  Element. Managed runtime work activates only after the startup commit, so
+  rollback never serves a managed listener. Empty transport configuration
+  selects the built-in UDP transport; no listener is implicit.
 - A context canceled before startup admission does not consume the one-shot
   start. Failure after admission seals the endpoint and rolls back owned
   resources. Cancellation during startup rolls back partial work; the
