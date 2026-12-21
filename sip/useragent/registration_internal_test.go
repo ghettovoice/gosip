@@ -173,6 +173,59 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		if !errors.Is(err, ErrInvalidConfig) || !errclass.IsConflict(err) {
 			t.Errorf("New(duplicate registrar) error = %v, want invalid config preserving conflict", err)
 		}
+
+		aor := &sip.URI{User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}
+		eligibleListener := []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}
+		_, err = New(aor, Options{
+			Listeners: eligibleListener,
+			Registrations: []RegistrationConfig{
+				{Registrar: registrar},
+				{Registrar: registrar.Clone().(*sip.URI)},
+			},
+		})
+		if !errors.Is(err, ErrInvalidConfig) || !errclass.IsConflict(err) {
+			t.Errorf("New(duplicate registrar with derived Contact) error = %v, want invalid config preserving conflict", err)
+		}
+
+		userinfoRegistrar := mustEndpointURI(t, "sip:user@userinfo-registrar.example.test")
+		_, err = New(aor, Options{
+			Listeners:     eligibleListener,
+			Registrations: []RegistrationConfig{{Registrar: userinfoRegistrar}},
+		})
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("New(registrar userinfo) error = %v, want ErrInvalidConfig", err)
+		}
+
+		_, err = New(aor, Options{
+			Listeners:     eligibleListener,
+			Registrations: []RegistrationConfig{{Registrar: registrar, Options: RegisterOptions{TTL: -time.Second}}},
+		})
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("New(negative registration TTL) error = %v, want ErrInvalidConfig", err)
+		}
+
+		_, err = New(aor, Options{Registrations: []RegistrationConfig{{Registrar: registrar}}})
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("New(registration without reachable Contact) error = %v, want ErrInvalidConfig", err)
+		}
+
+		_, err = New(aor, Options{
+			Transports:    []sip.Transport{newEndpointTransport(sip.TLSMetadata())},
+			Listeners:     []ListenerConfig{{Protocol: "TLS", Address: "127.0.0.1:0"}},
+			Registrations: []RegistrationConfig{{Registrar: registrarURI(t, "secured-registrar")}},
+		})
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("New(secured transport derivation) error = %v, want ErrInvalidConfig", err)
+		}
+
+		sipsAOR := &sip.URI{Secured: true, User: sip.MakeUserInfo("alice"), Addr: sip.MakeHostAddr("ua.test")}
+		_, err = New(sipsAOR, Options{
+			Listeners:     eligibleListener,
+			Registrations: []RegistrationConfig{{Registrar: registrarURI(t, "sips-registrar")}},
+		})
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("New(SIPS AoR without explicit Contact) error = %v, want ErrInvalidConfig", err)
+		}
 	})
 
 	t.Run("caller mutation does not change normalized registrar config", func(t *testing.T) {
@@ -439,7 +492,7 @@ func TestUserAgent_RegistrationInbound(t *testing.T) {
 
 func newTestRegOper(ctx context.Context, tb testing.TB, ua *UserAgent, registrar *sip.URI) (*RegisterOperation, context.Context, error) {
 	tb.Helper()
-	reg, err := ua.newReg(registrar, RegisterOptions{})
+	reg, err := ua.newReg(ua.contactURI(), registrar, RegisterOptions{})
 	if err != nil {
 		return nil, nil, err
 	}

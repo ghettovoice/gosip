@@ -7,17 +7,11 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// inviteContact returns the single Contact URI an outgoing INVITE
-// carries: the configured contact when set, otherwise the address of
-// record. The chosen address must be one the peer can reach — an
-// application whose AOR does not route directly to this agent must
-// configure [Options.Contact] explicitly, because the fallback never
-// infers a routable address from a wildcard listener, the remote
-// address, or an ephemeral outbound socket. Each call returns a detached
-// clone, so mutating it cannot affect the user agent or later builds.
+// inviteContact returns a detached copy of the effective Contact, or the
+// address of record when there is no effective Contact.
 func (ua *UserAgent) inviteContact() *sip.URI {
-	if ua.opts.Contact != nil {
-		return ua.opts.Contact.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
+	if contact := ua.contactURI(); contact != nil {
+		return contact.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 	}
 	return ua.aor.Clone().(*sip.URI) //nolint:forcetypeassert // Clone preserves the concrete type
 }
@@ -31,9 +25,9 @@ func (ua *UserAgent) inviteContact() *sip.URI {
 // a nonempty payload requires a valid media type, and no body content is
 // ever synthesized — an empty offer produces an offerless INVITE.
 //
-// Unlike the standalone contract — OPTIONS carries the configured
-// contact and MESSAGE never does — an INVITE always carries exactly one
-// Contact so in-dialog requests can route back to this agent.
+// Unlike the standalone contract — OPTIONS carries the effective contact
+// when one exists and MESSAGE never does — an INVITE always carries exactly
+// one Contact so in-dialog requests can route back to this agent.
 func (ua *UserAgent) buildInviteReq(target sip.AnyURI, offer Body) (*sip.RequestEnvelope, error) {
 	if util.IsNil(target) || !target.IsValid() {
 		return nil, errors.Wrap(NewInvalidRequestError("invalid target URI %q", target))

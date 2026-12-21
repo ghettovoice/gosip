@@ -111,6 +111,113 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	_ = probe.Close()
 }
 
+func TestUserAgent_AutoContact_Integration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		listeners []useragent.ListenerConfig
+		explicit  bool
+	}{
+		{name: "derived", listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}},
+		{name: "explicit", listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}, explicit: true},
+		{name: "wildcard", listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "0.0.0.0:0"}}},
+		{
+			name: "multiple_listeners",
+			listeners: []useragent.ListenerConfig{
+				{Protocol: "UDP", Address: "127.0.0.1:0"},
+				{Protocol: "UDP", Address: "127.0.0.1:0"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			aor := msgAOR(t)
+			opts := useragent.Options{
+				Listeners: tt.listeners,
+				OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
+					return in.Respond(ctx, sip.ResponseStatusOK)
+				},
+			}
+			if tt.explicit {
+				contact, err := sip.ParseURI("sip:explicit@192.0.2.1:5090")
+				if err != nil {
+					t.Fatalf("sip.ParseURI(explicit contact) error = %v, want nil", err)
+				}
+				opts.Contact = contact
+			}
+			ua, err := useragent.New(aor, opts)
+			if err != nil {
+				t.Fatalf("New() error = %v, want nil", err)
+			}
+			t.Cleanup(func() { _ = ua.Close() })
+			if err := ua.Start(t.Context()); err != nil {
+				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+			}
+
+			addrs := slices.Collect(ua.ListenAddrs("UDP"))
+			want := aor
+			var boundAddr netip.AddrPort
+			switch {
+			case tt.explicit:
+				want = opts.Contact
+			case tt.name == "derived":
+				if len(addrs) != 1 {
+					t.Fatalf("UserAgent.ListenAddrs(UDP) = %v, want one address", addrs)
+				}
+				boundAddr = addrs[0]
+				want = &sip.URI{
+					User: sip.MakeUserInfo("alice"),
+					Addr: sip.MakeHostPortAddr(boundAddr.Addr().String(), boundAddr.Port()),
+				}
+			}
+
+			requireContact := func(req *sip.RequestEnvelope) {
+				t.Helper()
+				contacts := slices.Collect(req.Headers().Contacts())
+				if len(contacts) != 1 {
+					t.Fatalf("request Contact count = %d, want 1", len(contacts))
+				}
+				if !contacts[0].URI.Equal(want) {
+					t.Fatalf("request Contact URI = %v, want %v", contacts[0].URI, want)
+				}
+			}
+
+			peer := newRawPeer(t)
+			op, err := ua.Invite(t.Context(), uriFor(msgPeerAddr(t, peer)))
+			if err != nil {
+				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			}
+			req, src := readReq(t, peer)
+			requireContact(req)
+			respondUDP(t, peer, req.Message(), src, sip.ResponseStatusBusyHere)
+			waitCtx, stopWait := context.WithTimeout(t.Context(), 2*time.Second)
+			res, _ := op.Wait(waitCtx)
+			stopWait()
+			if res == nil {
+				t.Fatal("InviteOperation.Wait() response = nil, want final response")
+			}
+			if got := res.Status(); got != sip.ResponseStatusBusyHere {
+				t.Fatalf("InviteOperation.Wait() status = %v, want %v", got, sip.ResponseStatusBusyHere)
+			}
+
+			if tt.name != "derived" {
+				return
+			}
+
+			inboundPeer := newRawPeer(t)
+			sendReq(t, inboundPeer, boundAddr, newMessageReq(t, want))
+			inboundRes := readNonTrying(t, inboundPeer)
+			if got := inboundRes.Message().Status; got != sip.ResponseStatusOK {
+				t.Fatalf("inbound Contact-alias MESSAGE status = %v, want %v", got, sip.ResponseStatusOK)
+			}
+		})
+	}
+}
+
 func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {
 	t.Parallel()
 

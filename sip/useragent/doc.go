@@ -7,7 +7,8 @@
 // transport is used only when no transports are configured; no listener is
 // bound implicitly. [UserAgent.Start] is the one-shot admission point that
 // tracks transports, attaches configured components, binds the configured
-// listeners, and starts the endpoint runtime. Configured components run ahead
+// listeners, resolves the effective Contact, prepares configured
+// registrations, and starts the endpoint runtime. Configured components run ahead
 // of the agent's private inbound adapter, so optional roles such as a proxy or
 // redirector keep their standalone semantics: scope their MatchRequest
 // predicates to the requests they own, because a broad predicate can claim a
@@ -32,7 +33,7 @@
 // work is the agent's owned endpoint, never an element borrowed through
 // context. Inbound routing gives registered dialogs and owned INVITE/CANCEL
 // correlation priority. Standalone requests are local only when their
-// Request-URI is exactly the configured address of record or explicit
+// Request-URI is exactly the configured address of record or effective
 // Contact; [Options.MatchLocalRequest] may extend that identity match with
 // application knowledge such as an alias, but matching is not authorization
 // and must not be treated as authentication or access control. A local
@@ -69,8 +70,9 @@
 // [UserAgent.LookupDialog] finds public dialogs by ID, and
 // [UserAgent.LookupSession] finds their published sessions.
 //
-// Managed outbound registration uses the shared registration client state:
-// configured [Options.Registrations] start after endpoint startup without
+// Managed outbound registration uses the shared registration client state and
+// requires a reachable effective Contact: configured
+// [Options.Registrations] start after endpoint startup without
 // making startup wait for registrar readiness, [UserAgent.LookupRegistration]
 // finds their handles, and dynamic [UserAgent.Register] returns a
 // [RegisterOperation] only for its initial exchange. Binding snapshots and

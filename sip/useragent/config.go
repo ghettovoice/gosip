@@ -59,12 +59,19 @@ type Options struct {
 
 	// Contact supplies the Contact header for outgoing OPTIONS and INVITE
 	// requests and for inbound INVITE responses that establish a dialog.
-	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. For
-	// INVITE, the address of record is the fallback when Contact is nil;
-	// this address must be reachable by the peer. Nil omits Contact on OPTIONS.
-	// Configured and dynamic registrations both require an explicit
-	// reachable Contact because the same address is the owned registration
-	// Contact.
+	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. An
+	// explicit Contact always wins. When it is nil, successful startup may
+	// derive one for a non-SIPS address of record from exactly one configured
+	// listener on an unsecured transport bound to one concrete unicast IP
+	// and port; a non-UDP derivation carries the transport parameter.
+	// Wildcard, multiple, multicast, and scoped addresses do not derive one,
+	// and neither NAT routability nor a certificate identity is ever
+	// inferred: a secured transport or a SIPS address of record requires an
+	// explicit Contact. Without an effective Contact, INVITE
+	// falls back to the address of record and OPTIONS omits Contact. The
+	// effective Contact is also a local Request-URI alias. Configured and
+	// dynamic registrations require a reachable effective Contact because
+	// the same address is the owned registration Contact.
 	Contact *sip.URI
 	// Authenticator supplies credentials answering 401/407 challenges.
 	// Nil disables authentication retry: a challenge response is the
@@ -119,15 +126,16 @@ type Options struct {
 	// OnRuntimeError observes asynchronous endpoint runtime failures.
 	OnRuntimeError func(context.Context, error)
 	// MatchLocalRequest extends the built-in Request-URI match for standalone
-	// requests. It never replaces the AOR or explicit Contact match.
+	// requests. It never replaces the AOR or effective Contact match.
 	MatchLocalRequest func(context.Context, *sip.RequestEnvelope) bool
 	// OnUnhandledRequest inspects a request the endpoint did not route.
 	// Returning true or sending a final response consumes it; returning false
 	// without an error passes it downstream.
 	OnUnhandledRequest func(context.Context, *UnhandledRequest) (handled bool, err error)
 	// Registrations configures registrar bindings started after a successful
-	// endpoint startup. Startup of the endpoint admits their initial REGISTER
-	// exchanges without waiting for registrar outcomes.
+	// endpoint startup. Startup binds listeners, resolves the effective
+	// Contact, and admits their initial REGISTER exchanges without waiting
+	// for registrar outcomes.
 	Registrations []RegistrationConfig
 }
 
@@ -193,15 +201,8 @@ func New(aor *sip.URI, opts ...Options) (*UserAgent, error) {
 		ua.elm.ElementOptions.Logger = ua.elm.ElementOptions.Logger.With(slog.Any("user_agent", ua))
 	}
 
-	for i, cfg := range uaOpts.Registrations {
-		reg, err := ua.newReg(cfg.Registrar, cfg.Options)
-		if err == nil {
-			err = ua.regMng.TrackRegistration(reg)
-		}
-		if err != nil {
-			return nil, errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
-		}
-		ua.configuredRegs = append(ua.configuredRegs, reg)
+	if err := ua.validateRegs(); err != nil {
+		return nil, errors.Wrap(err)
 	}
 	return ua, nil
 }

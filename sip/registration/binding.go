@@ -12,6 +12,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/register"
 )
 
 // BindingSnapshot is a detached view of one binding's latest confirmed state
@@ -251,12 +252,12 @@ func (r *Registration) AddBinding(
 	if r == nil || r.snd == nil {
 		return nil, nil, errors.Wrap(newInvalidRegErr("uninitialized registration"))
 	}
-	if err := validateBindContact(cnt); err != nil {
+	if err := register.ValidateContact(cnt); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
 
 	bndOpts := util.LastSliceElem(opts, r.opts.Binding)
-	if err := validateBindOpts(bndOpts); err != nil {
+	if err := register.ValidateBinding(bndOpts.TTL, bndOpts.RefreshFraction); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
 	normalizeBindOpts(&bndOpts)
@@ -319,7 +320,7 @@ func (b *Binding) refresh(ctx context.Context, gen *uint64) (*sip.ResponseEnvelo
 // addition of replacement in one REGISTER. The handle continues to represent
 // the binding and owns replacement only after the 2xx confirms both sides.
 func (b *Binding) Replace(ctx context.Context, replacement *sip.URI) (*sip.ResponseEnvelope, error) {
-	if err := validateBindContact(replacement); err != nil {
+	if err := register.ValidateContact(replacement); err != nil {
 		return nil, errors.Wrap(err)
 	}
 	replacement = cloneRegURI(replacement)

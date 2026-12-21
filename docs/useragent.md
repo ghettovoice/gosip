@@ -85,7 +85,7 @@ is never called.
 
 | Field | Meaning |
 | --- | --- |
-| `Contact` | URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. For INVITE the address of record is the fallback when Contact is nil — the supplied address must be reachable by the peer. Nil emits no Contact header on OPTIONS. |
+| `Contact` | Explicit URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. An explicit value always wins. If nil, successful `Start` derives the effective Contact only for a non-SIPS address of record with exactly one configured listener on an unsecured transport bound to exactly one concrete unicast IP and port; a non-UDP derivation carries the transport parameter. Wildcard, multiple, multicast, and scoped listener addresses do not derive one, and neither NAT routability nor a certificate identity is ever inferred: a secured transport or a SIPS address of record requires an explicit Contact. Without an effective Contact, INVITE falls back to the address of record and OPTIONS omits Contact. |
 | `Authenticator` | `sip.ClientAuthenticator` answering 401/407 challenges. Nil disables authentication retry: a challenge response is the final outcome. |
 | `RedirectPolicy` | `*useragent.RedirectPolicy` bounding automatic 3xx following. Nil disables redirect following: a redirect response is the final outcome. |
 | `MaxAuthAttempts` | Bound on authentication retries per operation. Zero selects the default of 3; negative is invalid. |
@@ -103,7 +103,7 @@ is never called.
 | `OnRuntimeError` | Observer for asynchronous endpoint runtime failures after startup. It must not synchronously call `Close` or `Shutdown`. |
 | `MatchLocalRequest` | Optional extension of the built-in local Request-URI identity match, evaluated on a detached clone. It is a routing alias hook, not authorization. |
 | `OnUnhandledRequest` | Synchronous fallback for a request the endpoint did not route. It may answer once or pass the request downstream. |
-| `Registrations` | Managed registrar bindings started after successful endpoint startup. Every entry requires a registrar Request-URI and uses the endpoint AOR, explicit Contact, authenticator, authentication bound, and redirect policy. |
+| `Registrations` | Managed registrar bindings started after successful endpoint startup. Every entry requires a registrar Request-URI and uses the endpoint AOR, effective Contact, authenticator, authentication bound, and redirect policy. |
 
 `useragent.Options` embeds `sip.ElementOptions`, so the owned Element's
 construction options travel with the endpoint options. A nil
@@ -155,8 +155,16 @@ bookkeeping; because the Element runtime is detached, that cancellation does
 not stop a live listener.
 
 After `Start`, `ListenAddrs(protocol)` reports the bound local addresses,
-including the assigned port for a listener configured with `:0`. It does not
-change `Contact`.
+including the assigned port for a listener configured with `:0`. Startup uses
+those bound addresses to resolve the effective Contact before admitting an
+initial REGISTER. It never rewrites an explicit `Contact`; automatic
+derivation is limited to a non-SIPS address of record with exactly one
+configured listener on an unsecured transport and exactly one concrete
+unicast bound IP and port; a non-UDP derivation carries the transport
+parameter. Wildcard, multiple, multicast, and scoped addresses yield no
+derived Contact, and the stack does not guess NAT, external routability, or a
+certificate identity: a secured transport or a SIPS address of record
+requires an explicit Contact.
 
 Configured components run before the user agent's private adapter in the
 inbound chain. This is the composition point for optional roles: a standalone
@@ -255,11 +263,14 @@ the endpoint that sends and receives is the one the user agent owns.
 
 ## Managed registration
 
-A configured registration uses the endpoint's explicit, reachable Contact.
-The user agent does not infer or bind a Contact from a listener address;
-configure the address the registrar may use to reach this endpoint.
-Configured registrations share the user agent's authenticator,
-authentication-attempt bound, and redirect policy:
+A configured registration uses the endpoint's effective, reachable Contact:
+an explicit `Contact` when configured, otherwise the single concrete
+unsecured listener address derived during `Start` when eligible. If neither exists,
+construction or startup rejects the registration configuration. The stack
+binds no extra listener and does not infer a NAT or externally routable
+address; when the derived local binding is not the address the registrar can
+use, configure `Contact` explicitly. Configured registrations share the user
+agent's authenticator, authentication-attempt bound, and redirect policy:
 
 ```go
 ua, err := useragent.New(aor, useragent.Options{
@@ -309,8 +320,9 @@ shutdown. Inside a user agent the manager is owned by the endpoint and is
 not an Element component.
 
 A dynamic registration can be added to a started user agent when that
-registrar is not already configured. It requires the endpoint's explicit,
-reachable Contact — configure one in `useragent.Options` before registering:
+registrar is not already configured. It requires the endpoint's effective,
+reachable Contact — either `useragent.Options.Contact` or the derived
+listener Contact established by successful `Start`:
 
 ```go
 op, err := ua.Register(ctx, registrar, useragent.RegisterOptions{
@@ -645,7 +657,7 @@ tagged INVITE requests are exchange-scoped and never use the local alias
 hook.
 
 Standalone local identity is strict Request-URI equality with the configured
-address of record or explicit Contact. `MatchLocalRequest` can extend that
+address of record or effective Contact. `MatchLocalRequest` can extend that
 match on a detached clone — for example, for a DNS alias or advertised
 alternative identity — but it never replaces the built-in exact match and it
 is not authorization. Authentication, access control, and trusted-network
@@ -717,8 +729,8 @@ and never reach the handler twice. The responder rules below apply to
 - A successful response to a MESSAGE request carries no body and no
   Contact header; `Respond` enforces this with `ErrInvalidRequest`
   before anything is sent.
-- An OPTIONS request carries a Contact header only when a contact is
-  configured.
+- An OPTIONS request carries a Contact header only when the endpoint has an
+  explicit or startup-derived Contact.
 - Non-INVITE operation cancellation is local: it never turns into a wire
   CANCEL — there is none to send for these methods. INVITE cancellation
   maps to the element's single wire CANCEL per still-pending INVITE

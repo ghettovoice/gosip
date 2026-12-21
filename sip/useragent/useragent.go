@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
@@ -31,6 +32,9 @@ type UserAgent struct {
 	// opts is the normalized user-agent-owned copy of the construction
 	// options.
 	opts Options
+
+	// derivedContact is set once when startup commits; opts.Contact stays immutable.
+	derivedContact atomic.Pointer[sip.URI]
 
 	// elm is the endpoint's private SIP element. Construction only creates
 	// it; startup and component wiring remain lifecycle work.
@@ -76,8 +80,7 @@ type UserAgent struct {
 	outReInviteWires map[*outReInviteWire]struct{}
 
 	// regMng tracks configured and dynamic registrations.
-	regMng         *registration.Manager
-	configuredRegs []*registration.Registration
+	regMng *registration.Manager
 
 	// dlgMng is the user-agent-owned dialog registry consulted before the
 	// agent's own standalone-method dispatch: inbound requests on the

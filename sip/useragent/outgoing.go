@@ -13,7 +13,7 @@ import (
 // carries the user agent's address of record as the From identity and the
 // operation target as both Request-URI and To identity; the sequence number,
 // Via branch, Call-ID, and tags follow [sip.NewRequest] defaults. The
-// configured contact is attached only to OPTIONS requests: a MESSAGE request
+// effective contact is attached only to OPTIONS requests: a MESSAGE request
 // never carries Contact by package contract. A non-empty body always gets a
 // Content-Type — the parsed contentType when one was supplied so media-type
 // parameters survive, otherwise the text/plain default.
@@ -25,8 +25,8 @@ func (ua *UserAgent) buildReq(
 ) (*sip.RequestEnvelope, error) {
 	hdrs := make(sip.Headers)
 
-	if ua.opts.Contact != nil && mtd.Equal(sip.RequestMethodOptions) {
-		hdrs.Set(header.Contact{{URI: ua.opts.Contact.Clone()}})
+	if contact := ua.contactURI(); contact != nil && mtd.Equal(sip.RequestMethodOptions) {
+		hdrs.Set(header.Contact{{URI: contact.Clone()}})
 	}
 
 	if len(body) > 0 {

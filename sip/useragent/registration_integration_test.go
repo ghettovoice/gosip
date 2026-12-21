@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,8 +12,11 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/auth"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/registration"
+	"github.com/ghettovoice/gosip/sip/transport"
 	"github.com/ghettovoice/gosip/sip/useragent"
+	"github.com/ghettovoice/gosip/uri"
 )
 
 const regWireTimeout = 15 * time.Second
@@ -87,6 +91,166 @@ func nextRegEvt(tb testing.TB, events <-chan registration.Event, want registrati
 			tb.Fatalf("timed out waiting for registration event %v: %v", want, ctx.Err())
 		}
 	}
+}
+
+func TestUserAgent_AutoContactRegistration_Integration(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"configured", "dynamic"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			peer := newRawPeer(t)
+			registrar := uriFor(msgPeerAddr(t, peer))
+			registrar.User = sip.UserInfo{}
+			aor := msgAOR(t)
+			opts := useragent.Options{
+				Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+			}
+			if name == "configured" {
+				opts.Registrations = []useragent.RegistrationConfig{{Registrar: registrar}}
+			}
+			ua, err := useragent.New(aor, opts)
+			if err != nil {
+				t.Fatalf("New() error = %v, want nil", err)
+			}
+			t.Cleanup(func() { _ = ua.Close() })
+			if err := ua.Start(t.Context()); err != nil {
+				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+			}
+
+			addrs := slices.Collect(ua.ListenAddrs("UDP"))
+			if len(addrs) != 1 {
+				t.Fatalf("UserAgent.ListenAddrs(UDP) = %v, want one address", addrs)
+			}
+			var op *useragent.RegisterOperation
+			if name == "dynamic" {
+				op, err = ua.Register(t.Context(), registrar)
+				if err != nil {
+					t.Fatalf("UserAgent.Register() error = %v, want nil", err)
+				}
+				if op == nil {
+					t.Fatal("UserAgent.Register() operation = nil, want handle")
+				}
+			}
+			if reg, ok := ua.LookupRegistration(registrar); !ok || reg == nil {
+				t.Fatalf("UserAgent.LookupRegistration() = (%v, %v), want registration and true", reg, ok)
+			}
+
+			req, src := readReq(t, peer)
+			requireRegScope(t, req, registrar, aor)
+			contact := &sip.URI{
+				User: sip.MakeUserInfo("alice"),
+				Addr: sip.MakeHostPortAddr(addrs[0].Addr().String(), addrs[0].Port()),
+			}
+			requireRegContact(t, req, contact, 10*time.Minute)
+			respondUDP(t, peer, req.Message(), src, sip.ResponseStatusForbidden)
+
+			if op == nil {
+				return
+			}
+			waitCtx, stopWait := context.WithTimeout(t.Context(), 2*time.Second)
+			res, _ := op.Wait(waitCtx)
+			stopWait()
+			if res == nil {
+				t.Fatal("RegisterOperation.Wait() response = nil, want final response")
+			}
+			if got := res.Status(); got != sip.ResponseStatusForbidden {
+				t.Fatalf("RegisterOperation.Wait() status = %v, want %v", got, sip.ResponseStatusForbidden)
+			}
+		})
+	}
+}
+
+func TestUserAgent_AutoContactValidation_Integration(t *testing.T) {
+	t.Parallel()
+
+	registrar := uriFor(msgPeerAddr(t, newRawPeer(t)))
+	registrar.User = sip.UserInfo{}
+	ua, err := useragent.New(msgAOR(t), useragent.Options{
+		Listeners:     []useragent.ListenerConfig{{Protocol: "UDP", Address: "0.0.0.0:0"}},
+		Registrations: []useragent.RegistrationConfig{{Registrar: registrar}},
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
+	if err := ua.Start(t.Context()); !errors.Is(err, useragent.ErrInvalidConfig) {
+		t.Fatalf("UserAgent.Start() error = %v, want %v", err, useragent.ErrInvalidConfig)
+	}
+	if reg, ok := ua.LookupRegistration(registrar); ok || reg != nil {
+		t.Fatalf("UserAgent.LookupRegistration() = (%v, %v), want nil and false", reg, ok)
+	}
+	if got := slices.Collect(ua.ListenAddrs("UDP")); len(got) != 0 {
+		t.Fatalf("UserAgent.ListenAddrs(UDP) after rollback = %v, want empty", got)
+	}
+}
+
+func TestUserAgent_AutoContactTCPRegistration_Integration(t *testing.T) {
+	t.Parallel()
+
+	peer, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("net.ListenTCP() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { peer.Close() })
+
+	registrar := uriFor(peer.Addr().(*net.TCPAddr).AddrPort())
+	registrar.User = sip.UserInfo{}
+	registrar.Params = uri.Values{"transport": {"tcp"}}
+
+	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
+	if err != nil {
+		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
+	}
+	aor := msgAOR(t)
+	ua, err := useragent.New(aor, useragent.Options{
+		Transports:    []sip.Transport{tp},
+		Listeners:     []useragent.ListenerConfig{{Protocol: "TCP", Address: "127.0.0.1:0"}},
+		Registrations: []useragent.RegistrationConfig{{Registrar: registrar}},
+	})
+	if err != nil {
+		_ = tp.Close()
+		t.Fatalf("New() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
+	if err := ua.Start(t.Context()); err != nil {
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+
+	addrs := slices.Collect(ua.ListenAddrs("TCP"))
+	if len(addrs) != 1 {
+		t.Fatalf("UserAgent.ListenAddrs(TCP) = %v, want one address", addrs)
+	}
+	if reg, ok := ua.LookupRegistration(registrar); !ok || reg == nil {
+		t.Fatalf("UserAgent.LookupRegistration() = (%v, %v), want registration and true", reg, ok)
+	}
+
+	if err := peer.SetDeadline(time.Now().Add(regWireTimeout)); err != nil {
+		t.Fatalf("set TCP listener deadline: %v", err)
+	}
+	conn, err := peer.AcceptTCP()
+	if err != nil {
+		t.Fatalf("AcceptTCP() error = %v, want nil", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+
+	raw := &tcpPeer{conn: conn, rdr: siptest.NewStreamReader(t, conn)}
+	reqMsg := raw.readReq(t)
+	req := sip.NewRequestEnvelope(reqMsg)
+	requireRegScope(t, req, registrar, aor)
+	contact := &sip.URI{
+		User:   sip.MakeUserInfo("alice"),
+		Addr:   sip.MakeHostPortAddr(addrs[0].Addr().String(), addrs[0].Port()),
+		Params: uri.Values{"transport": {"tcp"}},
+	}
+	requireRegContact(t, req, contact, 10*time.Minute)
+
+	res, err := reqMsg.NewResponse(sip.ResponseStatusForbidden)
+	if err != nil {
+		t.Fatalf("sip.Request.NewResponse(403) error = %v, want nil", err)
+	}
+	raw.respond(t, res)
 }
 
 func TestUserAgent_Registration_Integration(t *testing.T) {

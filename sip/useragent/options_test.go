@@ -2,6 +2,7 @@ package useragent_test
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -115,23 +116,39 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		tests := []struct {
 			name         string
 			contact      *sip.URI
-			wantContacts int
+			wantDerived  bool
+			outboundOnly bool
 		}{
-			{name: "configured contact is carried", contact: contact, wantContacts: 1},
-			{name: "no configured contact carries none", wantContacts: 0},
+			{name: "configured contact is carried", contact: contact},
+			{name: "derived contact is carried", wantDerived: true},
+			{name: "outbound only without contact carries none", outboundOnly: true},
 		}
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				opts := useragent.Options{Contact: tt.contact}
-				endpoint := newWireUA(t, msgAOR(t), opts)
+				var ua *useragent.UserAgent
+				var bound netip.AddrPort
+				if tt.outboundOnly {
+					var err error
+					ua, err = useragent.New(msgAOR(t))
+					if err != nil {
+						t.Fatalf("New() error = %v, want nil", err)
+					}
+					t.Cleanup(func() { _ = ua.Close() })
+					if err := ua.Start(t.Context()); err != nil {
+						t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+					}
+				} else {
+					endpoint := newWireUA(t, msgAOR(t), useragent.Options{Contact: tt.contact})
+					ua, bound = endpoint.ua, endpoint.addr
+				}
 				peer := newRawPeer(t)
 				target := uriFor(msgPeerAddr(t, peer))
 
 				ctx := t.Context()
-				op, err := endpoint.ua.Options(ctx, target)
+				op, err := ua.Options(ctx, target)
 				if err != nil {
 					t.Fatalf("UserAgent.Options() error = %v, want nil", err)
 				}
@@ -154,12 +171,22 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 				}
 
 				contacts := slices.Collect(captured.Headers().Contacts())
-				if len(contacts) != tt.wantContacts {
-					t.Fatalf("captured OPTIONS carried %d Contact headers, want %d",
-						len(contacts), tt.wantContacts)
+				want := tt.contact
+				if tt.wantDerived {
+					want = &sip.URI{
+						User: sip.MakeUserInfo("alice"),
+						Addr: sip.MakeHostPortAddr(bound.Addr().String(), bound.Port()),
+					}
 				}
-				if tt.contact != nil && !contacts[0].URI.Equal(tt.contact) {
-					t.Errorf("Contact URI = %v, want %v", contacts[0].URI, tt.contact)
+				switch {
+				case want == nil:
+					if len(contacts) != 0 {
+						t.Fatalf("captured OPTIONS carried %d Contact headers, want 0", len(contacts))
+					}
+				case len(contacts) != 1:
+					t.Fatalf("captured OPTIONS carried %d Contact headers, want 1", len(contacts))
+				case !contacts[0].URI.Equal(want):
+					t.Errorf("Contact URI = %v, want %v", contacts[0].URI, want)
 				}
 
 				replyPeerRes(t, peer, captured, src, sip.ResponseStatusOK)

@@ -3,12 +3,12 @@ package registration
 import (
 	"context"
 	"log/slog"
-	"math"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/register"
 )
 
 const (
@@ -79,38 +79,6 @@ func cloneOpts(o Options) Options {
 	return o
 }
 
-func hasOutboundParams(u *sip.URI) bool {
-	return u != nil && (u.Params.Has("outbound") || u.Params.Has("+sip.instance") || u.Params.Has("reg-id"))
-}
-
-func validateURI(name string, u *sip.URI) error {
-	if u == nil || !u.IsValid() {
-		return errors.Wrap(newInvalidRegErr("missing or invalid %s URI", name))
-	}
-	return nil
-}
-
-func validateBindContact(contact *sip.URI) error {
-	if err := validateURI("Contact", contact); err != nil {
-		return errors.Wrap(err)
-	}
-	if hasOutboundParams(contact) {
-		return errors.Wrap(newInvalidRegErr("Contact URI carries SIP Outbound parameters"))
-	}
-	return nil
-}
-
-func validateBindOpts(o BindingOptions) error {
-	if o.TTL < 0 || o.TTL%time.Second != 0 {
-		return errors.Wrap(newInvalidRegErr("TTL must be a nonnegative whole number of seconds"))
-	}
-	fraction := o.RefreshFraction
-	if math.IsNaN(fraction) || math.IsInf(fraction, 0) || fraction < 0 || fraction >= 1 {
-		return errors.Wrap(newInvalidRegErr("refresh fraction must be zero or strictly between zero and one"))
-	}
-	return nil
-}
-
 func normalizeBindOpts(o *BindingOptions) {
 	if o.TTL == 0 {
 		o.TTL = defTTL
@@ -120,24 +88,8 @@ func normalizeBindOpts(o *BindingOptions) {
 	}
 }
 
-func validateRegURIs(aor, contact, registrar *sip.URI) error {
-	if err := validateURI("AOR", aor); err != nil {
-		return errors.Wrap(err)
-	}
-	if err := validateBindContact(contact); err != nil {
-		return errors.Wrap(err)
-	}
-	if err := validateURI("registrar", registrar); err != nil {
-		return errors.Wrap(err)
-	}
-	if !registrar.User.IsZero() {
-		return errors.Wrap(newInvalidRegErr("registrar URI carries userinfo"))
-	}
-	return nil
-}
-
 func validateOpts(o Options) error {
-	if err := validateBindOpts(o.Binding); err != nil {
+	if err := register.ValidateBinding(o.Binding.TTL, o.Binding.RefreshFraction); err != nil {
 		return errors.Wrap(err)
 	}
 	if o.MaxAuthAttempts < 0 {

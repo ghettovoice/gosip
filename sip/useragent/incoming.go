@@ -258,7 +258,7 @@ func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.Reque
 // including while the agent is sealed for shutdown. ACK, tagged-INVITE, and
 // unmatched-CANCEL misses cannot start a new standalone exchange. Other new
 // requests reach ordinary method handling only when their Request-URI matches
-// the AOR, the explicit Contact, or the application's detached alias view;
+// the AOR, the effective Contact, or the application's detached alias view;
 // misses are offered to the synchronous fallback before passing downstream.
 func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestReceiver, req *sip.RequestEnvelope) error {
 	method := req.Method()
@@ -278,7 +278,8 @@ func (ua *UserAgent) interceptOwnInReq(ctx context.Context, next sip.RequestRece
 	}
 
 	ruri := req.URI()
-	local := ua.aor.Equal(ruri) || (ua.opts.Contact != nil && ua.opts.Contact.Equal(ruri))
+	contact := ua.contactURI()
+	local := ua.aor.Equal(ruri) || (contact != nil && contact.Equal(ruri))
 	if !local && ua.opts.MatchLocalRequest != nil {
 		detached := req.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // Clone preserves the concrete type
 		local = ua.opts.MatchLocalRequest(ctx, detached)

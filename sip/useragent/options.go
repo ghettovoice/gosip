@@ -28,8 +28,8 @@ type OptionsOperation struct{ *operation }
 // validated and cloned — nil, typed-nil, or invalid targets report
 // [ErrInvalidRequest] — but its scheme is not restricted: non-SIP URIs are
 // left to the element's URIConverter for routing. The built request never
-// carries a body, and it carries a Contact header only when the user
-// agent has a configured contact.
+// carries a body. It carries a Contact header only when the user agent has
+// an explicit or startup-derived Contact (see [Options.Contact]).
 //
 // The returned handle resolves through [operation.Wait]: an ordinary final
 // response — success or failure — resolves the response outcome, while a

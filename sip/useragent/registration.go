@@ -5,13 +5,13 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
+	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/internal/register"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
-// newReg constructs one registration on the user agent's private
-// Element with validated and copied registration-owned options.
-func (ua *UserAgent) newReg(registrar *sip.URI, opts RegisterOptions) (*registration.Registration, error) {
+func (ua *UserAgent) registrationOpts(opts RegisterOptions) registration.Options {
 	var policy *registration.RedirectPolicy
 	if ua.opts.RedirectPolicy != nil {
 		p := ua.opts.RedirectPolicy
@@ -22,17 +22,65 @@ func (ua *UserAgent) newReg(registrar *sip.URI, opts RegisterOptions) (*registra
 			AllowTarget: p.AllowTarget,
 		}
 	}
-	reg, err := registration.New(ua.elm, ua.aor, ua.opts.Contact, registrar, registration.Options{
+	return registration.Options{
 		Binding:         opts,
 		Authenticator:   ua.opts.Authenticator,
 		MaxAuthAttempts: ua.opts.MaxAuthAttempts,
 		Logger:          ua.opts.Logger,
 		RedirectPolicy:  policy,
-	})
+	}
+}
+
+func (ua *UserAgent) validateRegs() error {
+	if len(ua.opts.Registrations) != 0 && ua.opts.Contact == nil && !ua.canDeriveContact() {
+		return errors.Wrap(NewInvalidConfigError("registration requires an explicit Contact when automatic derivation is unavailable"))
+	}
+	for i, cfg := range ua.opts.Registrations {
+		if err := register.ValidateURIs(ua.aor, ua.opts.Contact, cfg.Registrar); err != nil {
+			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
+		}
+		if err := register.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
+			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
+		}
+		for _, previous := range ua.opts.Registrations[:i] {
+			if previous.Registrar.Equal(cfg.Registrar) {
+				return errors.Wrap(errclass.Classify(NewInvalidConfigError("duplicate registration identity at index %d", i), errclass.ClassConflict))
+			}
+		}
+	}
+	return nil
+}
+
+// newReg constructs one registration on the user agent's private
+// Element with validated and copied registration-owned options.
+func (ua *UserAgent) newReg(contact, registrar *sip.URI, opts RegisterOptions) (*registration.Registration, error) {
+	if contact == nil {
+		return nil, errors.Wrap(NewInvalidConfigError("registration requires a reachable Contact"))
+	}
+	reg, err := registration.New(ua.elm, ua.aor, contact, registrar, ua.registrationOpts(opts))
 	if err != nil {
 		return nil, errors.JoinWrap(NewInvalidConfigError("registration"), err)
 	}
 	return reg, nil
+}
+
+func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]*registration.Registration, error) {
+	regs := make([]*registration.Registration, 0, len(ua.opts.Registrations))
+	for i, cfg := range ua.opts.Registrations {
+		reg, err := ua.newReg(contact, cfg.Registrar, cfg.Options)
+		if err != nil {
+			return nil, errors.PrefixWrap(err, "prepare registration at index %d", i)
+		}
+		if err := ua.regMng.TrackRegistration(reg); err != nil {
+			reg.Stop()
+			if errclass.IsClosed(err) {
+				return nil, errors.Wrap(NewClosedError())
+			}
+			return nil, errors.Wrap(err)
+		}
+		regs = append(regs, reg)
+	}
+	return regs, nil
 }
 
 // LookupRegistration returns the live registration for registrar and the
@@ -55,8 +103,9 @@ func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Regis
 
 // Register starts one initial REGISTER exchange for registrar. The registrar
 // is required and must be a valid SIP/SIPS Request-URI without userinfo. The
-// exchange registers the user agent's explicit [Options.Contact], which must
-// be configured and reachable by the registrar.
+// exchange registers the user agent's effective Contact — explicit
+// [Options.Contact] or the startup-derived listener address — which must be
+// reachable by the registrar.
 //
 // The operation admits the registration without blocking on network I/O. Its
 // context belongs only to the initial exchange: cancellation after a confirmed
@@ -77,7 +126,7 @@ func (ua *UserAgent) Register(
 		ua.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
-	reg, err := ua.newReg(registrar, util.LastSliceElem(opts, RegisterOptions{}))
+	reg, err := ua.newReg(ua.contactURI(), registrar, util.LastSliceElem(opts, RegisterOptions{}))
 	if err != nil {
 		ua.mu.Unlock()
 		return nil, errors.Wrap(err)
