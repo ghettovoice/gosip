@@ -14,7 +14,6 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/registration"
-	"github.com/ghettovoice/gosip/sip/transport"
 	"github.com/ghettovoice/gosip/sip/useragent"
 	"github.com/ghettovoice/gosip/uri"
 )
@@ -199,18 +198,12 @@ func TestUserAgent_AutoContactTCPRegistration_Integration(t *testing.T) {
 	registrar.User = sip.UserInfo{}
 	registrar.Params = uri.Values{"transport": {"tcp"}}
 
-	tp, err := transport.NewConnOrientedTransport(sip.TCPMetadata())
-	if err != nil {
-		t.Fatalf("transport.NewConnOrientedTransport() error = %v, want nil", err)
-	}
 	aor := msgAOR(t)
 	ua, err := useragent.New(aor, useragent.Options{
-		Transports:    []sip.Transport{tp},
 		Listeners:     []useragent.ListenerConfig{{Protocol: "TCP", Address: "127.0.0.1:0"}},
 		Registrations: []useragent.RegistrationConfig{{Registrar: registrar}},
 	})
 	if err != nil {
-		_ = tp.Close()
 		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = ua.Close() })

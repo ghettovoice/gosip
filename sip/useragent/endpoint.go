@@ -6,6 +6,7 @@ import (
 	"iter"
 	"log/slog"
 	"net/netip"
+	"slices"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
@@ -139,21 +140,21 @@ func (ua *UserAgent) startConfiguredRegsLocked(regs []*registration.Registration
 	}
 }
 
+const (
+	protoUDP = sip.TransportProto("UDP")
+	protoTCP = sip.TransportProto("TCP")
+)
+
 // prepareEndpoint transfers configured resources to the private element in
 // startup order. tracked and attached count the prefix of the option slices
 // whose ownership the element accepted, so rollback closes only the rest
-// directly. An implicitly created UDP transport is not part of either count.
+// directly. Implicit transports are not part of either count.
 func (ua *UserAgent) prepareEndpoint(ctx context.Context) (tracked, attached int, err error) {
 	elm := ua.elm
 
 	if len(ua.opts.Transports) == 0 {
-		tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
-		if err != nil {
+		if err := ua.trackDefaultTransports(); err != nil {
 			return tracked, attached, errors.Wrap(err)
-		}
-		if err := elm.TrackTransport(tp); err != nil {
-			closeErr := tp.Close()
-			return tracked, attached, errors.JoinPrefixWrap("track transport:", err, closeErr)
 		}
 	} else {
 		for _, tp := range ua.opts.Transports {
@@ -180,6 +181,46 @@ func (ua *UserAgent) prepareEndpoint(ctx context.Context) (tracked, attached int
 		}
 	}
 	return tracked, attached, nil
+}
+
+// trackDefaultTransports creates and tracks one built-in transport for each
+// configured UDP or TCP listener protocol, or a single UDP transport for an
+// outbound-only endpoint. A nonempty [Options.Transports] list is always
+// complete explicit configuration and never comes here.
+func (ua *UserAgent) trackDefaultTransports() error {
+	protos := make([]sip.TransportProto, 0, 2)
+	for _, lis := range ua.opts.Listeners {
+		proto := lis.Protocol.Canonic()
+		if !slices.Contains(protos, proto) {
+			protos = append(protos, proto)
+		}
+	}
+	if len(protos) == 0 {
+		protos = append(protos, protoUDP)
+	}
+	for _, proto := range protos {
+		var tp sip.Transport
+		var err error
+		switch proto {
+		case protoUDP:
+			// Use the bound socket's port in Via so replies without rport
+			// still reach the endpoint when it does not listen on the default port.
+			tp, err = transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
+				PublicAddr: sip.MakeHostPortAddr("", 0),
+			})
+		case protoTCP:
+			tp, err = transport.NewConnOrientedTransport(sip.TCPMetadata())
+		default:
+			return errors.Wrap(NewInvalidConfigError("listener protocol %q has no built-in transport", proto))
+		}
+		if err != nil {
+			return errors.Wrap(err)
+		}
+		if err := ua.elm.TrackTransport(tp); err != nil {
+			return errors.JoinPrefixWrap("track transport:", err, tp.Close())
+		}
+	}
+	return nil
 }
 
 // closeUnattached closes the option resources whose ownership never reached

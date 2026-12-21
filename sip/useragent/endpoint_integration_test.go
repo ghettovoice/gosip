@@ -19,23 +19,17 @@ import (
 func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	t.Parallel()
 
-	tp, contact, err := exampleUDP()
-	if err != nil {
-		t.Fatalf("exampleUDP() error = %v, want nil", err)
-	}
+	aor := testAOR(t)
 
 	var localCalls atomic.Int32
-	receiver, err := useragent.New(testAOR(t), useragent.Options{
-		Contact:    contact,
-		Transports: []sip.Transport{tp},
-		Listeners:  []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+	receiver, err := useragent.New(aor, useragent.Options{
+		Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
 		OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 			localCalls.Add(1)
 			return in.Respond(ctx, sip.ResponseStatusOK)
 		},
 	})
 	if err != nil {
-		_ = tp.Close()
 		t.Fatalf("New(receiver) error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = receiver.Close() })
@@ -45,16 +39,15 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	if err := receiver.Start(t.Context()); err != nil {
 		t.Fatalf("UserAgent.Start() on receiver error = %v, want nil", err)
 	}
-	port, ok := contact.Addr.Port()
-	if !ok {
-		t.Fatalf("contact address %v has no port, want explicit port", contact.Addr)
-	}
-	wantAddr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)
 	addrs := slices.Collect(receiver.ListenAddrs("udp"))
-	if len(addrs) != 1 || addrs[0] != wantAddr {
-		t.Fatalf("UserAgent.ListenAddrs() = %v, want [%v]", addrs, wantAddr)
+	if len(addrs) != 1 || addrs[0].Addr() != netip.MustParseAddr("127.0.0.1") || addrs[0].Port() == 0 {
+		t.Fatalf("UserAgent.ListenAddrs(udp) = %v, want one loopback address with an assigned port", addrs)
 	}
 	boundAddr := addrs[0]
+	trgt := &sip.URI{
+		User: sip.MakeUserInfo(aor.User.Username()),
+		Addr: sip.MakeHostPortAddr(boundAddr.Addr().String(), boundAddr.Port()),
+	}
 	if got := slices.Collect(receiver.ListenAddrs("TCP")); len(got) != 0 {
 		t.Fatalf("UserAgent.ListenAddrs(TCP) = %v, want empty", got)
 	}
@@ -69,7 +62,7 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sender.Close() })
 
-	op, err := sender.Message(t.Context(), sip.CleanRequestURI(contact))
+	op, err := sender.Message(t.Context(), trgt)
 	if !errors.Is(err, useragent.ErrNotStarted) {
 		t.Fatalf("UserAgent.Message() on sender before Start error = %v, want %v", err, useragent.ErrNotStarted)
 	}
@@ -80,7 +73,7 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 		t.Fatalf("UserAgent.Start() on sender error = %v, want nil", err)
 	}
 
-	op, err = sender.Message(t.Context(), sip.CleanRequestURI(contact))
+	op, err = sender.Message(t.Context(), trgt)
 	if err != nil {
 		t.Fatalf("UserAgent.Message() on sender error = %v, want nil", err)
 	}
@@ -115,9 +108,10 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		listeners []useragent.ListenerConfig
-		explicit  bool
+		name       string
+		listeners  []useragent.ListenerConfig
+		explicit   bool
+		sharedPort bool
 	}{
 		{name: "derived", listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}},
 		{name: "explicit", listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}}, explicit: true},
@@ -129,6 +123,14 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 				{Protocol: "UDP", Address: "127.0.0.1:0"},
 			},
 		},
+		{name: "udp_tcp_shared_port", sharedPort: true},
+		{
+			name: "udp_tcp_distinct_ports",
+			listeners: []useragent.ListenerConfig{
+				{Protocol: "TCP", Address: "127.0.0.1:0"},
+				{Protocol: "udp", Address: "127.0.0.1:0"},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -136,8 +138,16 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 			t.Parallel()
 
 			aor := msgAOR(t)
+			listeners := tt.listeners
+			if tt.sharedPort {
+				addr := probeSharedLoopbackAddr(t)
+				listeners = []useragent.ListenerConfig{
+					{Protocol: "tcp", Address: addr.String()},
+					{Protocol: "UDP", Address: addr.String()},
+				}
+			}
 			opts := useragent.Options{
-				Listeners: tt.listeners,
+				Listeners: listeners,
 				OnMessage: func(ctx context.Context, in *useragent.IncomingMessage) error {
 					return in.Respond(ctx, sip.ResponseStatusOK)
 				},
@@ -158,20 +168,39 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
 
-			addrs := slices.Collect(ua.ListenAddrs("UDP"))
+			udpAddrs := slices.Collect(ua.ListenAddrs("UDP"))
 			want := aor
 			var boundAddr netip.AddrPort
+			deriveWant := func() {
+				boundAddr = udpAddrs[0]
+				want = &sip.URI{
+					User: sip.MakeUserInfo("alice"),
+					Addr: sip.MakeHostPortAddr(boundAddr.Addr().String(), boundAddr.Port()),
+				}
+			}
 			switch {
 			case tt.explicit:
 				want = opts.Contact
 			case tt.name == "derived":
-				if len(addrs) != 1 {
-					t.Fatalf("UserAgent.ListenAddrs(UDP) = %v, want one address", addrs)
+				if len(udpAddrs) != 1 {
+					t.Fatalf("UserAgent.ListenAddrs(UDP) = %v, want one address", udpAddrs)
 				}
-				boundAddr = addrs[0]
-				want = &sip.URI{
-					User: sip.MakeUserInfo("alice"),
-					Addr: sip.MakeHostPortAddr(boundAddr.Addr().String(), boundAddr.Port()),
+				deriveWant()
+			case tt.name == "udp_tcp_shared_port":
+				tcpAddrs := slices.Collect(ua.ListenAddrs("TCP"))
+				if len(udpAddrs) != 1 || len(tcpAddrs) != 1 || udpAddrs[0] != tcpAddrs[0] {
+					t.Fatalf("UserAgent.ListenAddrs() UDP %v TCP %v, want one shared address", udpAddrs, tcpAddrs)
+				}
+				deriveWant()
+			case tt.name == "udp_tcp_distinct_ports":
+				tcpAddrs := slices.Collect(ua.ListenAddrs("TCP"))
+				if len(udpAddrs) != 1 || len(tcpAddrs) != 1 {
+					t.Fatalf("UserAgent.ListenAddrs() UDP %v TCP %v, want one address each", udpAddrs, tcpAddrs)
+				}
+				if udpAddrs[0] == tcpAddrs[0] {
+					// TCP and UDP port namespaces are independent, so a numeric
+					// collision is possible; then the shared derivation applies.
+					deriveWant()
 				}
 			}
 
@@ -204,7 +233,7 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 				t.Fatalf("InviteOperation.Wait() status = %v, want %v", got, sip.ResponseStatusBusyHere)
 			}
 
-			if tt.name != "derived" {
+			if tt.name != "derived" && tt.name != "udp_tcp_shared_port" {
 				return
 			}
 
@@ -214,8 +243,43 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 			if got := inboundRes.Message().Status; got != sip.ResponseStatusOK {
 				t.Fatalf("inbound Contact-alias MESSAGE status = %v, want %v", got, sip.ResponseStatusOK)
 			}
+
+			if tt.name != "udp_tcp_shared_port" {
+				return
+			}
+
+			tcpInbound := newTCPPeer(t, boundAddr)
+			tcpReq := newMessageReq(t, want)
+			tcpReq.WithMessage(func(r *sip.Request) { withViaProto(sip.TCPMetadata().Proto)(r) })
+			tcpInbound.send(t, tcpReq)
+			if got := tcpInbound.readNonTrying(t).Status; got != sip.ResponseStatusOK {
+				t.Fatalf("inbound Contact-alias TCP MESSAGE status = %v, want %v", got, sip.ResponseStatusOK)
+			}
 		})
 	}
+}
+
+// probeSharedLoopbackAddr reserves one loopback port free for both TCP and
+// UDP, releasing the probes before returning so the endpoint can bind them.
+func probeSharedLoopbackAddr(tb testing.TB) netip.AddrPort {
+	tb.Helper()
+
+	for range 5 {
+		lis, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			tb.Fatalf("net.ListenTCP() probe error = %v, want nil", err)
+		}
+		port := lis.Addr().(*net.TCPAddr).Port
+		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		_ = lis.Close()
+		if err != nil {
+			continue
+		}
+		_ = pc.Close()
+		return netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port))
+	}
+	tb.Fatal("no loopback port available for both TCP and UDP probes")
+	return netip.AddrPort{}
 }
 
 func TestUserAgent_EndpointProxyAndLocal_Integration(t *testing.T) {

@@ -61,10 +61,13 @@ type Options struct {
 	// requests and for inbound INVITE responses that establish a dialog.
 	// MESSAGE requests and MESSAGE/OPTIONS responses do not carry it. An
 	// explicit Contact always wins. When it is nil, successful startup may
-	// derive one for a non-SIPS address of record from exactly one configured
-	// listener on an unsecured transport bound to one concrete unicast IP
-	// and port; a non-UDP derivation carries the transport parameter.
-	// Wildcard, multiple, multicast, and scoped addresses do not derive one,
+	// derive one for a non-SIPS address of record: either from exactly one
+	// configured listener on an unsecured transport bound to one concrete
+	// unicast IP and port, with the transport parameter for a non-UDP
+	// listener, or shared by exactly one UDP and one TCP listener bound to
+	// the same concrete unicast IP and port, without a transport parameter.
+	// Startup never forces a shared port on listeners configured with :0.
+	// Wildcard, multicast, and scoped addresses do not derive a Contact,
 	// and neither NAT routability nor a certificate identity is ever
 	// inferred: a secured transport or a SIPS address of record requires an
 	// explicit Contact. Without an effective Contact, INVITE
@@ -113,12 +116,16 @@ type Options struct {
 	// Logger configures user-agent diagnostics and exchange client
 	// transactions. Nil uses [log.Default].
 	Logger *slog.Logger
-	// Listeners configures the endpoint's inbound network listeners. An
-	// empty list makes the endpoint outbound-only.
+	// Listeners configures the network listeners bound by Start. An empty
+	// list opens no listening socket, but does not prevent handling requests
+	// received on an existing outbound connection.
 	Listeners []ListenerConfig
 	// Transports configures the endpoint's transports.
-	// The built-in UDP transport is used only when this list is empty.
-	// Each listener must have a matching transport.
+	// When Transports is empty, Start creates one built-in transport for each
+	// requested UDP or TCP protocol, or UDP if there are no listeners. A
+	// nonempty list must explicitly cover every listener protocol and is
+	// used exactly as configured. Other protocols, including TLS and the
+	// WebSocket transports, always require an explicit transport.
 	Transports []sip.Transport
 	// Components configures optional element components ahead of the user
 	// agent's own inbound handling.
@@ -224,10 +231,7 @@ func (o *Options) validate() error {
 		return errors.Wrap(err)
 	}
 
-	protos := make(map[sip.TransportProto]struct{}, len(o.Transports)+1)
-	if len(o.Transports) == 0 {
-		protos[sip.UDPMetadata().Canonic().Proto] = struct{}{}
-	}
+	protos := make(map[sip.TransportProto]struct{}, len(o.Transports))
 	for i, tp := range o.Transports {
 		if util.IsNil(tp) {
 			return errors.Wrap(NewInvalidConfigError("nil transport at index %d", i))
@@ -246,7 +250,7 @@ func (o *Options) validate() error {
 			return errors.Wrap(NewInvalidConfigError("empty listener address at index %d", i))
 		}
 		proto := lis.Protocol.Canonic()
-		if _, exists := protos[proto]; !exists {
+		if _, exists := protos[proto]; !exists && (len(o.Transports) != 0 || (proto != protoUDP && proto != protoTCP)) {
 			return errors.Wrap(NewInvalidConfigError("listener protocol %q has no configured transport", lis.Protocol))
 		}
 	}

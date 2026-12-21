@@ -51,22 +51,21 @@ application configures identity, listeners, transports, optional components,
 and handlers, then starts the endpoint:
 
 ```go
-opts := useragent.Options{
-    Contact:   contact,
+ua, err := useragent.New(aor, useragent.Options{
+    Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
     OnMessage: onMessage,
-}
-opts.Transports = []sip.Transport{tp}
-opts.Listeners = []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:5060"}}
-
-ua, err := useragent.New(aor, opts)
+})
 if err != nil {
     // Invalid configuration; no endpoint or network runtime exists.
     return err
 }
+defer ua.Close()
 if err := ua.Start(ctx); err != nil {
     return err
 }
 ```
+
+This uses the default UDP transport and derives Contact after binding.
 
 `useragent.New` takes the local address of record as its first argument.
 The URI is required and must be a valid SIP URI; the constructor copies
@@ -85,7 +84,7 @@ is never called.
 
 | Field | Meaning |
 | --- | --- |
-| `Contact` | Explicit URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. An explicit value always wins. If nil, successful `Start` derives the effective Contact only for a non-SIPS address of record with exactly one configured listener on an unsecured transport bound to exactly one concrete unicast IP and port; a non-UDP derivation carries the transport parameter. Wildcard, multiple, multicast, and scoped listener addresses do not derive one, and neither NAT routability nor a certificate identity is ever inferred: a secured transport or a SIPS address of record requires an explicit Contact. Without an effective Contact, INVITE falls back to the address of record and OPTIONS omits Contact. |
+| `Contact` | Explicit URI carried in the Contact header of outgoing OPTIONS and INVITE requests; a MESSAGE request never carries Contact. An explicit value always wins. If nil, successful `Start` derives a Contact for a non-SIPS address of record from one unsecured listener or a UDP/TCP pair on the same concrete IP and port. See [endpoint lifecycle](#endpoint-lifecycle-and-composition) for the exact rules. Without an effective Contact, INVITE falls back to the address of record and OPTIONS omits Contact. |
 | `Authenticator` | `sip.ClientAuthenticator` answering 401/407 challenges. Nil disables authentication retry: a challenge response is the final outcome. |
 | `RedirectPolicy` | `*useragent.RedirectPolicy` bounding automatic 3xx following. Nil disables redirect following: a redirect response is the final outcome. |
 | `MaxAuthAttempts` | Bound on authentication retries per operation. Zero selects the default of 3; negative is invalid. |
@@ -97,8 +96,8 @@ is never called.
 | `InviteServerTiming` | `sip.TimingConfig` for the inbound INVITE and re-INVITE server transactions and matched CANCEL requests, including the 2xx retransmission schedule and ACK timeout. The zero value uses the standard SIP defaults. |
 | `Negotiator` | `useragent.OfferAnswerNegotiator` consulted by the initial INVITE exchange over opaque `useragent.Body` values. Nil disables negotiation: an explicit body passes through unchanged and the stack never synthesizes offer or answer content. |
 | `Logger` | Logger configures user-agent diagnostics and exchange client transactions. Nil uses [log.Default]. |
-| `Listeners` | Explicit inbound network listeners. Empty means the endpoint is outbound-only; no listener is bound implicitly. |
-| `Transports` | Transports owned by the endpoint. Empty selects the built-in UDP transport; every configured listener must have a matching transport. |
+| `Listeners` | Network listeners that `Start` binds. If empty, `Start` opens no listener. Incoming requests on an existing outbound connection can still be handled. |
+| `Transports` | Transports owned by the endpoint. Empty selects one built-in transport per configured UDP or TCP listener protocol, or a single UDP transport when outbound-only; a nonempty list is used exactly as configured and must cover every listener protocol. TLS and WebSocket protocols always require an explicit transport. |
 | `Components` | Optional Element components attached before the user agent's private inbound adapter. |
 | `OnRuntimeError` | Observer for asynchronous endpoint runtime failures after startup. It must not synchronously call `Close` or `Shutdown`. |
 | `MatchLocalRequest` | Optional extension of the built-in local Request-URI identity match, evaluated on a detached clone. It is a routing alias hook, not authorization. |
@@ -154,14 +153,23 @@ completes successfully, Start cancels only the startup admission scope as
 bookkeeping; because the Element runtime is detached, that cancellation does
 not stop a live listener.
 
+With no `Listeners`, the endpoint can send requests and receive responses
+without opening a listening socket. This is not an inbound request filter:
+requests arriving on a connection opened for an outbound operation still go
+through normal dialog and Request-URI routing.
+
 After `Start`, `ListenAddrs(protocol)` reports the bound local addresses,
 including the assigned port for a listener configured with `:0`. Startup uses
 those bound addresses to resolve the effective Contact before admitting an
 initial REGISTER. It never rewrites an explicit `Contact`; automatic
-derivation is limited to a non-SIPS address of record with exactly one
-configured listener on an unsecured transport and exactly one concrete
-unicast bound IP and port; a non-UDP derivation carries the transport
-parameter. Wildcard, multiple, multicast, and scoped addresses yield no
+derivation is limited to a non-SIPS address of record: either exactly one
+configured listener on an unsecured transport with exactly one concrete
+unicast bound IP and port, carrying the transport parameter when the
+listener is not UDP, or exactly one UDP and one TCP listener bound to the
+same concrete unicast IP and port, sharing one URI without a transport
+parameter. Startup never forces a shared port on listeners configured with
+`:0`; a pair bound to distinct ports or addresses yields no derived Contact.
+Wildcard, multicast, and scoped addresses yield no
 derived Contact, and the stack does not guess NAT, external routability, or a
 certificate identity: a secured transport or a SIPS address of record
 requires an explicit Contact.
@@ -173,22 +181,6 @@ inbound chain. This is the composition point for optional roles: a standalone
 proxy route can claim even a request addressed to the local endpoint before
 the user agent sees it. Matching order is composition order, not a security
 boundary.
-
-A minimal UDP endpoint can rely on the built-in transport and ask only for a
-listener:
-
-```go
-ua, err := useragent.New(aor, useragent.Options{
-    Contact:   contact,
-    Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:5060"}},
-})
-if err != nil {
-    return err
-}
-if err := ua.Start(ctx); err != nil {
-    return err
-}
-```
 
 A custom transport or optional role is supplied explicitly. In this sketch a
 proxy is configured inside the endpoint and its matcher is deliberately
@@ -264,18 +256,18 @@ the endpoint that sends and receives is the one the user agent owns.
 ## Managed registration
 
 A configured registration uses the endpoint's effective, reachable Contact:
-an explicit `Contact` when configured, otherwise the single concrete
+an explicit `Contact` when configured, otherwise the concrete
 unsecured listener address derived during `Start` when eligible. If neither exists,
 construction or startup rejects the registration configuration. The stack
 binds no extra listener and does not infer a NAT or externally routable
 address; when the derived local binding is not the address the registrar can
 use, configure `Contact` explicitly. Configured registrations share the user
-agent's authenticator, authentication-attempt bound, and redirect policy:
+agent's authenticator, authentication-attempt bound, and redirect policy.
+This example assumes the registrar can reach the loopback listener:
 
 ```go
 ua, err := useragent.New(aor, useragent.Options{
-    Contact:   contact,
-    Listeners: listeners,
+    Listeners: []useragent.ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
     Registrations: []useragent.RegistrationConfig{{
         Registrar: registrar,
     }},
@@ -739,12 +731,11 @@ and never reach the handler twice. The responder rules below apply to
 ## Example
 
 The runnable `ExampleUserAgent_Message_integration` in
-`sip/useragent/example_test.go` constructs two independent public endpoints
-on loopback UDP. Each endpoint prebinds a test socket only so the example can
-know the explicit Contact port in advance, configures transport and listener
-resources, calls `New` and then `Start`, and uses ordinary operation
-contexts. Bob's `OnMessage` handler answers `200 OK`; Alice resolves the
-operation status:
+`sip/useragent/example_test.go` constructs two independent endpoints. Bob
+starts a loopback UDP listener on `:0` and Alice targets the bound address
+reported by `ListenAddrs`. Neither configures a transport or Contact, and the
+MESSAGE sender does not need a listener. Bob's `OnMessage` handler answers
+`200 OK`; Alice resolves the operation status:
 
 ```go
 op, err := uaAlice.Message(
@@ -766,7 +757,8 @@ fmt.Println(int(res.Status()))
 
 The example output is exactly `200`. `ExampleUserAgent_Invite_integration`
 shows the analogous INVITE endpoint flow: Bob accepts in `OnInvite`, Alice
-waits for `op.First`, and the published session terminates through BYE. Its
-output is `established: true` and `terminated: true`. See the example source
-for the complete compile-checked construction, short loopback timing, and
-bounded shutdown cleanup.
+waits for `op.First`, and the published session terminates through BYE. Both
+endpoints listen so their automatically derived Contacts can route in-dialog
+requests. Its output is `established: true` and `terminated: <nil>`. See the
+example source for the complete setup, short loopback timing, and bounded
+shutdown cleanup.

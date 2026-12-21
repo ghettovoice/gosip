@@ -3,9 +3,12 @@
 //
 // A [UserAgent] owns one private [sip.Element]. [New] validates and copies its
 // [Options] and, on success, takes ownership of the configured transports,
-// listeners, and components without performing network I/O. The built-in UDP
-// transport is used only when no transports are configured; no listener is
-// bound implicitly. [UserAgent.Start] is the one-shot admission point that
+// listeners, and components without performing network I/O. When no
+// transports are configured, startup creates one built-in transport per
+// configured UDP or TCP listener protocol, or a single outbound UDP
+// transport when there are no listeners; other protocols always require
+// explicit transports. No listener is bound implicitly. [UserAgent.Start]
+// is the one-shot admission point that
 // tracks transports, attaches configured components, binds the configured
 // listeners, resolves the effective Contact, prepares configured
 // registrations, and starts the endpoint runtime. Configured components run ahead

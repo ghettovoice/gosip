@@ -400,11 +400,20 @@ func TestNew_RejectsEndpointConfig(t *testing.T) {
 			probes: []*recordingTransp{validTP},
 		},
 		{
-			name: "tcp listener with only default udp transport",
+			name: "unsupported listener without explicit transport",
 			opts: Options{
 				RedirectPolicy: policy,
+				Listeners:      []ListenerConfig{{Protocol: "WSS", Address: "127.0.0.1:5060"}},
+			},
+		},
+		{
+			name: "explicit transports do not get implicit fallback",
+			opts: Options{
+				RedirectPolicy: policy,
+				Transports:     []sip.Transport{validTP},
 				Listeners:      []ListenerConfig{{Protocol: "TCP", Address: "127.0.0.1:5060"}},
 			},
+			probes: []*recordingTransp{validTP},
 		},
 	}
 

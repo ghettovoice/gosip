@@ -295,8 +295,9 @@ if err == nil {
   promotion.
 - Inbound dispatch gives dialogs and owned CANCEL correlation priority, then
   matches standalone requests by exact Request-URI equality with the AOR or
-  explicit Contact. `MatchLocalRequest` can extend this identity on a detached
-  clone; matching is not authorization. `OnUnhandledRequest` is the
+  effective Contact (explicit or derived at startup). `MatchLocalRequest`
+  can extend this identity on a detached clone; matching is not
+  authorization. `OnUnhandledRequest` is the
   synchronous fallback for not-local, no-handler, and no-exchange cases: a
   committed final or handled result consumes; a plain decline passes
   downstream.
