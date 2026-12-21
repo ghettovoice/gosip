@@ -27,6 +27,9 @@ type Transport interface {
 	// transport-owned resource.
 	// It does not start serving the listener.
 	Listen(ctx context.Context, addr string) (TransportListener, error)
+	// ListenAddrs returns the local addresses of the transport's bound, open
+	// listeners, whether or not they are serving. The order is unspecified.
+	ListenAddrs() iter.Seq[netip.AddrPort]
 	// MatchSentBy checks whether the send-by address matches one of the transport's
 	// public addresses.
 	MatchSentBy(sentBy Addr) bool

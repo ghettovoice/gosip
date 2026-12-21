@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"context"
+	"iter"
 	"log/slog"
 	"net/netip"
 	"slices"
@@ -116,6 +117,10 @@ func (*stubTransp) Respond(context.Context, *sip.RequestEnvelope, sip.ResponseSt
 func (*stubTransp) Close() error { return nil }
 func (*stubTransp) Listen(context.Context, string) (sip.TransportListener, error) {
 	return nil, nil
+}
+
+func (*stubTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (*stubTransp) MatchSentBy(sip.Addr) bool { return true }

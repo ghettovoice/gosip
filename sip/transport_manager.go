@@ -5,6 +5,7 @@ import (
 	"context"
 	"iter"
 	"log/slog"
+	"net/netip"
 	"runtime"
 	"slices"
 	"sync"
@@ -195,6 +196,16 @@ func (tpm *TransportManager) LookupTransport(proto TransportProto) (Transport, b
 		return nil, false
 	}
 	return tp, true
+}
+
+// ListenAddrs returns the local listener addresses of the tracked transport
+// for proto. An untracked protocol yields no addresses.
+func (tpm *TransportManager) ListenAddrs(proto TransportProto) iter.Seq[netip.AddrPort] {
+	return func(yield func(netip.AddrPort) bool) {
+		if tp, ok := tpm.LookupTransport(proto); ok {
+			tp.ListenAddrs()(yield)
+		}
+	}
 }
 
 func (tpm *TransportManager) AllTransports() iter.Seq[Transport] {

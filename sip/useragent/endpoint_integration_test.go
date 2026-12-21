@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,8 +39,24 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 		t.Fatalf("New(receiver) error = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = receiver.Close() })
+	if got := slices.Collect(receiver.ListenAddrs("UDP")); len(got) != 0 {
+		t.Fatalf("UserAgent.ListenAddrs() before Start = %v, want empty", got)
+	}
 	if err := receiver.Start(t.Context()); err != nil {
 		t.Fatalf("UserAgent.Start() on receiver error = %v, want nil", err)
+	}
+	port, ok := contact.Addr.Port()
+	if !ok {
+		t.Fatalf("contact address %v has no port, want explicit port", contact.Addr)
+	}
+	wantAddr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)
+	addrs := slices.Collect(receiver.ListenAddrs("udp"))
+	if len(addrs) != 1 || addrs[0] != wantAddr {
+		t.Fatalf("UserAgent.ListenAddrs() = %v, want [%v]", addrs, wantAddr)
+	}
+	boundAddr := addrs[0]
+	if got := slices.Collect(receiver.ListenAddrs("TCP")); len(got) != 0 {
+		t.Fatalf("UserAgent.ListenAddrs(TCP) = %v, want empty", got)
 	}
 
 	senderAOR, err := sip.ParseURI("sip:sender@example.com")
@@ -78,16 +95,14 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 		t.Fatalf("local MESSAGE handler calls = %d, want 1", got)
 	}
 
-	port, ok := contact.Addr.Port()
-	if !ok {
-		t.Fatalf("contact address %v has no port, want explicit port", contact.Addr)
-	}
-	boundAddr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)
 	shutdownCtx, stop := context.WithTimeout(t.Context(), 2*time.Second)
 	err = receiver.Shutdown(shutdownCtx)
 	stop()
 	if err != nil {
 		t.Fatalf("UserAgent.Shutdown() on receiver error = %v, want nil", err)
+	}
+	if got := slices.Collect(receiver.ListenAddrs("UDP")); len(got) != 0 {
+		t.Fatalf("UserAgent.ListenAddrs() after Shutdown = %v, want empty", got)
 	}
 	probe, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(boundAddr))
 	if err != nil {

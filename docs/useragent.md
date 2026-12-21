@@ -154,6 +154,10 @@ completes successfully, Start cancels only the startup admission scope as
 bookkeeping; because the Element runtime is detached, that cancellation does
 not stop a live listener.
 
+After `Start`, `ListenAddrs(protocol)` reports the bound local addresses,
+including the assigned port for a listener configured with `:0`. It does not
+change `Contact`.
+
 Configured components run before the user agent's private adapter in the
 inbound chain. This is the composition point for optional roles: a standalone
 `sip/proxy` or `sip/redirector` keeps its normal semantics, but its route

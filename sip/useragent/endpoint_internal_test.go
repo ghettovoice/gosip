@@ -3,6 +3,7 @@ package useragent
 import (
 	"bytes"
 	"context"
+	"iter"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -83,6 +84,10 @@ func (tp *endpointTransport) Listen(_ context.Context, addr string) (sip.Transpo
 	lis := &endpointListener{tp: tp, addr: addr}
 	tp.listeners = append(tp.listeners, lis)
 	return lis, nil
+}
+
+func (*endpointTransport) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (tp *endpointTransport) MatchSentBy(sip.Addr) bool { return false }

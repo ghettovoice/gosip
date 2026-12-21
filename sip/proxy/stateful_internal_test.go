@@ -77,6 +77,10 @@ func (*internalTransp) Listen(context.Context, string) (sip.TransportListener, e
 	return nil, nil
 }
 
+func (*internalTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
+}
+
 func (*internalTransp) MatchSentBy(sip.Addr) bool { return true }
 
 func newInternalTestProxy(

@@ -2,6 +2,8 @@ package sip_test
 
 import (
 	"context"
+	"iter"
+	"net/netip"
 	"slices"
 
 	"github.com/ghettovoice/gosip/internal/errors"
@@ -81,6 +83,10 @@ func (*prxStubTransp) Respond(context.Context, *sip.RequestEnvelope, sip.Respons
 func (*prxStubTransp) Close() error { return nil }
 func (*prxStubTransp) Listen(context.Context, string) (sip.TransportListener, error) {
 	return nil, nil
+}
+
+func (*prxStubTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (*prxStubTransp) MatchSentBy(sip.Addr) bool { return true }

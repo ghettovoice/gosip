@@ -6,6 +6,7 @@ import (
 	"io"
 	"iter"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -759,6 +760,13 @@ func (elm *Element) UntrackTransport(tp Transport) error {
 func (elm *Element) LookupTransport(proto TransportProto) (Transport, bool) {
 	elm.ensureInit()
 	return elm.tpm.LookupTransport(proto)
+}
+
+// ListenAddrs returns the bound local listener addresses for proto, including
+// listeners that are not managed by [Element.Start].
+func (elm *Element) ListenAddrs(proto TransportProto) iter.Seq[netip.AddrPort] {
+	elm.ensureInit()
+	return elm.tpm.ListenAddrs(proto)
 }
 
 // LookupTransportForRequest finds the tracked transport for the request's

@@ -3,6 +3,7 @@ package sip_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"net/netip"
 	"strings"
 	"sync"
@@ -44,6 +45,10 @@ func (*blockingMngTransp) Respond(context.Context, *sip.RequestEnvelope, sip.Res
 
 func (*blockingMngTransp) Listen(context.Context, string) (sip.TransportListener, error) {
 	return nil, errors.New("listen not supported in test")
+}
+
+func (*blockingMngTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (*blockingMngTransp) MatchSentBy(sip.Addr) bool { return false }
@@ -167,6 +172,10 @@ func (s *spyTransp) Listen(context.Context, string) (sip.TransportListener, erro
 	s.mu.Unlock()
 
 	return nil, err
+}
+
+func (*spyTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (*spyTransp) MatchSentBy(sip.Addr) bool { return false }

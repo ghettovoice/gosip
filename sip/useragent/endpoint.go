@@ -3,7 +3,9 @@ package useragent
 import (
 	"context"
 	"io"
+	"iter"
 	"log/slog"
+	"net/netip"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
@@ -25,6 +27,21 @@ func (a endpointAdapter) HandleClientTransaction(ctx context.Context, tx sip.Cli
 }
 
 func (a endpointAdapter) Capabilities() sip.ElementCapabilities { return a.ua.capabils() }
+
+// ListenAddrs returns the endpoint's bound local listener addresses for proto.
+// Before successful [UserAgent.Start] and after shutdown begins it yields no
+// addresses. The addresses are local bindings, not advertised SIP addresses.
+func (ua *UserAgent) ListenAddrs(proto sip.TransportProto) iter.Seq[netip.AddrPort] {
+	return func(yield func(netip.AddrPort) bool) {
+		ua.mu.Lock()
+		elm := ua.elm
+		started := ua.started && !ua.closed
+		ua.mu.Unlock()
+		if started {
+			elm.ListenAddrs(proto)(yield)
+		}
+	}
+}
 
 // Start prepares and starts the endpoint's owned network stack. Startup is
 // one-shot: a successful endpoint belongs to the user agent until Close or

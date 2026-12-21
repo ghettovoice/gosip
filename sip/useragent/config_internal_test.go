@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"iter"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -218,6 +219,10 @@ func (tp *recordingTransp) Close() error {
 func (tp *recordingTransp) Listen(context.Context, string) (sip.TransportListener, error) {
 	tp.binds++
 	return &recordingListener{tp: tp}, nil
+}
+
+func (*recordingTransp) ListenAddrs() iter.Seq[netip.AddrPort] {
+	return func(func(netip.AddrPort) bool) {}
 }
 
 func (tp *recordingTransp) MatchSentBy(sip.Addr) bool { return false }

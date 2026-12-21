@@ -40,6 +40,41 @@ func (tx *cancelSubscriptionProbe) BindStateHandler(h sip.TransactionStateHandle
 	return tx.ClientTransaction.BindStateHandler(h)
 }
 
+func TestElement_ListenAddrs_Integration(t *testing.T) {
+	t.Parallel()
+
+	elm := &sip.Element{}
+	t.Cleanup(func() { _ = elm.Close() })
+	tp, err := transport.NewConnLessTransport(sip.UDPMetadata())
+	if err != nil {
+		t.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
+	}
+	if err := elm.TrackTransport(tp); err != nil {
+		_ = tp.Close()
+		t.Fatalf("Element.TrackTransport() error = %v, want nil", err)
+	}
+	lisA, err := elm.Listen(t.Context(), "UDP", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Element.Listen() error = %v, want nil", err)
+	}
+	lisB, err := tp.Listen(t.Context(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Transport.Listen() error = %v, want nil", err)
+	}
+
+	addrs := slices.Collect(elm.ListenAddrs("udp"))
+	if len(addrs) != 2 || !slices.Contains(addrs, lisA.LocalAddr()) || !slices.Contains(addrs, lisB.LocalAddr()) {
+		t.Fatalf("Element.ListenAddrs() = %v, want both bound addresses", addrs)
+	}
+	if err := lisB.Close(); err != nil {
+		t.Fatalf("TransportListener.Close() error = %v, want nil", err)
+	}
+	addrs = slices.Collect(elm.ListenAddrs("udp"))
+	if len(addrs) != 1 || addrs[0] != lisA.LocalAddr() {
+		t.Fatalf("Element.ListenAddrs() after listener close = %v, want [%v]", addrs, lisA.LocalAddr())
+	}
+}
+
 func TestElement_NewCancelClientTransaction(t *testing.T) {
 	t.Parallel()
 
