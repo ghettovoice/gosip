@@ -652,17 +652,17 @@ For both configured and dynamic registrations, the UA SHALL construct a `Registr
 
 #### Scenario: Dynamic startup uses the owned Element
 
-- **WHEN** the application calls `Register` on a started UA with a context carrying a different Element
+- **WHEN** the application calls `DoRegister` on a started UA with a context carrying a different Element
 - **THEN** REGISTER uses only the UA's Element, and its operation leads to the same managed registration and binding controls as configured startup
 
 #### Scenario: Dynamic startup is rejected outside the endpoint lifetime
 
-- **WHEN** an application calls `Register` before startup or after shutdown begins
+- **WHEN** an application calls `DoRegister` before startup or after shutdown begins
 - **THEN** the UA rejects it without sending REGISTER
 
 ### Requirement: Dynamic registration exposes a UserAgent request operation
 
-Dynamic `Register` on a started UA SHALL return a `useragent.RegisterOperation` for the initial exchange only. The operation SHALL expose the admitted `Registration` and a repeatable final outcome without waiting for background recovery. Canceling a waiter SHALL NOT cancel startup. Canceling the operation before the startup outcome commits SHALL abandon startup without sending SIP CANCEL; cancellation after that commit SHALL NOT rewrite the outcome or stop the registration.
+Dynamic `DoRegister` on a started UA SHALL return a `useragent.RegisterOperation` for the initial exchange only. The operation SHALL expose the admitted `Registration` and a repeatable final outcome without waiting for background recovery. Canceling a waiter SHALL NOT cancel startup. Canceling the operation before the startup outcome commits SHALL abandon startup without sending SIP CANCEL; cancellation after that commit SHALL NOT rewrite the outcome or stop the registration.
 
 #### Scenario: The application waits independently of startup
 
@@ -685,7 +685,7 @@ The UA SHALL look up a `Registration` by configured registrar SIP URI using its 
 
 #### Scenario: Dynamic handle and lookup agree
 
-- **WHEN** dynamic `Register` admits an exchange
+- **WHEN** dynamic `DoRegister` admits an exchange
 - **THEN** lookup returns the same registration exposed through the initial operation
 
 ### Requirement: UserAgent registration is outbound only

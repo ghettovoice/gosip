@@ -139,8 +139,8 @@ Four distinct scopes matter:
 
 - **transaction** -- one request and its responses (the existing layer);
 - **operation** -- a logical user action that may chain transactions;
-- **dialog** -- a SIP dialog; one INVITE can fork into several early or
-  confirmed dialogs, so an `Invite` operation is not 1:1 with a dialog;
+- **dialog** -- one `UserAgent.DoInvite` call can fork into several early or
+  confirmed dialogs;
 - **session** -- the application-facing handle for a confirmed dialog;
   the stack carries opaque bodies, while the application owns SDP and media.
 
@@ -149,7 +149,7 @@ manager and internal session associations. Each published Session is
 bound to one confirmed Dialog; early dialogs belong to their INVITE
 exchange. Offer/answer uses opaque bodies and applications own SDP/RTP.
 See [UserAgent design](useragent-design.md) for the phase-specific
-contract. An offered re-INVITE updates the same Session and Dialog,
+contract. `Session.DoReInvite` updates the same Session and Dialog,
 keeping the route set while allowing a successful Contact refresh.
 
 ### Authentication and redirect policies
@@ -352,13 +352,45 @@ routes or activating work; a failed restore must leave existing
 registrations unchanged. A snapshot is not atomic with network sends and
 does not by itself provide a lossless handoff or coordinate active owners.
 
-For dialogs and sessions, first restore confirmed sessions after the
-initial INVITE exchange, with no unfinished dialog exchanges. Restore
-signaling state without a new INVITE or replay of creation events;
-application and media bindings are supplied separately. Recovering early
-dialogs or in-flight INVITE exchanges needs coordinated transaction
-checkpoints, deadlines, and ACK replay state. This is a follow-up to
-phase 3; see [dialog and session recovery](useragent-design.md#711-dialog-and-session-recovery-follow-up).
+The first proposed phase (`add-dialog-session-recovery`) covers crash
+recovery of confirmed UAC and UAS legs after initial ACK, with no unfinished
+dialog exchanges. `Dialog.SendAck` is part of that proposal, not the shipped
+API: standalone UAC stability would begin only when it successfully delivers
+the prepared initial ACK statelessly to the transport. See also
+[dialog and session recovery](useragent-design.md#711-dialog-and-session-recovery-follow-up).
+
+Manual capture and asynchronous observation share one revision sequence
+per dialog. A final snapshot records why the dialog ended; it cannot
+restore a live call. The application decides whether to retain it. A crash
+can lose queued updates, and revision numbers cannot fence competing owners.
+
+The proposal allows a replacement UA to restore sessions before startup
+or while running, without a new INVITE or replay of establishment events.
+The original AOR and last advertised local Contact inform application
+policy, not endpoint admission. The application supplies live dependencies
+and media bindings and keeps the peer's route reachable. Restore alone does
+not advertise a changed address to the peer.
+
+#### Follow-up directions
+
+- **Controlled handoff.** Quiesce a leg, finish outstanding exchanges and
+  capture stable state. Allow the old owner to resume if transfer fails,
+  or detach without BYE on success. The application must coordinate
+  exclusive ownership and traffic routing throughout the transfer.
+- **On-demand restoration.** On a dialog lookup miss, allow application
+  resolution before normal fallthrough. Coordinate concurrent misses for
+  the same ID so only one restore publishes a route. Preserve the receiving
+  Element's transaction ownership and distinguish a miss from a load error.
+- **Optional durable state coordination.** Unlike asynchronous snapshot
+  observation, a future integration contract could require application
+  confirmation before selected effects, such as sending with a reserved
+  CSeq. Failure policy must respect mandatory SIP actions and deadlines,
+  especially ACK. No universal persistence interface is proposed. Storage
+  and network sends still cannot be committed atomically by this mechanism.
+- **In-flight recovery.** Early dialogs and unfinished exchanges need
+  correlated transaction snapshots, retransmission deadlines and prepared
+  ACK replay state per fork. A stable dialog snapshot alone cannot resume
+  those exchanges or determine which messages reached the peer.
 
 ## 8. SIP extensions (future work)
 
