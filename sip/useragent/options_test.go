@@ -30,7 +30,7 @@ func collectAllow(res *sip.ResponseEnvelope) header.Allow {
 	return allow
 }
 
-func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
+func TestUserAgent_DoOptionsOperation_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("user agent to user agent", func(t *testing.T) {
@@ -61,12 +61,12 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		})
 
 		ctx := t.Context()
-		op, err := fxA.ua.Options(ctx, uriFor(endpointB.addr))
+		op, err := fxA.ua.DoOptions(ctx, uriFor(endpointB.addr))
 		if err != nil {
-			t.Fatalf("UserAgent.Options() on uaA error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoOptions() on uaA error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Options() on uaA op = nil, want non-nil")
+			t.Fatal("UserAgent.DoOptions() on uaA op = nil, want non-nil")
 		}
 
 		var captured *sip.RequestEnvelope
@@ -148,12 +148,12 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 				target := uriFor(msgPeerAddr(t, peer))
 
 				ctx := t.Context()
-				op, err := ua.Options(ctx, target)
+				op, err := ua.DoOptions(ctx, target)
 				if err != nil {
-					t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("UserAgent.Options() op = nil, want non-nil")
+					t.Fatal("UserAgent.DoOptions() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -211,7 +211,7 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		complete := make(chan struct{}, 1)
 
 		ctx := t.Context()
-		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
+		op, err := fx.ua.DoOptions(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
 			OnProgress: func(_ context.Context, res *sip.ResponseEnvelope) {
 				progressCalls.Add(1)
 				progCh <- res.Status()
@@ -226,10 +226,10 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoOptions() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -280,16 +280,16 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		var progressCalls atomic.Int32
 
 		ctx := t.Context()
-		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
+		op, err := fx.ua.DoOptions(ctx, uriFor(msgPeerAddr(t, peer)), useragent.OptionsOperationOptions{
 			OnProgress: func(_ context.Context, _ *sip.ResponseEnvelope) {
 				progressCalls.Add(1)
 			},
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoOptions() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -388,15 +388,15 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 					ctx = elmCtx
 				}
 
-				op, err := u.Options(ctx, tt.target)
+				op, err := u.DoOptions(ctx, tt.target)
 				if op != nil {
-					t.Fatalf("UserAgent.Options() op = %v, want nil", op)
+					t.Fatalf("UserAgent.DoOptions() op = %v, want nil", op)
 				}
 				if !errors.Is(err, tt.want) {
-					t.Fatalf("UserAgent.Options() error = %v, want %v", err, tt.want)
+					t.Fatalf("UserAgent.DoOptions() error = %v, want %v", err, tt.want)
 				}
 				if tt.class != nil && !tt.class(err) {
-					t.Errorf("UserAgent.Options() error = %v does not satisfy the expected class", err)
+					t.Errorf("UserAgent.DoOptions() error = %v does not satisfy the expected class", err)
 				}
 			})
 		}
@@ -417,12 +417,12 @@ func TestUserAgent_OptionsOperation_Integration(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		op, err := fx.ua.Options(ctx, uriFor(msgPeerAddr(t, peer)))
+		op, err := fx.ua.DoOptions(ctx, uriFor(msgPeerAddr(t, peer)))
 		if op != nil {
-			t.Fatalf("UserAgent.Options() op = %v, want nil", op)
+			t.Fatalf("UserAgent.DoOptions() op = %v, want nil", op)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("UserAgent.Options() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("UserAgent.DoOptions() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if got := len(tap.getReqs()); got != 0 {
 			t.Fatalf("outbound request attempts = %d, want 0", got)

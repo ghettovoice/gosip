@@ -152,15 +152,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				wantTarget := sip.CleanRequestURI(contact)
 
 				ctx := t.Context()
-				op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{
+				op, err := fx.ua.DoMessage(ctx, target, useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("UserAgent.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -208,15 +208,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -257,15 +257,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				tap := newWireTap(t, fx.elm)
 
 				ctx := t.Context()
-				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+				op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("UserAgent.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -310,15 +310,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 				tap := newWireTap(t, fx.elm)
 
 				ctx := t.Context()
-				op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+				op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 					Timing: noRetransmitTiming,
 					Body:   []byte("ping"),
 				})
 				if err != nil {
-					t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("UserAgent.Message() op = nil, want non-nil")
+					t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 				}
 
 				captured, src := readReq(t, peer)
@@ -367,15 +367,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -411,15 +411,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -472,15 +472,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -526,15 +526,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -591,15 +591,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -650,15 +650,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -711,15 +711,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		target := peerURI(t, peer, "bob")
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, target, useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -763,15 +763,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -811,15 +811,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := ua.Message(ctx, securedPeerURI(t, peer, "init"), useragent.MessageOperationOptions{
+		op, err := ua.DoMessage(ctx, securedPeerURI(t, peer, "init"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -871,15 +871,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -922,15 +922,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// Two hops run under the same entry-time deadline: a per-hop
@@ -976,22 +976,22 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op1, err := fx.ua.Message(ctx, peerURI(t, peer, "i1"), useragent.MessageOperationOptions{
+		op1, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "i1"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("one"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
-		op2, err := fx.ua.Message(ctx, peerURI(t, peer, "i2"), useragent.MessageOperationOptions{
+		op2, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "i2"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("two"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op1 == nil || op2 == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// Both operations redirect to the same contact: a shared visited
@@ -1039,15 +1039,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1094,15 +1094,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1159,15 +1159,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1218,15 +1218,15 @@ func TestUserAgent_RedirectPolicy_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peer, "bob"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -1326,15 +1326,15 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		peerB := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// A challenges the anonymous initial request; the authenticator
@@ -1424,15 +1424,15 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		capturedA, srcA := readReq(t, peerA)
@@ -1498,15 +1498,15 @@ func TestUserAgent_RedirectCredentialIsolation_Integration(t *testing.T) {
 		peerB := newRawPeer(t)
 		tap := newWireTap(t, fx.elm)
 
-		op, err := fx.ua.Message(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, peerURI(t, peerA, "A"), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		capturedA, srcA := readReq(t, peerA)

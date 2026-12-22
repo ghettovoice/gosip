@@ -207,7 +207,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 		progress := make(chan sip.ResponseStatus, 16)
 		sessions := make(chan *Session, 4)
 
-		op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
+		op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
 			Timing: timing,
 			OnProgress: func(_ context.Context, res *sip.ResponseEnvelope) {
 				progress <- res.Status()
@@ -217,7 +217,7 @@ func TestUserAgent_InviteKeepAll(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -359,11 +359,11 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{})
 		ua := fx.ua
 
-		op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
+		op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
 			Timing: timing,
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -402,7 +402,7 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		sessC := op.Sessions()[1]
 		infoRes := make(chan error, 1)
 		go func() {
-			res, err := sessC.Request(ctx, sip.RequestMethodInfo)
+			res, err := sessC.DoRequest(ctx, sip.RequestMethodInfo)
 			if err != nil {
 				infoRes <- err
 				return
@@ -416,7 +416,7 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		infoReq := nextStrict(t, fx, sip.RequestMethodInfo, "tagC", inv, byeB)
 		feed(t, infoReq, resOK(t, infoReq))
 		if err := testutil.WaitResult(t, infoRes, "INFO result"); err != nil {
-			t.Fatalf("Session.Request(INFO) on sessC error = %v, want nil", err)
+			t.Fatalf("Session.DoRequest(INFO) on sessC error = %v, want nil", err)
 		}
 
 		// No second BYE for B ever reaches the wire before observation
@@ -443,12 +443,12 @@ func TestUserAgent_InviteOfferIn2xx(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{Negotiator: neg})
 		ua := fx.ua
 
-		op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
+		op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
 			Timing:    timing,
 			Offerless: true,
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		if body := inv.env.Message().Body; len(body) > 0 {
@@ -530,10 +530,10 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 					setupCount.Add(1)
 				})))
 
-				op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
+				op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offer: memOffer})
 				if err != nil {
-					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -614,10 +614,10 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				return fx.captureSend(ctx, req)
 			}
 
-			op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
+			op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 				InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -674,10 +674,10 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 					fx := newInviteMemFixture(t, Options{})
 					ua := fx.ua
 
-					op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
+					op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr),
 						InviteOptions{Timing: timing})
 					if err != nil {
-						t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+						t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 					}
 					inv := fx.next(t, sip.RequestMethodInvite, "")
 					feed(t, inv, taggedRes(t, inv, tc.status, "tagB", Body{}))
@@ -728,9 +728,9 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 				fx := newInviteMemFixture(t, uaOpts)
 				ua := fx.ua
 
-				op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), invOpts)
+				op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), invOpts)
 				if err != nil {
-					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 				feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", resBody))
@@ -818,7 +818,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 			medias := make(chan earlyMedia, 8)
 
 			var op *InviteOperation
-			op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
+			op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
 				Timing: timing,
 				Offer:  memOffer,
 				OnEarlyMedia: func(_ context.Context, d *dialog.Dialog, b Body) {
@@ -826,7 +826,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -931,7 +931,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 			sessions := make(chan *Session, 4)
 
 			var op *InviteOperation
-			op, err := ua.Invite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
+			op, err := ua.DoInvite(sip.ContextWithElement(ctx, fx.elm), inviteAttemptTarget(memPeerAddr), InviteOptions{
 				Timing: timing,
 				Offer:  memOffer,
 				OnEarlyMedia: func(context.Context, *dialog.Dialog, Body) {
@@ -941,7 +941,7 @@ func TestUserAgent_InviteEarlyMedia(t *testing.T) {
 				OnSession: func(_ context.Context, s *Session) { sessions <- s },
 			})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 

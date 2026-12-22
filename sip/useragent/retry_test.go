@@ -176,15 +176,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// The captured initial send is the pristine snapshot: the
@@ -283,15 +283,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		initial, src := readReq(t, peer)
@@ -360,15 +360,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// The default bound of 3 authentication attempts means the
@@ -411,15 +411,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -454,15 +454,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -503,15 +503,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx, cancel := context.WithCancel(t.Context())
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -557,15 +557,15 @@ func TestUserAgent_AuthenticationRetry_Integration(t *testing.T) {
 		tap := newWireTap(t, fx.elm)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		const sends = 4

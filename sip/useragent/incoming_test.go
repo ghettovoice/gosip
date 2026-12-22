@@ -484,7 +484,7 @@ type advCapsStub struct {
 
 func (s *advCapsStub) Capabilities() sip.ElementCapabilities { return s.caps }
 
-func TestUserAgent_Options_Integration(t *testing.T) {
+func TestUserAgent_DoOptions_Integration(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

@@ -30,6 +30,15 @@ including the standard-library examples in [go_error_guide.md](go_error_guide.md
   the created transport from a listener or connection
 - Prefer short private names when clear locally, and descriptive names for fields and helpers with broader scope
 
+### Public API Method Names
+
+- Use nouns for accessors (`ID`, `Dialog`, `Request`) and `Lookup` for registry queries.
+- Use `New` to construct a value or message without sending it, and `Restore` to reconstruct saved state.
+- Use `Do` for outbound SIP operations that manage an exchange (`DoRequest`, `DoInvite`, `DoRegister`).
+  The return type distinguishes an operation handle from a final response; `Do` does not imply blocking.
+- Use `Send` for dispatching a prepared message (`Element.SendRequest`) and `Recv` for inbound processing.
+- Use `Bind` for subscriptions. Keep direct action verbs such as `Accept`, `Cancel`, and `Terminate`.
+
 ### Constant Names
 
 - Prefix domain enum values with their type name, for example `RequestOutcomeResponse` or `nonceOutcomeAccepted`.

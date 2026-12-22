@@ -76,7 +76,7 @@ func TestErrorClasses(t *testing.T) {
 			sentinel: dialog.ErrUnsupportedMethod,
 			newErr: func(tb testing.TB) error {
 				tb.Helper()
-				_, err := dlg.Request(tb.Context(), sip.RequestMethodBye)
+				_, err := dlg.DoRequest(tb.Context(), sip.RequestMethodBye)
 				return err
 			},
 			classes: []error{sip.ErrClassMessage},
@@ -139,7 +139,7 @@ func TestErrorClasses(t *testing.T) {
 
 				env := sip.NewRequestEnvelope(newInboundReq(tb, "fork-b", sip.RequestMethodBye, 1))
 				_ = dlg.RecvRequest(tb.Context(), env)
-				_, err = dlg.Request(tb.Context(), sip.RequestMethodInfo)
+				_, err = dlg.DoRequest(tb.Context(), sip.RequestMethodInfo)
 				return err
 			},
 			closed: true,

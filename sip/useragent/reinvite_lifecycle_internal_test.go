@@ -123,7 +123,7 @@ func TestReInviteLifecycle_LateSuccess(t *testing.T) {
 				select {
 				case result := <-call:
 					if !errors.Is(result.err, ErrCanceled) && !errors.Is(result.err, ErrClosed) {
-						t.Errorf("ReInvite() = %+v, want a canceled or closed outcome", result)
+						t.Errorf("DoReInvite() = %+v, want a canceled or closed outcome", result)
 					}
 				default:
 					t.Error("dialog close did not settle the caller before a final")
@@ -227,7 +227,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				answer := reInviteAnswer(t, acceptedInv, sip.ResponseStatusOK, memAnswer)
 				feed(t, acceptedInv, answer)
 				if result := testutil.WaitResult(t, acceptedCall, "accepted update"); result.err != nil {
-					t.Fatalf("accepted ReInvite() = %v, want nil", result.err)
+					t.Fatalf("accepted DoReInvite() = %v, want nil", result.err)
 				}
 				fx.next(t, sip.RequestMethodAck, accepted.Dialog().ID().RemoteTag)
 
@@ -278,7 +278,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				select {
 				case result := <-call:
 					if !errors.Is(result.err, ErrCanceled) && !errors.Is(result.err, ErrClosed) {
-						t.Errorf("Session.ReInvite() on pending = %+v, want canceled or closed", result)
+						t.Errorf("Session.DoReInvite() on pending = %+v, want canceled or closed", result)
 					}
 				default:
 					t.Error("shutdown did not settle pending update")
@@ -289,7 +289,7 @@ func TestReInviteLifecycle_Shutdown(t *testing.T) {
 				if err := blocked.in.Accept(t.Context(), memAnswer); !errors.Is(err, ErrResponseFinal) {
 					t.Errorf("late Accept after shutdown = %v, want %v", err, ErrResponseFinal)
 				}
-				if _, err := accepted.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrClosed) {
+				if _, err := accepted.DoReInvite(t.Context(), memOffer); !errors.Is(err, ErrClosed) {
 					t.Errorf("ReInvite after shutdown = %v, want %v", err, ErrClosed)
 				}
 				if _, registered := fx.elm.LookupClientTransaction(inv.tx.Key()); registered {
@@ -437,7 +437,7 @@ func TestReInviteLifecycle_ForcedRetainedCancel(t *testing.T) {
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRinging, Body{}))
 		cancel()
 		if result := testutil.WaitResult(t, call, "canceled update"); !errors.Is(result.err, ErrCanceled) {
-			t.Fatalf("Session.ReInvite() = %v, want %v", result.err, ErrCanceled)
+			t.Fatalf("Session.DoReInvite() = %v, want %v", result.err, ErrCanceled)
 		}
 		fx.next(t, sip.RequestMethodCancel, tag)
 		feed(t, inv, reInviteAnswer(t, inv, sip.ResponseStatusRequestTerminated, Body{}))
@@ -613,10 +613,10 @@ func TestReInviteLifecycle_CompletedReplayAfterClose(t *testing.T) {
 		fx.next(t, sip.RequestMethodAck, "tagB")
 		got := testutil.WaitResult(t, call, "sess.ReInvite")
 		if got.err != nil {
-			t.Fatalf("Session.ReInvite() error = %v, want nil", got.err)
+			t.Fatalf("Session.DoReInvite() error = %v, want nil", got.err)
 		}
 		if got.res == nil || got.res.Status() != sip.ResponseStatusNotAcceptableHere {
-			t.Fatalf("Session.ReInvite() response = %v, want the 488", got.res)
+			t.Fatalf("Session.DoReInvite() response = %v, want the 488", got.res)
 		}
 		synctest.Wait()
 

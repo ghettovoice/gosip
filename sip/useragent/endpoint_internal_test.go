@@ -323,24 +323,24 @@ func TestUserAgent_EndpointOperationAdmission(t *testing.T) {
 	target := inviteAttemptTarget(memPeerAddr)
 
 	for name, call := range map[string]func() error{
-		"Message": func() error {
-			op, err := ua.Message(t.Context(), target)
+		"DoMessage": func() error {
+			op, err := ua.DoMessage(t.Context(), target)
 			if op != nil {
-				t.Errorf("Message() op = %v, want nil", op)
+				t.Errorf("DoMessage() op = %v, want nil", op)
 			}
 			return err
 		},
-		"Options": func() error {
-			op, err := ua.Options(t.Context(), target)
+		"DoOptions": func() error {
+			op, err := ua.DoOptions(t.Context(), target)
 			if op != nil {
-				t.Errorf("Options() op = %v, want nil", op)
+				t.Errorf("DoOptions() op = %v, want nil", op)
 			}
 			return err
 		},
-		"Invite": func() error {
-			op, err := ua.Invite(t.Context(), target)
+		"DoInvite": func() error {
+			op, err := ua.DoInvite(t.Context(), target)
 			if op != nil {
-				t.Errorf("Invite() op = %v, want nil", op)
+				t.Errorf("DoInvite() op = %v, want nil", op)
 			}
 			return err
 		},
@@ -354,9 +354,9 @@ func TestUserAgent_EndpointOperationAdmission(t *testing.T) {
 		t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 	}
 	for name, call := range map[string]func() error{
-		"Message": func() error { _, err := ua.Message(t.Context(), target); return err },
-		"Options": func() error { _, err := ua.Options(t.Context(), target); return err },
-		"Invite":  func() error { _, err := ua.Invite(t.Context(), target); return err },
+		"DoMessage": func() error { _, err := ua.DoMessage(t.Context(), target); return err },
+		"DoOptions": func() error { _, err := ua.DoOptions(t.Context(), target); return err },
+		"DoInvite":  func() error { _, err := ua.DoInvite(t.Context(), target); return err },
 	} {
 		if err := call(); !errors.Is(err, ErrClosed) {
 			t.Errorf("%s after Close error = %v, want %v", name, err, ErrClosed)
@@ -383,9 +383,9 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 	foreignCtx := sip.ContextWithElement(t.Context(), foreignElm)
 	target := inviteAttemptTarget(memPeerAddr)
 
-	msgOp, err := fx.ua.Message(foreignCtx, target)
+	msgOp, err := fx.ua.DoMessage(foreignCtx, target)
 	if err != nil {
-		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 	}
 	msgReq := fx.next(t, sip.RequestMethodMessage, "")
 	msgRes, err := msgReq.env.NewResponse(sip.ResponseStatusOK)
@@ -397,9 +397,9 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 		t.Fatalf("MessageOperation.Wait() error = %v, want nil", err)
 	}
 
-	optsOp, err := fx.ua.Options(foreignCtx, target)
+	optsOp, err := fx.ua.DoOptions(foreignCtx, target)
 	if err != nil {
-		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 	}
 	optsReq := fx.next(t, sip.RequestMethodOptions, "")
 	optsRes, err := optsReq.env.NewResponse(sip.ResponseStatusOK)
@@ -412,17 +412,17 @@ func TestUserAgent_EndpointIgnoresForeignElement(t *testing.T) {
 	}
 
 	sessCh := make(chan *Session, 1)
-	invOp, err := fx.ua.Invite(foreignCtx, target, InviteOptions{
+	invOp, err := fx.ua.DoInvite(foreignCtx, target, InviteOptions{
 		Offer: memOffer,
 		OnSession: func(_ context.Context, sess *Session) {
 			sessCh <- sess
 		},
 	})
 	if err != nil {
-		t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 	}
 	if invOp == nil {
-		t.Fatal("UserAgent.Invite() operation = nil, want non-nil")
+		t.Fatal("UserAgent.DoInvite() operation = nil, want non-nil")
 	}
 	invReq := fx.next(t, sip.RequestMethodInvite, "")
 	feed(t, invReq, taggedRes(t, invReq, sip.ResponseStatusOK, "foreign-test", memAnswer))
@@ -492,8 +492,8 @@ func TestUserAgent_EndpointShutdownOrder(t *testing.T) {
 	if err := testutil.WaitResult(t, tp.serveDone, "managed listener Serve stop"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("listener Serve error = %v, want %v", err, context.Canceled)
 	}
-	if _, err := peer.Message(t.Context(), inviteAttemptTarget(memPeerAddr)); err != nil {
-		t.Fatalf("UserAgent.Message() on peer error = %v, want nil", err)
+	if _, err := peer.DoMessage(t.Context(), inviteAttemptTarget(memPeerAddr)); err != nil {
+		t.Fatalf("UserAgent.DoMessage() on peer error = %v, want nil", err)
 	}
 	if err := ua.Shutdown(t.Context()); err != nil {
 		t.Fatalf("second UserAgent.Shutdown() on ua error = %v, want nil", err)
@@ -582,8 +582,8 @@ func TestUserAgent_EndpointCloseRace(t *testing.T) {
 		if err := testutil.WaitResult(t, tp.serveDone, "managed listener Serve stop"); !errors.Is(err, context.Canceled) {
 			t.Fatalf("listener Serve error = %v, want %v", err, context.Canceled)
 		}
-		if _, err := ua.Message(t.Context(), inviteAttemptTarget(memPeerAddr)); !errors.Is(err, ErrClosed) {
-			t.Fatalf("late Message() error = %v, want %v", err, ErrClosed)
+		if _, err := ua.DoMessage(t.Context(), inviteAttemptTarget(memPeerAddr)); !errors.Is(err, ErrClosed) {
+			t.Fatalf("late DoMessage() error = %v, want %v", err, ErrClosed)
 		}
 	})
 }

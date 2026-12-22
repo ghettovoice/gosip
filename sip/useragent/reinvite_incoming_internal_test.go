@@ -225,7 +225,7 @@ func TestIncomingReInvite_Overlap(t *testing.T) {
 		}
 		feed(t, wire, reInviteAnswer(t, wire, sip.ResponseStatusOK, memAnswer))
 		if result := testutil.WaitResult(t, local, "local re-INVITE"); result.err != nil {
-			t.Fatalf("ReInvite() error = %v, want nil", result.err)
+			t.Fatalf("DoReInvite() error = %v, want nil", result.err)
 		}
 		fx.next(t, sip.RequestMethodAck, sess.Dialog().ID().RemoteTag)
 		synctest.Wait()
@@ -451,7 +451,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 
 	infoResult := make(chan error, 1)
 	go func() {
-		_, err := sess.Request(t.Context(), sip.RequestMethodInfo)
+		_, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo)
 		infoResult <- err
 	}()
 	synctest.Wait()
@@ -479,7 +479,7 @@ func testIncomingReInviteAcceptInFlight(t *testing.T) {
 	}
 	feed(t, info, resOK(t, info))
 	if err := testutil.WaitResult(t, infoResult, "INFO result"); err != nil {
-		t.Errorf("Session.Request(INFO) error = %v, want nil", err)
+		t.Errorf("Session.DoRequest(INFO) error = %v, want nil", err)
 	}
 }
 
@@ -732,8 +732,8 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		})
 		expectPending := func() {
 			t.Helper()
-			if _, err := sess.ReInvite(t.Context(), memOffer); !errors.Is(err, ErrReInvitePending) {
-				t.Errorf("Session.ReInvite() while awaiting ACK error = %v, want %v", err, ErrReInvitePending)
+			if _, err := sess.DoReInvite(t.Context(), memOffer); !errors.Is(err, ErrReInvitePending) {
+				t.Errorf("Session.DoReInvite() while awaiting ACK error = %v, want %v", err, ErrReInvitePending)
 			}
 		}
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, sess, 1)))
@@ -781,7 +781,7 @@ func TestIncomingReInvite_FinalBoundary(t *testing.T) {
 		}
 		feed(t, wire, reInviteAnswer(t, wire, sip.ResponseStatusOK, memAnswer))
 		if result := testutil.WaitResult(t, local, "local re-INVITE"); result.err != nil {
-			t.Fatalf("Session.ReInvite() error = %v, want nil", result.err)
+			t.Fatalf("Session.DoReInvite() error = %v, want nil", result.err)
 		}
 	})
 }

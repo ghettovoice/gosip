@@ -124,12 +124,12 @@ func TestUserAgent_AutoContactRegistration_Integration(t *testing.T) {
 			}
 			var op *useragent.RegisterOperation
 			if name == "dynamic" {
-				op, err = ua.Register(t.Context(), registrar)
+				op, err = ua.DoRegister(t.Context(), registrar)
 				if err != nil {
-					t.Fatalf("UserAgent.Register() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoRegister() error = %v, want nil", err)
 				}
 				if op == nil {
-					t.Fatal("UserAgent.Register() operation = nil, want handle")
+					t.Fatal("UserAgent.DoRegister() operation = nil, want handle")
 				}
 			}
 			if reg, ok := ua.LookupRegistration(registrar); !ok || reg == nil {
@@ -407,10 +407,10 @@ func TestUserAgent_Registration_Integration(t *testing.T) {
 	optionsPeer := newRawPeer(t)
 	optionsCtx, cancelOptions := context.WithTimeout(t.Context(), regWireTimeout)
 	t.Cleanup(cancelOptions)
-	optionsOp, err := endpoint.ua.Options(optionsCtx, uriFor(msgPeerAddr(t, optionsPeer)))
+	optionsOp, err := endpoint.ua.DoOptions(optionsCtx, uriFor(msgPeerAddr(t, optionsPeer)))
 	if err != nil {
 		cancelOptions()
-		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 	}
 	optionsReq, optionsSrc := readNext(optionsPeer)
 	if mtd := optionsReq.Method(); !mtd.Equal(sip.RequestMethodOptions) {

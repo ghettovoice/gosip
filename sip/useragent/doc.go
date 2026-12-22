@@ -64,7 +64,7 @@
 // never follows a downgrade from SIPS to plain SIP.
 //
 // Every user agent owns a private [dialog.Manager]. Inbound dialog requests are
-// routed before standalone method dispatch. [UserAgent.Invite] publishes a
+// routed before standalone method dispatch. [UserAgent.DoInvite] publishes a
 // [Session] for every usable confirmed fork once that branch's ACK left the
 // endpoint; an accepted inbound INVITE publishes the confirmed session the same
 // way. A [Session] exposes the bound dialog, a sticky Done signal,
@@ -77,7 +77,7 @@
 // requires a reachable effective Contact: configured
 // [Options.Registrations] start after endpoint startup without
 // making startup wait for registrar readiness, [UserAgent.LookupRegistration]
-// finds their handles, and dynamic [UserAgent.Register] returns a
+// finds their handles, and dynamic [UserAgent.DoRegister] returns a
 // [RegisterOperation] only for its initial exchange. Binding snapshots and
 // [registration.Event] replay report readiness and later maintenance. The UA
 // owns its registration manager; standalone applications may instead use

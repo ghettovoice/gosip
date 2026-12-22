@@ -262,7 +262,7 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClnEvent, bool) {
 	}
 }
 
-// ReInvite sends one re-INVITE with a new offer on the session's
+// DoReInvite sends one re-INVITE with a new offer on the session's
 // confirmed dialog and waits for the exchange outcome. The offer is
 // detached before any asynchronous work; the returned response is a
 // detached clone safe to retain.
@@ -287,7 +287,7 @@ func (cl *reInviteClient) next(ctx context.Context) (reInviteClnEvent, bool) {
 // conflicting exchange, [dialog.ErrInvalidState] for a dialog not yet ready
 // (initial ACK pending) or already closing, and [ErrClosed] on a terminated
 // session.
-func (s *Session) ReInvite(ctx context.Context, offer Body) (res *sip.ResponseEnvelope, err error) {
+func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.ResponseEnvelope, err error) {
 	if len(offer.Data) == 0 {
 		return nil, errors.Wrap(NewInvalidRequestError("empty re-INVITE offer"))
 	}

@@ -34,7 +34,7 @@ type RequestOptions struct {
 	ContentType *header.ContentType
 }
 
-// Request sends one ordinary managed in-dialog request through the
+// DoRequest sends one ordinary managed in-dialog request through the
 // dialog's registered route: it shares first-send ordering and local CSeq
 // allocation with the close exchange's BYE and waits for the transaction's
 // detached final response. The bound producer supplies send candidates;
@@ -49,7 +49,7 @@ type RequestOptions struct {
 // invalid method token or options, [ErrUnsupportedMethod] for a reserved
 // method, [ErrInvalidState] on a detached or non-sendable dialog, and
 // [ErrTerminated] after the terminal commit.
-func (d *Dialog) Request(
+func (d *Dialog) DoRequest(
 	ctx context.Context,
 	mtd sip.RequestMethod,
 	opts ...RequestOptions,

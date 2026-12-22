@@ -1325,8 +1325,8 @@ func TestManager_RegisterDialog_TentativeLeaseStaysInactive(t *testing.T) {
 	// The tentative lease is not a registration: managed sends still
 	// report invalid state and a local terminate completes without
 	// entering the BYE gate.
-	if _, err := dlg.Request(t.Context(), sip.RequestMethodOptions); !errors.Is(err, dialog.ErrInvalidState) {
-		t.Fatalf("Dialog.Request() error = %v, want %v", err, dialog.ErrInvalidState)
+	if _, err := dlg.DoRequest(t.Context(), sip.RequestMethodOptions); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("Dialog.DoRequest() error = %v, want %v", err, dialog.ErrInvalidState)
 	}
 	termRes := make(chan error, 1)
 	go func() { termRes <- dlg.Terminate(t.Context(), nil) }()

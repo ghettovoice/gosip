@@ -142,7 +142,7 @@ media stay outside.
 
 ### 6.3 Operation API shape
 
-- A. Blocking call: `sess, err := ua.Invite(...)`. Simple, but hides forking,
+- A. Blocking call: `sess, err := ua.DoInvite(...)`. Simple, but hides forking,
   early dialogs, and additional confirmed sessions.
 - B. Event-only op: subscribe after creation. Full visibility, but there is a
   subscription race against the first responses, and ceremony for simple
@@ -317,7 +317,7 @@ if err == nil {
 ### 7.4 Operations (UAC)
 
 ```go
-op, err := ua.Message(ctx, target, useragent.MessageOperationOptions{
+op, err := ua.DoMessage(ctx, target, useragent.MessageOperationOptions{
     Body:        []byte("hello"),
     ContentType: "text/plain",
 })
@@ -343,7 +343,7 @@ res, err := op.Wait(ctx) // final response envelope, or error
 INVITE additionally exposes forking:
 
 ```go
-op, err := ua.Invite(ctx, target, useragent.InviteOptions{
+op, err := ua.DoInvite(ctx, target, useragent.InviteOptions{
     Offer: offer,                               // useragent.Body for early-media calls
     Negotiator: myNeg,                          // optional; falls back to UA default
     OnProgress: func(ctx context.Context, res *sip.ResponseEnvelope) {},
@@ -411,7 +411,7 @@ inv.Decline(ctx, sip.ResponseStatusBusyHere)        // alternative: 486 and simi
 - The session observes dialog termination to commit its own result; it
   does not implement inbound BYE. Custom outbound requests use the dialog's
   routing and CSeq. Event subscriptions do not override inbound responses.
-  Managed re-INVITE uses `Session.ReInvite` and `OnReInvite`; UPDATE is not
+  Managed re-INVITE uses `Session.DoReInvite` and `OnReInvite`; UPDATE is not
   implemented.
 
 ### 7.6 Sessions and the offer/answer SPI
@@ -445,8 +445,8 @@ type OfferAnswerNegotiator interface {
   updates carry application bodies directly. A nil negotiator passes
   explicit bodies through unchanged and generates nothing.
 - In phase 3, `Session.Terminate(ctx, cause)` forwards the cause to
-  `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.Request`
-  delegates to `Dialog.Request`. Inspect party identities and dialog
+  `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.DoRequest`
+  delegates to `Dialog.DoRequest`. Inspect party identities and dialog
   state through `Session.Dialog().Snapshot()`. `Done()` stays closed after
   termination. After completion, `Terminate` returns the committed
   result. To observe it, use
@@ -455,7 +455,7 @@ type OfferAnswerNegotiator interface {
   ended before `Accept` returned. Ordinary closure reports nil. `Done` is
   closed before callback delivery. A canceled waiter returns its context
   error without changing that result. There is no public result getter.
-- Phase 4A handles explicit offers via `Session.ReInvite` and the opt-in
+- Phase 4A handles explicit offers via `Session.DoReInvite` and the opt-in
   `OnReInvite` handler. It keeps the existing session, serializes negotiations,
   and handles glare without automatic retry. It does not add a session-update
   event or extend the initial-INVITE negotiator.
@@ -478,7 +478,7 @@ and the user-agent endpoint:
   without becoming endpoint-owned state.
 - Configured `Options.Registrations` are admitted after successful UA
   startup without making UA startup wait for registrar outcomes. Dynamic
-  `ua.Register` is the only registration path with a UA operation handle;
+  `ua.DoRegister` is the only registration path with a UA operation handle;
   that handle describes only the initial exchange. No operation object is
   created for configured startup maintenance.
 - Event subscriptions replay current binding state before future committed
@@ -567,7 +567,7 @@ and restoring prepared ACKs for forked 2xx responses. See the
 ## 8. Phases
 
 1. **Operation skeleton (MESSAGE/OPTIONS).** The useragent component, the
-   op handle pattern (INVITE-shaped), Message/Options operations with
+   op handle pattern (INVITE-shaped), DoMessage/DoOptions operations with
    authentication retry and redirect policy, OnMessage/OnOptions handling,
    OPTIONS auto-answer. Exit: end-to-end MESSAGE between two elements,
    including auth-retry and redirect tests.
@@ -589,7 +589,7 @@ and restoring prepared ACKs for forked 2xx responses. See the
    Exit: standalone dialog dispatch without a UA, fallthrough on a lookup
    miss, and a two-endpoint UA call flow with ACK/BYE, fork, decline,
    CANCEL and late-2xx coverage.
-4. **Session updates.** Phase 4A shipped offered re-INVITE: `Session.ReInvite`
+4. **Session updates.** Phase 4A shipped offered re-INVITE: `Session.DoReInvite`
    and the opt-in `OnReInvite` handler, serialized negotiation, glare per
    RFC 3261 section 14.1 without automatic retry. Remaining update
    extensions are deferred: UPDATE, offerless re-INVITE,

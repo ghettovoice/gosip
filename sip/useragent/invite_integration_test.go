@@ -421,11 +421,11 @@ func TestUserAgent_InviteLoopback_Integration(t *testing.T) {
 			tapA := newWireTap(t, endpointA.elm)
 			uaA := endpointA.ua
 
-			op, err := uaA.Invite(ctx, uriFor(addrB), useragent.InviteOptions{
+			op, err := uaA.DoInvite(ctx, uriFor(addrB), useragent.InviteOptions{
 				Timing: fastInviteTiming,
 			})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			sessA, err := op.First(ctx)
 			if err != nil {
@@ -658,7 +658,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 	leg.tapA = newWireTap(tb, endpointA.elm)
 	uaA := endpointA.ua
 
-	op, err := uaA.Invite(tb.Context(), uriFor(addrB), useragent.InviteOptions{
+	op, err := uaA.DoInvite(tb.Context(), uriFor(addrB), useragent.InviteOptions{
 		Timing: earlyMediaTiming,
 		Offer:  inviteOffer,
 		OnEarlyMedia: func(_ context.Context, d *dialog.Dialog, b useragent.Body) {
@@ -667,7 +667,7 @@ func newEarlyMediaLeg(tb testing.TB) *earlyMediaLeg {
 		},
 	})
 	if err != nil {
-		tb.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+		tb.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 	}
 	leg.op = op
 	return leg

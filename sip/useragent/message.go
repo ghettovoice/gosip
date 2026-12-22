@@ -10,7 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// MessageOperationOptions configures a [UserAgent.Message] operation.
+// MessageOperationOptions configures a [UserAgent.DoMessage] operation.
 type MessageOperationOptions struct {
 	// OperationOptions carries the shared per-operation timing and the
 	// progress and completion callbacks bound at creation.
@@ -25,11 +25,11 @@ type MessageOperationOptions struct {
 	ContentType string
 }
 
-// MessageOperation is the handle of an in-flight [UserAgent.Message] operation.
+// MessageOperation is the handle of an in-flight [UserAgent.DoMessage] operation.
 // The embedded operation exposes Wait, Cancel, and Done.
 type MessageOperation struct{ *operation }
 
-// Message starts a MESSAGE operation toward target on the endpoint owned by
+// DoMessage starts a MESSAGE operation toward target on the endpoint owned by
 // the user agent.
 //
 // The synchronous gate runs before any worker starts: a done context
@@ -45,7 +45,7 @@ type MessageOperation struct{ *operation }
 // The returned handle resolves through [operation.Wait]: an ordinary final
 // response — success or failure — resolves the response outcome, while a
 // send failure, cancellation, or shutdown resolves the classified error.
-func (ua *UserAgent) Message(
+func (ua *UserAgent) DoMessage(
 	ctx context.Context,
 	target sip.AnyURI,
 	opts ...MessageOperationOptions,

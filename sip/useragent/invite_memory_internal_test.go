@@ -283,13 +283,13 @@ func TestInviteOperation_RejectsUnusableAnswer(t *testing.T) {
 					Negotiator: &offerSpy{answer: tc.answer, answerErr: tc.answerErr},
 				})
 
-				op, err := fx.ua.Invite(
+				op, err := fx.ua.DoInvite(
 					sip.ContextWithElement(t.Context(), fx.elm),
 					inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offerless: true},
 				)
 				if err != nil {
-					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 				}
 
 				inv := fx.next(t, sip.RequestMethodInvite, "")
@@ -345,7 +345,7 @@ func TestInviteOperation_DetachesEarlyMediaPreview(t *testing.T) {
 		fx := newInviteMemFixture(t, Options{})
 
 		seen := make(chan *dialog.Dialog, 1)
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{
@@ -360,7 +360,7 @@ func TestInviteOperation_DetachesEarlyMediaPreview(t *testing.T) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -432,13 +432,13 @@ func TestInviteOperation_ForcedCloseStopsQueuedAck(t *testing.T) {
 					return capture(ctx, req)
 				}
 
-				op, err := fx.ua.Invite(
+				op, err := fx.ua.DoInvite(
 					sip.ContextWithElement(t.Context(), fx.elm),
 					inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offer: memOffer},
 				)
 				if err != nil {
-					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -499,13 +499,13 @@ func TestInviteOperation_ReleasesResponseState(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -581,13 +581,13 @@ func TestInviteOperation_IndependentForkCleanup(t *testing.T) {
 			}},
 		})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -713,12 +713,12 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 		dlgs := make(chan *dialog.Dialog, 4)
 		t.Cleanup(fx.ua.BindDialogHandler(DialogHandlerFunc(func(_ context.Context, d *dialog.Dialog) { dlgs <- d })))
 
-		if _, err := fx.ua.Invite(
+		if _, err := fx.ua.DoInvite(
 			sip.ContextWithElement(ctx, fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: sip.TimingConfig{T1: 50 * time.Millisecond}},
 		); err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", Body{}))
@@ -728,10 +728,10 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 		// An ordinary in-dialog request is rejected while the initial ACK
 		// is pending — before it can consume a CSeq number.
 		seqBefore := dlgB.Snapshot().LocalCSeq
-		if _, err := dlgB.Request(ctx, sip.RequestMethodInfo); err == nil {
-			t.Error("dialog.Dialog.Request(INFO) on dlgB = nil error, want rejection while ACK pending")
+		if _, err := dlgB.DoRequest(ctx, sip.RequestMethodInfo); err == nil {
+			t.Error("dialog.Dialog.DoRequest(INFO) on dlgB = nil error, want rejection while ACK pending")
 		} else if !errors.Is(err, dialog.ErrInvalidState) {
-			t.Errorf("dialog.Dialog.Request(INFO) on dlgB error = %v, want dialog.ErrInvalidState", err)
+			t.Errorf("dialog.Dialog.DoRequest(INFO) on dlgB error = %v, want dialog.ErrInvalidState", err)
 		}
 		if got := dlgB.Snapshot().LocalCSeq; got != seqBefore {
 			t.Fatalf("dlgB dialog.Dialog.Snapshot().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)

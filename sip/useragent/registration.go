@@ -101,7 +101,7 @@ func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Regis
 	return manager.LookupRegistration(aor, registrar)
 }
 
-// Register starts one initial REGISTER exchange for registrar. The registrar
+// DoRegister starts one initial REGISTER exchange for registrar. The registrar
 // is required and must be a valid SIP/SIPS Request-URI without userinfo. The
 // exchange registers the user agent's effective Contact — explicit
 // [Options.Contact] or the startup-derived listener address — which must be
@@ -112,7 +112,7 @@ func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Regis
 // outcome never stops later binding refresh or removal maintenance. The
 // returned registration remains owned by the user agent and may be inspected
 // through LookupRegistration.
-func (ua *UserAgent) Register(
+func (ua *UserAgent) DoRegister(
 	ctx context.Context,
 	registrar *sip.URI,
 	opts ...RegisterOptions,

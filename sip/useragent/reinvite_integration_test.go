@@ -57,7 +57,7 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 	t.Cleanup(cancel)
 
 	published := make(chan *useragent.Session, 1)
-	op, err := uaA.Invite(ctx, uriFor(addrB), useragent.InviteOptions{
+	op, err := uaA.DoInvite(ctx, uriFor(addrB), useragent.InviteOptions{
 		Offer: inviteOffer,
 		OnSession: func(_ context.Context, sess *useragent.Session) {
 			publications.Add(1)
@@ -68,7 +68,7 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("Invite() error = %v, want nil", err)
+		t.Fatalf("DoInvite() error = %v, want nil", err)
 	}
 	sessA := firstReInviteSession(ctx, t, op)
 	if got := testutil.WaitResult(t, published, "initial OnSession"); got != sessA {
@@ -100,9 +100,9 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		{"resume", sessB, sessA, tapB, resumeOffer, resumeAnswer, resume, ackAtA, initialB.LocalCSeq},
 	} {
 		wantSeq := update.initialSeq + 1
-		res, err := update.sender.ReInvite(ctx, update.offer)
+		res, err := update.sender.DoReInvite(ctx, update.offer)
 		if err != nil {
-			t.Fatalf("%s ReInvite() error = %v, want nil", update.name, err)
+			t.Fatalf("%s DoReInvite() error = %v, want nil", update.name, err)
 		}
 		assertWireReInviteAnswer(t, res, update.answer)
 		assertWireReInviteHandled(t, update.handled, update.receiver, update.offer)
@@ -167,9 +167,9 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), reInviteWireTimeout)
 	t.Cleanup(cancel)
 
-	op, err := ua.Invite(ctx, oldURI, useragent.InviteOptions{Offer: inviteOffer})
+	op, err := ua.DoInvite(ctx, oldURI, useragent.InviteOptions{Offer: inviteOffer})
 	if err != nil {
-		t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 	}
 	initialInvite, src := readReq(t, oldPeer)
 	if initialInvite.Method() != sip.RequestMethodInvite {
@@ -184,7 +184,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 
 	updated := make(chan wireResponseResult, 1)
 	go func() {
-		res, err := sess.ReInvite(ctx, outOffer)
+		res, err := sess.DoReInvite(ctx, outOffer)
 		updated <- wireResponseResult{res: res, err: err}
 	}()
 	update, src := readReq(t, oldPeer)
@@ -205,7 +205,7 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	}
 	out := testutil.WaitResult(t, updated, "outbound ReInvite result")
 	if out.err != nil {
-		t.Fatalf("Session.ReInvite() error = %v, want nil", out.err)
+		t.Fatalf("Session.DoReInvite() error = %v, want nil", out.err)
 	}
 	assertWireReInviteAnswer(t, out.res, outAnswer)
 	if diff := cmp.Diff(initial.RouteSet, dlg.Snapshot().RouteSet); diff != "" {
@@ -464,7 +464,7 @@ func exchangeWireReInviteInfo(ctx context.Context, tb testing.TB, sess *useragen
 	tb.Helper()
 	done := make(chan wireResponseResult, 1)
 	go func() {
-		res, err := sess.Request(ctx, sip.RequestMethodInfo)
+		res, err := sess.DoRequest(ctx, sip.RequestMethodInfo)
 		done <- wireResponseResult{res: res, err: err}
 	}()
 	req, src := readReq(tb, peer)
@@ -474,9 +474,9 @@ func exchangeWireReInviteInfo(ctx context.Context, tb testing.TB, sess *useragen
 	replyPeerRes(tb, peer, req, src, sip.ResponseStatusOK)
 	got := testutil.WaitResult(tb, done, "managed INFO result")
 	if got.err != nil {
-		tb.Fatalf("Session.Request(INFO) error = %v, want nil", got.err)
+		tb.Fatalf("Session.DoRequest(INFO) error = %v, want nil", got.err)
 	}
 	if got.res == nil || got.res.Status() != sip.ResponseStatusOK {
-		tb.Fatalf("Session.Request(INFO) response = %v, want 200 OK", got.res)
+		tb.Fatalf("Session.DoRequest(INFO) response = %v, want 200 OK", got.res)
 	}
 }

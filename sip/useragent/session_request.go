@@ -8,13 +8,13 @@ import (
 	"github.com/ghettovoice/gosip/sip/dialog"
 )
 
-// Request sends one ordinary managed in-dialog request through the
+// DoRequest sends one ordinary managed in-dialog request through the
 // session's bound dialog and waits for the transaction's final response.
 // The dialog remains the send authority: it owns method and lifecycle
 // admission, shares the first-send gate and local CSeq ordering with the
 // close exchange's BYE, and dispatches through its constructor-bound
 // element. The session adds no separate send gate — an admitted local
-// termination is already observable to the dialog, so a racing Request
+// termination is already observable to the dialog, so a racing DoRequest
 // either wins admission under the gate or is rejected there without
 // consuming a sequence number.
 //
@@ -24,7 +24,7 @@ import (
 // BYE, INVITE, or UPDATE methods, [dialog.ErrInvalidState] on a detached,
 // unconfirmed, closing, or ACK-pending dialog, and [dialog.ErrTerminated] after
 // the terminal commit.
-func (s *Session) Request(
+func (s *Session) DoRequest(
 	ctx context.Context,
 	method sip.RequestMethod,
 	opts ...dialog.RequestOptions,
@@ -33,7 +33,7 @@ func (s *Session) Request(
 	if b == nil {
 		return nil, errors.Wrap(NewClosedError())
 	}
-	res, err := b.dlg.Request(ctx, method, opts...)
+	res, err := b.dlg.DoRequest(ctx, method, opts...)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}

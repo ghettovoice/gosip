@@ -93,21 +93,21 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		}, newDigestClient(t, "secret"))
 
 		ctx := t.Context()
-		msgOp, err := fx.ua.Message(ctx, bTarget, useragent.MessageOperationOptions{
+		msgOp, err := fx.ua.DoMessage(ctx, bTarget, useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if msgOp == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
-		optOp, err := fx.ua.Options(ctx, bTarget, useragent.OptionsOperationOptions{})
+		optOp, err := fx.ua.DoOptions(ctx, bTarget, useragent.OptionsOperationOptions{})
 		if err != nil {
-			t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 		}
 		if optOp == nil {
-			t.Fatal("UserAgent.Options() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoOptions() op = nil, want non-nil")
 		}
 
 		// The chain drives itself through the live elements: B's 302,
@@ -179,7 +179,7 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 		for i := range opCount {
 			peers[i] = newRawPeer(t)
 			completed[i] = make(chan useragent.Result, 2)
-			op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peers[i])), useragent.MessageOperationOptions{
+			op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peers[i])), useragent.MessageOperationOptions{
 				Timing: noRetransmitTiming,
 				Body:   []byte("ping"),
 				OnProgress: func(context.Context, *sip.ResponseEnvelope) {
@@ -190,10 +190,10 @@ func TestUserAgent_Operation_Integration(t *testing.T) {
 				},
 			})
 			if err != nil {
-				t.Fatalf("UserAgent.Message() op %d error = %v, want nil", i, err)
+				t.Fatalf("UserAgent.DoMessage() op %d error = %v, want nil", i, err)
 			}
 			if op == nil {
-				t.Fatalf("UserAgent.Message() op %d = nil, want non-nil", i)
+				t.Fatalf("UserAgent.DoMessage() op %d = nil, want non-nil", i)
 			}
 			ops[i] = op
 		}
@@ -323,9 +323,9 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 	// A completed MESSAGE and OPTIONS exchange leaves finished
 	// operations, their transactions, and inbound handles behind.
 	ctxA := t.Context()
-	msgOp, err := fx.ua.Message(ctxA, uriFor(endpointB.addr), useragent.MessageOperationOptions{Body: []byte("ping")})
+	msgOp, err := fx.ua.DoMessage(ctxA, uriFor(endpointB.addr), useragent.MessageOperationOptions{Body: []byte("ping")})
 	if err != nil {
-		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 	}
 	res, err := msgOp.Wait(t.Context())
 	if err != nil {
@@ -335,9 +335,9 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 		t.Fatalf("MessageOperation.Wait() on msgOp status = %v, want %v", got, sip.ResponseStatusOK)
 	}
 
-	optOp, err := fx.ua.Options(ctxA, uriFor(endpointB.addr))
+	optOp, err := fx.ua.DoOptions(ctxA, uriFor(endpointB.addr))
 	if err != nil {
-		t.Fatalf("UserAgent.Options() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoOptions() error = %v, want nil", err)
 	}
 	res, err = optOp.Wait(t.Context())
 	if err != nil {
@@ -349,15 +349,15 @@ func TestUserAgent_OperationLifecycleLeak_Integration(t *testing.T) {
 
 	// An operation still in flight at the seal is canceled and drained.
 	peer := newRawPeer(t)
-	pending, err := fx.ua.Message(ctxA, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+	pending, err := fx.ua.DoMessage(ctxA, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 		Timing: noRetransmitTiming,
 		Body:   []byte("ping"),
 	})
 	if err != nil {
-		t.Fatalf("UserAgent.Message() pending error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoMessage() pending error = %v, want nil", err)
 	}
 	if pending == nil {
-		t.Fatal("UserAgent.Message() pending op = nil, want non-nil")
+		t.Fatal("UserAgent.DoMessage() pending op = nil, want non-nil")
 	}
 	// The send reaching the peer proves the op is in flight at the seal.
 	_, _ = readReq(t, peer)
@@ -385,15 +385,15 @@ func TestNoCancelForMessage_Integration(t *testing.T) {
 
 	opCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	op, err := fx.ua.Message(opCtx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+	op, err := fx.ua.DoMessage(opCtx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 		Timing: noRetransmitTiming,
 		Body:   []byte("ping"),
 	})
 	if err != nil {
-		t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 	}
 	if op == nil {
-		t.Fatal("UserAgent.Message() op = nil, want non-nil")
+		t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 	}
 
 	captured, src := readReq(t, peer)

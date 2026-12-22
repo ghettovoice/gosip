@@ -119,9 +119,9 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 		}
 
 		startInvite := func() (*InviteOperation, inviteWireReq) {
-			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
+			op, err := fx.ua.DoInvite(outCtx, peer, InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			return op, fx.next(t, sip.RequestMethodInvite, "")
 		}
@@ -260,8 +260,8 @@ func TestUserAgent_InviteShutdown(t *testing.T) {
 			SetLocalAddr(memLocAddr).
 			SetRemoteAddr(memPeerAddr))
 		expectFinal(sip.RequestMethodBye, sip.ResponseStatusOK)
-		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
-			t.Fatalf("UserAgent.Invite() after shutdown error = %v, want ErrClosed", err)
+		if _, err := fx.ua.DoInvite(outCtx, peer); !errors.Is(err, ErrClosed) {
+			t.Fatalf("UserAgent.DoInvite() after shutdown error = %v, want ErrClosed", err)
 		}
 	})
 }
@@ -318,9 +318,9 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		}
 
 		startInvite := func() (*InviteOperation, inviteWireReq) {
-			op, err := fx.ua.Invite(outCtx, peer, InviteOptions{Timing: timing})
+			op, err := fx.ua.DoInvite(outCtx, peer, InviteOptions{Timing: timing})
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			return op, fx.next(t, sip.RequestMethodInvite, "")
 		}
@@ -405,8 +405,8 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		if err := in.Decline(ctx, sip.ResponseStatusBusyHere); !errors.Is(err, ErrClosed) {
 			t.Fatalf("IncomingInvite.Decline() on in after seal error = %v, want ErrClosed", err)
 		}
-		if _, err := fx.ua.Invite(outCtx, peer); !errors.Is(err, ErrClosed) {
-			t.Fatalf("UserAgent.Invite() after seal error = %v, want ErrClosed", err)
+		if _, err := fx.ua.DoInvite(outCtx, peer); !errors.Is(err, ErrClosed) {
+			t.Fatalf("UserAgent.DoInvite() after seal error = %v, want ErrClosed", err)
 		}
 		if _, err := op2.Wait(ctx); !errors.Is(err, ErrCanceled) {
 			t.Fatalf("InviteOperation.Wait() on op2 error = %v, want ErrCanceled", err)

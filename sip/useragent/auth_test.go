@@ -117,15 +117,15 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		fx := newAuthSender(t, newDigestClient(t, "secret"), nil)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		res, err := op.Wait(t.Context())
@@ -160,15 +160,15 @@ func TestUserAgent_DigestExchange_Integration(t *testing.T) {
 		fx := newAuthSender(t, newDigestClient(t, "wrong-secret"), nil)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(rcv.addr), useragent.MessageOperationOptions{
 			Timing: noRetransmitTiming,
 			Body:   []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// Every proof mismatches the stored HA1, so the server keeps

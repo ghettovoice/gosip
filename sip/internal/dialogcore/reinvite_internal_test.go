@@ -183,8 +183,8 @@ func TestManagedReInvite_Admission(t *testing.T) {
 			if _, err := dlg.NewRequest(mtd); !errors.Is(err, ErrUnsupportedMethod) {
 				t.Errorf("Dialog.NewRequest(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
-			if _, err := dlg.Request(t.Context(), mtd); !errors.Is(err, ErrUnsupportedMethod) {
-				t.Errorf("Dialog.Request(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
+			if _, err := dlg.DoRequest(t.Context(), mtd); !errors.Is(err, ErrUnsupportedMethod) {
+				t.Errorf("Dialog.DoRequest(%v) error = %v, want %v", mtd, err, ErrUnsupportedMethod)
 			}
 			if got := dlg.Snapshot().LocalCSeq; got != before {
 				t.Errorf("snap.LocalCSeq after reserved %v = %d, want unchanged %d", mtd, got, before)

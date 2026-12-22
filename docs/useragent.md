@@ -23,7 +23,7 @@ branching, and record-routing belong to `sip/proxy`, and answering with
 redirection belongs to `sip/redirector`.
 
 ```text
-outgoing: Message/Options/Invite -> operation -> send -> auth retry / redirect -> outcome
+outgoing: DoMessage/DoOptions/DoInvite -> operation -> send -> auth retry / redirect -> outcome
 incoming: inbound request -> dialog/exchange routing -> local identity match -> handler or fallback
 ```
 
@@ -317,7 +317,7 @@ reachable Contact — either `useragent.Options.Contact` or the derived
 listener Contact established by successful `Start`:
 
 ```go
-op, err := ua.Register(ctx, registrar, useragent.RegisterOptions{
+op, err := ua.DoRegister(ctx, registrar, useragent.RegisterOptions{
     ManualRefresh: true,
 })
 if err != nil {
@@ -367,11 +367,11 @@ processing remain deferred extension work.
 ## Operations
 
 ```go
-op, err := ua.Message(ctx, target, useragent.MessageOperationOptions{Body: []byte("ping")})
+op, err := ua.DoMessage(ctx, target, useragent.MessageOperationOptions{Body: []byte("ping")})
 res, err := op.Wait(waitCtx)
 ```
 
-`ua.Message`, `ua.Options`, and `ua.Invite` start an exchange toward
+`ua.DoMessage`, `ua.DoOptions`, and `ua.DoInvite` start an exchange toward
 `target` and return a handle — `*MessageOperation`, `*OptionsOperation`,
 or `*InviteOperation`. The first two embed the operation whose `Wait`,
 `Cancel`, and `Done` are described below; the INVITE handle grows
@@ -514,12 +514,12 @@ any other 3xx resolves the response directly.
 ## INVITE and sessions
 
 ```go
-op, err := ua.Invite(ctx, target, useragent.InviteOptions{Offer: offer})
+op, err := ua.DoInvite(ctx, target, useragent.InviteOptions{Offer: offer})
 sess, err := op.First(ctx) // first confirmed session, ACK already sent
 res, err := op.Wait(ctx)   // response observation ended; sessions may stay open
 ```
 
-`ua.Invite` shares the synchronous operation gate — startup state, target,
+`ua.DoInvite` shares the synchronous operation gate — startup state, target,
 options, and the generated or explicit offer are validated before any
 worker starts — and returns `*InviteOperation`. Keep-all is the only
 fork policy: every usable confirmed branch publishes its own `*Session`
@@ -584,13 +584,13 @@ its route or events become visible.
 
 ## Updating an established session
 
-`Session.ReInvite` sends an offered re-INVITE on a confirmed session —
+`Session.DoReInvite` sends an offered re-INVITE on a confirmed session —
 the same dialog, never a new one — and `Options.OnReInvite` answers
 offers arriving from the peer:
 
 ```go
 func sendUpdate(ctx context.Context, sess *useragent.Session, offer []byte) (*sip.ResponseEnvelope, error) {
-    return sess.ReInvite(ctx, useragent.Body{Data: offer, ContentType: "application/sdp"})
+    return sess.DoReInvite(ctx, useragent.Body{Data: offer, ContentType: "application/sdp"})
 }
 ```
 
@@ -730,7 +730,7 @@ and never reach the handler twice. The responder rules below apply to
 
 ## Example
 
-The runnable `ExampleUserAgent_Message_integration` in
+The runnable `ExampleUserAgent_DoMessage_integration` in
 `sip/useragent/example_test.go` constructs two independent endpoints. Bob
 starts a loopback UDP listener on `:0` and Alice targets the bound address
 reported by `ListenAddrs`. Neither configures a transport or Contact, and the
@@ -738,7 +738,7 @@ MESSAGE sender does not need a listener. Bob's `OnMessage` handler answers
 `200 OK`; Alice resolves the operation status:
 
 ```go
-op, err := uaAlice.Message(
+op, err := uaAlice.DoMessage(
     opCtx,
     target,
     useragent.MessageOperationOptions{Body: []byte("ping")},
@@ -755,7 +755,7 @@ if err != nil {
 fmt.Println(int(res.Status()))
 ```
 
-The example output is exactly `200`. `ExampleUserAgent_Invite_integration`
+The example output is exactly `200`. `ExampleUserAgent_DoInvite_integration`
 shows the analogous INVITE endpoint flow: Bob accepts in `OnInvite`, Alice
 waits for `op.First`, and the published session terminates through BYE. Both
 endpoints listen so their automatically derived Contacts can route in-dialog

@@ -62,20 +62,20 @@ func TestUserAgent_EndpointUDP_Integration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sender.Close() })
 
-	op, err := sender.Message(t.Context(), trgt)
+	op, err := sender.DoMessage(t.Context(), trgt)
 	if !errors.Is(err, useragent.ErrNotStarted) {
-		t.Fatalf("UserAgent.Message() on sender before Start error = %v, want %v", err, useragent.ErrNotStarted)
+		t.Fatalf("UserAgent.DoMessage() on sender before Start error = %v, want %v", err, useragent.ErrNotStarted)
 	}
 	if op != nil {
-		t.Fatalf("UserAgent.Message() on sender before Start op = %v, want nil", op)
+		t.Fatalf("UserAgent.DoMessage() on sender before Start op = %v, want nil", op)
 	}
 	if err := sender.Start(t.Context()); err != nil {
 		t.Fatalf("UserAgent.Start() on sender error = %v, want nil", err)
 	}
 
-	op, err = sender.Message(t.Context(), trgt)
+	op, err = sender.DoMessage(t.Context(), trgt)
 	if err != nil {
-		t.Fatalf("UserAgent.Message() on sender error = %v, want nil", err)
+		t.Fatalf("UserAgent.DoMessage() on sender error = %v, want nil", err)
 	}
 	res, err := op.Wait(t.Context())
 	if err != nil {
@@ -216,9 +216,9 @@ func TestUserAgent_AutoContact_Integration(t *testing.T) {
 			}
 
 			peer := newRawPeer(t)
-			op, err := ua.Invite(t.Context(), uriFor(msgPeerAddr(t, peer)))
+			op, err := ua.DoInvite(t.Context(), uriFor(msgPeerAddr(t, peer)))
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			req, src := readReq(t, peer)
 			requireContact(req)

@@ -119,7 +119,7 @@ type InviteOperation struct {
 	cleanupWG sync.WaitGroup
 }
 
-// Invite starts an outgoing INVITE operation toward target.
+// DoInvite starts an outgoing INVITE operation toward target.
 //
 // The operation uses the endpoint owned by the user agent and derives its
 // own context from ctx, so a later cancellation reports a canceled outcome
@@ -132,7 +132,7 @@ type InviteOperation struct {
 // the admitted operation's context before the initial INVITE is built —
 // a lifecycle seal landing during preparation cancels it — and on
 // success the application worker starts.
-func (ua *UserAgent) Invite(ctx context.Context, target sip.AnyURI, opts ...InviteOptions) (*InviteOperation, error) {
+func (ua *UserAgent) DoInvite(ctx context.Context, target sip.AnyURI, opts ...InviteOptions) (*InviteOperation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))
 	}

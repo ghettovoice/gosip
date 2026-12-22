@@ -16,7 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/sip/header"
 )
 
-// sessReqRes is the outcome of one Session.Request call under test.
+// sessReqRes is the outcome of one Session.DoRequest call under test.
 type sessReqRes struct {
 	res *sip.ResponseEnvelope
 	err error
@@ -90,8 +90,8 @@ func TestSession_CustomRequest(t *testing.T) {
 			"bye",
 			"ack",
 		} {
-			if _, err := sess.Request(t.Context(), mtd); !errors.Is(err, dialog.ErrUnsupportedMethod) {
-				t.Fatalf("Session.Request(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
+			if _, err := sess.DoRequest(t.Context(), mtd); !errors.Is(err, dialog.ErrUnsupportedMethod) {
+				t.Fatalf("Session.DoRequest(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
 			}
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
@@ -120,7 +120,7 @@ func TestSession_CustomRequest(t *testing.T) {
 
 		infoDone := make(chan sessReqRes, 1)
 		go func() {
-			res, err := sess.Request(t.Context(), sip.RequestMethodInfo, dialog.RequestOptions{
+			res, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo, dialog.RequestOptions{
 				Body:        []byte("session-info"),
 				ContentType: &header.ContentType{Type: "application", Subtype: "x-session"},
 			})
@@ -179,8 +179,8 @@ func TestSession_CustomRequest(t *testing.T) {
 
 		// While the close exchange is in flight, a further managed send
 		// fails without consuming a sequence number.
-		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
-			t.Fatalf("Session.Request() during close error = %v, want %v", err, dialog.ErrInvalidState)
+		if _, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
+			t.Fatalf("Session.DoRequest() during close error = %v, want %v", err, dialog.ErrInvalidState)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
 			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
@@ -191,10 +191,10 @@ func TestSession_CustomRequest(t *testing.T) {
 		feed(t, infoSend, resOK(t, infoSend))
 		out := testutil.WaitResult(t, infoDone, "custom INFO result")
 		if out.err != nil {
-			t.Fatalf("Session.Request(INFO) error = %v, want nil", out.err)
+			t.Fatalf("Session.DoRequest(INFO) error = %v, want nil", out.err)
 		}
 		if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-			t.Fatalf("Session.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
+			t.Fatalf("Session.DoRequest(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
 		}
 
 		// Answering the BYE commits the close; a terminated session
@@ -204,8 +204,8 @@ func TestSession_CustomRequest(t *testing.T) {
 			t.Fatalf("manager Shutdown() error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, sess.Done(), "sess.Done()")
-		if _, err := sess.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrTerminated) {
-			t.Fatalf("Session.Request() after termination error = %v, want %v", err, dialog.ErrTerminated)
+		if _, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrTerminated) {
+			t.Fatalf("Session.DoRequest() after termination error = %v, want %v", err, dialog.ErrTerminated)
 		}
 		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
 			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)

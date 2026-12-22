@@ -36,9 +36,9 @@ func shutdownExample(ua *useragent.UserAgent, timeout time.Duration) error {
 	return nil
 }
 
-// ExampleUserAgent_Message_integration runs a MESSAGE operation end to end
+// ExampleUserAgent_DoMessage_integration runs a MESSAGE operation end to end
 // over loopback UDP between two independent public endpoints.
-func ExampleUserAgent_Message_integration() {
+func ExampleUserAgent_DoMessage_integration() {
 	bobAOR, err := sip.ParseURI("sip:bob@example.net")
 	if err != nil {
 		fmt.Println("error:", err)
@@ -95,7 +95,7 @@ func ExampleUserAgent_Message_integration() {
 
 	// The Request-URI is Bob's bound listener address. Operations use
 	// ordinary contexts: endpoint ownership is established by New and Start.
-	op, err := uaAlice.Message(opCtx, target, useragent.MessageOperationOptions{
+	op, err := uaAlice.DoMessage(opCtx, target, useragent.MessageOperationOptions{
 		Body: []byte("ping"),
 	})
 	if err != nil {
@@ -113,11 +113,11 @@ func ExampleUserAgent_Message_integration() {
 	// 200
 }
 
-// ExampleUserAgent_Invite_integration runs one INVITE between two public
+// ExampleUserAgent_DoInvite_integration runs one INVITE between two public
 // endpoints, waits for the first published session, and terminates it.
 // Both endpoints listen so their automatically derived Contacts can route
 // in-dialog requests.
-func ExampleUserAgent_Invite_integration() {
+func ExampleUserAgent_DoInvite_integration() {
 	bobAOR, err := sip.ParseURI("sip:bob@example.net")
 	if err != nil {
 		fmt.Println("error:", err)
@@ -176,7 +176,7 @@ func ExampleUserAgent_Invite_integration() {
 
 	opCtx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()
-	op, err := uaAlice.Invite(opCtx, target, useragent.InviteOptions{
+	op, err := uaAlice.DoInvite(opCtx, target, useragent.InviteOptions{
 		Timing: sip.TimingConfig{
 			T1:    50 * time.Millisecond,
 			T4:    100 * time.Millisecond,

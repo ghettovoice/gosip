@@ -58,14 +58,14 @@ func TestRedirectPolicy_ContactOrder(t *testing.T) {
 		contact := header.Contact{lo, {URI: tel}, expired, badQRange, badQSyntax, hi1, hi2, top}
 		garbage := &header.Any{Name: "Contact", Value: "garbage"}
 
-		op, err := fx.ua.Message(sip.ContextWithElement(ctx, fx.elm), peerURI("bob"), MessageOperationOptions{
+		op, err := fx.ua.DoMessage(sip.ContextWithElement(ctx, fx.elm), peerURI("bob"), MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		initial := fx.next(t, sip.RequestMethodMessage, "")

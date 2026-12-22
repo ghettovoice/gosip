@@ -947,7 +947,7 @@ func (s *outReqSpy) requests() []*sip.Request {
 	return slices.Clone(s.reqs)
 }
 
-func TestDialog_Request_Integration(t *testing.T) {
+func TestDialog_DoRequest_Integration(t *testing.T) {
 	t.Parallel()
 
 	env := managedPair(t)
@@ -992,7 +992,7 @@ func TestDialog_Request_Integration(t *testing.T) {
 		t.Fatalf("405 Allow header = %v, want BYE advertised", allow)
 	}
 
-	// Dialog.Request sends an ordinary request out through the
+	// Dialog.DoRequest sends an ordinary request out through the
 	// constructor-bound element.
 	type reqOutcome struct {
 		res *sip.ResponseEnvelope
@@ -1000,7 +1000,7 @@ func TestDialog_Request_Integration(t *testing.T) {
 	}
 	outCh := make(chan reqOutcome, 1)
 	go func() {
-		res, err := uac.Request(t.Context(), sip.RequestMethodInfo)
+		res, err := uac.DoRequest(t.Context(), sip.RequestMethodInfo)
 		outCh <- reqOutcome{res: res, err: err}
 	}()
 
@@ -1044,10 +1044,10 @@ func TestDialog_Request_Integration(t *testing.T) {
 
 	out := <-outCh
 	if out.err != nil {
-		t.Fatalf("Dialog.Request(INFO) error = %v, want nil", out.err)
+		t.Fatalf("Dialog.DoRequest(INFO) error = %v, want nil", out.err)
 	}
 	if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
-		t.Fatalf("Dialog.Request(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
+		t.Fatalf("Dialog.DoRequest(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
 	}
 
 	// Only A's transports sent requests; B saw none — the managed send
@@ -1071,8 +1071,8 @@ func TestDialog_Request_Integration(t *testing.T) {
 	if !env.mng.UnregisterDialog(uac) {
 		t.Fatal("Manager.UnregisterDialog(uac) = false, want true")
 	}
-	if _, err := uac.Request(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
-		t.Fatalf("Dialog.Request() after detach error = %v, want %v", err, dialog.ErrInvalidState)
+	if _, err := uac.DoRequest(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("Dialog.DoRequest() after detach error = %v, want %v", err, dialog.ErrInvalidState)
 	}
 	// The already settled INFO transaction may still emit lawful
 	// retransmissions on the same branch; a rejected send must add no
@@ -1227,7 +1227,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		// gate: no capture and no CSeq allocation while it is held.
 		infoErr := make(chan error, 1)
 		go func() {
-			_, err := uac.Request(t.Context(), sip.RequestMethodInfo)
+			_, err := uac.DoRequest(t.Context(), sip.RequestMethodInfo)
 			infoErr <- err
 		}()
 		synctest.Wait()
@@ -1263,8 +1263,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 			t.Errorf("INFO Via branch = %q, want fresh branch different from the re-INVITE", infoBranch)
 		}
 		fx.reply(t, sentInfo)
-		if err := testutil.WaitResult(t, infoErr, "uac.Request(INFO)"); err != nil {
-			t.Fatalf("Dialog.Request(INFO) error = %v, want nil", err)
+		if err := testutil.WaitResult(t, infoErr, "uac.DoRequest(INFO)"); err != nil {
+			t.Fatalf("Dialog.DoRequest(INFO) error = %v, want nil", err)
 		}
 
 		termErr := make(chan error, 1)

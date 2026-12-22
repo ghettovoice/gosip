@@ -163,7 +163,7 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 
 			opCtx, stop := context.WithCancel(ctx)
 			defer stop()
-			op, err := fx.ua.Invite(
+			op, err := fx.ua.DoInvite(
 				sip.ContextWithElement(opCtx, fx.elm),
 				inviteAttemptTarget(memPeerAddr),
 				InviteOptions{
@@ -174,7 +174,7 @@ func TestUserAgent_InviteCancelPending(t *testing.T) {
 				},
 			)
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -235,7 +235,7 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 
 		opCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(opCtx, fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{
@@ -244,7 +244,7 @@ func runCancelPending(t *testing.T, parentCancel bool) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		termCount := countInviteTxTerm(t, inv)
@@ -359,7 +359,7 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 
 		opCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(opCtx, fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{
@@ -368,7 +368,7 @@ func runCancelAfterFirst(t *testing.T, parentCancel bool) {
 			},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 		termCount := countInviteTxTerm(t, inv)

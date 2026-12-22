@@ -280,8 +280,8 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				if scenario == "before send" {
 					before := sess.Dialog().Snapshot().LocalCSeq
 					cancel()
-					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, context.Canceled) {
-						t.Errorf("Session.ReInvite() error = %v, want %v", err, context.Canceled)
+					if _, err := sess.DoReInvite(ctx, memOffer); !errors.Is(err, context.Canceled) {
+						t.Errorf("Session.DoReInvite() error = %v, want %v", err, context.Canceled)
 					}
 					synctest.Wait()
 					fx.quiet(t, "canceled before send")
@@ -296,8 +296,8 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 						cancel()
 						registered <- tx
 					})))
-					if _, err := sess.ReInvite(ctx, memOffer); !errors.Is(err, ErrCanceled) {
-						t.Fatalf("Session.ReInvite() error = %v, want %v", err, ErrCanceled)
+					if _, err := sess.DoReInvite(ctx, memOffer); !errors.Is(err, ErrCanceled) {
+						t.Fatalf("Session.DoReInvite() error = %v, want %v", err, ErrCanceled)
 					}
 					tx := testutil.WaitResult(t, registered, "registered INVITE")
 					synctest.Wait()
@@ -314,7 +314,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				inv := nextStrict(t, fx, sip.RequestMethodInvite, "tagB")
 				cancel()
 				if got := testutil.WaitResult(t, call, "canceled caller"); got.res != nil || !errors.Is(got.err, context.Canceled) {
-					t.Fatalf("Session.ReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
+					t.Fatalf("Session.DoReInvite() = (%v, %v), want (nil, context.Canceled)", got.res, got.err)
 				}
 				synctest.Wait()
 				fx.quiet(t, "Calling after cancellation")
@@ -377,7 +377,7 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				nextStrict(t, fx, sip.RequestMethodAck, "tagB")
 				if result := testutil.WaitResult(t, again, "reused session"); result.err != nil ||
 					result.res == nil || result.res.Status() != sip.ResponseStatusOK {
-					t.Fatalf("next Session.ReInvite() = %+v, want success", result)
+					t.Fatalf("next Session.DoReInvite() = %+v, want success", result)
 				}
 				drainExcept(t, fx)
 			})

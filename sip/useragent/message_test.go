@@ -88,7 +88,7 @@ func newMsgSender(tb testing.TB, components ...sip.ElementComponent) *msgSenderF
 	return &msgSenderFixture{wireEndpoint: endpoint, ua: endpoint.ua, aor: aor}
 }
 
-func TestUserAgent_Message_Integration(t *testing.T) {
+func TestUserAgent_DoMessage_Integration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("user agent to user agent", func(t *testing.T) {
@@ -106,14 +106,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		})
 
 		ctx := t.Context()
-		op, err := fxA.ua.Message(ctx, uriFor(endpointB.addr), useragent.MessageOperationOptions{
+		op, err := fxA.ua.DoMessage(ctx, uriFor(endpointB.addr), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() on uaA error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() on uaA error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() on uaA op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() on uaA op = nil, want non-nil")
 		}
 
 		res, err := op.Wait(ctx)
@@ -134,12 +134,12 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		body := []byte("ping")
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{Body: body})
+		op, err := fx.ua.DoMessage(ctx, target, useragent.MessageOperationOptions{Body: body})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -237,14 +237,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -270,12 +270,12 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		body := []byte("ping")
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, target, useragent.MessageOperationOptions{Body: body})
+		op, err := fx.ua.DoMessage(ctx, target, useragent.MessageOperationOptions{Body: body})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		// Validation and copying complete in the synchronous gate, so
@@ -387,15 +387,15 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 					ctx = elmCtx
 				}
 
-				op, err := u.Message(ctx, tt.target, tt.opts)
+				op, err := u.DoMessage(ctx, tt.target, tt.opts)
 				if op != nil {
-					t.Fatalf("UserAgent.Message() op = %v, want nil", op)
+					t.Fatalf("UserAgent.DoMessage() op = %v, want nil", op)
 				}
 				if !errors.Is(err, tt.want) {
-					t.Fatalf("UserAgent.Message() error = %v, want %v", err, tt.want)
+					t.Fatalf("UserAgent.DoMessage() error = %v, want %v", err, tt.want)
 				}
 				if tt.class != nil && !tt.class(err) {
-					t.Errorf("UserAgent.Message() error = %v does not satisfy the expected class", err)
+					t.Errorf("UserAgent.DoMessage() error = %v does not satisfy the expected class", err)
 				}
 			})
 		}
@@ -416,14 +416,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if op != nil {
-			t.Fatalf("UserAgent.Message() op = %v, want nil", op)
+			t.Fatalf("UserAgent.DoMessage() op = %v, want nil", op)
 		}
 		if !errors.Is(err, useragent.ErrCanceled) || !errclass.IsCanceled(err) {
-			t.Fatalf("UserAgent.Message() error = %v, want canceled %v", err, useragent.ErrCanceled)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want canceled %v", err, useragent.ErrCanceled)
 		}
 		if got := len(tap.getReqs()); got != 0 {
 			t.Fatalf("outbound request attempts = %d, want 0", got)
@@ -437,14 +437,14 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		peer := newRawPeer(t)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)
@@ -475,7 +475,7 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 		complete := make(chan struct{}, 1)
 
 		ctx := t.Context()
-		op, err := fx.ua.Message(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
+		op, err := fx.ua.DoMessage(ctx, uriFor(msgPeerAddr(t, peer)), useragent.MessageOperationOptions{
 			Body: []byte("ping"),
 			OnProgress: func(_ context.Context, res *sip.ResponseEnvelope) {
 				progCh <- res.Status()
@@ -485,10 +485,10 @@ func TestUserAgent_Message_Integration(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("UserAgent.Message() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoMessage() error = %v, want nil", err)
 		}
 		if op == nil {
-			t.Fatal("UserAgent.Message() op = nil, want non-nil")
+			t.Fatal("UserAgent.DoMessage() op = nil, want non-nil")
 		}
 
 		captured, src := readReq(t, peer)

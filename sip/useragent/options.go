@@ -8,18 +8,18 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// OptionsOperationOptions configures a [UserAgent.Options] operation.
+// OptionsOperationOptions configures a [UserAgent.DoOptions] operation.
 type OptionsOperationOptions struct {
 	// OperationOptions carries the shared per-operation timing and the
 	// progress and completion callbacks bound at creation.
 	OperationOptions
 }
 
-// OptionsOperation is the handle of an in-flight [UserAgent.Options] operation.
+// OptionsOperation is the handle of an in-flight [UserAgent.DoOptions] operation.
 // The embedded operation exposes Wait, Cancel, and Done.
 type OptionsOperation struct{ *operation }
 
-// Options starts an OPTIONS operation toward target on the endpoint owned by
+// DoOptions starts an OPTIONS operation toward target on the endpoint owned by
 // the user agent.
 //
 // The synchronous gate runs before any worker starts: a done context
@@ -34,7 +34,7 @@ type OptionsOperation struct{ *operation }
 // The returned handle resolves through [operation.Wait]: an ordinary final
 // response — success or failure — resolves the response outcome, while a
 // send failure, cancellation, or shutdown resolves the classified error.
-func (ua *UserAgent) Options(ctx context.Context, trgt sip.AnyURI, opts ...OptionsOperationOptions) (*OptionsOperation, error) {
+func (ua *UserAgent) DoOptions(ctx context.Context, trgt sip.AnyURI, opts ...OptionsOperationOptions) (*OptionsOperation, error) {
 	// A pre-canceled caller never reaches a worker.
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(NewCanceledError(err))

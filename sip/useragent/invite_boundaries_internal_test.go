@@ -28,13 +28,13 @@ func TestInviteOperation_PreviewWithoutCallback(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -80,13 +80,13 @@ func TestInviteOperation_AckAfterRegisterFailure(t *testing.T) {
 				}))
 				defer unbind()
 
-				op, err := fx.ua.Invite(
+				op, err := fx.ua.DoInvite(
 					sip.ContextWithElement(t.Context(), fx.elm),
 					inviteAttemptTarget(memPeerAddr),
 					InviteOptions{Timing: timing, Offer: memOffer},
 				)
 				if err != nil {
-					t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+					t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 				}
 				inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -145,13 +145,13 @@ func TestInviteOperation_TimerMOutlivesCleanupBudget(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -192,13 +192,13 @@ func TestInviteOperation_BoundsLateCancellation(t *testing.T) {
 		timing := sip.TimingConfig{T1: 50 * time.Millisecond, T4: 100 * time.Millisecond}
 		fx := newInviteMemFixture(t, Options{})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -287,13 +287,13 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: policy()})
-			op, err := fx.ua.Invite(
+			op, err := fx.ua.DoInvite(
 				sip.ContextWithElement(t.Context(), fx.elm),
 				inviteAttemptTarget(memPeerAddr),
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			assertDeadline(t, fx, op, fx.next(t, sip.RequestMethodInvite, ""))
 
@@ -313,13 +313,13 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: policy()})
-			op, err := fx.ua.Invite(
+			op, err := fx.ua.DoInvite(
 				sip.ContextWithElement(t.Context(), fx.elm),
 				inviteAttemptTarget(memPeerAddr),
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 			assertDeadline(t, fx, op, inv)
@@ -346,13 +346,13 @@ func TestInviteOperation_RedirectDeadline(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			p := policy()
 			fx := newInviteMemFixture(t, Options{RedirectPolicy: p})
-			op, err := fx.ua.Invite(
+			op, err := fx.ua.DoInvite(
 				sip.ContextWithElement(t.Context(), fx.elm),
 				inviteAttemptTarget(memPeerAddr),
 				InviteOptions{Timing: timing, Offer: memOffer},
 			)
 			if err != nil {
-				t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
 			inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -423,13 +423,13 @@ func TestInviteOperation_AnswersLateOfferAfterCancel(t *testing.T) {
 			Negotiator: &lateOfferSpy{offerSpy{answer: memAnswer}},
 		})
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offerless: true},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 
@@ -496,13 +496,13 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 			return capture(ctx, req)
 		}
 
-		op, err := fx.ua.Invite(
+		op, err := fx.ua.DoInvite(
 			sip.ContextWithElement(t.Context(), fx.elm),
 			inviteAttemptTarget(memPeerAddr),
 			InviteOptions{Timing: timing, Offer: memOffer},
 		)
 		if err != nil {
-			t.Fatalf("UserAgent.Invite() error = %v, want nil", err)
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 		}
 		inv := fx.next(t, sip.RequestMethodInvite, "")
 

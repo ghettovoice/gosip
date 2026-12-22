@@ -94,12 +94,12 @@ func TestUserAgent_InviteRejectsBeforeMakeOffer(t *testing.T) {
 			ua := tc.ua(t)
 			spy := &offerSpy{}
 			ctx := sip.ContextWithElement(t.Context(), &sip.Element{})
-			op, err := ua.Invite(ctx, testInviteTarget(t), InviteOptions{Negotiator: spy})
+			op, err := ua.DoInvite(ctx, testInviteTarget(t), InviteOptions{Negotiator: spy})
 			if !errors.Is(err, ErrClosed) {
-				t.Fatalf("UserAgent.Invite() error = %v, want %v", err, ErrClosed)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want %v", err, ErrClosed)
 			}
 			if op != nil {
-				t.Fatalf("UserAgent.Invite() op = %v, want nil", op)
+				t.Fatalf("UserAgent.DoInvite() op = %v, want nil", op)
 			}
 			if got := spy.calls.Load(); got != 0 {
 				t.Fatalf("spy.MakeOffer calls = %d, want 0", got)
@@ -153,7 +153,7 @@ func TestUserAgent_InviteShutdownCancelsMakeOffer(t *testing.T) {
 			res := make(chan inviteResult, 1)
 			ctx := sip.ContextWithElement(t.Context(), &sip.Element{})
 			go func() {
-				op, err := ua.Invite(ctx, testInviteTarget(t))
+				op, err := ua.DoInvite(ctx, testInviteTarget(t))
 				res <- inviteResult{op: op, err: err}
 			}()
 
@@ -165,10 +165,10 @@ func TestUserAgent_InviteShutdownCancelsMakeOffer(t *testing.T) {
 			}
 			got := testutil.WaitResult(t, res, "Invite result")
 			if !errors.Is(got.err, ErrCanceled) {
-				t.Fatalf("UserAgent.Invite() error = %v, want %v", got.err, ErrCanceled)
+				t.Fatalf("UserAgent.DoInvite() error = %v, want %v", got.err, ErrCanceled)
 			}
 			if got.op != nil {
-				t.Fatalf("UserAgent.Invite() op = %v, want nil", got.op)
+				t.Fatalf("UserAgent.DoInvite() op = %v, want nil", got.op)
 			}
 		})
 	}
@@ -192,12 +192,12 @@ func TestUserAgent_InviteFailedPreparationReleasesWorker(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ua.Close() })
 	ctx := sip.ContextWithElement(t.Context(), &sip.Element{})
-	op, err := ua.Invite(ctx, testInviteTarget(t))
+	op, err := ua.DoInvite(ctx, testInviteTarget(t))
 	if err == nil {
-		t.Fatal("UserAgent.Invite() error = nil, want the preparation failure")
+		t.Fatal("UserAgent.DoInvite() error = nil, want the preparation failure")
 	}
 	if op != nil {
-		t.Fatalf("UserAgent.Invite() op = %v, want nil", op)
+		t.Fatalf("UserAgent.DoInvite() op = %v, want nil", op)
 	}
 	if err := ua.Shutdown(t.Context()); err != nil {
 		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
