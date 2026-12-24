@@ -55,7 +55,7 @@
 // caller's context budget. Both lifecycle operations stop registration
 // maintenance locally. Neither removes registrar bindings; call
 // [registration.Binding.Unregister] before shutdown when remote removal is
-// required. Live migration and state restore remain deferred concerns.
+// required. Neither operation transfers live sessions to another endpoint.
 //
 // Outgoing operations optionally follow redirect responses under a
 // [RedirectPolicy]. The chain is bounded by maximum depth, a shared logical
@@ -66,12 +66,22 @@
 // Every user agent owns a private [dialog.Manager]. Inbound dialog requests are
 // routed before standalone method dispatch. [UserAgent.DoInvite] publishes a
 // [Session] for every usable confirmed fork once that branch's ACK left the
-// endpoint; an accepted inbound INVITE publishes the confirmed session the same
-// way. A [Session] exposes the bound dialog, a sticky Done signal,
+// endpoint; an accepted inbound INVITE publishes after the 2xx send,
+// without waiting for a matching ACK. A [Session] exposes the bound dialog,
+// a sticky Done signal,
 // concurrency-safe shared-BYE termination, termination subscriptions, and
 // re-INVITE. Offer and answer content stays application-owned and opaque.
 // [UserAgent.LookupDialog] finds public dialogs by ID, and
 // [UserAgent.LookupSession] finds their published sessions.
+// [Session.BindSnapshotHandler] delivers the current stable or final
+// [SessionSnapshot] and subsequent commits. [UserAgent.BindSessionSnapshotHandler]
+// receives only future commits across public sessions. Both deliver detached
+// copies asynchronously in revision order per leg and subscription.
+// [Session.Snapshot] requires a stable acknowledged leg or returns a
+// non-restorable final commit after termination. [UserAgent.RestoreSession]
+// attaches a saved stable leg before Start or while running without signaling
+// or replaying setup. Applications provide persistence, cross-process
+// fencing, identity, authentication, media and reachability.
 //
 // Managed outbound registration uses the shared registration client state and
 // requires a reachable effective Contact: configured

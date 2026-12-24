@@ -70,6 +70,7 @@ func (s *Session) recvReInvite(
 		wireCtx: wireCtx, endWire: endWire, finished: make(chan struct{}), stop: make(chan context.Context, 1),
 		replayCtx: replayCtx, stopReplay: stopReplay,
 	}
+	dialogcore.RetainInboundExchange(ctx)
 	release, admitted := ua.trackReInviteWork(in)
 	if !admitted {
 		in.endReInviteWire()
@@ -147,6 +148,7 @@ func (in *IncomingReInvite) endReInviteWire() {
 	in.cancel()
 	if in.reserveFinal() {
 		in.sess.reInvite.finish(in.slot)
+		dialogcore.FinishInboundExchange(in.wireCtx)
 		close(in.finished)
 	}
 }
@@ -233,7 +235,8 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 		if err != nil {
 			return errors.Wrap(err)
 		}
-		opts.Headers = make(sip.Headers).Set(header.Contact{{URI: ua.inviteContact()}}, answer.ContentType)
+		opts.Headers = make(sip.Headers).Set(header.Contact{{URI: ua.inviteContact()}}).
+			CopyFrom(answer.Headers, "Content-Type")
 		opts.Body = answer.Body
 	}
 
@@ -286,6 +289,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 		unbindAck = in.bindLegacyAck(dlg)
 		return errors.Wrap(sendReInviteRes(ctx, in.wireCtx, in.tx, res, budget, func() {
 			atSend = in.sess.reInvite.remoteWatermark()
+			stageAdvertisedContact(dlg, res.Message().Headers)
 		}))
 	})
 	in.sess.reInvite.finish(in.slot)
@@ -295,6 +299,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 			untrack()
 		}
 		releaseHold()
+		dialogcore.FinishInboundExchange(in.wireCtx)
 	}
 	if err != nil {
 		release()
@@ -319,6 +324,7 @@ func (in *IncomingReInvite) finishRejected(
 	wireCtx, stopWire := context.WithCancel(in.wireCtx)
 	err := sendReInviteRes(ctx, wireCtx, in.tx, res, budget, nil)
 	in.sess.reInvite.finish(in.slot)
+	dialogcore.FinishInboundExchange(in.wireCtx)
 	if err != nil {
 		stopWire()
 		releaseHold()

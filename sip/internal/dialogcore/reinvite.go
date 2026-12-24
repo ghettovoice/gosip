@@ -28,7 +28,7 @@ func (d *Dialog) reInviteReadyLocked() error {
 	if err := d.reInviteAdmitLocked(); err != nil {
 		return errors.Wrap(err)
 	}
-	if (d.role == RoleUAS && d.recvAck == nil) || (d.ackPending && !d.ackDone) {
+	if (d.role == RoleUAS || d.ackPending) && !d.initialAckLocked() {
 		return errors.Wrap(newInvalidStateErr("dialog is awaiting its initial ACK"))
 	}
 	return nil
@@ -192,6 +192,7 @@ func TrackReInviteAck(dlg *Dialog, seq uint) (acked <-chan struct{}, release fun
 		dlg.mu.Lock()
 		if cur, ok := dlg.reInviteAcks[seq]; ok && cur == ch {
 			delete(dlg.reInviteAcks, seq)
+			dlg.flushSnapLocked()
 		}
 		dlg.mu.Unlock()
 	}
@@ -346,9 +347,30 @@ func BuildReInviteAck(route ReInviteRoute, inv *sip.Request, trgt *sip.URI) (*si
 }
 
 type (
-	inReInviteDispatchKey struct{}
-	inReInviteDispatch    func(context.Context, sip.ServerTransaction, func(context.Context) error) error
+	inboundExchangeKey struct{}
+	inboundExchange    struct {
+		retained bool
+		release  func()
+	}
+	inboundReInviteDispatchKey struct{}
+	inboundReInviteDispatch    func(context.Context, sip.ServerTransaction, func(context.Context) error) error
 )
+
+// RetainInboundExchange transfers the ingress hold to the asynchronous
+// responder. Call synchronously in the receiver before starting any workers.
+func RetainInboundExchange(ctx context.Context) {
+	if exchange, ok := ctx.Value(inboundExchangeKey{}).(*inboundExchange); ok {
+		exchange.retained = true
+	}
+}
+
+// FinishInboundExchange releases a retained hold at rejection or at the
+// end of the accepted ACK window, independently of passive retransmissions.
+func FinishInboundExchange(ctx context.Context) {
+	if exchange, ok := ctx.Value(inboundExchangeKey{}).(*inboundExchange); ok {
+		exchange.release()
+	}
+}
 
 // WithInboundReInviteDispatch gives the owning UA control over the wire
 // scope of a new in-dialog INVITE, even before negotiation is enabled.
@@ -356,13 +378,13 @@ func WithInboundReInviteDispatch(
 	ctx context.Context,
 	dispatch func(context.Context, sip.ServerTransaction, func(context.Context) error) error,
 ) context.Context {
-	return context.WithValue(ctx, inReInviteDispatchKey{}, inReInviteDispatch(dispatch))
+	return context.WithValue(ctx, inboundReInviteDispatchKey{}, inboundReInviteDispatch(dispatch))
 }
 
 // DispatchInboundReInvite runs the manager's first dispatch in the
 // owner's wire scope, if this request came through an owning UA.
 func DispatchInboundReInvite(ctx context.Context, tx sip.ServerTransaction, recv func(context.Context) error) error {
-	if dispatch, ok := ctx.Value(inReInviteDispatchKey{}).(inReInviteDispatch); ok {
+	if dispatch, ok := ctx.Value(inboundReInviteDispatchKey{}).(inboundReInviteDispatch); ok {
 		return errors.Wrap(dispatch(ctx, tx, recv))
 	}
 	return errors.Wrap(recv(ctx))

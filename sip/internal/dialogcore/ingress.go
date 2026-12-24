@@ -26,6 +26,9 @@ import (
 // makes the transport layer send a second rejection. Only an answer
 // that could not be sent reports an error.
 func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) error {
+	if !d.sendReadiness.Ready() {
+		return errors.Wrap(newInvalidStateErr("endpoint not started"))
+	}
 	if req == nil || req.Message() == nil {
 		return errors.Wrap(newInvalidMsgErr("nil request"))
 	}
@@ -37,6 +40,13 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 		}
 		return nil
 	}
+
+	exchange := inboundExchange{release: BeginExchange(d)}
+	defer func() {
+		if !exchange.retained {
+			exchange.release()
+		}
+	}()
 
 	// The exact binding is captured once and re-checked at admission: a
 	// swapped or removed binding never invokes its stale hook, but an
@@ -90,6 +100,7 @@ func (d *Dialog) RecvRequest(ctx context.Context, req *sip.RequestEnvelope) erro
 		Finish(d, TerminationReasonRemoteBye, nil, nil)
 		return errors.Wrap(re)
 	case binding != nil:
+		ctx = context.WithValue(ctx, inboundExchangeKey{}, &exchange)
 		return errors.Wrap(binding.recv(ctx, req, tx, seq))
 	case !sip.IsKnownRequestMethod(msg.Method):
 		return errors.Wrap(d.respond(ctx, req, sip.ResponseStatusNotImplemented))

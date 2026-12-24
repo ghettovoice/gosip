@@ -49,9 +49,9 @@ func TestDialog_ConstructorAttemptProducer(t *testing.T) {
 			if dlg == nil {
 				t.Fatal("dialog constructor returned nil dialog, want non-nil")
 			}
-			snap := dlg.Snapshot()
+			snap := observedState(dlg)
 			if snap.Role != tt.wantRole || snap.State != dialog.StateConfirmed {
-				t.Errorf("(Dialog.Snapshot().Role, Dialog.Snapshot().State) = (%v, %v), want (%v, %v)",
+				t.Errorf("(Dialog.Role(), Dialog.State()) = (%v, %v), want (%v, %v)",
 					snap.Role, snap.State, tt.wantRole, dialog.StateConfirmed)
 			}
 		})
@@ -230,14 +230,14 @@ func TestManager_StaleRegistration(t *testing.T) {
 		t.Fatalf("Manager.LookupDialog() after stale detach = (%v, %v), want (%v, true)", got, ok, repl)
 	}
 	for name, dlg := range map[string]*dialog.Dialog{"old": old, "replacement": repl} {
-		if got := dlg.Snapshot().State; got != dialog.StateConfirmed {
-			t.Errorf("%s Dialog.Snapshot().State after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
+		if got := dlg.State(); got != dialog.StateConfirmed {
+			t.Errorf("%s Dialog.State() after detach = %v, want %v (detach never terminates)", name, got, dialog.StateConfirmed)
 		}
 	}
 
 	// Explicit detach and re-registration of the same live pointer
 	// restores its route; the dialog itself is untouched.
-	before := repl.Snapshot()
+	before := observedState(repl)
 	if !mng.UnregisterDialog(repl) {
 		t.Fatal("Manager.UnregisterDialog(replacement) = false, want true")
 	}
@@ -247,7 +247,7 @@ func TestManager_StaleRegistration(t *testing.T) {
 	if got, ok := mng.LookupDialog(repl.ID()); !ok || got != repl {
 		t.Fatalf("Manager.LookupDialog() after re-register = (%v, %v), want (%v, true)", got, ok, repl)
 	}
-	assertSameSnap(t, before, repl.Snapshot())
+	assertSameSnap(t, before, observedState(repl))
 
 	if mng.UnregisterDialog(nil) {
 		t.Error("Manager.UnregisterDialog(nil) = true, want false")

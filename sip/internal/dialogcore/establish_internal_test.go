@@ -112,8 +112,8 @@ func TestConfirmUAS_PromotesEarly(t *testing.T) {
 	if sawState != StateConfirmed {
 		t.Fatalf("dialog state inside exposeAndSend = %v, want %v", sawState, StateConfirmed)
 	}
-	if v := uas.Snapshot(); v.State != StateConfirmed {
-		t.Fatalf("uas Dialog.Snapshot().State = %v, want %v", v.State, StateConfirmed)
+	if got := uas.State(); got != StateConfirmed {
+		t.Fatalf("uas Dialog.State() = %v, want %v", got, StateConfirmed)
 	}
 	if v := testutil.WaitResult(t, confirmed, "confirmed delivery"); v.State != StateConfirmed {
 		t.Fatalf("confirmed delivery state = %v, want %v", v.State, StateConfirmed)

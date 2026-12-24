@@ -39,8 +39,8 @@ func (ua *UserAgent) buildInviteReq(target sip.AnyURI, offer Body) (*sip.Request
 	}
 
 	hdrs := make(sip.Headers).Set(header.Contact{{URI: ua.inviteContact()}})
-	if opts.ContentType != nil {
-		hdrs.Set(opts.ContentType)
+	if ct, ok := opts.Headers.ContentType(); ok {
+		hdrs.Set(ct)
 	}
 	req, err := sip.NewRequest(
 		sip.RequestMethodInvite,

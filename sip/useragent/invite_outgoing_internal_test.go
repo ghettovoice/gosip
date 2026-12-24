@@ -371,6 +371,21 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		feed(t, inv, resB)
 		ackB1 := nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv)
 		sessB := pubSess(t, op, 1)
+		events := make(chan *SessionSnapshot, 8)
+		unbind := sessB.BindSnapshotHandler(SessionSnapshotHandlerFunc(func(_ context.Context, s *SessionSnapshot) {
+			events <- s
+		}))
+		defer unbind()
+		stable := testutil.WaitResult(t, events, "B stable snapshot")
+		if stable.Dialog.State != dialog.StateConfirmed {
+			t.Fatalf("B initial snapshot state = %v, want confirmed", stable.Dialog.State)
+		}
+		copyB, err := dialogcore.ManagedAckCopy(sessB.Dialog())
+		if err != nil {
+			t.Fatalf("dialogcore.ManagedAckCopy() error = %v, want nil", err)
+		}
+		copyB.WithMessage(func(r *sip.Request) { r.Method = sip.RequestMethodBye })
+
 		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagC", Body{}))
 		nextStrict(t, fx, sip.RequestMethodAck, "tagC", inv)
 		pubSess(t, op, 2)
@@ -388,9 +403,23 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 			t.Fatalf("Session.Terminate() on sessB error = %v, want nil", err)
 		}
 		testutil.WaitClosed(t, sessB.Done(), "B session Done")
+		before, err := sessB.Snapshot()
+		if err != nil {
+			t.Fatalf("Session.Snapshot() before replay error = %v, want nil", err)
+		}
+		sessionSnapshotLog(events).check(t, before)
 
 		feed(t, inv, resB.Clone().(*sip.ResponseEnvelope))
 		ackB2 := nextStrict(t, fx, sip.RequestMethodAck, "tagB", inv, byeB)
+		after, err := sessB.Snapshot()
+		if err != nil {
+			t.Fatalf("Session.Snapshot() after replay error = %v, want nil", err)
+		}
+		synctest.Wait()
+		if after.Dialog.State != dialog.StateTerminated || after.Dialog.Revision != before.Dialog.Revision ||
+			!after.Dialog.Time.Equal(before.Dialog.Time) || len(events) != 0 {
+			t.Error("duplicate 2xx changed the terminal session commit or republished it")
+		}
 		if got := len(op.Sessions()); got != 2 {
 			t.Fatalf("InviteOperation.Sessions() len = %d after 200 replay, want 2", got)
 		}

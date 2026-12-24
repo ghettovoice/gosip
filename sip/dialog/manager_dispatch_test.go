@@ -2,7 +2,9 @@ package dialog_test
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -25,6 +27,349 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
+
+func restoreJSONDialog(t *testing.T, elm *sip.Element, snap *dialog.Snapshot) *dialog.Dialog {
+	t.Helper()
+	data, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("json.Marshal(dialog.Snapshot) error = %v, want nil", err)
+	}
+	var decoded dialog.Snapshot
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal(dialog.Snapshot) error = %v, want nil", err)
+	}
+	restored, err := dialog.RestoreDialog(elm, &decoded)
+	if err != nil {
+		t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+	}
+	assertSameSnap(t, *snap, *mustSnapshot(t, restored))
+	return restored
+}
+
+func TestManager_SnapshotIsolation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("forks and terminal drain", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testSnapshotForks)
+	})
+	t.Run("reentrant unbind", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var manager dialog.Manager
+			dlg, _, prod := recordingRoutes(t, nil)
+			if err := manager.RegisterDialog(dlg); err != nil {
+				t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
+			}
+			remove := make(chan struct{})
+			removed := make(chan struct{}, 1)
+			block := make(chan struct{})
+			var calls atomic.Int32
+			var unbind func()
+			unbind = manager.BindSnapshotHandler(dialog.SnapshotHandlerFunc(func(context.Context, *dialog.Snapshot) {
+				calls.Add(1)
+				<-remove
+				unbind()
+				removed <- struct{}{}
+				<-block
+			}))
+			dialogcore.MarkUACAckSent(dlg)
+			synctest.Wait()
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("initial callback count = %d, want 1", got)
+			}
+			captureInfo(t, dlg, prod)
+			close(remove)
+			<-removed
+			unbind()
+			if err := manager.Close(); err != nil {
+				t.Fatalf("dialog.Manager.Close() error = %v, want nil", err)
+			}
+			close(block)
+			synctest.Wait()
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("callback count after queued and future commits = %d, want 1", got)
+			}
+		})
+	})
+}
+
+func testSnapshotForks(t *testing.T) {
+	fx := newCloseMemPair(t)
+	invite, _ := newInvite(t)
+	block := make(chan struct{})
+	release := sync.OnceFunc(func() { close(block) })
+	defer release()
+	entered := make(chan struct{})
+	slow := make(chan *dialog.Snapshot, 4)
+	unbindSlow := fx.mng.BindSnapshotHandler(dialog.SnapshotHandlerFunc(func(_ context.Context, snap *dialog.Snapshot) {
+		if snap.ID.RemoteTag == "fork-a" && snap.Revision == 1 {
+			close(entered)
+			<-block
+		}
+		slow <- snap
+	}))
+	defer unbindSlow()
+	handler, fast := snapshotRecorder()
+	unbindFast := fx.mng.BindSnapshotHandler(handler)
+	defer unbindFast()
+
+	start := func(tag string) *dialog.Dialog {
+		t.Helper()
+		res := newInviteRes(t, invite, sip.ResponseStatusOK, tag)
+		res.Headers.Set(header.Contact{{URI: peerURI(fx.peer.addr, "bob")}})
+		dlg, err := dialog.NewUAC(fx.elmA, invite, res)
+		if err != nil {
+			t.Fatalf("dialog.NewUAC(%s) error = %v, want nil", tag, err)
+		}
+		if err := fx.mng.RegisterDialog(dlg); err != nil {
+			t.Fatalf("dialog.Manager.RegisterDialog(%s) error = %v, want nil", tag, err)
+		}
+		if err := dlg.SendAck(t.Context()); err != nil {
+			t.Fatalf("dialog.Dialog.SendAck(%s) error = %v, want nil", tag, err)
+		}
+		<-fx.tpA.requests
+		return dlg
+	}
+	a := start("fork-a")
+	<-entered
+	initial := mustSnapshot(t, a)
+	first := <-fast
+	assertSameSnap(t, *initial, *first)
+	if first.RemoteTarget == nil {
+		t.Fatal("initial snapshot RemoteTarget = nil, want a mutable target")
+	}
+	first.RemoteTarget.Addr = sip.MakeHostAddr("evil.example.test")
+	assertSameSnap(t, *initial, *mustSnapshot(t, a))
+	target := peerURI(fx.addrB, "new")
+	if changed, err := dialogcore.RefreshReInviteTarget(t.Context(), a, target); !changed || err != nil {
+		t.Fatalf("dialogcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
+	}
+	refreshed := mustSnapshot(t, a)
+	assertSameSnap(t, *refreshed, *<-fast)
+	if err := a.SendAck(t.Context()); err != nil {
+		t.Fatalf("Dialog.SendAck() after target refresh error = %v, want nil", err)
+	}
+	if replay := <-fx.tpA.requests; replay.tx != nil || !initial.RemoteTarget.Equal(replay.req.URI()) {
+		t.Fatal("ACK replay did not use the original target and stateless dispatch")
+	}
+	assertSameSnap(t, *refreshed, *mustSnapshot(t, a))
+	b := start("fork-b")
+	assertSameSnap(t, *mustSnapshot(t, b), *<-fast)
+	synctest.Wait()
+	if len(slow) != 1 {
+		t.Fatalf("deliveries while fork-a blocked = %d, want 1 for fork-b", len(slow))
+	}
+	assertSameSnap(t, *mustSnapshot(t, b), *<-slow)
+
+	if !dialogcore.Finish(a, dialogcore.TerminationReasonManagerClosed, nil, nil) {
+		t.Fatal("dialogcore.Finish() = false, want terminal commit")
+	}
+	final := mustSnapshot(t, a)
+	if final.State != dialog.StateTerminated || final.Revision != refreshed.Revision+1 {
+		t.Fatalf("final snapshot = %+v, want terminated revision %d", final, refreshed.Revision+1)
+	}
+	assertSameSnap(t, *final, *<-fast)
+	lateHandler, late := snapshotRecorder()
+	unbindLate := a.BindSnapshotHandler(lateHandler)
+	defer unbindLate()
+	assertSameSnap(t, *final, *<-late)
+
+	done := make(chan error, 1)
+	go func() { done <- errors.Wrap(fx.mng.Shutdown(t.Context())) }()
+	bye := <-fx.tpA.requests
+	if got := bye.req.Method(); got != sip.RequestMethodBye {
+		t.Fatalf("shutdown request method = %v, want BYE", got)
+	}
+	fx.reply(t, bye)
+	if err := <-done; err != nil {
+		t.Fatalf("dialog.Manager.Shutdown() error = %v, want nil", err)
+	}
+	assertSameSnap(t, *mustSnapshot(t, b), *<-fast)
+	assertSameSnap(t, *mustSnapshot(t, b), *<-slow)
+	release()
+	for _, want := range []*dialog.Snapshot{initial, refreshed, final} {
+		assertSameSnap(t, *want, *<-slow)
+	}
+	synctest.Wait()
+	if got := len(late) + len(slow) + len(fast); got != 0 {
+		t.Fatalf("extra snapshot deliveries = %d, want 0", got)
+	}
+}
+
+func exchangeRestoredInfo(t *testing.T, dlg *dialog.Dialog, peer *wirePeer, spy *outReqSpy) *sip.Request {
+	t.Helper()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := dlg.DoRequest(t.Context(), sip.RequestMethodInfo)
+		done <- err
+	}()
+	got := peer.recvReq(5 * time.Second)
+	info, ok := got.msg.(*sip.Request)
+	if got.err != nil || !ok || info.Method != sip.RequestMethodInfo {
+		t.Fatalf("peer received %v, %v, want INFO, nil", got.msg, got.err)
+	}
+	if err := peer.reply(info, got.src); err != nil {
+		t.Fatalf("peer INFO 200 send error = %v, want nil", err)
+	}
+	if err := testutil.WaitResult(t, done, "Dialog.DoRequest(INFO)"); err != nil {
+		t.Fatalf("Dialog.DoRequest(INFO) error = %v, want nil", err)
+	}
+	if sent := spy.requests(); len(sent) == 0 || !sameReq(sent[0], info) {
+		t.Fatal("restored INFO did not match the request sent through the bound element")
+	}
+	return info
+}
+
+func TestManager_RestoredDialog_Integration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("UAC forks and loose routing", func(t *testing.T) {
+		t.Parallel()
+
+		env := managedPair(t)
+		peer := newWirePeer(t)
+		spy := &outReqSpy{}
+		spy.mount(env.elmA)
+		manager := env.mng
+		fx := newCloseMemPair(t)
+		invite, _ := newInvite(t)
+		loose := looseRouteURI()
+		loose.Addr = sip.MakeHostPortAddr("127.0.0.1", peer.addr.Port())
+		capture := func(tag, host string) *dialog.Snapshot {
+			t.Helper()
+			res := newInviteRes(t, invite, sip.ResponseStatusOK, tag)
+			res.Headers.Set(header.Contact{{URI: &sip.URI{Addr: sip.MakeHostAddr(host)}}})
+			res.Headers.Set(header.RecordRoute{{URI: strictRouteURI()}, {URI: loose}})
+			source, err := dialog.NewUAC(fx.elmA, invite, res)
+			if err != nil {
+				t.Fatalf("dialog.NewUAC(%s) error = %v, want nil", tag, err)
+			}
+			if err := source.SendAck(t.Context()); err != nil {
+				t.Fatalf("dialog.Dialog.SendAck(%s) error = %v, want nil", tag, err)
+			}
+			return mustSnapshot(t, source)
+		}
+
+		elm := env.elmA
+		var other dialog.Manager
+		snap := capture("fork-a", "bob.example.test")
+		sibling := capture("fork-b", "second.example.test")
+		first := restoreJSONDialog(t, elm, snap)
+		second := restoreJSONDialog(t, elm, sibling)
+		duplicate := restoreJSONDialog(t, elm, snap)
+		if _, ok := manager.LookupDialog(snap.ID); ok {
+			t.Fatal("dialog.Manager.LookupDialog() before registration found a restored dialog")
+		}
+		for _, leg := range []*dialog.Dialog{first, second} {
+			if err := manager.RegisterDialog(leg); err != nil {
+				t.Fatalf("dialog.Manager.RegisterDialog(%v) error = %v, want nil", leg.ID(), err)
+			}
+		}
+		if err := manager.RegisterDialog(duplicate); !errors.Is(err, dialog.ErrDuplicateRegistration) {
+			t.Fatalf("dialog.Manager.RegisterDialog(duplicate) error = %v, want dialog.ErrDuplicateRegistration", err)
+		}
+		if err := other.RegisterDialog(duplicate); err != nil {
+			t.Fatalf("other dialog.Manager.RegisterDialog() error = %v, want nil", err)
+		}
+		if got, ok := manager.LookupDialog(snap.ID); !ok || got != first {
+			t.Fatalf("dialog.Manager.LookupDialog() = (%p, %v), want (%p, true)", got, ok, first)
+		}
+		info := exchangeRestoredInfo(t, first, peer, spy)
+		if seq, ok := info.Headers.CSeq(); !ok || seq.SeqNum != 43 {
+			t.Fatalf("restored INFO CSeq = %v, want 43", seq)
+		}
+		if got := first.RemoteTarget(); got == nil || got.Addr.Host() != "bob.example.test" {
+			t.Fatalf("restored Dialog.RemoteTarget() = %v, want bob.example.test", got)
+		}
+		if !snap.RemoteTarget.Equal(info.URI) {
+			t.Fatalf("loose INFO URI = %v, want %v", info.URI, snap.RemoteTarget)
+		}
+		assertRoutes(t, routeHops(info.Headers), []wantRoute{
+			{host: "127.0.0.1", port: peer.addr.Port(), flags: []string{"lr"}},
+			{host: "192.0.2.10", port: 5060},
+		})
+		if !manager.UnregisterDialog(first) {
+			t.Fatal("dialog.Manager.UnregisterDialog(first) = false, want true")
+		}
+		if got, ok := manager.LookupDialog(sibling.ID); !ok || got != second {
+			t.Fatalf("dialog.Manager.LookupDialog(sibling) = (%p, %v), want (%p, true)", got, ok, second)
+		}
+		assertSameSnap(t, *sibling, *mustSnapshot(t, second))
+		assertSameSnap(t, *snap, *mustSnapshot(t, duplicate))
+	})
+
+	t.Run("UAS refreshed strict route and sequence boundaries", func(t *testing.T) {
+		t.Parallel()
+
+		env := managedPair(t)
+		peer := newWirePeer(t)
+		spy := &outReqSpy{}
+		spy.mount(env.elmA)
+		manager := env.mng
+		invite, _ := newInvite(t)
+		strict := peerURI(peer.addr, "edge")
+		invite.Headers.Set(header.RecordRoute{{URI: strict}, {URI: looseRouteURI()}})
+		source, err := dialog.NewUAS(newElem(t), invite, newInviteRes(t, invite, sip.ResponseStatusOK, "bob"))
+		if err != nil {
+			t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
+		}
+		ack := sip.NewRequestEnvelope(newDiagReq(t, source.ID(), sip.RequestMethodAck, testInviteSeq))
+		if !dialogcore.DispatchDialogAck(source, ack) {
+			t.Fatal("dialogcore.DispatchDialogAck() = false, want true")
+		}
+
+		if err := manager.RegisterDialog(source); err != nil {
+			t.Fatalf("dialog.Manager.RegisterDialog(source) error = %v, want nil", err)
+		}
+		if err := source.ValidateRequest(newDiagReq(t, source.ID(), sip.RequestMethodOptions, 50)); err != nil {
+			t.Fatalf("source dialog.Dialog.ValidateRequest(50) error = %v, want nil", err)
+		}
+		target := &sip.URI{Addr: sip.MakeHostPortAddr("192.0.2.99", 5070)}
+		if changed, err := dialogcore.RefreshReInviteTarget(t.Context(), source, target); !changed || err != nil {
+			t.Fatalf("dialogcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
+		}
+		snap := mustSnapshot(t, source)
+		if !manager.UnregisterDialog(source) {
+			t.Fatal("dialog.Manager.UnregisterDialog(source) = false, want true")
+		}
+		elm := env.elmA
+		restored := restoreJSONDialog(t, elm, snap)
+		if err := manager.RegisterDialog(restored); err != nil {
+			t.Fatalf("dialog.Manager.RegisterDialog(restored) error = %v, want nil", err)
+		}
+		stale := newDiagReq(t, restored.ID(), sip.RequestMethodOptions, 49)
+		if err := restored.ValidateRequest(stale); !errors.Is(err, dialog.ErrCSeqOutOfOrder) {
+			t.Fatalf("restored dialog.Dialog.ValidateRequest(49) error = %v, want dialog.ErrCSeqOutOfOrder", err)
+		}
+		assertSameSnap(t, *snap, *mustSnapshot(t, restored))
+		info := exchangeRestoredInfo(t, restored, peer, spy)
+		if !strict.Equal(info.URI) {
+			t.Fatalf("strict INFO URI = %v, want %v", info.URI, strict)
+		}
+		assertRoutes(t, routeHops(info.Headers), []wantRoute{
+			{host: "192.0.2.20", port: 5060, flags: []string{"lr"}},
+			{host: "192.0.2.99", port: 5070},
+		})
+		if !manager.UnregisterDialog(restored) {
+			t.Fatal("dialog.Manager.UnregisterDialog(restored) = false, want true")
+		}
+		snap.LocalCSeq = math.MaxUint32
+		exhausted := restoreJSONDialog(t, elm, snap)
+		if err := manager.RegisterDialog(exhausted); err != nil {
+			t.Fatalf("dialog.Manager.RegisterDialog(exhausted) error = %v, want nil", err)
+		}
+		before := len(spy.requests())
+		if req, err := exhausted.DoRequest(t.Context(), sip.RequestMethodInfo); req != nil || !errors.Is(err, dialog.ErrCSeqExhausted) {
+			t.Fatalf("exhausted Dialog.DoRequest(INFO) = (%p, %v), want (nil, dialog.ErrCSeqExhausted)", req, err)
+		}
+		if got := len(spy.requests()); got != before {
+			t.Errorf("sends after exhaustion = %d, want %d", got, before)
+		}
+		assertSameSnap(t, *snap, *mustSnapshot(t, exhausted))
+	})
+}
 
 // peerMsg is one datagram outcome read by the wire peer.
 type peerMsg struct {
@@ -631,14 +976,14 @@ func TestManager_TransactionFirst_Integration(t *testing.T) {
 	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusMethodNotAllowed {
 		t.Fatalf("REFER response status = %v, want %v", res.Status, sip.ResponseStatusMethodNotAllowed)
 	}
-	if got := uas.Snapshot().RemoteCSeq; got != 45 {
+	if got := uas.RemoteCSeq(); got != 45 {
 		t.Fatalf("RemoteCSeq after REFER = %d, want 45", got)
 	}
 	peer.send(t, wireDiagReq(t, id, sip.RequestMethodRefer, 44, nil), env.addrB)
 	if res := peer.readFinalRes(t, "call-txfirst@example.test"); res.Status != sip.ResponseStatusServerInternalError {
 		t.Fatalf("low-CSeq response status = %v, want %v", res.Status, sip.ResponseStatusServerInternalError)
 	}
-	if got := uas.Snapshot().RemoteCSeq; got != 45 {
+	if got := uas.RemoteCSeq(); got != 45 {
 		t.Fatalf("RemoteCSeq after rejected request = %d, want 45", got)
 	}
 
@@ -999,8 +1344,16 @@ func TestDialog_DoRequest_Integration(t *testing.T) {
 		err error
 	}
 	outCh := make(chan reqOutcome, 1)
+	body := []byte("v=0")
+	extra := &header.Any{Name: "X-Test", Value: "one"}
+	opts := dialog.RequestOptions{
+		MaxForwards: 12,
+		RPort:       true,
+		Headers:     make(sip.Headers).Set(extra, &header.ContentType{Type: "application", Subtype: "sdp"}),
+		Body:        body,
+	}
 	go func() {
-		res, err := uac.DoRequest(t.Context(), sip.RequestMethodInfo)
+		res, err := uac.DoRequest(t.Context(), sip.RequestMethodInfo, opts)
 		outCh <- reqOutcome{res: res, err: err}
 	}()
 
@@ -1038,6 +1391,15 @@ func TestDialog_DoRequest_Integration(t *testing.T) {
 	if cseq == nil || cseq.SeqNum != testInviteSeq+1 || cseq.Method != sip.RequestMethodInfo {
 		t.Fatalf("INFO CSeq = %v, want %d INFO", cseq, testInviteSeq+1)
 	}
+	if got := uac.State(); got != dialog.StateConfirmed {
+		t.Fatalf("Dialog.State() during INFO = %v, want %v", got, dialog.StateConfirmed)
+	}
+	if got := uac.LocalCSeq(); got != cseq.SeqNum {
+		t.Fatalf("Dialog.LocalCSeq() during INFO = %d, want %d", got, cseq.SeqNum)
+	}
+	if got := uac.RemoteTarget(); !wantTarget.Equal(got) {
+		t.Fatalf("Dialog.RemoteTarget() during INFO = %v, want %v", got, wantTarget)
+	}
 	if err := peer.reply(info, gotReq.src); err != nil {
 		t.Fatalf("peer INFO 200 send error = %v, want nil", err)
 	}
@@ -1049,6 +1411,21 @@ func TestDialog_DoRequest_Integration(t *testing.T) {
 	if out.res == nil || out.res.Status() != sip.ResponseStatusOK {
 		t.Fatalf("Dialog.DoRequest(INFO) status = %v, want %v", out.res, sip.ResponseStatusOK)
 	}
+	body[0], extra.Value = 'X', "changed"
+	for _, msg := range append(spyA.requests(), info) {
+		if got := hdrVals(t, msg.Headers, "X-Test"); !slices.Equal(got, []string{"one"}) {
+			t.Errorf("INFO X-Test = %v, want [one]", got)
+		}
+		if ct, ok := msg.Headers.ContentType(); !ok || ct.RenderValue() != "application/sdp" {
+			t.Errorf("INFO Content-Type = %v, want application/sdp", ct)
+		}
+		if got, ok := msg.Headers.MaxForwards(); !ok || got != 12 {
+			t.Errorf("INFO Max-Forwards = %v, want 12", got)
+		}
+		if got, ok := msg.Headers.ContentLength(); !ok || got != 3 || string(msg.Body) != "v=0" {
+			t.Errorf("INFO length/body = %v/%q, want 3/v=0", got, msg.Body)
+		}
+	}
 
 	// Only A's transports sent requests; B saw none — the managed send
 	// leaves through the constructor-bound element regardless of where
@@ -1056,6 +1433,10 @@ func TestDialog_DoRequest_Integration(t *testing.T) {
 	mtdsA := spyA.methods()
 	if len(mtdsA) == 0 {
 		t.Fatal("A outbound request methods = [], want the managed INFO")
+	}
+	via, _ := spyA.requests()[0].Headers.FirstVia()
+	if val, ok := via.Params.Last("rport"); !ok || val != "" {
+		t.Errorf("outbound INFO rport = %q, %v, want empty, true", val, ok)
 	}
 	for _, mtd := range mtdsA {
 		if mtd != sip.RequestMethodInfo {
@@ -1086,11 +1467,11 @@ func TestDialog_DoRequest_Integration(t *testing.T) {
 	if mtds := spyB.methods(); len(mtds) != 0 {
 		t.Fatalf("B outbound request methods after detach = %v, want none", mtds)
 	}
-	if got := uac.Snapshot().LocalCSeq; got != testInviteSeq+1 {
+	if got := uac.LocalCSeq(); got != testInviteSeq+1 {
 		t.Fatalf("LocalCSeq after rejected send = %d, want %d (no allocation)", got, testInviteSeq+1)
 	}
-	if v := uac.Snapshot(); v.State != dialog.StateConfirmed {
-		t.Fatalf("dialog state after detach = %v, want %v", v.State, dialog.StateConfirmed)
+	if got := uac.State(); got != dialog.StateConfirmed {
+		t.Fatalf("dialog state after detach = %v, want %v", got, dialog.StateConfirmed)
 	}
 	select {
 	case <-uac.Done():
@@ -1127,7 +1508,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		if err := fx.mng.RegisterDialog(uac); err != nil {
 			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
-		before := uac.Snapshot()
+		before := uac.LocalCSeq()
 
 		// The INVITE wire send parks on releaseInv inside the transport,
 		// so the shared first-send gate is observably held while a
@@ -1154,8 +1535,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 				t.Context(),
 				uac,
 				dialog.RequestOptions{
-					Body:        body,
-					ContentType: ct,
+					Body:    body,
+					Headers: make(sip.Headers).Set(ct),
 				},
 				contact,
 				func(ctx context.Context, attempts iter.Seq[*sip.RequestAttempt], timing sip.TimingConfig) (sip.ClientTransaction, error) {
@@ -1192,8 +1573,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 						cseq, ok := req.Headers.CSeq()
 						if !ok {
 							t.Error("re-INVITE missing CSeq")
-						} else if cseq.Method != sip.RequestMethodInvite || cseq.SeqNum != before.LocalCSeq+1 {
-							t.Errorf("re-INVITE CSeq = %+v, want %d INVITE", cseq, before.LocalCSeq+1)
+						} else if cseq.Method != sip.RequestMethodInvite || cseq.SeqNum != before+1 {
+							t.Errorf("re-INVITE CSeq = %+v, want %d INVITE", cseq, before+1)
 						}
 						if len(req.Body) == 0 {
 							t.Error("re-INVITE body empty, want the offer")
@@ -1236,8 +1617,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 			t.Fatalf("outbound %v while the re-INVITE send is held, want none", early.req.Message().Method)
 		default:
 		}
-		if got := uac.Snapshot().LocalCSeq; got != before.LocalCSeq+1 {
-			t.Fatalf("LocalCSeq while the re-INVITE send is held = %d, want %d (INFO not allocated)", got, before.LocalCSeq+1)
+		if got := uac.LocalCSeq(); got != before+1 {
+			t.Fatalf("LocalCSeq while the re-INVITE send is held = %d, want %d (INFO not allocated)", got, before+1)
 		}
 
 		// Releasing the wire completes the re-INVITE start without
@@ -1255,8 +1636,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		}
 
 		sentInfo := waitMemReq(t, fx.tpA.requests, sip.RequestMethodInfo)
-		if cseq, _ := sentInfo.req.Message().Headers.CSeq(); cseq.SeqNum != before.LocalCSeq+2 {
-			t.Errorf("INFO CSeq = %+v, want %d", cseq, before.LocalCSeq+2)
+		if cseq, _ := sentInfo.req.Message().Headers.CSeq(); cseq.SeqNum != before+2 {
+			t.Errorf("INFO CSeq = %+v, want %d", cseq, before+2)
 		}
 		infoVia, _ := sentInfo.req.Message().Headers.FirstVia()
 		if infoBranch, _ := infoVia.Branch(); infoBranch == branch {
@@ -1270,8 +1651,8 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		termErr := make(chan error, 1)
 		go func() { termErr <- uac.Terminate(t.Context(), nil) }()
 		sentBye := waitMemReq(t, fx.tpA.requests, sip.RequestMethodBye)
-		if cseq, _ := sentBye.req.Message().Headers.CSeq(); cseq.SeqNum != before.LocalCSeq+3 {
-			t.Errorf("BYE CSeq = %+v, want %d", cseq, before.LocalCSeq+3)
+		if cseq, _ := sentBye.req.Message().Headers.CSeq(); cseq.SeqNum != before+3 {
+			t.Errorf("BYE CSeq = %+v, want %d", cseq, before+3)
 		}
 		fx.reply(t, sentBye)
 		if err := testutil.WaitResult(t, termErr, "uac.Terminate"); err != nil {
@@ -1451,7 +1832,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 			t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 		}
 		id := uas.ID()
-		before := uas.Snapshot()
+		before := observedState(uas)
 
 		const seqX, seqY = 100, 101
 		ackedX, releaseX := dialogcore.TrackReInviteAck(uas, seqX)
@@ -1500,7 +1881,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		if mtds := srvTxMethods(fx.elmB); len(mtds) != 0 {
 			t.Errorf("B server transaction methods after ACKs = %v, want none", mtds)
 		}
-		if after := uas.Snapshot(); after.LocalCSeq != before.LocalCSeq || after.RemoteCSeq != before.RemoteCSeq {
+		if after := observedState(uas); after.LocalCSeq != before.LocalCSeq || after.RemoteCSeq != before.RemoteCSeq {
 			t.Errorf("CSeq after ACK = %d/%d, want %d/%d",
 				after.LocalCSeq, after.RemoteCSeq,
 				before.LocalCSeq, before.RemoteCSeq,

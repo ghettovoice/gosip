@@ -91,6 +91,9 @@ func (d *Dialog) validateReq(req *sip.Request, bnd *reInviteBinding) (uint, erro
 	if d.state == StateTerminated {
 		return 0, errors.Wrap(newTermErr())
 	}
+	if !d.sendReadiness.Ready() {
+		return 0, errors.Wrap(newInvalidStateErr("endpoint not started"))
+	}
 
 	if bnd != nil {
 		if bnd != d.reInvite {
@@ -103,12 +106,11 @@ func (d *Dialog) validateReq(req *sip.Request, bnd *reInviteBinding) (uint, erro
 		if cseq.SeqNum <= d.rmtCSeq {
 			return 0, errors.Wrap(newCSeqOutOfOrderErr("remote CSeq %d not above %d", cseq.SeqNum, d.rmtCSeq))
 		}
-		d.rmtCSeq = cseq.SeqNum
-		return cseq.SeqNum, nil
 	}
 
 	if cseq.SeqNum > d.rmtCSeq {
 		d.rmtCSeq = cseq.SeqNum
+		d.commitSnapLocked()
 		return cseq.SeqNum, nil
 	}
 	if cseq.SeqNum < d.rmtCSeq {
@@ -126,6 +128,7 @@ func (d *Dialog) nextLocCSeqLocked() (uint, error) {
 		return 0, errors.Wrap(newCSeqExhaustedErr())
 	}
 	d.locCSeq++
+	d.commitSnapLocked()
 	return d.locCSeq, nil
 }
 

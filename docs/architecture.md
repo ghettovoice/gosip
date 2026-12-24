@@ -473,13 +473,26 @@ updates.
   not-local/no-handler/no-exchange fallback: a final answer or handled result
   consumes; a plain decline passes downstream.
 - `Shutdown` seals and drains UA work before shutting down the owned Element
-  and resources; `Close` is the forced endpoint seal. Registration, recovery,
-  and live migration remain deferred outside the current API.
+  and resources; `Close` is the forced endpoint seal. Neither transfers
+  live sessions or registration bindings to another endpoint.
 - The UA owns a private dialog manager. Dialog owns identity, routing and CSeq;
   the receiving Element owns transactions. Session handles opaque offer/answer
   and re-INVITE admission. ACK and CANCEL stay scoped to their exchange. A
   successful Contact refresh changes the remote target, not the route set.
-- See [the user guide](useragent.md) for the API and
+- `sip/internal/dialogcore` owns the per-leg recovery revision. The first
+  live commit requires initial ACK handoff to the local transport (UAC)
+  or matching ACK receipt (UAS). Overlapping tracked exchanges exclude
+  live capture until all finish. `Session.Snapshot` wraps that same
+  commit with the original AOR and last advertised local Contact.
+  Use direct dialog accessors for observation, not the fallible
+  `Dialog.Snapshot`.
+- `UserAgent.RestoreSession` installs the inbound route, lookup entries
+  and attached session atomically before startup or while running.
+  Registration failure rolls back the staged attachment. Startup gates
+  network use; admitted startup failure retires restored legs locally.
+  ID conflicts are local to the manager. Applications persist snapshots,
+  fence competing owners and route traffic to the replacement.
+- See [the recovery guide](useragent.md#recovering-a-session-on-a-replacement-endpoint) for the API and
   [the design roadmap](useragent-design.md#8-phases) for deferred work.
 
 ### 6.4 `sip/stats` (`sip/stats/`)

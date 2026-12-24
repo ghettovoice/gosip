@@ -182,22 +182,8 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	resC := forkRes(t, captured, "fork-c", "c", lisRouteURI(t, lisC))
 	resBReplay := resB.Clone().(*sip.Response)
 
-	type leg struct {
-		dlg *dialog.Dialog
-		ack *sip.RequestEnvelope
-	}
-	dlgsByID := map[dialog.ID]*leg{}
-	sendAck := func(l *leg) {
-		t.Helper()
-		clone, ok := l.ack.Clone().(*sip.RequestEnvelope)
-		if !ok {
-			t.Fatal("ACK clone is not a *sip.RequestEnvelope")
-		}
-		if err := elm.SendRequest(ctx, clone); err != nil {
-			t.Fatalf("sip.Element.SendRequest(ACK) error = %v, want nil", err)
-		}
-	}
-	deliver := func(res *sip.Response) *leg {
+	dlgsByID := map[dialog.ID]*dialog.Dialog{}
+	deliver := func(res *sip.Response) *dialog.Dialog {
 		t.Helper()
 		if err := tx.RecvResponse(ctx, sip.NewResponseEnvelope(res)); err != nil {
 			t.Fatalf("sip.ClientTransaction.RecvResponse() error = %v, want nil", err)
@@ -211,38 +197,38 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 		if l, ok := dlgsByID[id]; ok {
 			// A repeated 2xx for a known leg resends the retained ACK
 			// without touching the dialog.
-			sendAck(l)
+			if err := l.SendAck(ctx); err != nil {
+				t.Fatalf("Dialog.SendAck() replay error = %v, want nil", err)
+			}
 			return l
 		}
 		dlg, err := dialog.NewUAC(elm, captured, res)
 		if err != nil {
 			t.Fatalf("NewUAC() error = %v, want nil", err)
 		}
-		ack, err := dlg.NewAck(captured, res, dialog.RequestOptions{
-			Body:        []byte{0, 1, 255},
-			ContentType: &header.ContentType{Type: "application", Subtype: "octet-stream"},
+		err = dlg.SendAck(ctx, dialog.RequestOptions{
+			Body:    []byte{0, 1, 255},
+			Headers: make(sip.Headers).Set(&header.ContentType{Type: "application", Subtype: "octet-stream"}),
 		})
 		if err != nil {
-			t.Fatalf("Dialog.NewAck() error = %v, want nil", err)
+			t.Fatalf("Dialog.SendAck() error = %v, want nil", err)
 		}
-		l := &leg{dlg: dlg, ack: ack}
-		dlgsByID[id] = l
-		sendAck(l)
-		return l
+		dlgsByID[id] = dlg
+		return dlg
 	}
 
 	// Two forks answer; each delivers through the same built-in client
 	// transaction and produces its own dialog, ACK, and route.
 	legB := deliver(resB)
 	legC := deliver(resC)
-	snapC := legC.dlg.Snapshot()
+	snapC := mustSnapshot(t, legC)
 
 	// Terminate the b leg, then replay its 2xx: the consumer still
 	// answers the repeated response with the retained ACK.
-	if err := legB.dlg.Terminate(t.Context(), nil); err != nil {
+	if err := legB.Terminate(t.Context(), nil); err != nil {
 		t.Fatalf("legB Dialog.Terminate() error = %v, want nil", err)
 	}
-	snapBTerminated := legB.dlg.Snapshot()
+	snapBTerminated := mustSnapshot(t, legB)
 	deliver(resBReplay)
 
 	// The wire order is b, c, replayed b at each fork's listener port.
@@ -306,8 +292,8 @@ func TestDialog_ForkedInviteAckReplay_Integration(t *testing.T) {
 	if got := snapBTerminated.State; got != dialog.StateTerminated {
 		t.Errorf("fork-b dialog state = %v, want %v before replay", got, dialog.StateTerminated)
 	}
-	assertSameSnap(t, snapBTerminated, legB.dlg.Snapshot())
-	assertSameSnap(t, snapC, legC.dlg.Snapshot())
+	assertSameSnap(t, *snapBTerminated, *mustSnapshot(t, legB))
+	assertSameSnap(t, *snapC, *mustSnapshot(t, legC))
 
 	txMu.Lock()
 	gotTxMethods := slices.Clone(txMethods)

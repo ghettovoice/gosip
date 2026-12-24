@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/ghettovoice/gosip/internal/errors"
+	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
@@ -26,6 +27,8 @@ type sessBranch struct {
 	// registerBranch; the attached session uses it to reach the agent's
 	// internal session registry for its terminal cleanup.
 	owner *UserAgent
+	// origAOR is immutable once the branch admits a session.
+	origAOR *sip.URI
 }
 
 // newSessBranch wraps d in the session-attachment gate used by branch
@@ -51,7 +54,11 @@ func (b *sessBranch) ownerUA() *UserAgent {
 func (b *sessBranch) setOwner(ua *UserAgent) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
 	b.owner = ua
+	if b.origAOR == nil && ua != nil && ua.aor != nil {
+		b.origAOR, _ = ua.aor.Clone().(*sip.URI)
+	}
 }
 
 // attachSess admits s as the branch's session and reports whether the
@@ -139,19 +146,19 @@ func (ua *UserAgent) BindDialogHandler(hnd DialogHandler) (unbind func()) {
 }
 
 // LookupDialog returns the live, publicly registered dialog for id, including
-// early dialogs. It performs no I/O and reports a miss before startup, after
-// lifecycle sealing, or for cleanup-only routes.
+// early dialogs. Before startup only restored dialogs are visible. It performs
+// no I/O and reports a miss after lifecycle sealing or for cleanup-only routes.
 func (ua *UserAgent) LookupDialog(id dialog.ID) (*dialog.Dialog, bool) {
 	if ua == nil {
 		return nil, false
 	}
 
 	ua.mu.Lock()
-	err := ua.admitEndpointLocked()
+	closed, started := ua.closed, ua.started
 	mng := ua.dlgMng
 	ua.mu.Unlock()
 
-	if err != nil || mng == nil {
+	if closed || mng == nil {
 		return nil, false
 	}
 
@@ -159,13 +166,16 @@ func (ua *UserAgent) LookupDialog(id dialog.ID) (*dialog.Dialog, bool) {
 	if !ok || !dialogcore.IsAppVisible(dlg) {
 		return nil, false
 	}
+	if !started && dialogcore.SendReadinessOf(dlg) != &ua.restoreReady {
+		return nil, false
+	}
 	return dlg, true
 }
 
 // LookupSession returns the live, published session for dialog id. An early
 // dialog or an INVITE exchange whose session is still being established has
-// no published session. It performs no I/O and reports a miss before startup
-// or after lifecycle sealing.
+// no published session. Restored sessions are visible before startup.
+// It performs no I/O and reports a miss after lifecycle sealing.
 func (ua *UserAgent) LookupSession(id dialog.ID) (*Session, bool) {
 	dlg, ok := ua.LookupDialog(id)
 	if !ok {
@@ -271,6 +281,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 // before Done closes — without ever waiting for public termination
 // callbacks.
 type sessRegistry struct {
+	snaps     dialogcore.SnapshotBindings
 	mu        sync.Mutex
 	set       map[*Session]struct{}
 	published map[*dialog.Dialog]*Session

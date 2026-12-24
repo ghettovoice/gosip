@@ -10,19 +10,20 @@ import (
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 )
 
-// TestInviteOperation_PrepareAckFinishesBranch covers a usable branch
-// whose confirmation cannot produce a matching ACK: prepareAck fails the
-// branch and finishes its dialog locally so no registration or live
-// state survives the failed build.
+// A handler may already have confirmed an early dialog before the UA sees
+// the first 2xx. Correlation still precedes ACK preparation on that leg.
 func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name     string
 		register bool
+		mismatch bool
+		wantErr  error
 	}{
-		{name: "unregistered branch"},
-		{name: "registered branch"},
+		{name: "unregistered invalid answer", wantErr: dialog.ErrInvalidMessage},
+		{name: "registered invalid answer", register: true, wantErr: dialog.ErrInvalidMessage},
+		{name: "already confirmed mismatch", register: true, mismatch: true, wantErr: dialog.ErrMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -47,22 +48,25 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 				usable: true,
 			}
 
-			// A confirmation carrying another endpoint's tag can never
-			// produce a matching ACK: the real builder rejects it.
-			bad, err := inv.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
-				LocalTag: "carol",
-				Headers: make(sip.Headers).Set(header.Contact{
-					{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}},
-				}),
-			})
-			if err != nil {
-				t.Fatalf("sip.Request.NewResponse(200) error = %v, want nil", err)
-			}
-			ev := inviteAttemptEvent{req: sip.NewRequestEnvelope(inv)}
-
 			op := &InviteOperation{}
-			if ok := op.prepareAck(branch, ev, bad); ok {
-				t.Fatal("InviteOperation.prepareAck() = true, want false for a mismatched confirmation")
+			if !tc.mismatch {
+				branch.ackOpts = dialog.RequestOptions{Body: []byte("answer without Content-Type")}
+				if op.prepareAck(branch) {
+					t.Fatal("InviteOperation.prepareAck() = true, want false for invalid answer")
+				}
+			} else {
+				bad, err := inv.NewResponse(sip.ResponseStatusOK, sip.ResponseOptions{
+					LocalTag: "carol",
+					Headers: make(sip.Headers).Set(header.Contact{
+						{URI: &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostAddr("bob.example.test")}},
+					}),
+				})
+				if err != nil {
+					t.Fatalf("sip.Request.NewResponse(200) error = %v, want nil", err)
+				}
+				if op.confirm(branch, bad) {
+					t.Fatal("InviteOperation.confirm() = true, want false for a mismatched confirmation")
+				}
 			}
 			if !branch.failed.Load() {
 				t.Error("branch.failed = false, want true after a failed ACK build")
@@ -76,8 +80,8 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			if !ok {
 				t.Fatal("dialog has no committed terminal result, want finish")
 			}
-			if !errors.Is(term.Error, dialog.ErrMismatch) {
-				t.Fatalf("terminal outcome = %v, want %v", term.Error, dialog.ErrMismatch)
+			if !errors.Is(term.Error, tc.wantErr) {
+				t.Fatalf("terminal outcome = %v, want %v", term.Error, tc.wantErr)
 			}
 			if tc.register {
 				if got, ok := mng.LookupDialog(uac.ID()); ok {

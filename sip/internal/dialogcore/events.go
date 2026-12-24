@@ -23,7 +23,7 @@ type EventHandlerFunc func(Event)
 
 func (f EventHandlerFunc) HandleEvent(evt Event) { f(evt) }
 
-// ConfirmedEvent reports the dialog's committed confirmation snapshot.
+// ConfirmedEvent reports an unversioned observation at confirmation, not a recovery commit.
 type ConfirmedEvent struct{ Snapshot Snapshot }
 
 func (e ConfirmedEvent) clone() Event {
@@ -277,6 +277,7 @@ func TerminalResult(dlg *Dialog) (Termination, bool) {
 func WithBranchSetup(dlg *Dialog, install func() error) error {
 	dlg.mu.Lock()
 	mark := len(dlg.pending)
+	dirty := dlg.dirty
 	dlg.holds++
 	dlg.mu.Unlock()
 
@@ -286,10 +287,13 @@ func WithBranchSetup(dlg *Dialog, install func() error) error {
 	defer dlg.mu.Unlock()
 
 	dlg.holds--
-	dlg.releaseHoldLocked()
 	if err != nil {
 		dlg.discardPendingLocked(mark)
+		if !dlg.termSet {
+			dlg.dirty = dirty
+		}
 	}
+	dlg.releaseHoldLocked()
 	dlg.maybeDrainLocked()
 	return errors.Wrap(err)
 }
@@ -298,6 +302,7 @@ func WithBranchSetup(dlg *Dialog, install func() error) error {
 // re-evaluate the BYE gate once the outermost staging scope ended. It
 // must be called with d.mu held and d.holds already decremented.
 func (d *Dialog) releaseHoldLocked() {
+	d.flushSnapLocked()
 	if d.holds == 0 && d.holdCh != nil {
 		close(d.holdCh)
 		d.holdCh = nil
@@ -343,7 +348,7 @@ func (d *Dialog) discardStagedLocked() {
 // signal, opens the BYE gate, and commits the acknowledged event. It
 // must be called with d.mu held; a later or non-matching ACK is a no-op.
 func (d *Dialog) recordAckLocked(req *sip.RequestEnvelope) {
-	if d.termSet || d.role != RoleUAS || d.state != StateConfirmed || d.recvAck != nil {
+	if d.termSet || d.role != RoleUAS || d.state != StateConfirmed || d.initialAckLocked() {
 		return
 	}
 
@@ -353,6 +358,7 @@ func (d *Dialog) recordAckLocked(req *sip.RequestEnvelope) {
 	}
 
 	d.openGateLocked()
+	d.commitSnapLocked()
 	d.commitEvtLocked(AcknowledgedEvent{Ack: d.recvAck})
 }
 
@@ -379,7 +385,7 @@ func (d *Dialog) recordGateTimeout() {
 		return
 	}
 
-	if d.recvAck == nil && d.gateRes == nil {
+	if !d.initialAckLocked() && d.gateRes == nil {
 		cause := d.ackCause
 		if cause == nil {
 			cause = context.DeadlineExceeded
@@ -433,6 +439,10 @@ func (d *Dialog) finishLocked(reason TerminationReason, cause, outcome error) (c
 	d.signalCloseStartedLocked()
 	d.state = StateTerminated
 	d.term = Termination{Reason: reason, Cause: cause, Error: outcome}
+	// Select snapshot recipients before retiring either the lease or the
+	// object bindings. Already queued deliveries drain independently.
+	d.commitSnapLocked()
+	d.snapBinds.Retire()
 	if d.done != nil {
 		close(d.done)
 	}

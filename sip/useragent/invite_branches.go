@@ -58,10 +58,9 @@ type inviteBranch struct {
 	// never borrowed from another fork.
 	previewDone bool
 	preview     Body
-	// prepared is the cached complete ACK, including any branch answer.
-	// It survives route retirement and session removal so a duplicate
-	// 2xx always replays the identical message.
-	prepared *sip.RequestEnvelope
+	// ackPrepared directs repeats to the original dialog's cached ACK,
+	// even after route retirement and session removal.
+	ackPrepared bool
 	// sess is the UAC sess staged before the ACK's first wire
 	// send, coordinator-only: staging under the send lets a dialog
 	// that terminates while the send is in flight still publish with
@@ -123,6 +122,9 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 		branch = &inviteBranch{att: evt.att, sb: newSessBranch(dlg)}
 		op.setBranch(key, branch)
 		dialogcore.SetTiming(dlg, op.timing)
+		// Reserve ACK ownership before exposing the early dialog: a
+		// handler can call Confirm before the operation sees the 2xx.
+		dialogcore.SetUACAckPending(dlg)
 		// A provisional arriving after the cancellation commit still
 		// makes the branch routable for cleanup, but the setup hold and
 		// its handlers belong to branches that may still publish.
@@ -159,7 +161,7 @@ func (op *InviteOperation) maybePreview(branch *inviteBranch, res *sip.Response)
 	}
 
 	dlg := branch.diag()
-	if dlg.Snapshot().State != dialog.StateEarly {
+	if dlg.State() != dialog.StateEarly {
 		// A 183 arriving after confirmation never starts a preview.
 		return
 	}
@@ -182,8 +184,8 @@ func (op *InviteOperation) maybePreview(branch *inviteBranch, res *sip.Response)
 
 // handleSuccess processes a 2xx response: a repeat only replays the
 // prepared ACK, while a first 2xx negotiates once, confirms or
-// constructs the branch, registers its route, and prepares then sends
-// the cached ACK. Publication or cleanup admission happens exactly once
+// constructs the branch, and prepares then sends the dialog's ACK.
+// Publication or cleanup admission happens exactly once
 // after a successful send.
 func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Response) {
 	id, err := dialogcore.IDFromResponse(res)
@@ -193,7 +195,7 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 
 	key := inviteBranchKey{att: evt.att, id: id}
 	branch := op.branch(key)
-	if branch != nil && branch.prepared != nil {
+	if branch != nil && branch.ackPrepared {
 		// A duplicate 2xx on an ACKed — or ACK-prepared — fork replays
 		// only the cached ACK, even after the branch's session was
 		// removed or its route retired.
@@ -218,7 +220,7 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 		dialogcore.SetTiming(dlg, op.timing)
 		dialogcore.SetUACAckPending(dlg)
 		op.negotiate(branch, res)
-		if !op.prepareAck(branch, evt, res) {
+		if !op.prepareAck(branch) {
 			return
 		}
 		if routeFailed {
@@ -239,12 +241,13 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 		if !op.confirm(branch, res) {
 			return
 		}
-		if !op.prepareAck(branch, evt, res) {
+		if !op.prepareAck(branch) {
 			return
 		}
 	}
 
 	branch.res = evt.res
+	stageAdvertisedContact(branch.diag(), evt.req.Message().Headers)
 	op.sendAck(branch)
 }
 
@@ -263,23 +266,16 @@ func (op *InviteOperation) newBranch(key inviteBranchKey, evt inviteAttemptEvent
 }
 
 // confirm promotes an existing early branch to confirmed: the
-// ACK-pending mark and timing precede the state transition, and the
-// same dialog instance is promoted — never rebound. A confirmed dialog
-// reports true without further work.
+// ACK-pending mark and timing already precede registration, and the
+// same dialog instance is promoted — never rebound. Confirm still checks
+// correlation if a handler already confirmed the dialog.
 func (op *InviteOperation) confirm(branch *inviteBranch, res *sip.Response) bool {
 	dlg := branch.diag()
-	if dlg.Snapshot().State == dialog.StateEarly {
-		dialogcore.SetTiming(dlg, op.timing)
-		dialogcore.SetUACAckPending(dlg)
-		if _, err := dlg.Confirm(res); err != nil {
-			// The response cannot confirm this branch — a mismatch or a
-			// dialog already terminated. Nothing can be ACKed, so the
-			// branch is finished locally.
-			branch.failed.Store(true)
-			err = errors.Wrap(err)
-			dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, err, err)
-			return false
-		}
+	if _, err := dlg.Confirm(res); err != nil {
+		branch.failed.Store(true)
+		err = errors.Wrap(err)
+		dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, err, err)
+		return false
 	}
 	return true
 }
@@ -353,29 +349,26 @@ func (op *InviteOperation) negotiate(branch *inviteBranch, res *sip.Response) {
 	}
 }
 
-// prepareAck builds and caches the branch's complete ACK — including
-// any negotiated answer — before its first send. A built ACK is
-// retained for replay until the response window closes; a branch that
-// cannot produce one is finished locally. Only a wire send failure
-// leaves the prepared ACK for replay.
-func (op *InviteOperation) prepareAck(branch *inviteBranch, evt inviteAttemptEvent, res *sip.Response) bool {
-	if branch.prepared != nil {
+// prepareAck freezes the negotiated answer on the dialog before staging.
+// A branch that cannot prepare an ACK is finished locally.
+func (op *InviteOperation) prepareAck(branch *inviteBranch) bool {
+	if branch.ackPrepared {
 		return true
 	}
 
-	ack, err := branch.diag().NewAck(evt.req.Message(), res, branch.ackOpts)
-	if err != nil {
+	if err := dialogcore.PrepareManagedAck(branch.diag(), branch.ackOpts); err != nil {
 		branch.failed.Store(true)
 		err = errors.Wrap(err)
 		dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, err, err)
 		return false
 	}
 
-	branch.prepared = ack
+	branch.ackPrepared = true
+	branch.ackOpts = dialog.RequestOptions{}
 	return true
 }
 
-// sendAck dispatches a fresh copy of the branch's cached ACK
+// sendAck dispatches a fresh copy of the dialog's cached ACK
 // statelessly through its attempt's element on the wire-cleanup
 // context, so an ACK admitted before a forced teardown is still
 // cancellable, while one admitted after never starts. Only a
@@ -398,17 +391,19 @@ func (op *InviteOperation) sendAck(branch *inviteBranch) {
 		}
 	}
 
-	ack, _ := branch.prepared.Clone().(*sip.RequestEnvelope)
+	ack, err := dialogcore.ManagedAckCopy(branch.diag())
+	if err != nil {
+		return
+	}
 	if err := op.ua.elm.SendRequestStateless(op.wireCtx, ack); err != nil {
 		return
 	}
 
-	dlg := branch.diag()
-	dialogcore.MarkUACAckSent(dlg)
 	if branch.acked {
 		return
 	}
 
+	dialogcore.MarkUACAckSent(branch.diag())
 	branch.acked = true
 	if branch.usable && !op.canceled() {
 		op.publish(branch)
@@ -498,7 +493,7 @@ func (op *InviteOperation) retireEarly(att *inviteAttempt) {
 		if b.att != att || b.failed.Load() {
 			continue
 		}
-		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
+		if d := b.diag(); d.State() == dialog.StateEarly {
 			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
@@ -520,9 +515,9 @@ func (op *InviteOperation) sweepBranches() {
 	for _, b := range branches {
 		d := b.diag()
 		switch {
-		case d.Snapshot().State == dialog.StateEarly:
+		case d.State() == dialog.StateEarly:
 			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
-		case b.prepared != nil && !b.acked:
+		case b.ackPrepared && !b.acked:
 			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}

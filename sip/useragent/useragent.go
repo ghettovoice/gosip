@@ -11,6 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -53,6 +54,7 @@ type UserAgent struct {
 	startupDone   chan struct{}
 	cancelStartup context.CancelFunc
 	started       bool
+	restoreReady  dialogcore.SendReadiness
 	ops           map[*operation]context.CancelFunc
 	inviteOps     map[*InviteOperation]struct{}
 	inbounds      map[inboundResponder]struct{}
@@ -367,6 +369,7 @@ func (ua *UserAgent) Shutdown(ctx context.Context) error {
 // the public lifecycle's responsibility. It reports whether the UA drain
 // switched to forced cleanup.
 func (ua *UserAgent) drainUA(ctx context.Context) (forced bool, err error) {
+	defer ua.sessReg.snaps.Retire()
 	work := ua.snapshotInviteWork()
 	defer ua.endReInviteTxs() //nolint:contextcheck // wire revocation is lifecycle cleanup independent of the drain ctx
 	for _, stop := range work.stops {
@@ -442,6 +445,7 @@ func (ua *UserAgent) Close() error {
 // forceUA is the non-graceful UA-only cleanup: it never waits for workers
 // and never initiates a new BYE.
 func (ua *UserAgent) forceUA() {
+	defer ua.sessReg.snaps.Retire()
 	work := ua.snapshotInviteWork()
 	for _, stop := range work.stops {
 		stop(nil)

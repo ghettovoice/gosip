@@ -71,24 +71,9 @@ func (s State) String() string {
 	}
 }
 
-// Snapshot is a detached copy of a [Dialog]'s state, not a checkpoint for
-// restoring it. Mutating a snapshot does not affect the dialog it was taken
-// from. A zero LocalCSeq or RemoteCSeq means that counter is uninitialized.
-type Snapshot struct {
-	ID           ID                `json:"id"`
-	Role         Role              `json:"role"`
-	State        State             `json:"state"`
-	Local        header.NameAddr   `json:"local"`
-	Remote       header.NameAddr   `json:"remote"`
-	LocalCSeq    uint              `json:"local_cseq"`
-	RemoteCSeq   uint              `json:"remote_cseq"`
-	RemoteTarget *sip.URI          `json:"remote_target"`
-	RouteSet     []header.RouteHop `json:"route_set"`
-}
-
 // Dialog is a single SIP dialog leg created by an INVITE exchange.
 //
-// Create a Dialog only with [NewUAC] or [NewUAS]; a Dialog must not be
+// Create a Dialog with [NewUAC], [NewUAS] or [RestoreDialog]; it must not be
 // copied. Its identity, role, parties, initial INVITE CSeq number, and
 // transaction keys are immutable after construction, as is the request
 // attempt producer it is bound to: the dialog uses it for sends but
@@ -105,12 +90,19 @@ type Dialog struct {
 	key      sip.ClientTransactionKey
 	srvKey   sip.ServerTransactionKey // UAS only: initial INVITE server transaction key
 
-	mu      sync.Mutex
-	state   State
-	trgt    *sip.URI
-	routes  []header.RouteHop
-	locCSeq uint
-	rmtCSeq uint
+	mu        sync.Mutex
+	state     State
+	trgt      *sip.URI
+	routes    []header.RouteHop
+	locCSeq   uint
+	rmtCSeq   uint
+	committed *Snapshot
+	snapBinds SnapshotBindings
+	busy      int
+	dirty     bool
+
+	snapCnt snapContact
+	sessPub sessionPublication
 
 	// timing drives the close gate and send budgets; timingSet marks an
 	// explicit [SetTiming] override so transaction adoption cannot clobber it.
@@ -126,6 +118,7 @@ type Dialog struct {
 	ackWait    chan struct{}
 	ackDone    bool
 	ackPending bool
+	initialAck *initialAckState
 
 	// recvAck retains the detached first matching ACK; gateRes records
 	// the preferred terminal result a Timer L gate-open captured.
@@ -151,7 +144,11 @@ type Dialog struct {
 	draining bool
 	holdCh   chan struct{}
 
+	// Installed before publication and immutable thereafter.
+	sendReadiness *SendReadiness
+
 	// Registration ownership lease and the retire hook fired by Finish.
+	regCheck   func() error
 	reg        *regLease
 	retireHook func()
 	// appVisible distinguishes a user agent's public branch from a cleanup-only route.
@@ -183,6 +180,66 @@ type Dialog struct {
 
 // ID returns the dialog's immutable identity.
 func (d *Dialog) ID() ID { return d.id }
+
+// Role returns the local endpoint's role in the initial INVITE exchange.
+func (d *Dialog) Role() Role {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.role
+}
+
+// State returns the current lifecycle state.
+func (d *Dialog) State() State {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.state
+}
+
+// Local returns a detached copy of the local party's address and tag.
+func (d *Dialog) Local() header.NameAddr {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.loc.Clone()
+}
+
+// Remote returns a detached copy of the remote party's address and tag.
+func (d *Dialog) Remote() header.NameAddr {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rmt.Clone()
+}
+
+// LocalCSeq returns the current local sequence number, or zero if unset.
+func (d *Dialog) LocalCSeq() uint {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.locCSeq
+}
+
+// RemoteCSeq returns the current remote sequence number, or zero if unset.
+func (d *Dialog) RemoteCSeq() uint {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rmtCSeq
+}
+
+// RemoteTarget returns a detached copy of the current remote target, or nil if unset.
+func (d *Dialog) RemoteTarget() *sip.URI {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.trgt == nil {
+		return nil
+	}
+	trgt, _ := d.trgt.Clone().(*sip.URI)
+	return trgt
+}
+
+// RouteSet returns a detached copy of the current route set in routing order.
+func (d *Dialog) RouteSet() []header.RouteHop {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return cloneRouteSet(d.routes)
+}
 
 func (d *Dialog) LogValue() slog.Value {
 	if d == nil {
@@ -222,46 +279,6 @@ func IsAppVisible(dlg *Dialog) bool {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 	return dlg.appVisible && !dlg.termSet
-}
-
-// Snapshot returns a detached snapshot of the dialog's current state. The
-// party addresses, remote target, and route hops are clones, so mutating
-// them does not affect the dialog.
-func (d *Dialog) Snapshot() Snapshot {
-	d.mu.Lock()
-	snap := d.snapLocked()
-	d.mu.Unlock()
-	return snap
-}
-
-// clone returns a detached copy of the snapshot: the party addresses,
-// remote target, and route hops are cloned so mutating the copy affects
-// neither the dialog nor other snapshots built from the same commit.
-func (v Snapshot) clone() Snapshot {
-	v.Local = v.Local.Clone()
-	v.Remote = v.Remote.Clone()
-	v.RouteSet = cloneRouteSet(v.RouteSet)
-	if v.RemoteTarget != nil {
-		if u, ok := v.RemoteTarget.Clone().(*sip.URI); ok {
-			v.RemoteTarget = u
-		}
-	}
-	return v
-}
-
-// snapLocked builds the detached snapshot and must be called with d.mu held.
-func (d *Dialog) snapLocked() Snapshot {
-	return Snapshot{
-		ID:           d.id,
-		Role:         d.role,
-		State:        d.state,
-		Local:        d.loc,
-		Remote:       d.rmt,
-		LocalCSeq:    d.locCSeq,
-		RemoteCSeq:   d.rmtCSeq,
-		RemoteTarget: d.trgt,
-		RouteSet:     d.routes,
-	}.clone()
 }
 
 // Confirm processes a response to the dialog's initial INVITE. The

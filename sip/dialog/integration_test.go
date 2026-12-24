@@ -9,9 +9,11 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
+	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
@@ -20,6 +22,16 @@ import (
 // element APIs.
 func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	t.Parallel()
+	testLoopbackExchange(t, false)
+}
+
+func TestDialog_SendAck_Integration(t *testing.T) {
+	t.Parallel()
+	testLoopbackExchange(t, true)
+}
+
+func testLoopbackExchange(t *testing.T, testAckReplay bool) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
@@ -191,12 +203,54 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 
 	// The stateless ACK rides the dialog route set straight to the
 	// callee Contact; the server recognizes it without sequence changes.
-	ack, err := uac.NewAck(sentInvite, finalRes)
-	if err != nil {
-		t.Fatalf("Dialog.NewAck() on uac error = %v, want nil", err)
+	if testAckReplay {
+		ack := newDiagReq(t, uas.ID(), sip.RequestMethodAck, testInviteSeq)
+		ack.URI = bobURI
+		if err := cln.SendRequest(ctx, sip.NewRequestEnvelope(ack)); err != nil {
+			t.Fatalf("sip.Element.SendRequest(ACK) on cln error = %v, want nil", err)
+		}
+		if !uas.MatchAck(nextInbound().Message()) {
+			t.Fatal("Dialog.MatchAck() on UAS for direct send = false, want true")
+		}
+		if snap, err := uac.Snapshot(); snap != nil || !errors.Is(err, dialog.ErrSnapshotUnstable) {
+			t.Fatalf("Dialog.Snapshot() after direct send = %+v, %v, want nil, ErrSnapshotUnstable", snap, err)
+		}
+		for range 2 {
+			if err := uac.SendAck(ctx); err != nil {
+				t.Fatalf("Dialog.SendAck() on UAC error = %v, want nil", err)
+			}
+			wireAck := nextInbound().Message()
+			if cseq, ok := wireAck.Headers.CSeq(); !ok || cseq.SeqNum != testInviteSeq || cseq.Method != sip.RequestMethodAck {
+				t.Fatalf("wire ACK CSeq = %v, want %d ACK", cseq, testInviteSeq)
+			}
+			if snap, err := uac.Snapshot(); err != nil || !snap.Restorable() || snap.Revision != 1 {
+				t.Fatalf("Dialog.Snapshot() on UAC = %+v, %v, want restorable revision 1, nil", snap, err)
+			}
+		}
+		if got := uac.LocalCSeq(); got != testInviteSeq {
+			t.Fatalf("Dialog.LocalCSeq() on UAC = %d, want %d", got, testInviteSeq)
+		}
+		if err := uac.Terminate(ctx, nil); err != nil {
+			t.Fatalf("Dialog.Terminate() on UAC error = %v, want nil", err)
+		}
+		before, err := uac.Snapshot()
+		if err != nil {
+			t.Fatalf("Dialog.Snapshot() after termination error = %v, want nil", err)
+		}
+		if err := uac.SendAck(ctx); err != nil {
+			t.Fatalf("Dialog.SendAck() on replay error = %v, want nil", err)
+		}
+		if replay := nextInbound().Message(); !uas.MatchAck(replay) || !bobURI.Equal(replay.URI) {
+			t.Fatal("retained ACK did not match the original dialog and target")
+		}
+		after, err := uac.Snapshot()
+		if err != nil || after.State != dialog.StateTerminated || after.Revision != before.Revision || !after.Time.Equal(before.Time) {
+			t.Fatalf("Dialog.Snapshot() after replay = %+v, %v, want terminal revision %d, nil", after, err, before.Revision)
+		}
+		return
 	}
-	if err := cln.SendRequest(ctx, ack); err != nil {
-		t.Fatalf("sip.Element.SendRequest(ACK) on cln error = %v, want nil", err)
+	if err := uac.SendAck(ctx); err != nil {
+		t.Fatalf("Dialog.SendAck() error = %v, want nil", err)
 	}
 	ackMsg := nextInbound().Message()
 	if cseq, ok := ackMsg.Headers.CSeq(); !ok || cseq.SeqNum != testInviteSeq || cseq.Method != sip.RequestMethodAck {
@@ -205,31 +259,34 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 	if !uas.MatchAck(ackMsg) {
 		t.Fatal("Dialog.MatchAck() on uas = false, want true")
 	}
-	if got, want := uas.Snapshot().RemoteCSeq, uint(testInviteSeq); got != want {
-		t.Fatalf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d (ACK consumed nothing)", got, want)
+	if got, want := uas.RemoteCSeq(), uint(testInviteSeq); got != want {
+		t.Fatalf("uas Dialog.RemoteCSeq() = %d, want %d (ACK consumed nothing)", got, want)
 	}
 
-	// Ordinary BYE over a second stateful transaction. The loopback
-	// transports advertise a host-only public address, so the BYE asks
-	// for rport; the server then routes its final back to the client's
-	// real source port, same as for the INVITE.
-	bye, err := uac.NewRequest(sip.RequestMethodBye)
-	if err != nil {
-		t.Fatalf("Dialog.NewRequest(BYE) on uac error = %v, want nil", err)
-	}
-	bye.WithMessage(func(r *sip.Request) {
-		if via, ok := r.Headers.FirstVia(); ok && via != nil {
-			if via.Params == nil {
-				via.Params = make(sip.Values)
-			}
-			via.Params.Set("rport", "")
+	// The registered leg owns the stateful BYE transaction.
+	dialogcore.SetTiming(uac, timing)
+	registerRequestDialog(t, uac)
+	// The loopback transport advertises a host-only address. Request the
+	// reply on the source port, as for the INVITE.
+	cln.UseComponent(sip.OutboundRequestInterceptorFunc(func(ctx context.Context, next sip.RequestSender,
+		req *sip.RequestEnvelope, opts ...sip.SendRequestOptions,
+	) error {
+		if req.Method() == sip.RequestMethodBye {
+			req.WithMessage(func(msg *sip.Request) {
+				via, _ := msg.Headers.FirstVia()
+				via.Params.Set("rport", "")
+			})
 		}
-	})
-	byeResult := make(chan txResult, 1)
-	go func() {
-		tx, err := cln.SendRequestStateful(ctx, bye, sip.SendRequestStatefulOptions{Timing: timing})
-		byeResult <- txResult{tx, err}
-	}()
+		return next.SendRequest(ctx, req, opts...)
+	}))
+	byeTx := make(chan sip.ClientTransaction, 1)
+	cln.UseComponent(sip.ClientTransactionHandlerFunc(func(_ context.Context, tx sip.ClientTransaction) {
+		if tx.Request().Method() == sip.RequestMethodBye {
+			byeTx <- tx
+		}
+	}))
+	byeResult := make(chan error, 1)
+	go func() { byeResult <- uac.Terminate(ctx, nil) }()
 
 	byeEnv := nextInbound()
 	byeMsg := byeEnv.Message()
@@ -260,18 +317,18 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		t.Fatalf("BYE final CSeq = %v, want 43 BYE", cseq)
 	}
 
-	byeRes := <-byeResult
-	if byeRes.err != nil {
-		t.Fatalf("sip.Element.SendRequestStateful(BYE) on cln error = %v, want nil", byeRes.err)
+	if err := <-byeResult; err != nil {
+		t.Fatalf("Dialog.Terminate() on uac error = %v, want nil", err)
 	}
-	if got := byeRes.tx.LastResponse().Status(); got != sip.ResponseStatusOK {
+	tx := <-byeTx
+	if got := tx.LastResponse().Status(); got != sip.ResponseStatusOK {
 		t.Errorf("BYE final status = %v, want 200", got)
 	}
-	if cseq, ok := byeRes.tx.LastResponse().Headers().CSeq(); !ok || cseq.SeqNum != 43 || cseq.Method != sip.RequestMethodBye {
+	if cseq, ok := tx.LastResponse().Headers().CSeq(); !ok || cseq.SeqNum != 43 || cseq.Method != sip.RequestMethodBye {
 		t.Errorf("BYE final wire CSeq = %v, want 43 BYE", cseq)
 	}
-	if got, want := uas.Snapshot().RemoteCSeq, uint(43); got != want {
-		t.Errorf("uas Dialog.Snapshot().RemoteCSeq = %d, want %d", got, want)
+	if got, want := uas.RemoteCSeq(), uint(43); got != want {
+		t.Errorf("uas Dialog.RemoteCSeq() = %d, want %d", got, want)
 	}
 
 	// No outbound response ever carried an ACK CSeq: the two finals
@@ -294,8 +351,8 @@ func TestDialog_LoopbackExchange_Integration(t *testing.T) {
 		if err := dlg.Terminate(t.Context(), nil); err != nil {
 			t.Errorf("%s Dialog.Terminate() again error = %v, want nil (idempotent)", name, err)
 		}
-		if got := dlg.Snapshot().State; got != dialog.StateTerminated {
-			t.Errorf("%s Dialog.Snapshot().State = %v, want %v", name, got, dialog.StateTerminated)
+		if got := dlg.State(); got != dialog.StateTerminated {
+			t.Errorf("%s Dialog.State() = %v, want %v", name, got, dialog.StateTerminated)
 		}
 	}
 	if got := overflow.Load(); got != 0 {

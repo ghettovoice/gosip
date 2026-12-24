@@ -31,6 +31,35 @@ A dialog SHALL expose its current state through direct accessors and non-control
 - **WHEN** the consumer terminates a dialog more than once while another dialog from the same INVITE remains active
 - **THEN** the ended leg stays terminated without a second exchange or event, and the other leg is unaffected
 
+### Requirement: End-to-end ACK for INVITE 2xx
+
+The dialog core SHALL provide an ACK for the matching 2xx using the same
+remote target and Route handling as an ordinary in-dialog request. It
+SHALL use the acknowledged INVITE CSeq number with method ACK and copy
+that INVITE's credentials, if present. It SHALL NOT create a client
+transaction, invoke an authenticator, or allocate an ordinary CSeq for
+the ACK. The dialog SHALL retain its initial ACK per fork for replay on repeated 2xx without requiring the caller to store a request.
+
+#### Scenario: Two answers and one retransmission
+
+- **WHEN** one INVITE transaction delivers a valid 2xx from each of two distinct remote tags and then repeats one of those 2xx responses
+- **THEN** the consumer can send three ACKs using the appropriate dialog routes; the repeated 2xx does not create, reconfirm, or mutate a dialog
+
+#### Scenario: ACK uses the original INVITE number
+
+- **WHEN** an ordinary request has already advanced local CSeq since the initial INVITE
+- **THEN** ACK still uses the initial INVITE's number and leaves both counters untouched
+
+#### Scenario: Prepared ACK outlives a terminated dialog
+
+- **WHEN** a confirmed dialog with a cached initial ACK terminates and its initial 2xx repeats
+- **THEN** the cached ACK can be retransmitted without reopening or mutating the dialog
+
+#### Scenario: UAS validates a matching ACK separately
+
+- **WHEN** an ACK matches a confirmed UAS dialog's tags and initial INVITE CSeq
+- **THEN** it is recognizable without advancing remote CSeq or sending a response
+
 ## ADDED Requirements
 
 ### Requirement: Dialog accessors expose current state safely
@@ -80,35 +109,50 @@ Version 1 `Dialog.Snapshot()` data SHALL be serializable JSON containing `Versio
 - **WHEN** capture is attempted after termination commits
 - **THEN** a final snapshot carrying the committed termination reason may be read but `Restorable()` is false
 
-### Requirement: Dialog SendAck sends prepared initial ACK statelessly
+### Requirement: Dialog owns outbound request construction
 
-`Dialog.SendAck(ctx, ack)` SHALL accept only a prepared initial INVITE 2xx ACK built by `Dialog.NewAck`. It SHALL validate ACK method, dialog identity, UAC role, and initial INVITE CSeq before using the constructor-bound `RequestAttemptProducer` and `RequestAttempt.DoStateless` on a detached copy. It SHALL NOT create a transaction, await a response, or allocate a CSeq.
+`Dialog.DoRequest(ctx, method, opts...)` and `Dialog.SendAck(ctx, opts...) error` SHALL construct and dispatch requests internally. The dialog SHALL NOT expose `NewRequest` or `NewAck`. `dialog.RequestOptions` SHALL contain only `MaxForwards uint`, `Headers sip.Headers`, `Body []byte` and `RPort bool`. Content-Type SHALL be supplied only through Headers and SHALL be valid when present and required for a nonempty body.
 
-#### Scenario: Successful standalone send commits evidence
+#### Scenario: Application options are detached
 
-- **WHEN** a standalone UAC sends a valid prepared initial ACK with `Dialog.SendAck` and stateless delivery succeeds
-- **THEN** the first successful local send commits initial ACK evidence without a transaction, response wait, or new CSeq
+- **WHEN** a caller supplies MaxForwards, RPort, extension headers and a typed body
+- **THEN** the request applies those options and subsequent caller mutations cannot change the prepared message or replay
 
-#### Scenario: Malformed or mismatched ACK is rejected before sending
+#### Scenario: Invalid options do not consume protocol state
 
-- **WHEN** the ACK is malformed, is not an ACK, belongs to another dialog, uses the wrong initial INVITE CSeq, or is passed to a UAS dialog
-- **THEN** `Dialog.SendAck` returns an inspectable error before using the producer and changes no state
-- **AND** an ACK answering a re-INVITE is rejected rather than treated as the initial ACK
+- **WHEN** options violate the Content-Type rules or Headers supplies Call-ID, From, To, CSeq, Route, Via, Content-Length, Max-Forwards or an ACK credential override, including case variants or compact aliases
+- **THEN** the operation returns an inspectable error before CSeq allocation, ACK caching or attempt production
 
-#### Scenario: Failed or bypassed send does not stabilize
+### Requirement: Dialog sends and replays its initial ACK statelessly
 
-- **WHEN** before the first successful send, the producer fails, every stateless attempt fails, or the caller bypasses `Dialog.SendAck` through an `Element`
-- **THEN** initial ACK evidence is not committed and recovery capture remains rejected
+`Dialog.SendAck(ctx, opts...) error` SHALL prepare the initial INVITE 2xx ACK only for a confirmed standalone UAC with its original exchange context. It SHALL use the constructor-bound `RequestAttemptProducer` and `RequestAttempt.DoStateless` on a detached copy without creating a transaction, awaiting a response or allocating CSeq. It SHALL NOT accept a caller-built ACK or acknowledge a re-INVITE.
 
-#### Scenario: Repeated successful sends do not duplicate the transition
+#### Scenario: Ineligible send is rejected
 
-- **WHEN** a valid `Dialog.SendAck` call is repeated after the first successful local send
-- **THEN** the first success alone commits initial ACK evidence and repetitions neither advance stability nor publish a duplicate revision
+- **WHEN** a UAS, early, managed or restored dialog receives a public SendAck call, or a terminated dialog has no cached ACK
+- **THEN** the call fails before using the producer or changing state
 
-#### Scenario: Retained ACK replay survives termination independently
+#### Scenario: Failed preparation versus failed delivery
 
-- **WHEN** the application replays a retained prepared ACK after dialog termination through the existing exchange or application sender
-- **THEN** the replay neither resurrects dialog state, reroutes the dialog, nor publishes a duplicate revision
+- **WHEN** preparation fails
+- **THEN** corrected options can be supplied on the next call
+- **WHEN** preparation succeeds but production or stateless delivery fails
+- **THEN** the ACK remains cached for `SendAck(ctx)` and the failure does not establish recovery evidence
+
+#### Scenario: Only one preparation wins
+
+- **WHEN** concurrent or subsequent calls supply options after an ACK has been cached
+- **THEN** those calls fail without replacing or sending the cached message
+
+#### Scenario: Successful handoff and replay
+
+- **WHEN** the first stateless send succeeds and a later `SendAck(ctx)` repeats it, even after target refresh or termination
+- **THEN** only the first success establishes evidence on the confirmed leg and replay uses the original ACK without rerouting, reopening the dialog, changing revision or commit time, or publishing another snapshot
+
+#### Scenario: External delivery is not recovery evidence
+
+- **WHEN** the application bypasses the dialog and sends an ACK via an Element
+- **THEN** that send does not establish recovery evidence
 
 ### Requirement: Initial acknowledgment defines dialog stability
 

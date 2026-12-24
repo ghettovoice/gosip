@@ -16,10 +16,17 @@ type (
 	Role = dialogcore.Role
 	// State is the lifecycle state of a [Dialog].
 	State = dialogcore.State
-	// Snapshot is a detached copy of a [Dialog]'s state. Mutating it does not
-	// affect the dialog it was taken from.
+	// Snapshot holds detached dialog state. Version zero denotes an observation,
+	// not a recovery commit. Use [RestoreDialog] with a stable confirmed commit.
 	Snapshot = dialogcore.Snapshot
+	// SnapshotHandler observes independent recovery snapshots.
+	SnapshotHandler = dialogcore.SnapshotHandler
+	// SnapshotHandlerFunc adapts a function to [SnapshotHandler].
+	SnapshotHandlerFunc = dialogcore.SnapshotHandlerFunc
 	// Dialog is a single SIP dialog leg created by an INVITE exchange.
+	// Its ID, Role, State, Local, Remote, LocalCSeq, RemoteCSeq, RemoteTarget
+	// and RouteSet accessors are safe to call concurrently.
+	// Standalone UACs send the initial ACK with [dialogcore.Dialog.SendAck].
 	Dialog = dialogcore.Dialog
 	// Event is a committed dialog lifecycle notification.
 	Event = dialogcore.Event
@@ -27,14 +34,14 @@ type (
 	EventHandler = dialogcore.EventHandler
 	// EventHandlerFunc adapts a function to [EventHandler].
 	EventHandlerFunc = dialogcore.EventHandlerFunc
-	// ConfirmedEvent reports the dialog's committed confirmation snapshot.
+	// ConfirmedEvent reports an unversioned observation at confirmation.
 	ConfirmedEvent = dialogcore.ConfirmedEvent
 	// AcknowledgedEvent reports the first matching initial ACK on a UAS dialog.
 	AcknowledgedEvent = dialogcore.AcknowledgedEvent
 	// TerminatedEvent reports the dialog's committed terminal result.
 	TerminatedEvent = dialogcore.TerminatedEvent
-	// RequestOptions carries the optional payload of an ordinary in-dialog request
-	// built by [dialogcore.Dialog.NewRequest].
+	// RequestOptions customizes headers, body, MaxForwards and RPort for
+	// [dialogcore.Dialog.DoRequest] and the first [dialogcore.Dialog.SendAck].
 	RequestOptions = dialogcore.RequestOptions
 	// RequestAttemptProducer produces the ordered send candidates of one
 	// outbound request: a SIP endpoint element satisfies it, and the

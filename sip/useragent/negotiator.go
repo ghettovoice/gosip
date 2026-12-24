@@ -90,7 +90,7 @@ func normalizeBody(body Body) (dialog.RequestOptions, error) {
 	if err != nil {
 		return dialog.RequestOptions{}, errors.Wrap(NewInvalidRequestError(err))
 	}
-	opts.ContentType = ct
+	opts.Headers = make(sip.Headers).Set(ct)
 	return opts, nil
 }
 

@@ -83,6 +83,30 @@ func newInboundReq(tb testing.TB, remoteTag string, method sip.RequestMethod, se
 	return req
 }
 
+// observedState combines independent reads for comparisons on quiescent dialogs.
+func observedState(dlg *dialog.Dialog) dialog.Snapshot {
+	return dialog.Snapshot{
+		ID:           dlg.ID(),
+		Role:         dlg.Role(),
+		State:        dlg.State(),
+		Local:        dlg.Local(),
+		Remote:       dlg.Remote(),
+		LocalCSeq:    dlg.LocalCSeq(),
+		RemoteCSeq:   dlg.RemoteCSeq(),
+		RemoteTarget: dlg.RemoteTarget(),
+		RouteSet:     dlg.RouteSet(),
+	}
+}
+
+func mustSnapshot(tb testing.TB, dlg *dialog.Dialog) *dialog.Snapshot {
+	tb.Helper()
+	snap, err := dlg.Snapshot()
+	if err != nil || snap == nil {
+		tb.Fatalf("dialog.Dialog.Snapshot() = (%+v, %v), want (snapshot, nil)", snap, err)
+	}
+	return snap
+}
+
 // assertSameSnap asserts that two detached snapshots carry the same state,
 // including remote target and route set.
 func assertSameSnap(tb testing.TB, want, got dialog.Snapshot) {
@@ -92,7 +116,7 @@ func assertSameSnap(tb testing.TB, want, got dialog.Snapshot) {
 		want.RouteSet, got.RouteSet = nil, nil
 	}
 	if diff := cmp.Diff(want, got, snapCmpOpts); diff != "" {
-		tb.Fatalf("Dialog.Snapshot() mismatch (-want +got):\n%s", diff)
+		tb.Fatalf("dialog state mismatch (-want +got):\n%s", diff)
 	}
 }
 

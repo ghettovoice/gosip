@@ -10,7 +10,8 @@ This covers the endpoint core: MESSAGE, OPTIONS, and INVITE operations,
 inbound handling for the same methods, authentication retry, bounded
 redirect following, managed registration client bindings, managed dialogs
 and sessions behind an opaque offer/answer SPI, offered re-INVITE updates
-on established sessions, and a graceful drain that closes live sessions
+on established sessions, explicit [session recovery](#session-snapshots),
+and a graceful drain that closes live sessions
 through BYE. UPDATE, offerless re-INVITE, session timers, and 100rel/PRACK
 remain out of scope for the current API. See
 [the design roadmap](useragent-design.md#8-phases) for planned work.
@@ -569,7 +570,7 @@ generates nothing.
 
 Each `Session` binds one established session to a confirmed dialog
 branch: `Dialog()` exposes the bound dialog (party identities and state
-through `Dialog().Snapshot()`), `Done()` closes on the terminal commit,
+through `Local()`, `Remote()`, and `State()`), `Done()` closes on the terminal commit,
 `Terminate(ctx, cause)` shares one bounded BYE exchange across
 concurrent callers — a failed BYE reports `ErrSessionByeFailed` — and
 `BindEventHandler` accepts a `SessionEventHandler` and delivers one
@@ -579,8 +580,133 @@ already ended; its `Error` is the committed outcome, nil for a clean end. Use
 not implement inbound BYE: the peer's BYE is answered by the dialog, whose
 termination the session observes for its own commit.
 `ua.BindDialogHandler` accepts a `DialogHandler` (`DialogHandlerFunc` adapts a
-function) and runs a synchronous setup handler on each public branch before
+function) and runs a synchronous setup handler on each newly established branch before
 its route or events become visible.
+
+### Session snapshots
+
+`Session.Snapshot()` returns `(*SessionSnapshot, error)`. Each detached
+snapshot contains the original AOR, the last local Contact advertised
+on this leg (if known), and
+the dialog snapshot. The dialog supplies the revision and commit time.
+Capture each fork separately. The caller's initial ACK must have reached
+the local transport (not necessarily the peer). On the answering side,
+`Accept` alone is too early: wait for a matching ACK. Until then, or while
+any tracked exchange is unfinished, capture returns `dialog.ErrSnapshotUnstable`
+instead of an older revision. Canceling a wait does not necessarily finish
+the exchange. Subscribe to observe the next commit without polling.
+
+Both subscription scopes accept `SessionSnapshotHandler` or its function
+adapter, `SessionSnapshotHandlerFunc(func(context.Context, *SessionSnapshot))`:
+
+- `Session.BindSnapshotHandler` delivers the current stable snapshot once,
+  then future commits. During an unstable exchange it waits for the next
+  stable or final commit instead of replaying an older revision.
+- `UserAgent.BindSessionSnapshotHandler` delivers future commits across public
+  sessions only. Binding, attaching a session, and restoring saved state
+  do not replay historical commits. Failed and cleanup-only branches
+  produce no session deliveries.
+
+Termination delivers a final, non-restorable snapshot with the reason.
+Binding to an ended session returns that final snapshot asynchronously once.
+Each subscriber receives independent copies in revision order per leg.
+Callbacks run asynchronously; a blocked callback can accumulate an unbounded
+backlog without delaying SIP or other subscribers. The returned unbind
+function is idempotent and safe inside a callback. It drops pending deliveries
+without waiting for a running callback. A nil handler or nil function is a
+no-op. Shutdown lets accepted deliveries drain without waiting for them;
+process exit can lose queued writes. Applications own durable storage.
+
+### Recovering a session on a replacement endpoint
+
+1. Encode the whole `SessionSnapshot` with `encoding/json` (`json.Marshal`).
+   Preserve both version fields. Order writes by `Dialog.Revision` within
+   each `Dialog.ID`, not by callback arrival time. Record a final revision
+   as a tombstone so a late write cannot resurrect a terminated leg.
+2. Fence the old owner before taking over. There is no cross-process lock
+   or durability guarantee. A crash after sending a request but before
+   saving its commit can leave a stale CSeq or target; a lost final commit
+   can hide a BYE. Decide whether the saved state is still safe to use.
+3. Decode with `json.Unmarshal` into a fresh `useragent.SessionSnapshot`.
+   Check both JSON errors. `saved.Dialog.Restorable()` only checks shape;
+   `UserAgent.RestoreSession(ctx, &saved)` validates the data and returns
+   `(*Session, error)`. Invalid or terminal data returns
+   `dialog.ErrInvalidSnapshot`; `dialog.ErrDuplicateRegistration` means
+   the local ID is occupied. Restore never replaces its owner.
+
+Restore before `Start` or while running, not during startup or shutdown.
+Before startup, `LookupDialog`, `LookupSession`, and subscriptions work,
+but neither the session nor its dialog can send or consume CSeq until
+startup succeeds. Restore itself sends no SIP messages and replays no
+setup callbacks, lifecycle events, or UA-wide snapshots. It cannot resume
+an INVITE operation, transaction, or ACK retransmission. Bind handlers
+on the returned session for subsequent activity.
+
+The replacement uses its own private Element, handlers and effective
+Contact for new exchanges. Its AOR and Contact may differ from the saved
+values. The dialog keeps its parties, tags, routes and remote target;
+the snapshot keeps the original AOR and the prior Contact until a new
+local advertisement updates that Contact. Restore does not tell the peer
+where to send requests. Arrange reachability yourself, including traffic
+sent to the old Contact. Identity policy, authentication, media and
+offer/answer state are application responsibilities, not JSON bindings.
+
+### Migrating dialog callers
+
+Replace aggregate view reads with direct dialog accessors such as `ID()`,
+`State()` and `RemoteTarget()`. Separate reads can span commits. For recovery,
+handle the error from `Dialog.Snapshot()` or use `Session.Snapshot()` for
+a managed session.
+Use `dialog.RestoreDialog` with a live producer and explicitly register the
+result with `Manager.RegisterDialog` for inbound routing. Managed callers
+use `RestoreSession` instead.
+
+Pass options directly to the dialog instead of building request envelopes.
+Put Content-Type in `Headers` as a single valid `*header.ContentType`.
+It is required for a nonempty body and optional for an empty one. Header
+keys must match their values' names, including compact equivalents. Use
+`MaxForwards` and `RPort` rather than overriding Max-Forwards or Via.
+
+```go
+func sendInfo(ctx context.Context, dlg *dialog.Dialog, body []byte) (*sip.ResponseEnvelope, error) {
+    ct := &header.ContentType{Type: "text", Subtype: "plain"}
+    opts := dialog.RequestOptions{Headers: make(sip.Headers).Set(ct), Body: body}
+    return dlg.DoRequest(ctx, sip.RequestMethodInfo, opts)
+}
+```
+
+For a standalone UAC, retain the original dialog for each INVITE attempt
+and fork while observing responses. For example, when the first 2xx
+contains an offer, send the negotiated answer once and reuse it on duplicates:
+
+```go
+func sendAnswer(ctx context.Context, fork *dialog.Dialog, body []byte) error {
+    ct := &header.ContentType{Type: "application", Subtype: "sdp"}
+    opts := dialog.RequestOptions{Headers: make(sip.Headers).Set(ct), Body: body}
+    return fork.SendAck(ctx, opts)
+}
+
+func onRepeated2xx(ctx context.Context, fork *dialog.Dialog) error {
+    return fork.SendAck(ctx)
+}
+```
+
+The first valid preparation fixes the ACK, including routing and INVITE
+credentials. If sending fails, retry with `fork.SendAck(ctx)`. Passing
+options again, even unchanged, returns `dialog.ErrInvalidState`. Each
+options-free replay requests another send, even after a target refresh or
+termination. A terminated leg cannot prepare its first ACK. Only the first
+successful local handoff establishes acknowledgment on a confirmed leg;
+it does not prove peer receipt.
+
+`UserAgent.DoInvite` handles replay automatically while observing responses,
+even if the session ends first. Do not call `SendAck` on a managed dialog.
+The observation window is not a session lifetime or a cache expiry timer
+for standalone handles. Process recovery restores neither the observer
+nor the ACK.
+
+Outbound exchanges now use `DoRequest`, `DoReInvite`, `DoInvite`,
+`DoMessage`, `DoOptions`, and `DoRegister`. Message accessors are unchanged.
 
 ## Updating an established session
 

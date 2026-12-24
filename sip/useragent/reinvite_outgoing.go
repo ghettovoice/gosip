@@ -33,9 +33,10 @@ type reInviteClnEvent struct {
 // in arrival order; the caller-facing result commits exactly once under
 // mu, racing caller cancellation so whichever commits first wins.
 type reInviteClient struct {
-	ua   *UserAgent
-	sess *Session
-	slot *reInviteSlot
+	ua              *UserAgent
+	sess            *Session
+	slot            *reInviteSlot
+	releaseExchange func()
 
 	notify          chan struct{}
 	done            chan struct{}
@@ -307,17 +308,23 @@ func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.Response
 	if ua == nil || ua.isClosed() {
 		return nil, errors.Wrap(NewClosedError())
 	}
+	if !branch.sendReady() {
+		return nil, errors.Wrap(NewNotStartedError())
+	}
 	dlg := branch.dlg
 	if err := dialogcore.CheckReInviteReady(dlg); err != nil {
 		return nil, errors.Wrap(err)
 	}
 
+	releaseExchange := dialogcore.BeginExchange(dlg)
 	slot, err := s.reInvite.beginLocal()
 	if err != nil {
+		releaseExchange()
 		return nil, errors.Wrap(err)
 	}
 
 	cl := newReInviteClient(ctx, ua, s, slot)
+	cl.releaseExchange = releaseExchange
 	decisionCtx, denyDecision := context.WithCancel(ctx)
 	cl.denyDecision = denyDecision
 	release, admitted := ua.trackReInviteWork(cl)
@@ -325,7 +332,7 @@ func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.Response
 		denyDecision()
 		cl.endReInviteWire()
 		cl.endPending()
-		s.reInvite.finish(slot)
+		cl.finishSlot()
 		return nil, errors.Wrap(NewClosedError())
 	}
 	defer func() { logReInviteResult(ctx, ua.opts.Logger, dlg, res, err) }()
@@ -522,14 +529,15 @@ func (w *reInviteWire) settleFinal() {
 
 // finishSlot releases the admission slot; pointer-identity finish makes
 // the repeated calls at the protocol boundaries safe.
-func (w *reInviteWire) finishSlot() {
-	w.cl.sess.reInvite.finish(w.cl.slot)
+func (cl *reInviteClient) finishSlot() {
+	cl.sess.reInvite.finish(cl.slot)
+	cl.releaseExchange()
 }
 
 // expire settles the exchange at the end of its wire window. An INVITE
 // that never got a final can still be in Proceeding without an FSM timer.
 func (w *reInviteWire) expire(startErr error, tx sip.ClientTransaction) {
-	defer w.finishSlot()
+	defer w.cl.finishSlot()
 	if w.final == nil {
 		if st := tx.State(); st == sip.TransactionStateCalling || st == sip.TransactionStateProceeding {
 			cause := w.cl.pendingCtx.Err()
@@ -538,7 +546,7 @@ func (w *reInviteWire) expire(startErr error, tx sip.ClientTransaction) {
 	}
 	switch {
 	case w.wireCtx.Err() != nil:
-		w.finishSlot()
+		w.cl.finishSlot()
 		w.cl.cancel(errors.Wrap(NewClosedError()))
 	case w.final != nil && w.ackSent:
 		return
@@ -546,10 +554,10 @@ func (w *reInviteWire) expire(startErr error, tx sip.ClientTransaction) {
 		if w.ackErr != nil {
 			w.bodyErr = errors.Join(w.bodyErr, w.ackErr)
 		}
-		w.finishSlot()
+		w.cl.finishSlot()
 		w.settleFinal()
 	case startErr != nil:
-		w.finishSlot()
+		w.cl.finishSlot()
 		w.cl.settle(nil, errors.Wrap(startErr))
 	default:
 		terr := sip.NewTransactionTimedOutError()
@@ -577,7 +585,7 @@ func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 	if !wasAcked {
 		// The outcome publishes once the mandatory ACK left; admission
 		// frees at the same boundary.
-		w.finishSlot()
+		w.cl.finishSlot()
 		w.settleFinal()
 	}
 }
@@ -585,7 +593,7 @@ func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 // handleTerminal processes the first stable post-transition evidence of
 // a Completed or Terminated marker; the worker always exits on it.
 func (w *reInviteWire) handleTerminal(startErr error, tx sip.ClientTransaction) {
-	w.finishSlot()
+	w.cl.finishSlot()
 	if w.wireCtx.Err() != nil {
 		w.cl.cancel(errors.Wrap(NewClosedError()))
 		return
@@ -691,7 +699,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 	defer func() {
 		cl.endPending()
 		cl.detach()
-		cl.sess.reInvite.finish(cl.slot)
+		cl.finishSlot()
 		if cancelDone != nil {
 			<-cancelDone
 		}
@@ -701,13 +709,16 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 
 	sendCtx := context.WithValue(sendBase, reInviteClnCtxKey{}, cl)
 	route, tx, startErr := dialogcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(), cl.startReInviteTx)
+	if startErr == nil && tx != nil {
+		stageAdvertisedContact(dlg, tx.Request().Message().Headers)
+	}
 	if cause := callerCtx.Err(); cause != nil && (tx == nil || errors.Is(startErr, cause)) {
 		startErr = NewCanceledError(cause)
 	}
 	if tx == nil {
 		// Nothing can arrive late. Release admission before publishing
 		// the start failure.
-		cl.sess.reInvite.finish(cl.slot)
+		cl.finishSlot()
 		cl.settle(nil, errors.Wrap(startErr))
 		return
 	}
@@ -715,7 +726,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 		// The transaction the element selected is not the one admitted
 		// at registration: no observation is possible, treat it as a
 		// start failure.
-		cl.sess.reInvite.finish(cl.slot)
+		cl.finishSlot()
 		cl.settle(nil, errors.Wrap(sip.NewInvalidMessageError("re-INVITE transaction key mismatch")))
 		return
 	}

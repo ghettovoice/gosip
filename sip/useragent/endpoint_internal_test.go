@@ -10,11 +10,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
+	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
@@ -292,6 +294,16 @@ func TestUserAgent_EndpointRuntimeError(t *testing.T) {
 func newEndpointMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	tb.Helper()
 
+	fx := newPendingEndpointMemFixture(tb, o)
+	if err := fx.ua.Start(tb.Context()); err != nil {
+		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+	return fx
+}
+
+func newPendingEndpointMemFixture(tb testing.TB, o Options) *inviteMemFixture {
+	tb.Helper()
+
 	base, err := transport.NewConnLessTransport(sip.UDPMetadata(), transport.TransportOptions{
 		PublicAddr: sip.MakeHostPortAddr(memLocAddr.Addr().String(), memLocAddr.Port()),
 	})
@@ -308,11 +320,175 @@ func newEndpointMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	}
 	fx.ua = newInviteAttemptUA(tb, o)
 	fx.elm = fx.ua.elm
-	if err := fx.ua.Start(tb.Context()); err != nil {
-		tb.Fatalf("UserAgent.Start() error = %v, want nil", err)
-	}
 	tb.Cleanup(func() { _ = fx.ua.Close() })
 	return fx
+}
+
+func TestUserAgent_RestoreLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("startup and graceful shutdown", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testRestoreStartup)
+	})
+	for _, action := range []string{"close", "shutdown", "bind failure", "cancel startup"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+
+			tp := newEndpointTransport(sip.UDPMetadata())
+			bindErr := errors.New("controlled bind failure")
+			tp.listenErrs = []error{bindErr}
+			blocked := &blockedListenTransport{endpointTransport: tp, entered: make(chan struct{})}
+			opts := Options{
+				Listeners:  []ListenerConfig{{Protocol: "UDP", Address: "127.0.0.1:0"}},
+				Transports: []sip.Transport{tp},
+			}
+			if action == "cancel startup" {
+				opts.Transports[0] = blocked
+			}
+			ua := newEndpointTestUA(t, opts)
+			t.Cleanup(func() { _ = ua.Close() })
+			snap := restoreSnap(t, ua)
+			sess, err := ua.RestoreSession(t.Context(), snap)
+			if err != nil {
+				t.Fatalf("UserAgent.RestoreSession(before Start) error = %v, want nil", err)
+			}
+			switch action {
+			case "close":
+				if err := ua.Close(); err != nil {
+					t.Fatalf("UserAgent.Close() error = %v, want nil", err)
+				}
+			case "shutdown":
+				if err := ua.Shutdown(t.Context()); err != nil {
+					t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
+				}
+			case "bind failure":
+				if err := ua.Start(t.Context()); !errors.Is(err, bindErr) {
+					t.Fatalf("UserAgent.Start() error = %v, want %v", err, bindErr)
+				}
+			case "cancel startup":
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- ua.Start(ctx) }()
+				testutil.WaitClosed(t, blocked.entered, "blocked listener")
+				if _, err := ua.RestoreSession(ctx, snap); !errors.Is(err, ErrNotStarted) {
+					t.Fatalf("UserAgent.RestoreSession(during Start) error = %v, want ErrNotStarted", err)
+				}
+				cancel()
+				if err := testutil.WaitResult(t, done, "startup rollback"); !errors.Is(err, context.Canceled) {
+					t.Fatalf("UserAgent.Start() error = %v, want context.Canceled", err)
+				}
+			}
+			testutil.WaitClosed(t, sess.Done(), "restored session retirement")
+			if _, ok := ua.dlgMng.LookupDialog(snap.Dialog.ID); ok || ua.sessReg.has(sess) {
+				t.Fatal("restored route or session survived endpoint teardown")
+			}
+			if got := tp.counters().sendCalls; got != 0 {
+				t.Fatalf("transport sends = %d, want 0", got)
+			}
+			if _, err := ua.RestoreSession(t.Context(), snap); !errors.Is(err, ErrClosed) {
+				t.Fatalf("UserAgent.RestoreSession(after teardown) error = %v, want ErrClosed", err)
+			}
+		})
+	}
+}
+
+func testRestoreStartup(t *testing.T) {
+	fx := newPendingEndpointMemFixture(t, Options{})
+	ua := fx.ua
+	ctx := t.Context()
+	snap := restoreSnap(t, ua)
+	snap.Dialog.RemoteTarget = inviteAttemptTarget(memPeerAddr)
+	id := snap.Dialog.ID
+	sess, err := ua.RestoreSession(ctx, snap)
+	if err != nil {
+		t.Fatalf("UserAgent.RestoreSession(before Start) error = %v, want nil", err)
+	}
+	if got, ok := ua.LookupSession(id); !ok || got != sess {
+		t.Fatalf("UserAgent.LookupSession(before Start) = %p, %t, want %p, true", got, ok, sess)
+	}
+	dlg := sess.Dialog()
+	if got, ok := ua.LookupDialog(id); !ok || got != dlg {
+		t.Fatalf("UserAgent.LookupDialog(before Start) = %p, %t, want %p, true", got, ok, dlg)
+	}
+	revisions := make(chan uint64, 1)
+	unbind := sess.BindSnapshotHandler(SessionSnapshotHandlerFunc(func(_ context.Context, s *SessionSnapshot) {
+		revisions <- s.Dialog.Revision
+	}))
+	defer unbind()
+	if got := <-revisions; got != snap.Dialog.Revision {
+		t.Fatalf("Session.BindSnapshotHandler(before Start) revision = %d, want %d", got, snap.Dialog.Revision)
+	}
+	if _, err := sess.DoRequest(ctx, sip.RequestMethodMessage); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("Session.DoRequest(before Start) error = %v, want ErrNotStarted", err)
+	}
+	if _, err := sess.DoReInvite(ctx, memOffer); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("Session.DoReInvite(before Start) error = %v, want ErrNotStarted", err)
+	}
+	if err := sess.Terminate(ctx, nil); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("Session.Terminate(before Start) error = %v, want ErrNotStarted", err)
+	}
+	if _, err := dlg.DoRequest(ctx, sip.RequestMethodMessage); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("dialog.Dialog.DoRequest(before Start) error = %v, want dialog.ErrInvalidState", err)
+	}
+	if got := dlg.LocalCSeq(); got != snap.Dialog.LocalCSeq {
+		t.Fatalf("dialog.Dialog.LocalCSeq() before Start = %d, want %d", got, snap.Dialog.LocalCSeq)
+	}
+	if err := dlg.SendAck(ctx); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("dialog.Dialog.SendAck(before Start) error = %v, want dialog.ErrInvalidState", err)
+	}
+	req := sessDiagReq(t, id, sip.RequestMethodBye, snap.Dialog.RemoteCSeq+1)
+	if err := dlg.ValidateRequest(req); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("dialog.Dialog.ValidateRequest(before Start) error = %v, want dialog.ErrInvalidState", err)
+	}
+	if err := dlg.RecvRequest(ctx, sip.NewRequestEnvelope(req)); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("dialog.Dialog.RecvRequest(before Start) error = %v, want dialog.ErrInvalidState", err)
+	}
+	if err := dlg.Terminate(ctx, nil); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("dialog.Dialog.Terminate(before Start) error = %v, want dialog.ErrInvalidState", err)
+	}
+	if got := dlg.LocalCSeq(); got != snap.Dialog.LocalCSeq {
+		t.Fatalf("dialog.Dialog.LocalCSeq(before Start) = %d, want %d", got, snap.Dialog.LocalCSeq)
+	}
+	if got := len(fx.out); got != 0 {
+		t.Fatalf("transport sends before startup = %d, want 0", got)
+	}
+	synctest.Wait()
+	unbind()
+	if got := len(revisions); got != 0 {
+		t.Fatalf("additional snapshot deliveries before startup = %d, want 0", got)
+	}
+	if err := ua.Start(ctx); err != nil {
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := sess.DoRequest(canceled, sip.RequestMethodMessage); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Session.DoRequest(canceled) error = %v, want context.Canceled", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := sess.DoRequest(ctx, sip.RequestMethodMessage)
+		done <- err
+	}()
+	msg := fx.next(t, sip.RequestMethodMessage, id.RemoteTag)
+	seq, _ := msg.env.Message().Headers.CSeq()
+	if want := snap.Dialog.LocalCSeq + 1; seq == nil || seq.SeqNum != want || dlg.LocalCSeq() != want {
+		t.Fatalf("MESSAGE CSeq = %v, dialog.Dialog.LocalCSeq() = %d, want %d", seq, dlg.LocalCSeq(), want)
+	}
+	feed(t, msg, resOK(t, msg))
+	if err := <-done; err != nil {
+		t.Fatalf("Session.DoRequest(after Start) error = %v, want nil", err)
+	}
+	go func() { done <- ua.Shutdown(ctx) }()
+	bye := fx.next(t, sip.RequestMethodBye, id.RemoteTag)
+	if _, err := ua.RestoreSession(ctx, snap); !errors.Is(err, ErrClosed) {
+		t.Fatalf("UserAgent.RestoreSession(during Shutdown) error = %v, want ErrClosed", err)
+	}
+	feed(t, bye, resOK(t, bye))
+	if err := <-done; err != nil {
+		t.Fatalf("UserAgent.Shutdown() error = %v, want nil", err)
+	}
 }
 
 func TestUserAgent_EndpointOperationAdmission(t *testing.T) {

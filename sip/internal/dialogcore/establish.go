@@ -44,8 +44,11 @@ func NewUAC(attProd RequestAttemptProducer, invite *sip.Request, res *sip.Respon
 		state = StateEarly
 	}
 	d := &Dialog{
-		id:       ID{CallID: inv.callID, LocalTag: inv.fromTag, RemoteTag: est.toTag},
-		role:     RoleUAC,
+		id:   ID{CallID: inv.callID, LocalTag: inv.fromTag, RemoteTag: est.toTag},
+		role: RoleUAC,
+		initialAck: &initialAckState{
+			credentials: make(sip.Headers).CopyFrom(invite.Headers, "Authorization", "Proxy-Authorization"),
+		},
 		attProd:  attProd,
 		loc:      est.from.Clone(),
 		rmt:      est.to.Clone(),

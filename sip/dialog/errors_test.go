@@ -66,7 +66,7 @@ func TestErrorClasses(t *testing.T) {
 			newErr: func(tb testing.TB) error {
 				tb.Helper()
 				other := newInviteRes(tb, invite, sip.ResponseStatusOK, "carol")
-				_, err := dlg.NewAck(invite, other)
+				_, err := dlg.Confirm(other)
 				return err
 			},
 			classes: []error{sip.ErrClassMessage},
@@ -117,8 +117,7 @@ func TestErrorClasses(t *testing.T) {
 				if err != nil {
 					tb.Fatalf("NewUAS() error = %v, want nil", err)
 				}
-				_, err = uas.NewAck(invite, res200B)
-				return err
+				return uas.SendAck(tb.Context())
 			},
 		},
 		{

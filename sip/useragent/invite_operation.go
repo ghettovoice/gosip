@@ -365,7 +365,7 @@ func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 		if b.failed.Load() || op.obs.liveAttempt(b.att) {
 			continue
 		}
-		if d := b.diag(); d.Snapshot().State == dialog.StateEarly {
+		if d := b.diag(); d.State() == dialog.StateEarly {
 			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
 		}
 	}

@@ -14,19 +14,49 @@
 // unclassified error.
 // [dialogcore.Dialog.Confirm] promotes an early dialog to confirmed once.
 //
+// Use the [Dialog] accessors to observe a leg at any lifecycle stage, even
+// while a request is in flight. Each call reads independently; separate
+// calls may observe different commits. [dialogcore.Dialog.Local],
+// [dialogcore.Dialog.Remote], [dialogcore.Dialog.RemoteTarget] and
+// [dialogcore.Dialog.RouteSet] return detached copies that callers can modify.
+//
+// [dialogcore.Dialog.Snapshot] returns (*Snapshot, error) for recovery.
+// It reports [ErrSnapshotUnstable] before initial acknowledgment or while
+// an exchange is unfinished. Terminal snapshots record the termination
+// reason without its errors and cannot be restored. The unversioned
+// [ConfirmedEvent] snapshot is for observation only.
+//
+// [RestoreDialog] validates a stable snapshot and returns a detached leg.
+// It restores acknowledgment evidence, not ACK messages, transactions or
+// past events. Storage, freshness and exclusive ownership are application
+// responsibilities. Explicitly call [Manager.RegisterDialog] for each
+// restored fork that should receive inbound requests. Registration conflicts
+// are local to a manager; separate managers can register distinct restored
+// instances with the same [ID].
+//
+// Standalone callers must finish exchanges they drive outside the dialog
+// before saving a recovery snapshot. The dialog cannot track transactions
+// started directly through an element.
+//
 // A zero-value [Manager] registers constructed dialogs by [ID] and, when
 // mounted as a component on a SIP endpoint, routes inbound in-dialog requests
 // to them: a recognized request reaches its registered dialog regardless of the
 // receiving endpoint and is answered on a server transaction created there,
 // while unmatched, untagged, foreign, and CANCEL requests fall through to the
 // rest of the chain. [Manager.RegisterDialog] accepts only live
-// constructor-built dialogs and rejects a second registration under an existing
+// constructed or restored dialogs and rejects a second registration under an existing
 // ID; [Manager.UnregisterDialog] detaches only the current registration of the
 // exact object without sending anything or terminating it. [Manager.Shutdown]
 // seals registration and drains every owned dialog through the shared close
 // exchange — confirmed dialogs send their bounded BYE, early ones finish
 // locally — while [Manager.Close] is the forced variant that finishes them all
 // without SIP. Neither closes any endpoint.
+//
+// [dialogcore.Dialog.BindSnapshotHandler] starts with the current stable or
+// terminal snapshot, if available, then observes new commits in order.
+// [Manager.BindSnapshotHandler] observes only future commits while registered.
+// Registration, restoration and detach do not publish historical state.
+// Each delivery is an independent copy dispatched asynchronously.
 //
 // Dialog lifecycle is observable through
 // [dialogcore.Dialog.BindEventHandler]: one subscription receives typed
@@ -59,12 +89,10 @@
 // error. A well-formed response belonging to another fork or INVITE
 // attempt reports [ErrMismatch].
 //
-// [dialogcore.Dialog.NewRequest] builds owned ordinary in-dialog request
-// envelopes with fresh endpoint headers and no inherited transport, address,
-// forwarding, or resolution state. Each successful build consumes a local CSeq
-// number that is not rolled back when the caller drops the envelope, so callers
-// serialize dispatch to keep wire order. Route-set resolution through the
-// bound request attempt producer happens only at send time.
+// [dialogcore.Dialog.DoRequest] builds and sends an ordinary request on a
+// registered, confirmed dialog. It validates [RequestOptions] before allocating
+// a local CSeq and serializes initial dispatch. A send failure does not roll
+// back an allocated number.
 //
 // [dialogcore.Dialog.ValidateRequest] accounts for the remote endpoint's
 // sequence numbers on inbound in-dialog requests: a first or greater number
@@ -73,11 +101,16 @@
 // answers a stale request (500 per RFC 3261 Section 12.2.2) and keeps
 // transaction-level deduplication separate.
 //
-// [dialogcore.Dialog.NewAck] builds the stateless ACK for a confirming 2xx on a
-// UAC dialog, reusing the INVITE's CSeq number and credentials; the caller
-// sends it through the endpoint's stateless request send and retains it per
-// fork/attempt until response observation ends, never logging the copied
-// credential values.
+// For each standalone UAC fork, keep the original [Dialog] while observing
+// initial INVITE responses. Call [dialogcore.Dialog.SendAck] on confirmation
+// to prepare and send the stateless ACK. After preparation, omit options to
+// retry a failed send or answer each repeated 2xx. The leg retains the original
+// routing, INVITE CSeq, credentials and answer even after termination, when
+// replay is still possible but first preparation is not. Only the first
+// successful local handoff through SendAck establishes acknowledgment for
+// capture; it does not prove peer receipt. Managed INVITE operations handle
+// replay automatically.
+//
 // [dialogcore.Dialog.MatchAck] recognizes a confirmed UAS dialog's inbound ACK
 // without touching sequence state.
 package dialog

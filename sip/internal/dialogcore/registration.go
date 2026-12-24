@@ -1,22 +1,42 @@
 package dialogcore
 
 import (
+	"context"
 	"reflect"
+	"sync/atomic"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 )
 
+// SendReadiness gates restored dialogs on their endpoint's startup commit.
+type SendReadiness struct {
+	open atomic.Bool
+}
+
+// Open enables sends for all dialogs sharing this gate.
+func (g *SendReadiness) Open() { g.open.Store(true) }
+
+// Ready also admits ordinary dialogs, which have no startup gate.
+func (g *SendReadiness) Ready() bool { return g == nil || g.open.Load() }
+
+// SetSendReadiness installs gate while the restored dialog is still private.
+func SetSendReadiness(dlg *Dialog, gate *SendReadiness) { dlg.sendReadiness = gate }
+
+// SendReadinessOf returns the restored dialog's startup gate, if any.
+func SendReadinessOf(dlg *Dialog) *SendReadiness { return dlg.sendReadiness }
+
 // regLease binds a dialog to the manager that currently owns it. It
-// stores only the entry token and owner identity — never element data —
+// stores the entry token, owner identity and active snapshot sink, never element data.
 // active marks the lease published by its manager, and claimed
 // serializes a pending close or force-finish against an explicit
 // detach.
 type regLease struct {
-	tkn     uint64
-	owner   any
-	active  bool
-	claimed bool
+	tkn       uint64
+	owner     any
+	active    bool
+	claimed   bool
+	snapBinds *SnapshotBindings
 }
 
 // RegistrationError reports why dlg cannot be registered: nil, without a
@@ -58,20 +78,42 @@ func AcquireRegistration(dlg *Dialog, owner any, tkn uint64, retire func()) bool
 	return true
 }
 
+// CheckRestoreRegistration limits the private restored dialog's first
+// lease activation to the lifetime of ctx. Activation drops the reference.
+func CheckRestoreRegistration(ctx context.Context, dlg *Dialog) {
+	dlg.mu.Lock()
+	defer dlg.mu.Unlock()
+	dlg.regCheck = ctx.Err
+}
+
 // ActivateRegistration publishes the tentative lease owned by
 // owner/token; only an active lease grants managed state. It reports
 // false when the dialog already terminated — the terminal commit clears
 // the lease — or the lease no longer matches.
 func ActivateRegistration(dlg *Dialog, owner any, tkn uint64) bool {
+	active, _ := ActivateRegistrationWithSnapshots(dlg, owner, tkn, nil)
+	return active
+}
+
+// ActivateRegistrationWithSnapshots installs the future-only owner sink
+// atomically with activation, without reading or replaying dialog state.
+func ActivateRegistrationWithSnapshots(dlg *Dialog, owner any, tkn uint64, snapshots *SnapshotBindings) (bool, error) {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
 	if dlg.termSet || dlg.reg == nil || dlg.reg.owner != owner || dlg.reg.tkn != tkn {
-		return false
+		return false, nil
 	}
 
+	if check := dlg.regCheck; check != nil {
+		dlg.regCheck = nil
+		if err := check(); err != nil {
+			return false, errors.Wrap(err)
+		}
+	}
 	dlg.reg.active = true
-	return true
+	dlg.reg.snapBinds = snapshots
+	return true, nil
 }
 
 // ClaimRegistration marks the registration claimed by a pending close or

@@ -98,6 +98,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		default:
 			ua.derivedContact.Store(derivedContact)
 			ua.started = true
+			ua.restoreReady.Open()
 			ua.cancelStartup = nil
 			configuredRegistrations := len(regs)
 			//nolint:contextcheck // configured maintenance belongs to the registration lifecycle, not the startup caller
@@ -122,6 +123,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	if ua.regMng != nil {
 		regErr = ua.regMng.Close()
 	}
+	ua.forceUA()            //nolint:contextcheck // startup rollback must retire preloaded dialogs even after cancellation
 	closeErr := elm.Close() //nolint:contextcheck // rollback Close is lifecycle cleanup and cannot wait on the startup ctx
 	cleanupErr := ua.closeUnattached(tracked, attached)
 	close(startupDone)

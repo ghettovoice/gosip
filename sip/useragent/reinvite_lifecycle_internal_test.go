@@ -57,7 +57,7 @@ func TestReInviteLifecycle_RemoteBye(t *testing.T) {
 		defer close(release)
 		fx, calls, responses := reInviteLifecycleFixture(t, release)
 		s := reInviteSess(t, fx, reInviteServerTiming)
-		target := s.Dialog().Snapshot().RemoteTarget
+		target := s.Dialog().RemoteTarget()
 		fx.deliver(t, inReInviteEnvelope(inReInvite(t, s, 1)))
 		call := testutil.WaitResult(t, calls, "blocked OnReInvite")
 
@@ -83,7 +83,7 @@ func TestReInviteLifecycle_RemoteBye(t *testing.T) {
 		if err := call.in.Accept(t.Context(), memAnswer); !errors.Is(err, ErrResponseFinal) {
 			t.Errorf("Accept after BYE = %v, want %v", err, ErrResponseFinal)
 		}
-		if got := s.Dialog().Snapshot().RemoteTarget; !target.Equal(got) {
+		if got := s.Dialog().RemoteTarget(); !target.Equal(got) {
 			t.Errorf("target after late Accept = %v, want %v", got, target)
 		}
 		synctest.Wait()
@@ -141,7 +141,7 @@ func TestReInviteLifecycle_LateSuccess(t *testing.T) {
 					time.Sleep(reInviteServerTiming.TimeM() - reInviteServerTiming.T1)
 				}
 
-				closedTarget := dlg.Snapshot().RemoteTarget
+				closedTarget := dlg.RemoteTarget()
 				ackAddr := netip.MustParseAddrPort("127.0.0.1:5099")
 				res := reInviteAnswer(t, inv, sip.ResponseStatusOK, memAnswer).
 					WithMessage(func(res *sip.Response) {
@@ -182,7 +182,7 @@ func TestReInviteLifecycle_LateSuccess(t *testing.T) {
 					// commits even though the caller already left.
 					wantTarget = inviteAttemptTarget(ackAddr)
 				}
-				if got := dlg.Snapshot().RemoteTarget; !wantTarget.Equal(got) {
+				if got := dlg.RemoteTarget(); !wantTarget.Equal(got) {
 					t.Errorf("target after late 2xx = %v, want %v", got, wantTarget)
 				}
 			})
@@ -345,7 +345,7 @@ func TestReInviteLifecycle_ForcedResponse(t *testing.T) {
 			},
 		})
 		s := reInviteSess(t, fx, reInviteServerTiming)
-		target := s.Dialog().Snapshot().RemoteTarget
+		target := s.Dialog().RemoteTarget()
 		started := make(chan struct{})
 		captureReInviteRess(fx, func(ctx context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 			if res.Status() != sip.ResponseStatusOK {
@@ -363,7 +363,7 @@ func TestReInviteLifecycle_ForcedResponse(t *testing.T) {
 		if err := testutil.WaitResult(t, result, "revoked Accept"); !errors.Is(err, context.Canceled) {
 			t.Errorf("in-flight Accept = %v, want context.Canceled", err)
 		}
-		if got := s.Dialog().Snapshot().RemoteTarget; !target.Equal(got) {
+		if got := s.Dialog().RemoteTarget(); !target.Equal(got) {
 			t.Errorf("target after revoked Accept = %v, want %v", got, target)
 		}
 		synctest.Wait()

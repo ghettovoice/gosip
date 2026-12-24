@@ -38,6 +38,10 @@ const (
 	// ErrInvalidState reports an operation that is not defined for the
 	// dialog's current role and lifecycle state.
 	ErrInvalidState = dialogcore.ErrInvalidState
+	// ErrSnapshotUnstable reports that no current recovery commit is available.
+	ErrSnapshotUnstable = dialogcore.ErrSnapshotUnstable
+	// ErrInvalidSnapshot reports invalid recovery data or a missing restore producer.
+	ErrInvalidSnapshot = dialogcore.ErrInvalidSnapshot
 )
 
 // Dialog registry errors.

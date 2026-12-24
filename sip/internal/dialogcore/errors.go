@@ -37,7 +37,19 @@ const (
 	// ErrInvalidState reports an operation that is not defined for the
 	// dialog's current role and lifecycle state.
 	ErrInvalidState errors.Error = "invalid dialog state"
+	// ErrSnapshotUnstable reports that no current recovery commit is available.
+	ErrSnapshotUnstable errors.Error = "dialog snapshot unstable"
+	// ErrInvalidSnapshot reports invalid recovery data or a missing restore producer.
+	ErrInvalidSnapshot errors.Error = "invalid dialog snapshot"
 )
+
+func newSnapUnstableErr() error {
+	return errclass.Classify(ErrSnapshotUnstable, ErrClass)
+}
+
+func newInvalidSnapErr(args ...any) error {
+	return errclass.Classify(errors.Prefix(ErrInvalidSnapshot, args...), ErrClass)
+}
 
 // newInvalidMsgErr returns an [ErrInvalidMessage] error classified as a
 // SIP message error, with the optional detail attached.

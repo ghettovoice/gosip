@@ -352,12 +352,12 @@ routes or activating work; a failed restore must leave existing
 registrations unchanged. A snapshot is not atomic with network sends and
 does not by itself provide a lossless handoff or coordinate active owners.
 
-The first proposed phase (`add-dialog-session-recovery`) covers crash
+The first phase (`add-dialog-session-recovery`) covers crash
 recovery of confirmed UAC and UAS legs after initial ACK, with no unfinished
-dialog exchanges. `Dialog.SendAck` is part of that proposal, not the shipped
-API: standalone UAC stability would begin only when it successfully delivers
-the prepared initial ACK statelessly to the transport. See also
-[dialog and session recovery](useragent-design.md#711-dialog-and-session-recovery-follow-up).
+dialog exchanges. Standalone UAC stability requires `Dialog.SendAck` to
+hand the initial ACK to the local transport. Restore preserves that
+evidence, not the ACK or the ability to replay it. See also
+[dialog and session recovery](useragent-design.md#711-dialog-and-session-recovery).
 
 Manual capture and asynchronous observation share one revision sequence
 per dialog. A final snapshot records why the dialog ended; it cannot

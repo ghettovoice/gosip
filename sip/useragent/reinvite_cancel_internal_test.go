@@ -278,14 +278,14 @@ func TestReInviteCancel_Outbound(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				if scenario == "before send" {
-					before := sess.Dialog().Snapshot().LocalCSeq
+					before := sess.Dialog().LocalCSeq()
 					cancel()
 					if _, err := sess.DoReInvite(ctx, memOffer); !errors.Is(err, context.Canceled) {
 						t.Errorf("Session.DoReInvite() error = %v, want %v", err, context.Canceled)
 					}
 					synctest.Wait()
 					fx.quiet(t, "canceled before send")
-					if got := sess.Dialog().Snapshot().LocalCSeq; got != before {
+					if got := sess.Dialog().LocalCSeq(); got != before {
 						t.Errorf("local CSeq = %d, want %d", got, before)
 					}
 					return

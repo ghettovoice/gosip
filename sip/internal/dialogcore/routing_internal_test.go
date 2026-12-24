@@ -55,6 +55,35 @@ func newReInviteTarget() *sip.URI {
 	return &sip.URI{User: sip.MakeUserInfo("bob"), Addr: sip.MakeHostPortAddr("new.example.test", 5070)}
 }
 
+func testTargetRev(t *testing.T) {
+	t.Helper()
+
+	dlg := newReInviteUAC(t)
+	MarkUACAckSent(dlg)
+	target := newReInviteTarget()
+	if changed, err := SendReInviteSuccess(t.Context(), dlg, target, nil); err != nil || !changed {
+		t.Fatalf("SendReInviteSuccess() = (%t, %v), want (true, nil)", changed, err)
+	}
+	second := snapAtRev(t, dlg, 2)
+	if got := second.RemoteTarget.String(); got != target.String() {
+		t.Fatalf("Dialog.Snapshot() target = %s, want %s", got, target)
+	}
+	for _, same := range []*sip.URI{nil, newReInviteTarget()} {
+		if changed, err := RefreshReInviteTarget(t.Context(), dlg, same); err != nil || changed {
+			t.Fatalf("RefreshReInviteTarget() = (%t, %v), want (false, nil)", changed, err)
+		}
+		snapAtRev(t, dlg, 2)
+	}
+	release := BeginExchange(dlg)
+	for _, next := range []*sip.URI{{Addr: sip.MakeHostAddr("temporary.example.test")}, target} {
+		if changed, err := RefreshReInviteTarget(t.Context(), dlg, next); err != nil || !changed {
+			t.Fatalf("RefreshReInviteTarget() = (%t, %v), want (true, nil)", changed, err)
+		}
+	}
+	release()
+	snapAtRev(t, dlg, 2)
+}
+
 func TestReInviteTarget_Commit(t *testing.T) {
 	t.Parallel()
 
@@ -90,7 +119,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			t.Parallel()
 
 			dlg := newReInviteUAC(t)
-			before := dlg.Snapshot().RemoteTarget.String()
+			before := dlg.RemoteTarget().String()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
@@ -107,7 +136,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			var duringSend string
 			changed, err := SendReInviteSuccess(ctx, dlg, target, func(context.Context) error {
 				sent = true
-				duringSend = dlg.Snapshot().RemoteTarget.String()
+				duringSend = dlg.RemoteTarget().String()
 				return tt.send(dlg, cancel)
 			})
 			if !errors.Is(err, tt.wantErr) {
@@ -122,7 +151,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 			if duringSend != before {
 				t.Errorf("remote target during send = %q, want pre-commit %q", duringSend, before)
 			}
-			if got := dlg.Snapshot().RemoteTarget.String(); got != wantTarget {
+			if got := dlg.RemoteTarget().String(); got != wantTarget {
 				t.Errorf("remote target after call = %q, want %q", got, wantTarget)
 			}
 		})
@@ -151,7 +180,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		t.Parallel()
 
 		dlg := newReInviteUAC(t)
-		base := dlg.Snapshot().RemoteTarget
+		base := dlg.RemoteTarget()
 
 		// A URI differing only by a non-special extension param compares
 		// equal under URI rules but must still refresh the stored exact
@@ -169,7 +198,7 @@ func TestReInviteTarget_Commit(t *testing.T) {
 		if !changed {
 			t.Error("SendReInviteSuccess() changed = false, want true for a new extension param")
 		}
-		if got, _ := dlg.Snapshot().RemoteTarget.Params.First("x-ext"); got != "1" {
+		if got, _ := dlg.RemoteTarget().Params.First("x-ext"); got != "1" {
 			t.Errorf("stored target param x-ext = %q, want %q", got, "1")
 		}
 

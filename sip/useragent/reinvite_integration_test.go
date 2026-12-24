@@ -80,8 +80,7 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 	}
 	sessB := result.sess
 	dlgA, dlgB := sessA.Dialog(), sessB.Dialog()
-	initialA, initialB := dlgA.Snapshot(), dlgB.Snapshot()
-	idA, idB := initialA.ID, initialB.ID
+	idA, idB := dlgA.ID(), dlgB.ID()
 	if idA.CallID == "" || idA.CallID != idB.CallID || idA.LocalTag != idB.RemoteTag || idA.RemoteTag != idB.LocalTag {
 		t.Fatalf("initial dialog IDs are not inverse: caller %+v, callee %+v", idA, idB)
 	}
@@ -96,8 +95,8 @@ func TestUserAgent_ReInviteHoldResume_Integration(t *testing.T) {
 		ack              <-chan wireReInviteAck
 		initialSeq       uint
 	}{
-		{"hold", sessA, sessB, tapA, holdOffer, holdAnswer, hold, ackAtB, initialA.LocalCSeq},
-		{"resume", sessB, sessA, tapB, resumeOffer, resumeAnswer, resume, ackAtA, initialB.LocalCSeq},
+		{"hold", sessA, sessB, tapA, holdOffer, holdAnswer, hold, ackAtB, dlgA.LocalCSeq()},
+		{"resume", sessB, sessA, tapB, resumeOffer, resumeAnswer, resume, ackAtA, dlgB.LocalCSeq()},
 	} {
 		wantSeq := update.initialSeq + 1
 		res, err := update.sender.DoReInvite(ctx, update.offer)
@@ -180,7 +179,8 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 	readWireReInviteAck(ctx, t, oldPeer, initialInvite.Message(), true)
 	sess := firstReInviteSession(ctx, t, op)
 	dlg := sess.Dialog()
-	initial := dlg.Snapshot()
+	initialRoutes := dlg.RouteSet()
+	peerSeq := dlg.RemoteCSeq() + 1
 
 	updated := make(chan wireResponseResult, 1)
 	go func() {
@@ -208,19 +208,19 @@ func TestUserAgent_ReInviteContactRefresh_Integration(t *testing.T) {
 		t.Fatalf("Session.DoReInvite() error = %v, want nil", out.err)
 	}
 	assertWireReInviteAnswer(t, out.res, outAnswer)
-	if diff := cmp.Diff(initial.RouteSet, dlg.Snapshot().RouteSet); diff != "" {
+	if diff := cmp.Diff(initialRoutes, dlg.RouteSet()); diff != "" {
 		t.Errorf("route set changed after re-INVITE (-want +got):\n%s", diff)
 	}
 	exchangeWireReInviteInfo(ctx, t, sess, newPeer, newURI)
 
 	// The peer is now the UAC. Use the established party URIs with the
 	// remote tag in From and the local tag in To, and a fresh Via per request.
-	peerSeq := initial.RemoteCSeq + 1
+	id := dlg.ID()
 	peerReq := func(method sip.RequestMethod) *sip.RequestEnvelope {
-		req, err := sip.NewRequest(method, localURI, initial.Remote.URI, initial.Local.URI, sip.RequestOptions{
-			CallID:    initial.ID.CallID,
-			LocalTag:  initial.ID.RemoteTag,
-			RemoteTag: initial.ID.LocalTag,
+		req, err := sip.NewRequest(method, localURI, dlg.Remote().URI, dlg.Local().URI, sip.RequestOptions{
+			CallID:    id.CallID,
+			LocalTag:  id.RemoteTag,
+			RemoteTag: id.LocalTag,
 			SeqNum:    peerSeq,
 			RPort:     true,
 		})

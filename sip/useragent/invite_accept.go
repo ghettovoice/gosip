@@ -142,6 +142,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	// before returning even if the session's watcher has not run yet.
 	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
 		sess.finish(errors.Wrap(sessOutcome(term))) //nolint:contextcheck // session termination is lifecycle-owned and has no caller context
+		sess.publish()
 		return sess, errors.Wrap(term.Error)
 	}
 	if sess.publish() {
@@ -232,6 +233,10 @@ func (in *IncomingInvite) publishAccepted(
 	in.sendMu.Lock()
 	sendErr := in.sendInviteRes(ctx, res)
 	in.sendMu.Unlock()
+	if sendErr == nil {
+		// ConfirmUAS still holds publication even if ACK arrived inline.
+		stageAdvertisedContact(branch.dlg, res.Message().Headers)
+	}
 	return sess, errors.Wrap(sendErr)
 }
 

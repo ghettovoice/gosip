@@ -19,8 +19,14 @@
 
 #### Scenario: Retained ACK replay does not republish
 
-- **WHEN** the application replays a retained prepared ACK after dialog termination
-- **THEN** the replay neither creates a revision nor publishes a duplicate stable session snapshot
+- **WHEN** the managed INVITE observer receives a repeated 2xx for a terminated session during response observation
+- **THEN** it replays that fork's cached ACK without recreating the session, changing its terminal revision or publishing another session snapshot
+
+#### Scenario: Managed ACK ownership
+
+- **WHEN** `UserAgent.DoInvite` prepares an initial ACK
+- **THEN** it uses the same dialog preparation path as standalone sending with that fork's negotiated answer, if any
+- **AND** direct public `Session.Dialog().SendAck` calls are rejected for both live and restored sessions
 
 #### Scenario: Capture while negotiating
 

@@ -193,9 +193,9 @@ The passive phase 2 dialog core implements RFC 3261 section 12:
 - Dialog FSM: early, confirmed, terminated, with the confirmed-on-2xx and
   early-dialog tracking rules.
 - Route set, remote target, and CSeq tracking for both directions.
-- Building ordinary in-dialog requests; the caller dispatches them through
-  the Element send paths.
-- ACK for 2xx responses to INVITE, built from the dialog state.
+- Building and dispatching ordinary in-dialog requests via `Dialog.DoRequest`.
+- Preparing and retaining the initial INVITE 2xx ACK on the original UAC
+  leg. Standalone callers use `Dialog.SendAck` for both send and replay.
 - The host contract for dialog-level extensions: detached snapshots,
   events, and explicit actions, never exported mutable state. The exact hook
   set is left to the builder; 100rel (RSeq/RAck state, PRACK correlation)
@@ -216,8 +216,7 @@ redirect handling, offer/answer, registration. Those are UA concerns.
   for a matching 2xx ACK. Responses use that same server transaction.
   CANCEL, mismatched ACK, and lookup misses fall through unchanged.
 - Both dialog constructors take a `dialog.RequestAttemptProducer`; a SIP
-  Element satisfies that interface. `NewRequest` and `NewAck` remain
-  passive builders. `RegisterDialog(d)` does not change the outbound
+  Element satisfies that interface. `RegisterDialog(d)` does not change the outbound
   producer, nor does ingress on a different endpoint. Standalone UAS
   callers that need Timer L observation supply the exact transaction as
   `dialog.RegisterOptions{InitialServerInviteTransaction: tx}` at registration.
@@ -377,9 +376,11 @@ res, err := op.Wait(ctx)   // response observation ended; sessions may stay open
   published sessions: a newly confirmed late branch is ACKed then closed
   with BYE without being published. No CANCEL is sent for an accepted
   transaction.
-- The UA retains each prepared 2xx ACK for the lifetime of the INVITE
-  response observer, keyed by INVITE attempt and `dialog.ID`. Retransmitted
-  2xx responses replay it even after the manager has removed the dialog.
+- While observing responses, the UA retains the original leg per INVITE
+  attempt and `dialog.ID`. A repeated 2xx automatically sends a fresh copy
+  of that leg's prepared ACK, even after session termination and manager
+  removal. Replay neither renegotiates nor republishes the session. The
+  observation window is independent of session lifetime and is not restored.
 
 ### 7.5 Incoming handling (UAS)
 
@@ -447,7 +448,8 @@ type OfferAnswerNegotiator interface {
 - In phase 3, `Session.Terminate(ctx, cause)` forwards the cause to
   `Dialog.Terminate`, also used by `Manager.Shutdown`. `Session.DoRequest`
   delegates to `Dialog.DoRequest`. Inspect party identities and dialog
-  state through `Session.Dialog().Snapshot()`. `Done()` stays closed after
+  state through `Local()`, `Remote()` and `State()` on `Session.Dialog()`.
+  `Done()` stays closed after
   termination. After completion, `Terminate` returns the committed
   result. To observe it, use
   `Session.BindEventHandler(SessionEventHandler) (unbind func())`; each
@@ -534,30 +536,45 @@ Where each planned extension plugs in:
 - Table-driven cases; race scenarios (forking, CANCEL versus 2xx, glare,
   late 2xx) with deterministic timing injection.
 
-### 7.11 Dialog and session recovery (follow-up)
+### 7.11 Dialog and session recovery
 
-Plan a separate OpenSpec change after phase 3. Start with confirmed
-sessions whose initial INVITE exchange is complete, with no in-flight BYE
-or other unfinished dialog exchange. Do not include early dialogs or
-resumption of INVITE operations in the first slice.
+Direct dialog accessors replace aggregate observation. `Dialog.Snapshot`
+is now fallible: neither early state nor the unversioned confirmation
+event is a recovery point. A confirmed UAC needs successful initial ACK
+transport handoff (`Dialog.SendAck` for standalone callers), not proof of
+peer receipt. A UAS needs a matching ACK. Restore retains acknowledgment
+evidence, not the ACK message or a retransmission schedule.
 
-- The dialog snapshot owns the SIP state: role, Call-ID and tags, party
-  identities, route set, remote target, both CSeq counters, and
-  confirmation and acknowledgment state. A restored dialog must preserve
-  inbound matching and use the next valid local CSeq for a new request.
-- Session recovery binds to the restored dialog rather than duplicating
-  its protocol state. The application supplies live bindings again
-  (callbacks, negotiator, and any media resources); they are not serialized.
-- The manager validates the snapshot and bindings before exposing the
-  restored entry in its ID registry. The application supplies a live request
-  attempt producer when reconstructing the dialog, before registering it by ID.
-  The producer is not part of the snapshot. Restore must not
-  send a new INVITE or replay session creation or confirmation events.
-  The application owns storage and coordinates the handoff so the old
-  and restored instances cannot both act on the same dialog.
-- The first end-to-end test should establish and checkpoint a session,
-  restore it on a replacement Element, and verify inbound BYE and, in a
-  separate case, outbound BYE with the correct CSeq.
+`dialogcore` stamps the revision and UTC commit time once per leg change.
+While requests, re-INVITE negotiation or close overlap, live capture
+returns `dialog.ErrSnapshotUnstable`. Changes can share one commit when
+the last hold clears. A terminal commit records the reason, not live
+errors, and cannot be restored. `SessionSnapshot` adds a format version,
+the original AOR and the local Contact frozen for that commit, not a
+second revision. Neither reading nor restoring advances the revision.
+
+`UserAgent.RestoreSession` calls `dialog.RestoreDialog` with the private
+Element. Under the lifecycle lock it rechecks admission and stages the
+session. Route registration makes both lookups and the attached session
+visible together. Cancellation detected before registration or an occupied
+ID rolls back the staged entry without disturbing another owner. Restore
+does not signal, invoke setup callbacks or publish historical events.
+
+Admission is open before `Start` and while running, not during startup
+(`ErrNotStarted`) or after sealing (`ErrClosed`). A pre-start leg supports
+lookup and subscriptions. Both session and direct dialog paths gate sends
+and CSeq allocation until startup commits. Startup rollback or pre-start
+teardown retires the leg without BYE. Running legs follow normal shutdown.
+
+`TestSession_Recovery_Integration` checks a JSON round trip across endpoints
+with different AORs and Contacts. The restored UAC sends BYE to the refreshed
+target through the saved route with the next CSeq. The UAS peer explicitly
+addresses the replacement; its re-INVITE gets the replacement Contact and
+its BYE gets 200. This does not establish automatic rerouting or crash
+consistency. A crash between wire activity and durable storage can leave
+the last saved revision stale. Duplicate detection is manager-local;
+the application owns freshness, fencing, identity, authentication, media
+and reachability. See the [migration guide](useragent.md#migrating-dialog-callers).
 
 Recovering an in-flight initial INVITE requires a separate design for
 correlating transaction snapshots, preserving retransmission deadlines,

@@ -94,8 +94,8 @@ func TestSession_CustomRequest(t *testing.T) {
 				t.Fatalf("Session.DoRequest(%q) error = %v, want %v", mtd, err, dialog.ErrUnsupportedMethod)
 			}
 		}
-		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
-			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after reserved sends = %d, want %d", got, sessInviteSeq)
+		if got := dlg.LocalCSeq(); got != sessInviteSeq {
+			t.Fatalf("dialog.Dialog.LocalCSeq() after reserved sends = %d, want %d", got, sessInviteSeq)
 		}
 
 		// Hold the first managed transport send inside the send hook:
@@ -121,8 +121,8 @@ func TestSession_CustomRequest(t *testing.T) {
 		infoDone := make(chan sessReqRes, 1)
 		go func() {
 			res, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo, dialog.RequestOptions{
-				Body:        []byte("session-info"),
-				ContentType: &header.ContentType{Type: "application", Subtype: "x-session"},
+				Body:    []byte("session-info"),
+				Headers: make(sip.Headers).Set(&header.ContentType{Type: "application", Subtype: "x-session"}),
 			})
 			infoDone <- sessReqRes{res: res, err: err}
 		}()
@@ -182,8 +182,8 @@ func TestSession_CustomRequest(t *testing.T) {
 		if _, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrInvalidState) {
 			t.Fatalf("Session.DoRequest() during close error = %v, want %v", err, dialog.ErrInvalidState)
 		}
-		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+		if got := dlg.LocalCSeq(); got != sessInviteSeq+2 {
+			t.Fatalf("dialog.Dialog.LocalCSeq() after closing rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// The already admitted custom request still settles on its own
@@ -207,8 +207,8 @@ func TestSession_CustomRequest(t *testing.T) {
 		if _, err := sess.DoRequest(t.Context(), sip.RequestMethodInfo); !errors.Is(err, dialog.ErrTerminated) {
 			t.Fatalf("Session.DoRequest() after termination error = %v, want %v", err, dialog.ErrTerminated)
 		}
-		if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq+2 {
-			t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
+		if got := dlg.LocalCSeq(); got != sessInviteSeq+2 {
+			t.Fatalf("dialog.Dialog.LocalCSeq() after terminated rejection = %d, want %d (no allocation)", got, sessInviteSeq+2)
 		}
 
 		// No request may leave after the settled exchanges.
@@ -276,11 +276,11 @@ func TestSession_MethodFallback_Integration(t *testing.T) {
 
 	// Neither fallback touched the dialog's send state: the route stays
 	// live and no local sequence number was consumed.
-	if v := dlg.Snapshot(); v.State != dialog.StateConfirmed {
-		t.Fatalf("dialog state after fallbacks = %v, want %v", v.State, dialog.StateConfirmed)
+	if got := dlg.State(); got != dialog.StateConfirmed {
+		t.Fatalf("dialog state after fallbacks = %v, want %v", got, dialog.StateConfirmed)
 	}
-	if got := dlg.Snapshot().LocalCSeq; got != sessInviteSeq {
-		t.Fatalf("dialog.Dialog.Snapshot().LocalCSeq after fallbacks = %d, want %d", got, sessInviteSeq)
+	if got := dlg.LocalCSeq(); got != sessInviteSeq {
+		t.Fatalf("dialog.Dialog.LocalCSeq() after fallbacks = %d, want %d", got, sessInviteSeq)
 	}
 	if v := testutil.WaitResult(t, confCh, "confirmation replay"); v.State != dialog.StateConfirmed {
 		t.Fatalf("confirmation snapshot state = %v, want %v", v.State, dialog.StateConfirmed)

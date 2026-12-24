@@ -460,8 +460,8 @@ func (in *IncomingInvite) newRes(sts sip.ResponseStatus, body dialog.RequestOpti
 	for _, hs := range extra {
 		hdrs.Append(hs[0], hs[1:]...)
 	}
-	if body.ContentType != nil {
-		hdrs.Set(body.ContentType)
+	if ct, ok := body.Headers.ContentType(); ok {
+		hdrs.Set(ct)
 	}
 	res, err := in.req.NewResponse(sts, sip.ResponseOptions{
 		LocalTag: in.toTag,

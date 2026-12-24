@@ -366,8 +366,8 @@ func TestIncomingInvite_AcceptBeforeAck_Integration(t *testing.T) {
 				}
 				sess := got.sess
 				dlg := sess.Dialog()
-				if v := dlg.Snapshot(); v.State != dialog.StateConfirmed {
-					t.Fatalf("dialog state = %v, want %v", v.State, dialog.StateConfirmed)
+				if got := dlg.State(); got != dialog.StateConfirmed {
+					t.Fatalf("dialog state = %v, want %v", got, dialog.StateConfirmed)
 				}
 				id := dlg.ID()
 

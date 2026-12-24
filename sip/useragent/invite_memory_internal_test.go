@@ -686,6 +686,36 @@ func TestInviteOperation_AckGateExpiresWithoutBye(t *testing.T) {
 	})
 }
 
+func TestInviteOperation_AckEvidence(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fx := newInviteMemFixture(t, Options{})
+		op, err := fx.ua.DoInvite(sip.ContextWithElement(t.Context(), fx.elm),
+			inviteAttemptTarget(memPeerAddr), InviteOptions{Offer: memOffer})
+		if err != nil {
+			t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
+		}
+		inv := fx.next(t, sip.RequestMethodInvite, "")
+		res := taggedRes(t, inv, sip.ResponseStatusOK, "tagA", memAnswer)
+		for range 2 {
+			feed(t, inv, res)
+			fx.next(t, sip.RequestMethodAck, "tagA")
+			synctest.Wait()
+			sessions := op.Sessions()
+			if len(sessions) != 1 {
+				t.Fatalf("InviteOperation.Sessions() count = %d, want 1", len(sessions))
+			}
+			dlg := sessions[0].Dialog()
+			if err := dlg.SendAck(t.Context()); !errors.Is(err, dialog.ErrInvalidState) {
+				t.Fatalf("dialog.Dialog.SendAck() on managed branch error = %v, want dialog.ErrInvalidState", err)
+			}
+			if snap, err := dlg.Snapshot(); err != nil || !snap.Restorable() || snap.Revision != 1 {
+				t.Fatalf("dialog.Dialog.Snapshot() after managed ACK = %+v, %v, want restorable revision 1, nil", snap, err)
+			}
+		}
+	})
+}
+
 // TestInviteOperation_ByeWaitsForAck parks the first ACK send inside the
 // transport hook and checks that an in-dialog request is rejected before
 // the ACK lands, and that a parked Terminate emits exactly one BYE only
@@ -724,17 +754,20 @@ func TestInviteOperation_ByeWaitsForAck(t *testing.T) {
 		feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "tagB", Body{}))
 		dlgB := testutil.WaitResult(t, dlgs, "B setup")
 		testutil.WaitClosed(t, ackEntered, "ACK send entered")
+		if snap, err := dlgB.Snapshot(); snap != nil || !errors.Is(err, dialog.ErrSnapshotUnstable) {
+			t.Fatalf("dialog.Dialog.Snapshot() before handoff = %+v, %v, want nil, dialog.ErrSnapshotUnstable", snap, err)
+		}
 
 		// An ordinary in-dialog request is rejected while the initial ACK
 		// is pending — before it can consume a CSeq number.
-		seqBefore := dlgB.Snapshot().LocalCSeq
+		seqBefore := dlgB.LocalCSeq()
 		if _, err := dlgB.DoRequest(ctx, sip.RequestMethodInfo); err == nil {
 			t.Error("dialog.Dialog.DoRequest(INFO) on dlgB = nil error, want rejection while ACK pending")
 		} else if !errors.Is(err, dialog.ErrInvalidState) {
 			t.Errorf("dialog.Dialog.DoRequest(INFO) on dlgB error = %v, want dialog.ErrInvalidState", err)
 		}
-		if got := dlgB.Snapshot().LocalCSeq; got != seqBefore {
-			t.Fatalf("dlgB dialog.Dialog.Snapshot().LocalCSeq = %d after gated rejection, want %d (no allocation)", got, seqBefore)
+		if got := dlgB.LocalCSeq(); got != seqBefore {
+			t.Fatalf("dlgB dialog.Dialog.LocalCSeq() = %d after gated rejection, want %d (no allocation)", got, seqBefore)
 		}
 
 		// A termination started on the registered branch emits no BYE

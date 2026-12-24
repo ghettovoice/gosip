@@ -2,12 +2,14 @@ package useragent
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -394,7 +396,7 @@ func TestSessionManager_Association(t *testing.T) {
 	case <-time.After(sessReadTimeout):
 		t.Fatal("promotion confirmation not delivered")
 	}
-	if got := earlyD.Snapshot().State; got != dialog.StateConfirmed {
+	if got := earlyD.State(); got != dialog.StateConfirmed {
 		t.Fatalf("promoted dialog state = %v, want %v", got, dialog.StateConfirmed)
 	}
 
@@ -453,6 +455,226 @@ func TestSessionManager_Association(t *testing.T) {
 	if got := setupCalls.Load(); got != 6 {
 		t.Fatalf("setup handler calls after unbind = %d, want 6", got)
 	}
+}
+
+func restoreSnap(t *testing.T, ua *UserAgent) *SessionSnapshot {
+	t.Helper()
+
+	dlg, _ := newSessDiag(t, ua.elm, "restore@example.test", sip.ResponseStatusOK)
+	dialogcore.MarkUACAckSent(dlg)
+	snap, err := dlg.Snapshot()
+	if err != nil {
+		t.Fatalf("dialog.Dialog.Snapshot() error = %v, want nil", err)
+	}
+	data, err := json.Marshal(&SessionSnapshot{Version: 1, AOR: sessAOR(t), Contact: nil, Dialog: *snap})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v, want nil", err)
+	}
+	var saved SessionSnapshot
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v, want nil", err)
+	}
+	return &saved
+}
+
+// Cancel only once the private association has been staged.
+type cancelStagedRestore struct {
+	context.Context
+	cancel context.CancelFunc
+	reg    *sessRegistry
+	sess   *Session
+	branch *sessBranch
+}
+
+func (c *cancelStagedRestore) Err() error {
+	if live := c.reg.snapshot(); len(live) != 0 {
+		c.sess = live[0]
+		c.branch = c.sess.branch.Load()
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestUserAgent_RestoreSession(t *testing.T) {
+	t.Parallel()
+	t.Run("silent publication and inbound BYE", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testRestoreIngress)
+	})
+	ua := newSessUA(t)
+	t.Cleanup(func() { _ = ua.Close() })
+	ctx := t.Context()
+	if err := ua.Start(ctx); err != nil {
+		t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+	}
+	var setupCalls atomic.Int32
+	t.Cleanup(ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) { setupCalls.Add(1) })))
+	snap := restoreSnap(t, ua)
+	id := snap.Dialog.ID
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	staged, stop := context.WithCancel(ctx)
+	t.Cleanup(stop)
+	atCommit := &cancelStagedRestore{Context: staged, cancel: stop, reg: &ua.sessReg}
+	for _, tt := range []struct {
+		name   string
+		ctx    context.Context
+		change func(*SessionSnapshot)
+		want   error
+	}{
+		{"version", ctx, func(s *SessionSnapshot) { s.Version++ }, dialog.ErrInvalidSnapshot},
+		{"AOR", ctx, func(s *SessionSnapshot) { s.AOR = nil }, dialog.ErrInvalidSnapshot},
+		{"Contact", ctx, func(s *SessionSnapshot) { s.Contact = &sip.URI{} }, dialog.ErrInvalidSnapshot},
+		{"target", ctx, func(s *SessionSnapshot) { s.Dialog.RemoteTarget = &sip.URI{} }, dialog.ErrInvalidSnapshot},
+		{"terminal", ctx, func(s *SessionSnapshot) { s.Dialog.State = dialog.StateTerminated }, dialog.ErrInvalidSnapshot},
+		{"canceled", canceled, nil, context.Canceled},
+		{"commit", atCommit, nil, context.Canceled},
+	} {
+		bad := *snap
+		if tt.change != nil {
+			tt.change(&bad)
+		}
+		if got, err := ua.RestoreSession(tt.ctx, &bad); got != nil || !errors.Is(err, tt.want) {
+			t.Fatalf("UserAgent.RestoreSession(%s) = %p, %v, want nil, %v", tt.name, got, err, tt.want)
+		}
+		if _, ok := ua.dlgMng.LookupDialog(id); ok {
+			t.Fatalf("dialog.Manager.LookupDialog() found a failed restore (%s)", tt.name)
+		}
+		if len(ua.sessReg.snapshot()) != 0 || len(ua.sessReg.published) != 0 {
+			t.Fatalf("failed restore (%s) left a session association", tt.name)
+		}
+	}
+	b := atCommit.branch
+	if b == nil || b.sess != nil || b.ownerUA() != nil || atCommit.sess.Dialog() != nil {
+		t.Fatal("cancellation did not roll back the staged attachment and owner")
+	}
+	if _, done := dialogcore.TerminalResult(b.dlg); !done {
+		t.Fatal("cancellation left a live private dialog")
+	}
+	select {
+	case <-atCommit.sess.Done():
+		t.Fatal("session watcher reported a private rollback")
+	default:
+	}
+
+	snap.Dialog.Revision = 2
+	var wg sync.WaitGroup
+	var sessions [2]*Session
+	var errs [2]error
+	for i := range sessions {
+		wg.Go(func() { sessions[i], errs[i] = ua.RestoreSession(ctx, snap) })
+	}
+	wg.Wait()
+	winner := 0
+	if errs[0] != nil {
+		winner = 1
+	}
+	restored := sessions[winner]
+	if errs[winner] != nil || restored == nil || restored.Dialog() == nil ||
+		sessions[1-winner] != nil || !errors.Is(errs[1-winner], dialog.ErrDuplicateRegistration) {
+		t.Fatalf("concurrent UserAgent.RestoreSession() errors = %v, want one attached winner and one conflict", errs)
+	}
+	for _, rev := range []uint64{2, 1, 3} {
+		dup := *snap
+		dup.Dialog.Revision = rev
+		if got, err := ua.RestoreSession(ctx, &dup); got != nil || !errors.Is(err, dialog.ErrDuplicateRegistration) {
+			t.Fatalf("UserAgent.RestoreSession(revision %d) = %p, %v, want nil, dialog.ErrDuplicateRegistration", rev, got, err)
+		}
+	}
+	if got, ok := ua.LookupSession(id); !ok || got != restored {
+		t.Fatalf("UserAgent.LookupSession() = %p, %t, want %p, true", got, ok, restored)
+	}
+	if got, ok := ua.dlgMng.LookupDialog(id); !ok || got != restored.Dialog() {
+		t.Fatalf("dialog.Manager.LookupDialog() = %p, %t, want %p, true", got, ok, restored.Dialog())
+	}
+	if len(ua.sessReg.snapshot()) != 1 || len(ua.sessReg.published) != 1 || setupCalls.Load() != 0 {
+		t.Fatal("want one live association and no setup callbacks after competing restores")
+	}
+	checkSessSnap(t, restored, snap.AOR, nil)
+}
+
+func TestUserAgent_RestoredSessionSendAck(t *testing.T) {
+	t.Parallel()
+
+	fx := newInviteMemFixture(t, Options{})
+	snap := restoreSnap(t, fx.ua)
+	restored, err := fx.ua.RestoreSession(t.Context(), snap)
+	if err != nil {
+		t.Fatalf("UserAgent.RestoreSession() error = %v, want nil", err)
+	}
+	if err := restored.Dialog().SendAck(t.Context()); !errors.Is(err, dialog.ErrInvalidState) {
+		t.Fatalf("restored dialog.Dialog.SendAck() error = %v, want dialog.ErrInvalidState", err)
+	}
+	fx.quiet(t, "restored managed ACK")
+}
+
+func testRestoreIngress(t *testing.T) {
+	orig := newInviteMemFixture(t, Options{Contact: inviteAttemptTarget(memLocAddr)})
+	var onSessionCalls, setupCalls, snapshots atomic.Int32
+	op, err := orig.ua.DoInvite(t.Context(), inviteAttemptTarget(memPeerAddr), InviteOptions{
+		Offer: memOffer, OnSession: func(context.Context, *Session) { onSessionCalls.Add(1) },
+	})
+	if err != nil {
+		t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
+	}
+	inv := orig.next(t, sip.RequestMethodInvite, "")
+	feed(t, inv, taggedRes(t, inv, sip.ResponseStatusOK, "bob", memAnswer))
+	orig.next(t, sip.RequestMethodAck, "bob")
+	snap := checkSessSnap(t, pubSess(t, op, 1), orig.ua.aor, inviteAttemptTarget(memLocAddr))
+	if got := onSessionCalls.Swap(0); got != 1 {
+		t.Fatalf("original OnSession calls = %d, want 1", got)
+	}
+	fx := newInviteMemFixture(t, Options{})
+	ua := fx.ua
+	t.Cleanup(ua.BindDialogHandler(DialogHandlerFunc(func(context.Context, *dialog.Dialog) { setupCalls.Add(1) })))
+	t.Cleanup(ua.BindSessionSnapshotHandler(SessionSnapshotHandlerFunc(func(context.Context, *SessionSnapshot) {
+		snapshots.Add(1)
+	})))
+	snap.AOR = sessAOR(t)
+	id := snap.Dialog.ID
+	bye := inReInviteEnvelope(sessDiagReq(t, id, sip.RequestMethodBye, 1))
+	ctx := sip.ContextWithTransport(sip.ContextWithElement(t.Context(), fx.elm), fx.tp)
+	missed := false
+	next := sip.RequestReceiverFunc(func(context.Context, *sip.RequestEnvelope) error {
+		missed = true
+		return nil
+	})
+	var answered *Session
+	fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
+		dlg, _ := ua.dlgMng.LookupDialog(id)
+		answered = ua.sessReg.lookup(dlg)
+		if answered == nil || !answered.published || !dialogcore.IsAppVisible(dlg) || res.Status() != sip.ResponseStatusOK {
+			t.Error("inbound BYE reached an incomplete route or did not receive 200")
+		}
+		return nil
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := ua.dlgMng.InterceptInboundRequest(ctx, next, bye); err != nil {
+			t.Errorf("dialog.Manager.InterceptInboundRequest() error = %v, want nil", err)
+		}
+	})
+	sess, err := ua.RestoreSession(t.Context(), snap)
+	wg.Wait()
+	if err != nil {
+		t.Fatalf("UserAgent.RestoreSession() error = %v, want nil", err)
+	}
+	snap.AOR.Addr = sip.MakeHostAddr("changed.example.test")
+	snap.Contact.Addr = snap.AOR.Addr
+	if missed {
+		checkSessSnap(t, sess, sessAOR(t), inviteAttemptTarget(memLocAddr))
+		fx.deliver(t, bye)
+	}
+	testutil.WaitClosed(t, sess.Done(), "Session.Done()")
+	synctest.Wait()
+	if answered != sess || ua.sessReg.has(sess) {
+		t.Fatal("restored session did not answer BYE and retire")
+	}
+	checkSessSnap(t, sess, sessAOR(t), inviteAttemptTarget(memLocAddr))
+	if setupCalls.Load() != 0 || onSessionCalls.Load() != 0 || snapshots.Load() != 1 {
+		t.Fatalf("setup/OnSession/snapshot calls = %d/%d/%d, want 0/0/1", setupCalls.Load(), onSessionCalls.Load(), snapshots.Load())
+	}
+	fx.quiet(t, "restore")
 }
 
 func TestUserAgent_LookupDialog(t *testing.T) {

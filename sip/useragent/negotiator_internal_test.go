@@ -27,17 +27,18 @@ func TestInviteBody_Ownership(t *testing.T) {
 	if !bytes.Equal(opts.Body, payload) {
 		t.Fatalf("normalizeBody() body = %x, want %x", opts.Body, payload)
 	}
-	if opts.ContentType == nil {
+	ct, _ := opts.Headers.ContentType()
+	if ct == nil {
 		t.Fatal("normalizeBody() ContentType = nil, want a typed header")
 	}
-	if got := opts.ContentType.Type; got != "application" {
-		t.Errorf("opts.ContentType.Type = %q, want %q", got, "application")
+	if got := ct.Type; got != "application" {
+		t.Errorf("ct.Type = %q, want %q", got, "application")
 	}
-	if got := opts.ContentType.Subtype; got != "sdp" {
-		t.Errorf("opts.ContentType.Subtype = %q, want %q", got, "sdp")
+	if got := ct.Subtype; got != "sdp" {
+		t.Errorf("ct.Subtype = %q, want %q", got, "sdp")
 	}
-	if got, ok := opts.ContentType.Params.Last("charset"); !ok || got != "utf-8" {
-		t.Errorf("opts.ContentType.Params[charset] = %q, %v, want %q, true", got, ok, "utf-8")
+	if got, ok := ct.Params.Last("charset"); !ok || got != "utf-8" {
+		t.Errorf("ct.Params[charset] = %q, %v, want %q, true", got, ok, "utf-8")
 	}
 
 	// Detachment holds in both directions: mutating the input leaves the
@@ -64,15 +65,17 @@ func TestInviteBody_Ownership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalizeBody() empty body error = %v, want nil", err)
 	}
-	if len(opts.Body) != 0 || opts.ContentType != nil {
-		t.Fatalf("normalizeBody() empty body = %x, %v, want empty untyped payload", opts.Body, opts.ContentType)
+	ct, _ = opts.Headers.ContentType()
+	if len(opts.Body) != 0 || ct != nil {
+		t.Fatalf("normalizeBody() empty body = %x, %v, want empty untyped payload", opts.Body, ct)
 	}
 	opts, err = normalizeBody(Body{ContentType: contentType})
 	if err != nil {
 		t.Fatalf("normalizeBody() typed empty body error = %v, want nil", err)
 	}
-	if len(opts.Body) != 0 || opts.ContentType == nil {
-		t.Fatalf("normalizeBody() typed empty body = %x, %v, want empty payload with a type", opts.Body, opts.ContentType)
+	ct, _ = opts.Headers.ContentType()
+	if len(opts.Body) != 0 || ct == nil {
+		t.Fatalf("normalizeBody() typed empty body = %x, %v, want empty payload with a type", opts.Body, ct)
 	}
 
 	// A nonempty body requires an absent-malformed type to be rejected,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"iter"
+	"strings"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
@@ -24,14 +25,20 @@ type RequestAttemptProducer interface {
 	) (iter.Seq[*sip.RequestAttempt], error)
 }
 
-// RequestOptions carries the optional payload of an ordinary in-dialog
-// request built by [Dialog.NewRequest]. When several values are passed,
-// the last whole value wins.
+// RequestOptions customizes an in-dialog request. The last whole value wins.
 type RequestOptions struct {
-	// Body is the request body. It is cloned by the builder.
+	// MaxForwards defaults to sip.DefaultMaxForwards when zero.
+	MaxForwards uint
+	// Headers adds detached headers, excluding dialog identity, routing,
+	// sequence, Via, Max-Forwards and Content-Length. ACK credentials
+	// come from the INVITE. Each key must match its header names after
+	// canonicalization. Content-Type must be a single valid *header.ContentType
+	// if present and is required for a nonempty body.
+	Headers sip.Headers
+	// Body is cloned along with Headers.
 	Body []byte
-	// ContentType describes Body and is required for a nonempty body.
-	ContentType *header.ContentType
+	// RPort requests symmetric response routing via the Via rport parameter.
+	RPort bool
 }
 
 // DoRequest sends one ordinary managed in-dialog request through the
@@ -64,22 +71,10 @@ func (d *Dialog) DoRequest(
 	return errors.Wrap2(d.sendInDiag(ctx, mtd, opts...))
 }
 
-// NewRequest builds an ordinary in-dialog request and wraps it in a fresh
-// envelope carrying no transport, address, forwarding, or resolution
-// state. The Request-URI is the dialog remote target, From and To are
-// exact detached copies of the dialog parties, and the dialog route set
-// is appended as Route fields in order.
-//
-// A successful build consumes the next local CSeq number even if the
-// request is never dispatched; the number is not rolled back. Callers
-// dispatching from a shared dialog must serialize sends so numbers leave
-// the endpoint in order.
-//
-// It returns [ErrInvalidMessage] for an invalid method token or options,
-// [ErrUnsupportedMethod] for ACK, CANCEL, INVITE, or UPDATE in any case,
-// [ErrTerminated] on a terminated dialog, and [ErrCSeqExhausted] when the
-// local sequence counter cannot advance.
-func (d *Dialog) NewRequest(mtd sip.RequestMethod, opts ...RequestOptions) (*sip.RequestEnvelope, error) {
+// newReq validates options before allocating a local CSeq. Dispatch
+// holds the first-send gate until the transaction starts; an allocated
+// number is never rolled back, even when the producer fails.
+func (d *Dialog) newReq(mtd sip.RequestMethod, opts ...RequestOptions) (*sip.RequestEnvelope, error) {
 	if !mtd.IsValid() {
 		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", mtd))
 	}
@@ -100,6 +95,10 @@ func (d *Dialog) NewRequest(mtd sip.RequestMethod, opts ...RequestOptions) (*sip
 		return nil, errors.Wrap(newTermErr())
 	}
 
+	if !d.sendReadiness.Ready() {
+		d.mu.Unlock()
+		return nil, errors.Wrap(newInvalidStateErr("endpoint not started"))
+	}
 	seq, err := d.nextLocCSeqLocked()
 	if err != nil {
 		d.mu.Unlock()
@@ -108,6 +107,54 @@ func (d *Dialog) NewRequest(mtd sip.RequestMethod, opts ...RequestOptions) (*sip
 	d.mu.Unlock()
 
 	return finishReq(req, seq, route.routes), nil
+}
+
+// Compact aliases are case-insensitive, but the SIP alias table uses lowercase keys.
+func reqHdrName(name sip.HeaderName) sip.HeaderName {
+	if len(name) == 1 {
+		name = util.ToLower(name)
+	}
+	return sip.CanonicHeaderName(name)
+}
+
+func protectedReqHdr(mtd sip.RequestMethod, name sip.HeaderName) bool {
+	switch name {
+	case "Call-ID", "From", "To", "CSeq", "Route", "Via", "Content-Length", "Max-Forwards":
+		return true
+	case "Authorization", "Proxy-Authorization":
+		return mtd.Canonic() == sip.RequestMethodAck
+	}
+	return false
+}
+
+func reqHdrs(mtd sip.RequestMethod, headers sip.Headers) (sip.Headers, error) {
+	out := make(sip.Headers, len(headers))
+	for key, values := range headers {
+		name := reqHdrName(key)
+		if !key.IsValid() || len(values) == 0 || protectedReqHdr(mtd, name) {
+			return nil, errors.Wrap(newInvalidMsgErr("invalid or protected request header"))
+		}
+		for _, h := range values {
+			if util.IsNil(h) || !h.IsValid() || reqHdrName(h.CanonicName()) != name {
+				return nil, errors.Wrap(newInvalidMsgErr("invalid or mismatched request header"))
+			}
+			if name == "Content-Type" {
+				if _, ok := h.(*header.ContentType); !ok || out.Has(name) {
+					return nil, errors.Wrap(newInvalidMsgErr("invalid or duplicate Content-Type"))
+				}
+			}
+			clone := h.Clone()
+			if raw, ok := clone.(*header.Any); ok {
+				// Any validates only its name; never let the value introduce another header.
+				if strings.ContainsAny(raw.Value, "\r\n") {
+					return nil, errors.Wrap(newInvalidMsgErr("invalid request header value"))
+				}
+				raw.Name = string(name)
+			}
+			out.Append(clone)
+		}
+	}
+	return out, nil
 }
 
 // prepareReq validates the method and options and builds the request
@@ -120,10 +167,11 @@ func (route ReInviteRoute) prepareReq(mtd sip.RequestMethod, opts RequestOptions
 	if !mtd.IsValid() {
 		return nil, errors.Wrap(newInvalidMsgErr("invalid request method %q", mtd))
 	}
-	if opts.ContentType != nil && !opts.ContentType.IsValid() {
-		return nil, errors.Wrap(newInvalidMsgErr("invalid Content-Type"))
+	hdrs, err := reqHdrs(mtd, opts.Headers)
+	if err != nil {
+		return nil, errors.Wrap(err)
 	}
-	if len(opts.Body) > 0 && opts.ContentType == nil {
+	if len(opts.Body) > 0 && !hdrs.Has("Content-Type") {
 		return nil, errors.Wrap(newInvalidMsgErr("body without Content-Type"))
 	}
 	if route.trgt == nil {
@@ -131,9 +179,12 @@ func (route ReInviteRoute) prepareReq(mtd sip.RequestMethod, opts RequestOptions
 	}
 
 	req, err := sip.NewRequest(mtd, route.trgt, route.loc.URI, route.rmt.URI, sip.RequestOptions{
-		CallID: route.id.CallID,
-		SeqNum: 1,
-		Body:   bytes.Clone(opts.Body),
+		CallID:      route.id.CallID,
+		SeqNum:      1,
+		Headers:     hdrs,
+		MaxForwards: opts.MaxForwards,
+		RPort:       opts.RPort,
+		Body:        bytes.Clone(opts.Body),
 	})
 	if err != nil {
 		return nil, errors.Wrap(newInvalidMsgErr(err))
@@ -142,9 +193,6 @@ func (route ReInviteRoute) prepareReq(mtd sip.RequestMethod, opts RequestOptions
 	from := header.From(route.loc.Clone())
 	to := header.To(route.rmt.Clone())
 	req.Headers.Set(&from).Set(&to)
-	if opts.ContentType != nil {
-		req.Headers.Set(opts.ContentType.Clone())
-	}
 	return req, nil
 }
 
@@ -223,6 +271,10 @@ func (d *Dialog) dispatchInDiag(
 		serr = newTermErr()
 	case d.reg == nil || !d.reg.active:
 		serr = newInvalidStateErr("dialog is not registered")
+	case !d.sendReadiness.Ready():
+		serr = newInvalidStateErr("endpoint not started")
+	case ctx.Err() != nil:
+		serr = ctx.Err()
 	case ordinary && d.state != StateConfirmed:
 		serr = newInvalidStateErr("dialog is not confirmed")
 	case ordinary && d.holds > 0:
@@ -234,14 +286,20 @@ func (d *Dialog) dispatchInDiag(
 	case ordinary && d.ackPending && !d.ackDone:
 		serr = newInvalidStateErr("dialog is awaiting its initial ACK")
 	}
+	// The close exchange already owns its admission from CloseStarted.
+	release := func() {}
+	if ordinary && serr == nil {
+		release = d.beginExchangeLocked()
+	}
 	d.mu.Unlock()
 	if serr != nil {
 		releaseGate()
 		return nil, errors.Wrap(serr)
 	}
 
-	req, err := d.NewRequest(mtd, opts...)
+	req, err := d.newReq(mtd, opts...)
 	if err != nil {
+		release()
 		releaseGate()
 		return nil, errors.Wrap(err)
 	}
@@ -249,16 +307,27 @@ func (d *Dialog) dispatchInDiag(
 	tx, err := d.startInDiagTx(ctx, req, timing)
 	releaseGate()
 	if err != nil {
+		if ordinary && tx != nil {
+			go func() {
+				_, _ = d.waitInDiagRes(context.WithoutCancel(ctx), tx, release)
+			}()
+		} else {
+			release()
+		}
 		return nil, errors.Wrap(err)
 	}
-	return errors.Wrap2(d.waitInDiagRes(ctx, tx))
+	return errors.Wrap2(d.waitInDiagRes(ctx, tx, release))
 }
 
 // produceReqAttempts normalizes the stored producer's outcome: a
 // nil sequence with a nil error means no candidates and is replaced
 // with an empty one so the consumer loop never iterates a nil sequence.
-func (d *Dialog) produceReqAttempts(ctx context.Context, req *sip.RequestEnvelope) (iter.Seq[*sip.RequestAttempt], error) {
-	atts, err := d.attProd.ProduceRequestAttempts(ctx, req)
+func (d *Dialog) produceReqAttempts(ctx context.Context, req *sip.RequestEnvelope, opts ...sip.LookupMessageAddrsOptions) (iter.Seq[*sip.RequestAttempt], error) {
+	// Stateless ACKs bypass managed dispatch.
+	if !d.sendReadiness.Ready() {
+		return nil, errors.Wrap(newInvalidStateErr("endpoint not started"))
+	}
+	atts, err := d.attProd.ProduceRequestAttempts(ctx, req, opts...)
 	if err == nil && atts == nil {
 		atts = func(func(*sip.RequestAttempt) bool) {}
 	}
@@ -296,15 +365,15 @@ func (d *Dialog) startInDiagTx(ctx context.Context, req *sip.RequestEnvelope, ti
 	}
 	if err != nil {
 		// The transaction exists, so the first send outcome is
-		// ambiguous: report it without any retry.
-		return nil, errors.Wrap(err)
+		// ambiguous: report it without any retry but retain observation.
+		return tx, errors.Wrap(err)
 	}
 	return tx, nil
 }
 
 // waitInDiagRes waits for the transaction's detached final response,
 // honoring the caller's context and the dialog's own terminal commit.
-func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction) (*sip.ResponseEnvelope, error) {
+func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction, release func()) (*sip.ResponseEnvelope, error) {
 	resCh := make(chan *sip.ResponseEnvelope, 1)
 	txDone := make(chan struct{}, 1)
 	unbindRes := tx.BindResponseHandler(sip.InboundResponseHandlerFunc(func(_ context.Context, res *sip.ResponseEnvelope) {
@@ -325,10 +394,11 @@ func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction) (*
 		default:
 		}
 	}))
-	defer func() {
+	finish := func() {
 		unbindRes()
 		unbindState()
-	}()
+		release()
+	}
 
 	// Recheck what the transaction may have settled between Start and
 	// the binds: a response delivered during Start predates the handler.
@@ -346,8 +416,10 @@ func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction) (*
 
 	select {
 	case res := <-resCh:
+		finish()
 		return res, nil
 	case <-txDone:
+		finish()
 		// Termination is an error only when no final response was
 		// recorded: a completed exchange that raced its own teardown
 		// still reports its detached last response.
@@ -356,8 +428,19 @@ func (d *Dialog) waitInDiagRes(ctx context.Context, tx sip.ClientTransaction) (*
 		}
 		return nil, errors.Wrap(txErr(tx))
 	case <-d.done:
+		finish()
 		return nil, errors.Wrap(newTermErr())
 	case <-ctx.Done():
+		// Cancellation ends only the wait. Keep the same bindings until
+		// the transaction settles, without a gap for a racing final.
+		go func() {
+			defer finish()
+			select {
+			case <-resCh:
+			case <-txDone:
+			case <-d.done:
+			}
+		}()
 		return nil, errors.Wrap(ctx.Err())
 	}
 }

@@ -53,10 +53,21 @@ func MarkUACAckSent(dlg *Dialog) {
 	dlg.mu.Lock()
 	defer dlg.mu.Unlock()
 
-	if dlg.ackPending && !dlg.ackDone {
-		dlg.ackDone = true
+	if dlg.role != RoleUAC || dlg.state != StateConfirmed || dlg.ackDone {
+		return
+	}
+	dlg.ackDone = true
+	if dlg.ackPending {
 		close(dlg.ackWait)
 	}
+	dlg.commitSnapLocked()
+}
+
+// initialAckLocked distinguishes initial ACK evidence from a BYE gate
+// opened by Timer L without receiving an ACK.
+func (d *Dialog) initialAckLocked() bool {
+	// A restored UAS has acknowledgment evidence but no retained request.
+	return d.ackDone || d.role == RoleUAS && d.recvAck != nil
 }
 
 // BindUASInvite binds the UAS dialog to its initial INVITE server
@@ -231,7 +242,10 @@ func (d *Dialog) terminate(ctx context.Context, cause error, owner any, token ui
 	}
 
 	switch {
-	case !confirmed || !registered:
+	case owner == nil && !d.sendReadiness.Ready():
+		d.mu.Unlock()
+		return errors.Wrap(newInvalidStateErr("endpoint not started"))
+	case !confirmed || !registered || !d.sendReadiness.Ready():
 		// Early or unregistered dialogs close locally without SIP; an
 		// owner-scoped call records the manager-closed reason.
 		reason := TerminationReasonExplicit
@@ -260,7 +274,11 @@ func (d *Dialog) terminate(ctx context.Context, cause error, owner any, token ui
 		d.reg.claimed = true
 		d.signalCloseStartedLocked()
 		d.closeCancel = closeCancel
-		go d.runClose(closeCtx, errors.Wrap(cause))
+		release := d.beginExchangeLocked()
+		go func() {
+			defer release()
+			d.runClose(closeCtx, errors.Wrap(cause))
+		}()
 	}
 	d.mu.Unlock()
 

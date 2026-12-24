@@ -16,9 +16,11 @@ import (
 // element. The session adds no separate send gate — an admitted local
 // termination is already observable to the dialog, so a racing DoRequest
 // either wins admission under the gate or is rejected there without
-// consuming a sequence number.
+// consuming a sequence number. Canceling the wait does not end the dialog's
+// recovery exclusion while the transaction still awaits its final response.
 //
-// It returns [ErrClosed] on an unattached session. Every other rejection is
+// It returns [ErrClosed] on an unattached session and [ErrNotStarted] on a
+// preloaded session before endpoint startup. Every other rejection is
 // classified by the dialog: [dialog.ErrInvalidMessage] for an invalid method
 // token or options, [dialog.ErrUnsupportedMethod] for the reserved ACK, CANCEL,
 // BYE, INVITE, or UPDATE methods, [dialog.ErrInvalidState] on a detached,
@@ -32,6 +34,9 @@ func (s *Session) DoRequest(
 	b := s.branch.Load()
 	if b == nil {
 		return nil, errors.Wrap(NewClosedError())
+	}
+	if !b.sendReady() {
+		return nil, errors.Wrap(NewNotStartedError())
 	}
 	res, err := b.dlg.DoRequest(ctx, method, opts...)
 	if err != nil {

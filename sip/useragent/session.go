@@ -64,6 +64,16 @@ type Session struct {
 // setup, or its dialog terminated — is returned unattached and never
 // transitions.
 func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
+	s := attachSess(b, timing)
+	if s.branch.Load() != nil {
+		go s.watch()
+	}
+	return s
+}
+
+// attachSess leaves watcher startup to the caller so restore can roll
+// back a private association without racing terminal cleanup.
+func attachSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	// The active state is set at construction, before attachSess
 	// publishes the session into the branch — every reader after that
 	// point observes it under s.mu. An unattached session keeps the
@@ -78,12 +88,12 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	}
 	dialogcore.SetTiming(b.dlg, timing)
 	if ua := b.ownerUA(); ua != nil {
+		dialogcore.StageSessionSnapshots(b.dlg, &ua.sessReg.snaps, b.origAOR)
 		if ua.opts.OnReInvite != nil {
 			dialogcore.BindReInvite(b.dlg, ua.opts.InviteServerTiming, s.recvReInvite)
 		}
 		ua.sessReg.add(s)
 	}
-	go s.watch()
 	return s
 }
 
@@ -92,14 +102,20 @@ func newSess(b *sessBranch, timing sip.TimingConfig) *Session {
 func (s *Session) publish() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state != sessStateActive || s.published {
+	if s.published {
 		return false
 	}
 	if b := s.branch.Load(); b != nil {
 		if ua := b.ownerUA(); ua != nil {
-			ua.sessReg.publish(s)
+			active := s.state == sessStateActive
+			if active {
+				ua.sessReg.publish(s)
+			}
+			// A BYE racing the initial ACK may have already retired the
+			// live association. The public handle still owns its final commit.
+			dialogcore.PublishSessionSnapshots(b.dlg)
 			s.published = true
-			return true
+			return active
 		}
 	}
 	return false
@@ -121,6 +137,11 @@ func (s *Session) Dialog() *dialog.Dialog {
 // public callbacks.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
+// sendReady preserves terminal results even if startup never committed.
+func (b *sessBranch) sendReady() bool {
+	return dialogcore.SendReadinessOf(b.dlg).Ready() || b.dlg.State() == dialog.StateTerminated
+}
+
 // Terminate ends the session through the dialog's shared close exchange:
 // the supplied cause is forwarded to the dialog termination event, while
 // the call itself returns the committed outcome — nil for a clean end.
@@ -135,6 +156,9 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 	}
 	dlg := branch.dlg
 
+	if !branch.sendReady() {
+		return errors.Wrap(NewNotStartedError())
+	}
 	err := dlg.Terminate(ctx, errors.Wrap(cause))
 	if term, ok := dialogcore.TerminalResult(dlg); ok {
 		// The dialog committed — possibly to a remote or forced result

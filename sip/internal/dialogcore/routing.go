@@ -115,6 +115,9 @@ func (d *Dialog) commitReInviteTarget(ctx context.Context, trgt *sip.URI) (bool,
 
 	changed := d.trgt == nil || d.trgt.String() != trgt.String()
 	d.trgt = trgt
+	if changed {
+		d.commitSnapLocked()
+	}
 	return changed, nil
 }
 

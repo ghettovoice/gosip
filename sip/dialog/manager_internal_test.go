@@ -65,8 +65,8 @@ func TestManager_DrainSkipsDetachedRegistration(t *testing.T) {
 	t.Cleanup(cancel)
 	old.drain(ctx, []regEntry{entry})
 
-	if got := dlg.Snapshot().State; got != StateConfirmed {
-		t.Fatalf("Dialog.Snapshot().State = %v, want %v (a detached entry must not be finished)", got, StateConfirmed)
+	if got := dlg.State(); got != StateConfirmed {
+		t.Fatalf("Dialog.State() = %v, want %v (a detached entry must not be finished)", got, StateConfirmed)
 	}
 	select {
 	case <-dlg.Done():

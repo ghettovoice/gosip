@@ -35,6 +35,7 @@ type Manager struct {
 	serial    uint64
 	closed    bool
 	closeOnce sync.Once
+	snapshots dialogcore.SnapshotBindings
 
 	// shutOnce runs the single graceful drain started by the first
 	// Shutdown. draining seals registration admission — distinct from
@@ -44,6 +45,20 @@ type Manager struct {
 	shutOnce sync.Once
 	draining bool
 	drained  chan struct{}
+}
+
+// BindSnapshotHandler asynchronously observes future snapshot commits of
+// registered dialogs without replaying existing state. Each subscription
+// delivers commits in order per dialog ID; different IDs may run concurrently.
+// The returned function idempotently discards pending deliveries without
+// waiting for active callbacks. A nil handler returns a no-op.
+//
+// Slow handlers can build an unbounded in-memory backlog. Close and Shutdown
+// allow accepted deliveries to drain without waiting for handlers. Delivery
+// is not durable: SIP processing never waits for persistence and process
+// exit can lose pending snapshots.
+func (m *Manager) BindSnapshotHandler(h SnapshotHandler) func() {
+	return m.snapshots.Bind(h)
 }
 
 // regEntry is one registered dialog plus the unique token distinguishing
@@ -70,8 +85,9 @@ type RegisterOptions struct {
 	InitialServerInviteTransaction sip.ServerTransaction
 }
 
-// RegisterDialog registers a live constructed dialog under its
-// immutable identity. It reports [ErrInvalidRegistration] for a nil,
+// RegisterDialog registers a live constructed or restored dialog under its
+// immutable identity. Register a leg returned by [RestoreDialog] without an
+// initial transaction. It reports [ErrInvalidRegistration] for a nil,
 // uninitialized, or already terminated dialog,
 // [ErrDuplicateRegistration] when the manager already holds the ID or
 // the live instance is owned by another manager, and [ErrManagerClosed]
@@ -141,7 +157,9 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 	default:
 		if _, dup := m.regs[id]; dup {
 			regErr = newDupRegErr("dialog ID %v", id)
-		} else if !dialogcore.ActivateRegistration(dlg, m, tkn) {
+		} else if active, err := dialogcore.ActivateRegistrationWithSnapshots(dlg, m, tkn, &m.snapshots); err != nil {
+			regErr = err
+		} else if !active {
 			regErr = newInvalidRegErr("terminated dialog")
 		}
 	}
@@ -345,6 +363,7 @@ func (m *Manager) Close() error {
 			}
 			dialogcore.Finish(entry.dlg, dialogcore.TerminationReasonManagerClosed, nil, nil)
 		}
+		m.snapshots.Retire()
 	})
 	return nil
 }
@@ -410,6 +429,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 // result.
 func (m *Manager) drain(ctx context.Context, entries []regEntry) {
 	defer close(m.drained)
+	defer m.snapshots.Retire()
 
 	// A caller without a deadline still bounds the drain by the default
 	// Timer L budget — the upper bound of any unopened ACK gate.

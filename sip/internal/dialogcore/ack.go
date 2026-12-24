@@ -1,75 +1,129 @@
 package dialogcore
 
 import (
+	"context"
+
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 )
 
-// NewAck builds the stateless ACK for a 2xx response that confirmed this
-// dialog. The ACK reuses the acknowledged INVITE's CSeq number with
-// method ACK, copies that INVITE's Authorization and Proxy-Authorization
-// headers verbatim, and uses the dialog remote target and route set like
-// an ordinary request. It allocates no CSeq number, creates no client
-// transaction, and invokes no authenticator.
-//
-// The caller sends the envelope through the endpoint's stateless request send, keeps it per
-// fork/attempt until the response observation ends — a retransmitted 2xx is
-// answered with the same prepared ACK — and must not log the copied credential
-// values. An ACK is not rebuilt after termination.
-//
-// It returns [ErrInvalidMessage] for a malformed INVITE or response,
-// [ErrNotEstablishing] for a non-2xx response, [ErrMismatch] for a
-// well-formed exchange belonging to another fork or INVITE attempt,
-// [ErrInvalidState] on an early or UAS dialog, and [ErrTerminated] after
-// termination.
-func (d *Dialog) NewAck(invite *sip.Request, res *sip.Response, opts ...RequestOptions) (*sip.RequestEnvelope, error) {
-	if res == nil {
-		return nil, errors.Wrap(newInvalidMsgErr("nil response"))
-	}
-	if !res.Status.IsSuccessful() {
-		return nil, errors.Wrap(newNotEstablishingErr("response status %v", res.Status))
-	}
+// Only the original UAC leg retains replay material. Restored dialogs
+// have acknowledgment evidence but never credentials or prepared messages.
+type initialAckState struct {
+	credentials sip.Headers
+	prepared    *sip.RequestEnvelope
+}
 
-	inv, err := validateInvite(invite)
-	if err != nil {
-		return nil, errors.Wrap(err)
+func (d *Dialog) prepareInitialAckLocked(opts ...RequestOptions) error {
+	ack := d.initialAck
+	if ack != nil && ack.prepared != nil {
+		if len(opts) != 0 {
+			return errors.Wrap(newInvalidStateErr("initial ACK already prepared"))
+		}
+		return nil
 	}
-
-	est, err := validateEstablishing(inv, res)
-	if err != nil {
-		return nil, errors.Wrap(err)
+	if d.state == StateTerminated {
+		return errors.Wrap(newTermErr())
 	}
-
-	locTag, rmtTag := est.fromTag, est.toTag
-	if d.role == RoleUAS {
-		locTag, rmtTag = est.toTag, est.fromTag
+	if ack == nil || d.role != RoleUAC || d.state != StateConfirmed {
+		return errors.Wrap(newInvalidStateErr("ACK requires the original confirmed UAC dialog"))
 	}
-
-	if est.callID != d.id.CallID || locTag != d.id.LocalTag || rmtTag != d.id.RemoteTag ||
-		est.cseqNum != d.cseqNum || !est.key.Equal(d.key) {
-		return nil, errors.Wrap(newMismatchErr("response of another dialog"))
-	}
-
-	d.mu.Lock()
 	route := d.routeLocked()
 	req, err := route.prepareReq(sip.RequestMethodAck, util.LastSliceElem(opts, RequestOptions{}))
 	if err != nil {
-		d.mu.Unlock()
+		return errors.Wrap(err)
+	}
+	req.Headers.CopyFrom(ack.credentials, "Authorization", "Proxy-Authorization")
+	ack.prepared = finishReq(req, d.cseqNum, route.routes)
+	ack.credentials = nil
+	return nil
+}
+
+// PrepareManagedAck freezes the branch's initial ACK before session staging.
+func PrepareManagedAck(d *Dialog, opts RequestOptions) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return errors.Wrap(d.prepareInitialAckLocked(opts))
+}
+
+// ManagedAckCopy returns a detached ACK without recording a handoff.
+func ManagedAckCopy(d *Dialog) (*sip.RequestEnvelope, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.initialAck == nil || d.initialAck.prepared == nil {
+		return nil, errors.Wrap(newInvalidStateErr("initial ACK not prepared"))
+	}
+	return d.initialAck.clone(), nil
+}
+
+func (a *initialAckState) clone() *sip.RequestEnvelope {
+	return a.prepared.Clone().(*sip.RequestEnvelope) //nolint:forcetypeassert // the concrete type is fixed by construction
+}
+
+func (d *Dialog) standaloneAck(opts ...RequestOptions) (*sip.RequestEnvelope, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.ackPending || d.sessPub.owner != nil {
+		return nil, errors.Wrap(newInvalidStateErr("managed dialog owns its initial ACK"))
+	}
+	if err := d.prepareInitialAckLocked(opts...); err != nil {
 		return nil, errors.Wrap(err)
 	}
-	if d.state == StateTerminated {
-		d.mu.Unlock()
-		return nil, errors.Wrap(newTermErr())
-	}
-	if d.role != RoleUAC || d.state != StateConfirmed {
-		d.mu.Unlock()
-		return nil, errors.Wrap(newInvalidStateErr("ACK requires a confirmed UAC dialog"))
-	}
-	d.mu.Unlock()
+	return d.initialAck.clone(), nil
+}
 
-	req.Headers.CopyFrom(invite.Headers, "Authorization", "Proxy-Authorization")
-	return finishReq(req, d.cseqNum, route.routes), nil
+// SendAck sends the initial INVITE 2xx ACK on a standalone UAC.
+// The first valid preparation freezes the options, routing and original
+// INVITE credentials even if sending fails. Omit options to retry or to
+// replay on the same leg after a repeated 2xx, even after termination.
+// Each options-free replay requests another send; calls are not coalesced.
+// Supplying options after preparation returns [ErrInvalidState].
+// The first successful stateless handoff records acknowledgment, not peer
+// receipt. Restored dialogs cannot send or replay the initial ACK.
+// Managed INVITE operations own their ACK sends and reject this method,
+// including after their dialog is restored into a managed session.
+func (d *Dialog) SendAck(ctx context.Context, opts ...RequestOptions) error {
+	env, err := d.standaloneAck(opts...)
+	if err != nil {
+		return errors.Wrap(err)
+	}
+
+	atts, err := d.produceReqAttempts(ctx, env, sip.LookupMessageAddrsOptions{StableDNSRecordsOrder: true})
+	if err != nil {
+		return errors.Wrap(err)
+	}
+	var errs []error
+	for att := range atts {
+		if att == nil || att.IsRFC2543Fallback() {
+			continue
+		}
+		err := att.DoStateless(ctx)
+		if err == nil {
+			MarkUACAckSent(d)
+			return nil
+		}
+		errs = append(errs, err)
+		if stopAckAttempts(ctx, err) {
+			break
+		}
+	}
+	if len(errs) == 0 {
+		return errors.Wrap(sip.NewNoAddressError())
+	}
+	return errors.JoinPrefixWrap("send ACK errors:", errs...)
+}
+
+// Match Element.SendRequestStateless's default candidate policy.
+func stopAckAttempts(ctx context.Context, err error) bool {
+	if errors.Is(err, ctx.Err()) || errors.Is(err, sip.ErrElementClosed) ||
+		errors.Is(err, sip.ErrTransportManagerClosed) || errors.Is(err, sip.ErrTransactionManagerClosed) {
+		return true
+	}
+	if attempt, ok := errors.AsType[*sip.RequestAttemptError](err); ok && attempt.Terminal {
+		return true
+	}
+	return sip.IsMessageError(err) && !errors.Is(err, sip.ErrMessageBodyTooLarge) && !errors.Is(err, sip.ErrMessageTooLarge)
 }
 
 // MatchAck reports whether req is the wire ACK for this dialog's initial

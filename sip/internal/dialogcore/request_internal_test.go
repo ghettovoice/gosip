@@ -4,10 +4,53 @@ import (
 	"context"
 	"iter"
 	"testing"
+	"testing/synctest"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 )
+
+func TestSnapshot_OverlappingExchanges(t *testing.T) {
+	t.Parallel()
+	t.Run("overlapping validation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testSnapshotValidation)
+	})
+	t.Run("initial evidence waits for last release", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			dlg := newReInviteUAC(t)
+			first, last := BeginExchange(dlg), BeginExchange(dlg)
+			MarkUACAckSent(dlg)
+			first()
+			first()
+			if got, err := dlg.Snapshot(); got != nil || !errors.Is(err, ErrSnapshotUnstable) {
+				t.Fatalf("Dialog.Snapshot() before last release = (%+v, %v), want (nil, ErrSnapshotUnstable)", got, err)
+			}
+			last()
+			if got, err := dlg.Snapshot(); err != nil || !got.Restorable() {
+				t.Fatalf("Dialog.Snapshot() after last release = (%+v, %v), want restorable snapshot", got, err)
+			}
+		})
+	})
+	t.Run("terminal supersedes admission", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			dlg := newReInviteUAC(t)
+			MarkUACAckSent(dlg)
+			release := BeginExchange(dlg)
+			Finish(dlg, TerminationReasonRemoteBye, nil, nil)
+			term, err := dlg.Snapshot()
+			if err != nil || term.State != StateTerminated {
+				t.Fatalf("Dialog.Snapshot() during termination = (%+v, %v), want terminal commit", term, err)
+			}
+			release()
+			if got, err := dlg.Snapshot(); err != nil || got.Revision != term.Revision {
+				t.Fatalf("Dialog.Snapshot() after release = (%+v, %v), want revision %d", got, err, term.Revision)
+			}
+		})
+	})
+}
 
 // waitResTx is a terminated client transaction stub that replays its
 // queued final response and terminal state synchronously to each bound
@@ -49,7 +92,7 @@ func TestWaitInDiagRes_PrefersFinalResponse(t *testing.T) {
 	// The response-ready and termination-ready cases both fire before
 	// the wait's select; repetitions keep a losing select observable.
 	for range 32 {
-		got, err := dlg.waitInDiagRes(t.Context(), tx)
+		got, err := dlg.waitInDiagRes(t.Context(), tx, func() {})
 		if err != nil {
 			t.Fatalf("Dialog.waitInDiagRes() error = %v, want nil", err)
 		}
