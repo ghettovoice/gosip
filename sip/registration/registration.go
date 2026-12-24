@@ -9,7 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/register"
+	"github.com/ghettovoice/gosip/sip/internal/registercore"
 )
 
 type startupState uint8
@@ -82,7 +82,7 @@ func New(snd StatefulRequestSender, aor, contact, registrar *sip.URI, opts ...Op
 		return nil, errors.Wrap(newInvalidRegErr("missing or invalid Contact URI"))
 	}
 
-	if err := register.ValidateURIs(aor, contact, registrar); err != nil {
+	if err := registercore.ValidateURIs(aor, contact, registrar); err != nil {
 		return nil, errors.Wrap(err)
 	}
 

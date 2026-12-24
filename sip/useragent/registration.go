@@ -7,7 +7,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/register"
+	"github.com/ghettovoice/gosip/sip/internal/registercore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -36,10 +36,10 @@ func (ua *UserAgent) validateRegs() error {
 		return errors.Wrap(NewInvalidConfigError("registration requires an explicit Contact when automatic derivation is unavailable"))
 	}
 	for i, cfg := range ua.opts.Registrations {
-		if err := register.ValidateURIs(ua.aor, ua.opts.Contact, cfg.Registrar); err != nil {
+		if err := registercore.ValidateURIs(ua.aor, ua.opts.Contact, cfg.Registrar); err != nil {
 			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
 		}
-		if err := register.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
+		if err := registercore.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
 			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
 		}
 		for _, previous := range ua.opts.Registrations[:i] {

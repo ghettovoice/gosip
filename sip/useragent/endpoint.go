@@ -10,7 +10,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/element"
+	"github.com/ghettovoice/gosip/sip/internal/elementcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
@@ -85,7 +85,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		regs, startErr = ua.prepareConfiguredRegs(contact)
 	}
 	if startErr == nil {
-		startErr = elm.Start(element.WithActivation(startupCtx, activation))
+		startErr = elm.Start(elementcore.WithActivation(startupCtx, activation))
 	}
 
 	ua.mu.Lock()

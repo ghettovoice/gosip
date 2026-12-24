@@ -19,7 +19,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/element"
+	"github.com/ghettovoice/gosip/sip/internal/elementcore"
 )
 
 type ElementID = uuid.UUID
@@ -422,7 +422,7 @@ func (elm *Element) Start(ctx context.Context) error {
 		// Group entries are added while the operation lease above is held, so
 		// Close drains admitted operations before it waits on the group.
 		elm.runWG.Go(func() {
-			if element.WaitForActivation(runCtx) {
+			if elementcore.WaitForActivation(runCtx) {
 				fn()
 			}
 		})

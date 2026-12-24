@@ -1,5 +1,5 @@
-// Package element coordinates internal SIP element startup state.
-package element
+// Package elementcore coordinates internal SIP element startup state.
+package elementcore
 
 import "context"
 
