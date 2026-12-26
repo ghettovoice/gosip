@@ -161,7 +161,7 @@ func TestManager_Close(t *testing.T) {
 			synctest.Wait()
 			timerWire := fx.next(t)
 
-			activeStart := startAsync(t.Context(), active)
+			activeStart := startManagedAsync(t.Context(), active)
 			activeWire := fx.next(t)
 
 			timerBinding := timerReg.Bindings()[0]
@@ -190,10 +190,10 @@ func TestManager_Close(t *testing.T) {
 				t.Errorf("Manager.TrackRegistration(after Close) error = %v, want closed class", err)
 			}
 
-			if _, err := inert.Start(t.Context()); err == nil {
-				t.Error("inert Registration.Start(after Close) error = nil, want closed error")
+			if err := inert.Start(t.Context()); err == nil {
+				t.Error("inert Registration.Start() after Manager.Close() error = nil, want closed error")
 			} else if !errclass.IsClosed(err) {
-				t.Errorf("inert Registration.Start(after Close) error = %v, want closed class", err)
+				t.Errorf("inert Registration.Start() after Manager.Close() error = %v, want closed class", err)
 			}
 			if _, err := timerBinding.Refresh(t.Context()); err == nil {
 				t.Error("Binding.Refresh(after Close) error = nil, want closed error")
@@ -210,7 +210,7 @@ func TestManager_Close(t *testing.T) {
 			}, 0)
 
 			if got := awaitStart(t, activeStart); got.err == nil {
-				t.Error("active Registration.Start(after Close) error = nil, want closed error")
+				t.Error("active Registration.startManaged() after Manager.Close() error = nil, want closed error")
 			}
 			if got := awaitBindingControl(t, queued); got.err == nil {
 				t.Error("queued Binding.Refresh(after Close) error = nil, want closed error")
@@ -243,7 +243,7 @@ func TestManager_Close(t *testing.T) {
 				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
-			done := startAsync(t.Context(), reg)
+			done := startManagedAsync(t.Context(), reg)
 			target := bindingTestURI(t, "sip:redirected.example.test;transport=udp")
 			respondRedirect(t, fx.next(t), target)
 			select {
@@ -258,7 +258,7 @@ func TestManager_Close(t *testing.T) {
 			close(release)
 			synctest.Wait()
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Registration.Start() after sealed redirect error = nil, want error")
+				t.Error("Registration.startManaged() after sealed redirect error = nil, want error")
 			}
 			fx.quiet(t, "after releasing redirect policy")
 		})
@@ -279,7 +279,7 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
-			done := startAsync(t.Context(), reg)
+			done := startManagedAsync(t.Context(), reg)
 			_ = fx.next(t)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
@@ -288,7 +288,7 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 				t.Fatalf("Manager.Shutdown() error = %v, want deadline exceeded", err)
 			}
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Registration.Start() after Manager.Shutdown() error = nil, want error")
+				t.Error("Registration.startManaged() after Manager.Shutdown() error = nil, want error")
 			}
 
 			time.Sleep(sip.TimingConfig{}.TimeF() + time.Second)
@@ -307,7 +307,7 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
 			}
 
-			done := startAsync(t.Context(), reg)
+			done := startManagedAsync(t.Context(), reg)
 			wire := fx.next(t)
 			if err := mng.Close(); err != nil {
 				t.Fatalf("Manager.Close() error = %v, want nil", err)
@@ -335,7 +335,7 @@ func TestManager_Shutdown_DrainBudget(t *testing.T) {
 				t.Fatal("Manager.Shutdown() did not return after final response")
 			}
 			if got := awaitStart(t, done); got.err == nil {
-				t.Error("Registration.Start() after Manager.Close() error = nil, want error")
+				t.Error("Registration.startManaged() after Manager.Close() error = nil, want error")
 			}
 
 			reused := newTestReg(t, fx, validOpts())

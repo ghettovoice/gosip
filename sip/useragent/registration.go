@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
@@ -42,35 +43,65 @@ func (ua *UserAgent) validateRegs() error {
 		if err := registercore.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
 			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
 		}
+
 		for _, previous := range ua.opts.Registrations[:i] {
 			if previous.Registrar.Equal(cfg.Registrar) {
 				return errors.Wrap(errclass.Classify(NewInvalidConfigError("duplicate registration identity at index %d", i), errclass.ClassConflict))
 			}
 		}
 	}
+
 	return nil
+}
+
+type managedSender struct {
+	registration.StatefulRequestSender
+	sealed *atomic.Bool
+	start  registercore.Start
+	onStop func()
+}
+
+func (s *managedSender) SetStart(start registercore.Start) { s.start = start }
+
+func (s *managedSender) RegistrationClosed() bool { return s.sealed.Load() }
+
+func (s *managedSender) RegistrationStopped() {
+	if s.onStop != nil {
+		s.onStop()
+	}
 }
 
 // newReg constructs one registration on the user agent's private
 // Element with validated and copied registration-owned options.
-func (ua *UserAgent) newReg(contact, registrar *sip.URI, opts RegisterOptions) (*registration.Registration, error) {
-	if contact == nil {
-		return nil, errors.Wrap(NewInvalidConfigError("registration requires a reachable Contact"))
-	}
-	reg, err := registration.New(ua.elm, ua.aor, contact, registrar, ua.registrationOpts(opts))
-	if err != nil {
-		return nil, errors.JoinWrap(NewInvalidConfigError("registration"), err)
-	}
-	return reg, nil
+func (ua *UserAgent) newReg(contact, registrar *sip.URI, opts RegisterOptions) (*registration.Registration, *managedSender, error) {
+	ua.mu.Lock()
+	elm, aor, runtime := ua.elm, ua.aor, ua.registrationOpts(opts)
+	ua.mu.Unlock()
+	return errors.Wrap3(ua.newManagedReg(elm, aor, contact, registrar, runtime))
 }
 
-func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]*registration.Registration, error) {
-	regs := make([]*registration.Registration, 0, len(ua.opts.Registrations))
+func (ua *UserAgent) newManagedReg(elm *sip.Element, aor, contact, registrar *sip.URI, opts registration.Options) (*registration.Registration, *managedSender, error) {
+	if contact == nil {
+		return nil, nil, errors.Wrap(NewInvalidConfigError("registration requires a reachable Contact"))
+	}
+
+	sender := &managedSender{StatefulRequestSender: elm, sealed: &ua.regSealed}
+	reg, err := registration.New(sender, aor, contact, registrar, opts)
+	if err != nil {
+		return nil, nil, errors.JoinWrap(NewInvalidConfigError("registration"), err)
+	}
+
+	return reg, sender, nil
+}
+
+func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]registercore.Start, error) {
+	starts := make([]registercore.Start, 0, len(ua.opts.Registrations))
 	for i, cfg := range ua.opts.Registrations {
-		reg, err := ua.newReg(contact, cfg.Registrar, cfg.Options)
+		reg, sender, err := ua.newReg(contact, cfg.Registrar, cfg.Options)
 		if err != nil {
 			return nil, errors.PrefixWrap(err, "prepare registration at index %d", i)
 		}
+
 		if err := ua.regMng.TrackRegistration(reg); err != nil {
 			reg.Stop()
 			if errclass.IsClosed(err) {
@@ -78,27 +109,39 @@ func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]*registration.Re
 			}
 			return nil, errors.Wrap(err)
 		}
-		regs = append(regs, reg)
+		starts = append(starts, sender.start)
 	}
-	return regs, nil
+
+	return starts, nil
 }
 
 // LookupRegistration returns the live registration for registrar and the
 // user agent's configured address of record. It performs no network traffic
-// and reports a miss before successful startup or after lifecycle sealing.
+// and exposes only staged restores before startup. Sealed agents report a miss.
 func (ua *UserAgent) LookupRegistration(registrar *sip.URI) (*registration.Registration, bool) {
 	if ua == nil {
 		return nil, false
 	}
+
 	ua.mu.Lock()
-	err := ua.admitEndpointLocked()
-	manager := ua.regMng
-	aor := ua.aor
-	ua.mu.Unlock()
-	if err != nil || manager == nil || aor == nil {
+	if ua.closed || ua.elm == nil || ua.regMng == nil {
+		ua.mu.Unlock()
 		return nil, false
 	}
-	return manager.LookupRegistration(aor, registrar)
+
+	reg, ok := ua.regMng.LookupRegistration(ua.aor, registrar)
+	started := ua.started
+	ua.mu.Unlock()
+	if !ok || !started {
+		ua.stagedMu.Lock()
+		_, staged := ua.stagedRegs[reg]
+		ua.stagedMu.Unlock()
+		if !staged {
+			return nil, false
+		}
+	}
+
+	return reg, ok
 }
 
 // DoRegister starts one initial REGISTER exchange for registrar. The registrar
@@ -126,21 +169,36 @@ func (ua *UserAgent) DoRegister(
 		ua.mu.Unlock()
 		return nil, errors.Wrap(err)
 	}
-	reg, err := ua.newReg(ua.contactURI(), registrar, util.LastSliceElem(opts, RegisterOptions{}))
+
+	elm, aor, contact := ua.elm, ua.aor, ua.contactURI()
+	runtime := ua.registrationOpts(util.LastSliceElem(opts, RegisterOptions{}))
+	ua.mu.Unlock()
+
+	// Logger.With can synchronously reenter the agent during construction.
+	reg, sender, err := ua.newManagedReg(elm, aor, contact, registrar, runtime)
+	if err != nil {
+		return nil, errors.Wrap(err)
+	}
+
+	raw, opCtx := newOper(ctx, OperationOptions{})
+	ua.mu.Lock()
+	if ua.elm != elm {
+		err = NewClosedError()
+	} else if err = ua.admitEndpointLocked(); err == nil {
+		err = ua.regMng.TrackRegistration(reg)
+	}
 	if err != nil {
 		ua.mu.Unlock()
+		raw.cancel()
+		reg.Stop()
 		return nil, errors.Wrap(err)
 	}
-	if err := ua.regMng.TrackRegistration(reg); err != nil {
-		ua.mu.Unlock()
-		return nil, errors.Wrap(err)
-	}
-	raw, opCtx := newOper(ctx, OperationOptions{})
+
 	op := &RegisterOperation{operation: raw, reg: reg}
 	ua.trackOpLocked(raw)
 	ua.mu.Unlock()
 
-	go op.run(opCtx, reg.Start)
+	go op.run(opCtx, sender.start)
 	return op, nil
 }
 
@@ -179,6 +237,7 @@ func (op *RegisterOperation) run(
 	if op.reg.IsStartupCanceled(err) {
 		err = NewCanceledError(err)
 	}
+
 	op.mu.Lock()
 	op.result = Result{Response: cloneOpRes(res), Error: err}
 	op.mu.Unlock()

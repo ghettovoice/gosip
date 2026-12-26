@@ -72,12 +72,14 @@ func (r *Registration) drainEvts(sub *evtSubscription) {
 			r.mu.Unlock()
 			return
 		}
+
 		evt := sub.pending[0]
 		sub.pending[0] = Event{}
 		sub.pending = sub.pending[1:]
 		if len(sub.pending) == 0 {
 			sub.pending = nil
 		}
+
 		handler := sub.hnd
 		r.mu.Unlock()
 
@@ -141,10 +143,14 @@ func (r *Registration) BindEventHandler(hnd EventHandler) (unbind func()) {
 		r.mu.Unlock()
 		return noop
 	}
+
 	now := time.Now()
-	for _, bnd := range r.binds {
-		bnd.expireIfDueLocked(now)
+	if r.state != startupStateIdle {
+		for _, bnd := range r.binds {
+			bnd.expireIfDueLocked(now)
+		}
 	}
+
 	sub := new(evtSubscription)
 	sub.hnd = hnd
 	r.subs = append(r.subs, sub)

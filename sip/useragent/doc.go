@@ -83,15 +83,21 @@
 // or replaying setup. Applications provide persistence, cross-process
 // fencing, identity, authentication, media and reachability.
 //
-// Managed outbound registration uses the shared registration client state and
-// requires a reachable effective Contact: configured
-// [Options.Registrations] start after endpoint startup without
-// making startup wait for registrar readiness, [UserAgent.LookupRegistration]
-// finds their handles, and dynamic [UserAgent.DoRegister] returns a
-// [RegisterOperation] only for its initial exchange. Binding snapshots and
-// [registration.Event] replay report readiness and later maintenance. The UA
-// owns its registration manager; standalone applications may instead use
-// [registration.New] and [registration.Manager] directly on an Element they
-// own. SIP Outbound flow registration, Service-Route processing, and the
+// [Options.Registrations] and dynamic [UserAgent.DoRegister] use the endpoint's
+// effective Contact. Startup does not wait for registrar readiness. Only
+// DoRegister returns a [RegisterOperation], limited to its initial exchange.
+//
+// [UserAgent.RestoreRegistration] accepts an application-owned [registration.Snapshot]
+// before startup or while running. Supply only the restore policy. The UA
+// provides runtime settings and starts maintenance; never call [registration.Registration.Start]
+// on managed handles. Saved Contacts must remain reachable. Before startup,
+// [UserAgent.LookupRegistration] finds only staged restores. Stopping one
+// removes it synchronously and permits restoring the same registrar again;
+// failed or canceled startup stops staged handles without traffic. Use binding
+// snapshots and [registration.Event] replay to observe readiness.
+//
+// Standalone applications can use [registration.New] or [registration.Restore]
+// with their own Element and optional [registration.Manager].
+// SIP Outbound flow registration, Service-Route processing, and the
 // server-side Registrar are not implemented.
 package useragent

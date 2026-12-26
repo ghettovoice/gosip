@@ -60,10 +60,13 @@ func (r *Registration) rememberIntervalFloor(trgt *sip.URI, ttl time.Duration) {
 		if floor.trgt.Equal(trgt) {
 			if ttl > floor.ttl {
 				r.intervalFloors[i].ttl = ttl
+				r.snapDirty = true
 			}
 			return
 		}
 	}
+
+	r.snapDirty = true
 	r.intervalFloors = append(r.intervalFloors, regIntervalFloor{
 		trgt: cloneRegURI(trgt),
 		ttl:  ttl,
@@ -129,7 +132,7 @@ func (r *Registration) admitAttempt(ctx context.Context, _ *sip.RequestAttempt) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return !r.stopped
+	return !r.admissionClosedLocked()
 }
 
 func lastReqAttemptErr(err error, match func(*sip.RequestAttemptError) bool) *sip.RequestAttemptError {
@@ -182,13 +185,15 @@ func (r *Registration) commitCSeq(seq uint) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.stopped {
+	if r.admissionClosedLocked() {
 		return errors.Wrap(newRegClosedErr())
 	}
 	if seq > math.MaxInt32 || r.cseq >= math.MaxInt32 {
 		return errors.Wrap(newRegIncompleteErr("CSeq exhausted"))
 	}
+
 	r.cseq = seq
+	r.snapDirty = true
 	return nil
 }
 
@@ -286,6 +291,7 @@ func (r *Registration) sendReg(
 	if err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
+
 	changes = applyIntervalFloor(changes, r.intervalFloor(trgt))
 	req, err := r.buildReq(trgt, changes, seq)
 	if err != nil {
@@ -296,6 +302,7 @@ func (r *Registration) sendReg(
 	if err := chals.apply(ctx, r.opts.Authenticator, req); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, nil, errors.Wrap(ctxErr(ctx))
 	}
@@ -320,6 +327,7 @@ func (r *Registration) sendReg(
 		}
 		return sent, res, errors.Wrap(err)
 	}
+
 	if tx == nil {
 		return nil, nil, errors.Wrap(newRegIncompleteErr("missing client transaction"))
 	}
@@ -395,6 +403,7 @@ func (rs *regRedirectState) nextTarget(
 		if !cand.trgt.User.IsZero() {
 			continue
 		}
+
 		visited := false
 		for _, prior := range rs.visited {
 			if cand.trgt.Equal(prior) {
@@ -402,6 +411,7 @@ func (rs *regRedirectState) nextTarget(
 				break
 			}
 		}
+
 		if visited || requireSIPS && !cand.trgt.Secured || cand.depth > rs.policy.MaxDepth || rs.budgetExhausted() {
 			continue
 		}
@@ -415,6 +425,7 @@ func (rs *regRedirectState) nextTarget(
 			}
 			return nil, errors.Wrap(err)
 		}
+
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Wrap(ctxErr(ctx))
 		}
@@ -426,6 +437,7 @@ func (rs *regRedirectState) nextTarget(
 		rs.visited = append(rs.visited, cand.trgt.Clone().(*sip.URI)) //nolint:forcetypeassert // Clone preserves the concrete type
 		return cand.trgt, nil
 	}
+
 	return nil, nil //nolint:nilnil // nil target means the response ends traversal
 }
 
@@ -518,6 +530,7 @@ func (r *Registration) exchange(
 	if r.opts.RedirectPolicy != nil {
 		redirects = newRegRedirectState(r.opts.RedirectPolicy, trgt)
 	}
+
 	var chals regChalSlots
 	var authRetries int
 	var intervalRetried bool
@@ -526,6 +539,7 @@ func (r *Registration) exchange(
 		if redirects != nil {
 			redirects.sends++
 		}
+
 		attReq, attRes, sendErr := r.sendReg(exchangeCtx, trgt, route, changes, chals)
 		sent, res = cmp.Or(attReq, sent), cmp.Or(attRes, res)
 		if sendErr != nil {
@@ -540,6 +554,7 @@ func (r *Registration) exchange(
 				r.mu.Unlock()
 			}
 		}
+
 		if res == nil {
 			return sent, nil, errors.Wrap(newRegIncompleteErr("missing final response"))
 		}
@@ -574,6 +589,7 @@ func (r *Registration) exchange(
 		if redirects == nil || !canRedirect || sts.IsSuccessful() || sts.IsGlobalFailure() {
 			return sent, res, nil
 		}
+
 		next, nextErr := redirects.nextTarget(exchangeCtx, sent, res, trgt.Secured)
 		if nextErr != nil {
 			return sent, res, errors.Wrap(nextErr)
@@ -581,6 +597,7 @@ func (r *Registration) exchange(
 		if next == nil {
 			return sent, res, nil
 		}
+
 		trgt = cloneRegURI(next)
 		chals = regChalSlots{}
 		r.opts.Logger.DebugContext(exchangeCtx, "registration retrying REGISTER",
@@ -638,7 +655,9 @@ func (r *Registration) releaseExchange(done chan struct{}) {
 	r.mu.Lock()
 	if r.exchangeDone == done {
 		r.exchangeDone = nil
+		r.commitSnapLocked(time.Now())
 	}
+
 	var owner *Manager
 	if r.stopped {
 		owner = r.owner
@@ -647,6 +666,7 @@ func (r *Registration) releaseExchange(done chan struct{}) {
 	if owner != nil {
 		owner.removeReg(r)
 	}
+
 	close(done)
 }
 
@@ -671,6 +691,7 @@ func (r *Registration) finishExchange(done chan struct{}, err error) {
 	if exchangeTxSettled(transaction.State()) {
 		signal()
 	}
+
 	go func() {
 		<-settled
 		unbind()

@@ -3,15 +3,17 @@ package registration
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"math"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
@@ -28,6 +30,7 @@ func TestNew(t *testing.T) {
 		policy := &RedirectPolicy{
 			AllowTarget: func(context.Context, *sip.RequestEnvelope, *sip.URI) (bool, error) { return true, nil },
 		}
+
 		reg, err := New(fx.elm, aor, contact, registrar, Options{RedirectPolicy: policy})
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
@@ -48,10 +51,12 @@ func TestNew(t *testing.T) {
 		if reg.opts.RedirectPolicy.MaxDepth == 99 {
 			t.Error("reg.opts.RedirectPolicy reflects caller mutation, want constructor copy")
 		}
+
 		bindings := reg.Bindings()
 		if len(bindings) != 1 {
 			t.Fatalf("Registration.Bindings() = %v, want one inert initial binding", bindings)
 		}
+
 		if got := bindings[0].Snapshot().Contact; got == nil || !got.Equal(wantContact) {
 			t.Errorf("initial binding Contact = %v, want constructor copy %v", got, wantContact)
 		}
@@ -72,6 +77,7 @@ func TestNew(t *testing.T) {
 		if len(bindings) != 1 || bindings[0].Snapshot().Contact == nil || !bindings[0].Snapshot().Contact.Equal(contact) {
 			t.Errorf("Registration.Bindings() = %v, want one inert initial binding with the constructor Contact", bindings)
 		}
+
 		if got := reg.opts.Binding.TTL; got != 10*time.Minute {
 			t.Errorf("reg.opts.Binding.TTL = %v, want %v", got, 10*time.Minute)
 		}
@@ -81,6 +87,7 @@ func TestNew(t *testing.T) {
 		if reg.opts.Binding.ManualRefresh {
 			t.Error("reg.opts.Binding.ManualRefresh = true, want false")
 		}
+
 		fx.quiet(t, "after New")
 	})
 
@@ -96,6 +103,7 @@ func TestNew(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
+
 		if got := reg.opts.Binding.TTL; got != 10*time.Minute {
 			t.Errorf("reg.opts.Binding.TTL = %v, want %v", got, 10*time.Minute)
 		}
@@ -133,6 +141,7 @@ func TestNew(t *testing.T) {
 			o.Contact.Params = make(sip.Values).Set("+sip.instance", "urn:uuid:test")
 		}},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -147,6 +156,7 @@ func TestNew(t *testing.T) {
 			if reg != nil {
 				t.Errorf("New() registration = %+v, want nil", reg)
 			}
+
 			fx.quiet(t, "after rejected New")
 		})
 	}
@@ -172,6 +182,408 @@ func (s statefulSenderStub) SendRequestStateful(
 	return s(ctx, req, opts...)
 }
 
+func checkIdleReg(t *testing.T, reg *Registration) {
+	t.Helper()
+
+	b := initialBinding(t, reg)
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.state != startupStateIdle || reg.exchangeDone != nil || b.expiryTmr != nil || b.refreshTmr != nil {
+		t.Fatalf("state/lease/expiry/refresh = %v/%p/%p/%p, want idle with no lease or timers",
+			reg.state, reg.exchangeDone, b.expiryTmr, b.refreshTmr)
+	}
+}
+
+func TestStart_AdmissionRace(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tracking and stop", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			fx := newWireFixture(t, nil)
+			reg, saved := dormantFixture(t, fx)
+			var m Manager
+			var startErr, trackErr error
+			var wg sync.WaitGroup
+			gate := make(chan struct{})
+			wg.Go(func() {
+				<-gate
+				startErr = reg.Start(t.Context())
+			})
+			wg.Go(func() {
+				<-gate
+				trackErr = m.TrackRegistration(reg)
+			})
+			wg.Go(func() {
+				<-gate
+				reg.Stop()
+			})
+			synctest.Wait()
+
+			close(gate)
+			wg.Wait()
+
+			if startErr != nil && !errclass.IsClosed(startErr) {
+				t.Errorf("Registration.Start() error = %v, want nil or closed", startErr)
+			}
+			startWon := startErr == nil && errclass.IsConflict(trackErr)
+			if trackErr != nil && !errclass.IsClosed(trackErr) && !startWon {
+				t.Errorf("Manager.TrackRegistration() error = %v, want nil, closed or conflict after start", trackErr)
+			}
+
+			cfg := validOpts()
+			if got, ok := m.LookupRegistration(cfg.AOR, cfg.Registrar); ok || got != nil {
+				t.Errorf("Manager.LookupRegistration() after stop = %p/%t, want nil/false", got, ok)
+			}
+			if n := len(m.regs); n != 0 {
+				t.Errorf("tracked registrations after stop = %d, want 0", n)
+			}
+
+			if err := reg.Start(t.Context()); !errclass.IsClosed(err) {
+				t.Errorf("Registration.Start() after stop error = %v, want closed", err)
+			}
+			advanceNoWire(t, fx, time.Until(saved.Bindings[0].ExpiresAt)+time.Second, "after stop")
+		})
+	})
+
+	t.Run("two starts", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			fx := newWireFixture(t, nil)
+			reg, saved := dormantFixture(t, fx)
+			gate := make(chan struct{})
+			results := make(chan error, 2)
+			for range 2 {
+				go func() {
+					<-gate
+					results <- errors.Wrap(reg.Start(t.Context()))
+				}()
+			}
+
+			synctest.Wait()
+			close(gate)
+			err1, err2 := <-results, <-results
+			if (err1 == nil) == (err2 == nil) {
+				t.Fatalf("concurrent Registration.Start() errors = (%v, %v), want exactly one nil", err1, err2)
+			}
+			if !errclass.IsConflict(err1) && !errclass.IsConflict(err2) {
+				t.Fatalf("concurrent Registration.Start() errors = (%v, %v), want one conflict", err1, err2)
+			}
+
+			wire := nextRegisterAt(t, fx, saved.Bindings[0].RefreshAt)
+			confirmGrant(t, wire, validOpts().Contact)
+			fx.quiet(t, "after concurrent starts")
+		})
+	})
+}
+
+type regLockProbeContext struct {
+	context.Context
+	mu           *sync.Mutex
+	errUnderLock atomic.Bool
+}
+
+func (ctx *regLockProbeContext) Err() error {
+	if ctx.mu.TryLock() {
+		ctx.mu.Unlock()
+	} else {
+		ctx.errUnderLock.Store(true)
+	}
+
+	return ctx.Context.Err()
+}
+
+func TestRegistration_StartContextErrUnderLock(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fx := newWireFixture(t, nil)
+		reg, _ := dormantFixture(t, fx)
+		probe := &regLockProbeContext{Context: t.Context(), mu: &reg.mu}
+
+		if err := reg.Start(probe); err != nil {
+			t.Fatalf("Registration.Start() error = %v, want nil", err)
+		}
+		if !probe.errUnderLock.Load() {
+			t.Fatal("context Err() was not evaluated under Registration.mu during admission")
+		}
+	})
+}
+
+func TestRegistration_StartAsync(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		manual bool
+	}{{"automatic", false}, {"manual", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				fx := newWireFixture(t, nil)
+				cfg := validOpts()
+				cfg.Binding.ManualRefresh = tc.manual
+				cfg.Binding.TTL = 120 * time.Second
+				cfg.Authenticator = new(regAuthenticator)
+				cfg.MaxAuthAttempts = 1
+				target := bindingTestURI(t, "sip:redirected.example.test")
+				cfg.RedirectPolicy = &RedirectPolicy{
+					AllowTarget: func(_ context.Context, _ *sip.RequestEnvelope, uri *sip.URI) (bool, error) {
+						return uri.Equal(target), nil
+					},
+				}
+
+				gate := make(chan struct{})
+				entered := make(chan struct{}, 1)
+				sender := statefulSenderStub(func(ctx context.Context, req *sip.RequestEnvelope,
+					opts ...sip.SendRequestStatefulOptions,
+				) (sip.ClientTransaction, error) {
+					select {
+					case entered <- struct{}{}:
+					default:
+					}
+					<-gate
+					return errors.Wrap2(fx.elm.SendRequestStateful(ctx, req, opts...))
+				})
+				reg, err := New(sender, cfg.AOR, cfg.Contact, cfg.Registrar, cfg.Options)
+				if err != nil {
+					t.Fatalf("New() error = %v, want nil", err)
+				}
+				defer reg.Stop()
+				release := sync.OnceFunc(func() { close(gate) })
+				defer release()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if err := startAdmission(ctx, t, reg); err != nil {
+					t.Fatalf("Registration.Start() error = %v, want nil", err)
+				}
+				select {
+				case <-entered:
+				default:
+					t.Fatal("sender not entered, want initial REGISTER in progress")
+				}
+				release()
+				first := fx.next(t)
+				lease := reg.exchangeDone
+
+				advanceNoWire(t, fx, time.Millisecond, "before cancellation")
+				cancel()
+				advanceNoWire(t, fx, time.Millisecond, "after cancellation")
+				if err := startAdmission(t.Context(), t, reg); !errclass.IsConflict(err) {
+					t.Fatalf("duplicate Registration.Start() error = %v, want conflict", err)
+				}
+
+				b := initialBinding(t, reg)
+				if lease == nil || reg.exchangeDone != lease || b.expiryTmr != nil || b.refreshTmr != nil {
+					t.Fatalf("lease/expiry/refresh = %p/%p/%p, want original lease %p and no timers",
+						reg.exchangeDone, b.expiryTmr, b.refreshTmr, lease)
+				}
+
+				respondRedirect(t, first, target)
+				www, _ := regChals()
+				respondWithHdrs(t, fx.next(t), sip.ResponseStatusUnauthorized, www)
+				authed := fx.next(t)
+				assertRegAuthHdrs(t, authed, 1, 0)
+				respondMinExpires(t, authed, 600*time.Second)
+				retry := fx.next(t)
+
+				if got := contactExpires(t, retry); got != "600" {
+					t.Fatalf("REGISTER Contact expires = %q, want 600", got)
+				}
+				confirmGrant(t, retry, cfg.Contact)
+				if !b.Snapshot().Active {
+					t.Fatal("Binding.Snapshot() inactive after retries, want active")
+				}
+				if tc.manual {
+					advanceNoWire(t, fx, time.Minute, "manual maintenance")
+				} else {
+					time.Sleep(time.Minute)
+					confirmGrant(t, fx.next(t), cfg.Contact)
+				}
+			})
+		})
+	}
+
+	t.Run("canceled before admission", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			fx := newWireFixture(t, nil)
+			reg := newTestReg(t, fx, validOpts())
+			defer reg.Stop()
+			ctx, cancel := context.WithCancelCause(t.Context())
+			cause := errors.New("withdrawn before start")
+			cancel(cause)
+			if err := startAdmission(ctx, t, reg); !errors.Is(err, cause) {
+				t.Fatalf("Registration.Start() error = %v, want cause %v", err, cause)
+			}
+
+			checkIdleReg(t, reg)
+			fx.quiet(t, "canceled admission")
+			admitRegistration(t, reg)
+			confirmGrant(t, fx.next(t), validOpts().Contact)
+			if !initialBinding(t, reg).Snapshot().Active {
+				t.Fatal("Binding.Snapshot() inactive after retry, want active")
+			}
+		})
+	})
+
+	t.Run("stop drains tracked lease", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			fx := newWireFixture(t, nil)
+			reg := newTestReg(t, fx, validOpts())
+			defer reg.Stop()
+			var m Manager
+			if err := m.TrackRegistration(reg); err != nil {
+				t.Fatalf("Manager.TrackRegistration() error = %v, want nil", err)
+			}
+
+			admitRegistration(t, reg)
+			wire := fx.next(t)
+			reg.Stop()
+			synctest.Wait()
+
+			if reg.exchangeDone == nil || len(m.regs) != 1 {
+				t.Fatalf("pending lease/tracked = %p/%d, want active/1", reg.exchangeDone, len(m.regs))
+			}
+			fx.quiet(t, "after Stop")
+			confirmGrant(t, wire, validOpts().Contact)
+			if reg.exchangeDone != nil || len(m.regs) != 0 {
+				t.Fatalf("settled lease/tracked = %p/%d, want nil/0", reg.exchangeDone, len(m.regs))
+			}
+
+			advanceNoWire(t, fx, 121*time.Second, "after stopped exchange")
+		})
+	})
+}
+
+func TestRegistration_StartCanceledWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fx := newWireFixture(t, nil)
+		reg := newTestReg(t, fx, validOpts())
+		defer reg.Stop()
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cause := errors.New("withdrawn during admission")
+		starting := make(chan struct{})
+		done := make(chan error, 1)
+
+		reg.mu.Lock()
+		go func() {
+			close(starting)
+			done <- reg.Start(ctx)
+		}()
+		// Mutex contention is not a durable block for synctest.Wait.
+		<-starting
+		cancel(cause)
+		reg.mu.Unlock()
+
+		if err := <-done; !errors.Is(err, cause) {
+			t.Fatalf("Registration.Start() error = %v, want cause %v", err, cause)
+		}
+		synctest.Wait()
+
+		checkIdleReg(t, reg)
+		fx.quiet(t, "canceled while waiting for admission")
+		admitRegistration(t, reg)
+		confirmGrant(t, fx.next(t), validOpts().Contact)
+	})
+}
+
+func TestRegistration_StartEvents(t *testing.T) {
+	t.Parallel()
+
+	sendErr := errors.New("transport failed")
+	for _, tc := range []struct {
+		name   string
+		status sip.ResponseStatus
+		err    error
+		kind   EventKind
+	}{
+		{"rejected", sip.ResponseStatusForbidden, nil, EventKindExchangeFailed},
+		{"unmatched", sip.ResponseStatusOK, ErrUnconfirmed, EventKindExchangeFailed},
+		{"transport", 0, sendErr, EventKindExchangeFailed},
+		{"confirmed", sip.ResponseStatusOK, nil, EventKindConfirmed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				fx := newWireFixture(t, nil)
+				cfg := validOpts()
+				if errors.Is(tc.err, sendErr) {
+					fx.tp.send = func(context.Context, *sip.RequestEnvelope) error { return errors.Wrap(sendErr) }
+				}
+
+				reg := newTestReg(t, fx, cfg)
+				defer reg.Stop()
+				b := initialBinding(t, reg)
+				block := make(chan struct{})
+				defer close(block)
+				defer reg.BindEventHandler(EventHandlerFunc(func(evt Event) {
+					evt.Snapshot.Contact.User = sip.MakeUserInfo("mutated")
+					<-block
+				}))()
+				events, handler := captureEvts()
+				defer reg.BindEventHandler(handler)()
+				pending := nextEvt(t, events)
+				if pending.Kind != EventKindReplay || pending.Snapshot.Active || pending.Snapshot.Response != nil || pending.Snapshot.Error != nil {
+					t.Fatalf("initial event kind/state = %v/%+v, want pending replay", pending.Kind, pending.Snapshot)
+				}
+
+				admitRegistration(t, reg)
+				switch {
+				case tc.kind == EventKindConfirmed:
+					confirmGrant(t, fx.next(t), cfg.Contact)
+				case !errors.Is(tc.err, sendErr):
+					respond(t, fx.next(t), tc.status)
+				}
+
+				check := func(evt Event, kind EventKind) {
+					t.Helper()
+
+					s := evt.Snapshot
+					if evt.Kind != kind || evt.Binding != b || !cfg.Contact.Equal(s.Contact) || s.Active != (tc.kind == EventKindConfirmed) {
+						t.Fatalf("event kind/binding/contact/active = %v/%p/%v/%t, want %v/%p/%v/%t",
+							evt.Kind, evt.Binding, s.Contact, s.Active, kind, b, cfg.Contact, tc.kind == EventKindConfirmed)
+					}
+					var status sip.ResponseStatus
+					if s.Response != nil {
+						status = s.Response.Status()
+					}
+					if status != tc.status || !errors.Is(s.Error, tc.err) {
+						t.Fatalf("event status/error = %v/%v, want %v/%v", status, s.Error, tc.status, tc.err)
+					}
+				}
+
+				check(nextEvt(t, events), tc.kind)
+				late, replay := captureEvts()
+				defer reg.BindEventHandler(replay)()
+				if tc.kind == EventKindConfirmed {
+					time.Sleep(time.Minute)
+					confirmGrant(t, fx.next(t), cfg.Contact)
+				}
+
+				check(nextEvt(t, late), EventKindReplay)
+				if tc.kind == EventKindConfirmed {
+					check(nextEvt(t, late), EventKindConfirmed)
+					check(nextEvt(t, events), EventKindConfirmed)
+				}
+
+				synctest.Wait()
+				assertNoEvt(t, events, "after settlement")
+				assertNoEvt(t, late, "after replay")
+			})
+		})
+	}
+}
+
 func TestRegistration_Start_CustomSender(t *testing.T) {
 	t.Parallel()
 
@@ -183,6 +595,7 @@ func TestRegistration_Start_CustomSender(t *testing.T) {
 		if len(opts) != 1 || opts[0].BeforeAttempt == nil || !opts[0].BeforeAttempt(ctx, &sip.RequestAttempt{Request: req}) {
 			t.Error("expected the live registration to admit the send attempt")
 		}
+
 		return nil, wantErr
 	})
 	cfg := validOpts()
@@ -191,8 +604,9 @@ func TestRegistration_Start_CustomSender(t *testing.T) {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
 	t.Cleanup(reg.Stop)
-	if res, err := reg.Start(t.Context()); res != nil || !errors.Is(err, wantErr) {
-		t.Errorf("Registration.Start() = %v, %v; want nil, %v", res, err, wantErr)
+
+	if got := awaitStart(t, startAsync(t.Context(), reg)); got.res != nil || !errors.Is(got.err, wantErr) {
+		t.Errorf("initial event response/error = %v/%v, want nil/%v", got.res, got.err, wantErr)
 	}
 }
 
@@ -204,6 +618,7 @@ func TestRegistration_Start_Logger(t *testing.T) {
 		if withLogger {
 			name = "use registration logger"
 		}
+
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -212,6 +627,7 @@ func TestRegistration_Start_Logger(t *testing.T) {
 			if withLogger {
 				opts.Logger = slog.New(slog.NewJSONHandler(&sink, nil))
 			}
+
 			wantErr := errors.New("injected send failure")
 			sender := statefulSenderStub(func(ctx context.Context, _ *sip.RequestEnvelope, opts ...sip.SendRequestStatefulOptions) (sip.ClientTransaction, error) {
 				if len(opts) != 1 || opts[0].Logger == nil {
@@ -219,6 +635,7 @@ func TestRegistration_Start_Logger(t *testing.T) {
 				} else if withLogger {
 					opts[0].Logger.InfoContext(ctx, "register probe")
 				}
+
 				return nil, wantErr
 			})
 			aor, contact, registrar := testURIs()
@@ -228,8 +645,9 @@ func TestRegistration_Start_Logger(t *testing.T) {
 				t.Fatalf("New() error = %v, want nil", err)
 			}
 			t.Cleanup(reg.Stop)
-			if _, err := reg.Start(t.Context()); !errors.Is(err, wantErr) {
-				t.Fatalf("Registration.Start() error = %v, want %v", err, wantErr)
+
+			if got := awaitStart(t, startAsync(t.Context(), reg)); !errors.Is(got.err, wantErr) {
+				t.Fatalf("initial event error = %v, want %v", got.err, wantErr)
 			}
 			if withLogger {
 				got := sink.String()
@@ -248,12 +666,8 @@ func TestRegistration_Start(t *testing.T) {
 		t.Parallel()
 
 		var reg Registration
-		res, err := reg.Start(t.Context())
-		if err == nil {
+		if err := reg.Start(t.Context()); err == nil {
 			t.Fatal("zero Registration.Start() error = nil, want invalid registration error")
-		}
-		if res != nil {
-			t.Errorf("zero Registration.Start() response = %+v, want nil", res)
 		}
 	})
 
@@ -269,7 +683,7 @@ func TestRegistration_Start(t *testing.T) {
 
 	secondDuring := make(chan error, 1)
 	go func() {
-		_, err := reg.Start(t.Context())
+		err := reg.Start(t.Context())
 		secondDuring <- err
 	}()
 	select {
@@ -296,15 +710,16 @@ func TestRegistration_Start(t *testing.T) {
 		t.Errorf("first Start() response status = %v, want %v", status, sip.ResponseStatusForbidden)
 	}
 
-	if _, err := reg.Start(t.Context()); err == nil {
+	if err := reg.Start(t.Context()); err == nil {
 		t.Fatal("second Start after settlement error = nil, want conflict")
 	} else if !errclass.IsConflict(err) {
 		t.Errorf("second Start after settlement error = %v, want conflict class", err)
 	}
+
 	fx.quiet(t, "after duplicate Starts")
 }
 
-func TestRegistration_Start_Canceled(t *testing.T) {
+func TestRegistration_StartManaged_Canceled(t *testing.T) {
 	t.Parallel()
 
 	t.Run("pre-canceled context", func(t *testing.T) {
@@ -319,20 +734,22 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		res, err := reg.Start(ctx)
+		res, err := reg.startManaged(ctx)
 		if err == nil {
-			t.Fatal("Registration.Start(pre-canceled) error = nil, want context cancellation")
+			t.Fatal("pre-canceled Registration.startManaged() error = nil, want context cancellation")
 		}
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("Registration.Start(pre-canceled) error = %v, want context.Canceled", err)
+			t.Errorf("pre-canceled Registration.startManaged() error = %v, want context.Canceled", err)
 		}
 		if res != nil {
-			t.Errorf("Registration.Start(pre-canceled) response = %+v, want nil", res)
+			t.Errorf("pre-canceled Registration.startManaged() response = %+v, want nil", res)
 		}
+
 		aor, _, registrar := testURIs()
 		if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
 			t.Errorf("Manager.LookupRegistration() = (%v, %v) after canceled Start, want (nil, false)", got, ok)
 		}
+
 		fx.quiet(t, "after pre-canceled Start")
 	})
 
@@ -348,7 +765,7 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 			}
 
 			ctx, cancel := context.WithCancel(t.Context())
-			done := startAsync(ctx, reg)
+			done := startManagedAsync(ctx, reg)
 			wire := fx.next(t)
 
 			reg.mu.Lock()
@@ -368,25 +785,28 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 			}
 			cancel()
 			reg.mu.Unlock()
+
 			locked = false
 
 			got := awaitStart(t, done)
 			if got.err == nil {
-				t.Fatal("Registration.Start(canceled before commit) error = nil, want context cancellation")
+				t.Fatal("Registration.startManaged() canceled before commit error = nil, want context cancellation")
 			}
 			if !errors.Is(got.err, context.Canceled) {
-				t.Errorf("Registration.Start(canceled before commit) error = %v, want context.Canceled", got.err)
+				t.Errorf("Registration.startManaged() canceled before commit error = %v, want context.Canceled", got.err)
 			}
 			if got.res == nil {
-				t.Fatal("Registration.Start(canceled before commit) response = nil, want final 403 evidence")
+				t.Fatal("Registration.startManaged() canceled before commit response = nil, want final 403 evidence")
 			}
-			if status := got.res.Status(); status != sip.ResponseStatusForbidden {
-				t.Errorf("Registration.Start(canceled before commit) response status = %v, want %v", status, sip.ResponseStatusForbidden)
+			if sts := got.res.Status(); sts != sip.ResponseStatusForbidden {
+				t.Errorf("Registration.startManaged() canceled before commit response status = %v, want %v", sts, sip.ResponseStatusForbidden)
 			}
+
 			committed := reg.Bindings()[0].Snapshot().Response
 			if committed != nil {
 				t.Errorf("initial binding Binding.Snapshot().Response = %+v after cancellation, want no committed outcome", committed)
 			}
+
 			aor, _, registrar := testURIs()
 			if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
 				t.Errorf("Manager.LookupRegistration() = (%v, %v) after pre-commit cancellation, want (nil, false)", got, ok)
@@ -407,7 +827,7 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 
 		cancelCause := errors.New("test cancellation cause")
 		ctx, cancel := context.WithCancelCause(t.Context())
-		done := startAsync(ctx, reg)
+		done := startManagedAsync(ctx, reg)
 		select {
 		case <-locator.entered:
 		case <-time.After(wireAttemptTimeout):
@@ -417,21 +837,23 @@ func TestRegistration_Start_Canceled(t *testing.T) {
 
 		got := awaitStart(t, done)
 		if got.err == nil {
-			t.Fatal("Registration.Start(blocked, canceled) error = nil, want context cancellation")
+			t.Fatal("blocked Registration.startManaged() error = nil, want context cancellation")
 		}
 		if !errors.Is(got.err, context.Canceled) {
-			t.Errorf("Registration.Start(blocked, canceled) error = %v, want context.Canceled", got.err)
+			t.Errorf("blocked Registration.startManaged() error = %v, want context.Canceled", got.err)
 		}
 		if !errors.Is(got.err, cancelCause) {
-			t.Errorf("Registration.Start(blocked, canceled) error = %v, want cancellation cause %v", got.err, cancelCause)
+			t.Errorf("blocked Registration.startManaged() error = %v, want cancellation cause %v", got.err, cancelCause)
 		}
 		if got.res != nil {
-			t.Errorf("Registration.Start(blocked, canceled) response = %+v, want nil", got.res)
+			t.Errorf("blocked Registration.startManaged() response = %+v, want nil", got.res)
 		}
+
 		aor, _, registrar := testURIs()
 		if got, ok := mng.LookupRegistration(aor, registrar); ok || got != nil {
 			t.Errorf("Manager.LookupRegistration() = (%v, %v) after blocked cancellation, want (nil, false)", got, ok)
 		}
+
 		fx.quiet(t, "after blocked cancellation")
 	})
 }
@@ -450,6 +872,7 @@ func TestRegistration_Stop(t *testing.T) {
 			respondBindingContacts(t, fx.next(t), header.Contact{
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
+
 			if got := awaitStart(t, done); got.err != nil {
 				t.Fatalf("Start() error = %v, want nil", got.err)
 			}
@@ -488,6 +911,7 @@ func TestRegistration_Stop(t *testing.T) {
 			respondBindingContacts(t, fx.next(t), header.Contact{
 				bindingContactAddr(firstOpts.Contact, new("120")),
 			}, 0)
+
 			if got := awaitStart(t, firstStart); got.err != nil {
 				t.Fatalf("first Start() error = %v, want nil", got.err)
 			}
@@ -495,6 +919,7 @@ func TestRegistration_Stop(t *testing.T) {
 			respondBindingContacts(t, fx.next(t), header.Contact{
 				bindingContactAddr(secondOpts.Contact, new("120")),
 			}, 0)
+
 			if got := awaitStart(t, secondStart); got.err != nil {
 				t.Fatalf("second Start() error = %v, want nil", got.err)
 			}
@@ -513,6 +938,7 @@ func TestRegistration_Stop(t *testing.T) {
 			if got := wire.env.Message().Method; got != sip.RequestMethodRegister {
 				t.Fatalf("wire method after sibling refresh = %v, want REGISTER", got)
 			}
+
 			if got := contactExpires(t, wire); got == "0" {
 				t.Error("wire Contact expires = 0 after Stop, want no targeted removal")
 			}
@@ -520,10 +946,12 @@ func TestRegistration_Stop(t *testing.T) {
 			if len(contacts) != 1 || !contacts[0].(header.Contact)[0].URI.Equal(secondOpts.Contact) {
 				t.Errorf("wire Contact after sibling refresh = %+v, want second binding Contact", contacts)
 			}
+
 			respondBindingContacts(t, wire, header.Contact{
 				bindingContactAddr(secondOpts.Contact, new("120")),
 			}, 0)
 			synctest.Wait()
+
 			fx.quiet(t, "after sibling refresh response")
 		})
 	})

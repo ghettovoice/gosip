@@ -44,6 +44,7 @@ type Binding struct {
 	refreshTmr    *time.Timer
 	scheduleGen   uint64
 	refreshAt     time.Time
+	retryPending  bool
 	recoveryDelay time.Duration
 }
 
@@ -123,20 +124,23 @@ func (r *Registration) acquireBindExchange(ctx context.Context) (chan struct{}, 
 		}
 
 		r.mu.Lock()
-		if r.stopped {
+		if r.admissionClosedLocked() {
 			r.mu.Unlock()
 			return nil, errors.Wrap(newRegClosedErr())
 		}
+
 		if r.state == startupStateIdle {
 			r.mu.Unlock()
 			return nil, errors.Wrap(newRegConflictErr("initial exchange has not started"))
 		}
+
 		if r.exchangeDone == nil {
 			done := make(chan struct{})
 			r.exchangeDone = done
 			r.mu.Unlock()
 			return done, nil
 		}
+
 		done := r.exchangeDone
 		r.mu.Unlock()
 
@@ -176,6 +180,7 @@ func (r *Registration) performBindExchange(
 	if locCanceled {
 		commitInput = errors.Join(exchangeErr, ctxErr(ctx))
 	}
+
 	commitErr := r.commitBindLocked(bnd, sent, res, errors.Wrap(commitInput), observedAt, replacement, rem, locCanceled)
 	unregistered := rem && commitErr == nil && bnd.removed && len(r.binds) == 0
 	r.mu.Unlock()
@@ -185,6 +190,7 @@ func (r *Registration) performBindExchange(
 	} else {
 		r.logBindingResult(ctx, res, commitErr)
 	}
+
 	return res, errors.Wrap(commitErr)
 }
 
@@ -200,6 +206,7 @@ func controlBind(
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
+
 	done, err := r.acquireBindExchange(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err)
@@ -213,6 +220,7 @@ func controlBind(
 	if err == nil && ctx.Err() != nil {
 		err = ctxErr(ctx)
 	}
+
 	var changes []contactChange
 	if err == nil {
 		changes, err = prepareLocked()
@@ -222,6 +230,7 @@ func controlBind(
 		r.releaseExchange(done)
 		return nil, errors.Wrap(err)
 	}
+
 	return errors.Wrap2(r.performBindExchange(ctx, done, bnd, changes, replacement, remove))
 }
 
@@ -260,6 +269,7 @@ func (r *Registration) AddBinding(
 	if err := registercore.ValidateBinding(bndOpts.TTL, bndOpts.RefreshFraction); err != nil {
 		return nil, nil, errors.Wrap(err)
 	}
+
 	normalizeBindOpts(&bndOpts)
 	cnt = cloneRegURI(cnt)
 
@@ -277,6 +287,7 @@ func (r *Registration) AddBinding(
 	case r.contactInUseLocked(cnt, nil):
 		err = newRegConflictErr("duplicate binding Contact")
 	}
+
 	var bnd *Binding
 	if err == nil {
 		bnd = &Binding{
@@ -287,7 +298,9 @@ func (r *Registration) AddBinding(
 			},
 		}
 		r.binds = append(r.binds, bnd)
+		r.snapDirty = true
 	}
+
 	r.mu.Unlock()
 	if err != nil {
 		r.releaseExchange(done)
@@ -458,6 +471,7 @@ func (r *Registration) commitBindLocked(
 		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
 		return errors.Wrap(exchangeErr)
 	}
+
 	if res == nil {
 		err := newRegIncompleteErr("missing binding exchange response")
 		bnd.snap.Response = nil
@@ -468,6 +482,7 @@ func (r *Registration) commitBindLocked(
 		r.publishBindEvtLocked(EventKindExchangeFailed, bnd)
 		return errors.Wrap(err)
 	}
+
 	if !res.Status().IsSuccessful() {
 		bnd.snap.Response = cloneRes(res)
 		bnd.snap.Error = nil
@@ -494,6 +509,7 @@ func (r *Registration) commitBindLocked(
 			ttl, confirmed = confirmedBindingTTL(res.Headers(), contact)
 		}
 	}
+
 	if !confirmed {
 		err := ErrUnconfirmed
 		bnd.snap.Response = cloneRes(res)
@@ -506,6 +522,8 @@ func (r *Registration) commitBindLocked(
 	}
 
 	bnd.rememberDestLocked(sent)
+	r.snapDirty = true
+	bnd.retryPending = false
 	bnd.snap.Response = cloneRes(res)
 	bnd.snap.Error = nil
 	if remove {
@@ -516,6 +534,8 @@ func (r *Registration) commitBindLocked(
 		bnd.recoveryDelay = 0
 		bnd.stopScheduleLocked()
 		bnd.removed = true
+		r.forgetRetiredLocked(bnd.snap.Contact)
+		r.retired = append(r.retired, bnd.savedLocked())
 		for i, existing := range r.binds {
 			if existing == bnd {
 				r.binds = slices.Delete(r.binds, i, i+1)
@@ -529,6 +549,9 @@ func (r *Registration) commitBindLocked(
 	if replacement != nil {
 		bnd.snap.Contact = cloneRegURI(replacement)
 	}
+
+	r.forgetRetiredLocked(bnd.snap.Contact)
+	r.hadGrant = true
 	bnd.snap.ConfirmedAt = observedAt
 	bnd.snap.ExpiresAt = observedAt.Add(ttl)
 	bnd.snap.Active = true
@@ -537,7 +560,8 @@ func (r *Registration) commitBindLocked(
 	if !bnd.opts.ManualRefresh {
 		bnd.refreshAt = observedAt.Add(confirmedRefreshDelay(ttl, bnd.opts.RefreshFraction))
 	}
-	bnd.rescheduleLocked(now)
+
+	bnd.rescheduleLocked(now, bnd.refreshAt)
 	r.publishBindEvtLocked(EventKindConfirmed, bnd)
 	return nil
 }

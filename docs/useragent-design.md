@@ -469,7 +469,9 @@ and the user-agent endpoint:
 
 - A standalone registration is constructed as
   `registration.New(elm, aor, contact, registrar, registration.Options{...})` and started explicitly
-  with `Registration.Start(ctx)`. It borrows the supplied Element; `Stop`
+  with `Registration.Start(ctx) error`. This admits asynchronous work, not
+  a SIP result. Cancellation before admission leaves startup retryable;
+  after admission the registration owns the exchange. It borrows the supplied Element; `Stop`
   and manager lifecycle operations never close that Element.
 - `registration.Manager` is optional. Applications that need lookup or
   coordinated shutdown track a registration before `Start`; lookup keys are
@@ -481,14 +483,42 @@ and the user-agent endpoint:
 - Configured `Options.Registrations` are admitted after successful UA
   startup without making UA startup wait for registrar outcomes. Dynamic
   `ua.DoRegister` is the only registration path with a UA operation handle;
-  that handle describes only the initial exchange. No operation object is
-  created for configured startup maintenance.
+  that handle describes only the initial exchange. Its caller context and
+  `Cancel` can cancel that exchange until settlement, independently of event
+  delivery. Neither controls subsequent maintenance.
+- `UserAgent.RestoreRegistration` reserves the endpoint AOR and original
+  registrar under the lifecycle lock. Configured entries reserve their
+  keys even before startup. Only staged restores are visible to lookup
+  before startup. The UA alone can start managed handles: it arms staged
+  maintenance at startup commit or starts a running restore before lookup
+  can observe it. Stopping a staged handle removes its entry synchronously
+  and permits the same registrar to be restored again. Startup rollback
+  stops staged handles without traffic.
 - Event subscriptions replay current binding state before future committed
   events, so observers do not need the initial response to reconstruct
   state.
 - Refresh defaults to half the granted lifetime: a 120 second grant schedules
   refresh near 60 seconds. Refresh failure does not extend the existing
   expiry; bounded recovery applies only to retryable failures.
+- `Registration.Snapshot` commits one revision for the shared REGISTER
+  sequence, not one per Contact. An in-flight exchange or unresolved new
+  binding prevents a partial commit. Distinct retired Contacts accumulate
+  as removal records for the sequence until reused. An all-removed commit
+  is terminal for recovery. Registration binding defaults are stored
+  separately from the initial binding so later additions keep automatic
+  package or configured defaults after that first binding is removed.
+- Snapshot-handler delivery is latest-only recovery state, not a complete
+  event FIFO: a new subscription replays the latest stable commit, and a
+  slow subscriber may skip intermediate revisions because newer commits
+  replace unclaimed pending state.
+- `registration.Restore` reconstructs dormant bindings and their independent
+  absolute deadlines, not transactions or live flows. Startup rechecks
+  expiration even in manual mode. Expiry does not cancel a future automatic
+  retry, including one extended by Retry-After: resume waits for it while
+  immediate policy starts maintenance now; manual bindings remain silent.
+  The application supplies persistence, exclusive ownership and reachable
+  Contacts. See the
+  [recovery guide](useragent.md#saving-and-restoring-registrations).
 - Stop, Close, and Shutdown seal maintenance locally. They do not implicitly
   deregister at the registrar; remote removal is an explicit
   `Binding.Unregister` exchange.
@@ -613,7 +643,7 @@ and restoring prepared ACKs for forked 2xx responses. See the
    application-selected Contact changes, automatic retry, and session
    timers.
 5. **Registration.** Basic outbound client registration is implemented by
-   shared `sip/registration` state plus UA-managed configured and dynamic
+   shared `sip/registration` state plus UA-managed configured, dynamic and restored
    registrations: confirmation, refresh scheduling, bounded recovery,
    explicit removal, events, and lifecycle sealing. SIP Outbound,
    Service-Route, GRUU, and server-side Registrar support remain follow-up
@@ -657,5 +687,5 @@ through the repo's plan-first workflow with its own task breakdown.
    was proposed during the discussion and not objected to; treat as mine.
 8. Registration ownership is split rather than embedded in the endpoint
    adapter: `sip/registration` owns binding state and maintenance, while the
-   UA owns a private registration manager for its configured and dynamic
+   UA owns a private registration manager for its configured, dynamic and restored
    registrations.

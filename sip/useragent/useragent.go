@@ -12,6 +12,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/registercore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -51,6 +52,7 @@ type UserAgent struct {
 	// waiter goroutine that closes it once the admitted workers finish.
 	mu            sync.Mutex
 	closed        bool
+	regSealed     atomic.Bool // Blocks retained registration handles before manager cleanup.
 	startupDone   chan struct{}
 	cancelStartup context.CancelFunc
 	started       bool
@@ -81,8 +83,12 @@ type UserAgent struct {
 	// revocation at close; entries retire on transaction termination.
 	outReInviteWires map[*outReInviteWire]struct{}
 
-	// regMng tracks configured and dynamic registrations.
-	regMng *registration.Manager
+	// regMng owns all registrations. Only dormant restores have a staged
+	// startup capability. stagedMu independently guards exact-pointer staged
+	// entries so Registration.Stop hooks never re-enter mu.
+	regMng     *registration.Manager
+	stagedMu   sync.Mutex
+	stagedRegs map[*registration.Registration]registercore.Start
 
 	// dlgMng is the user-agent-owned dialog registry consulted before the
 	// agent's own standalone-method dispatch: inbound requests on the
@@ -276,12 +282,16 @@ func (w uaInviteWork) endWire() {
 // cancellation commit, so no CANCEL can fire after the seal.
 func (ua *UserAgent) snapshotInviteWork() uaInviteWork {
 	ua.mu.Lock()
+	// Defers run in reverse: release mu before registration stop logs can
+	// reenter lookup, but finish closing the manager before drain begins.
+	if manager := ua.regMng; manager != nil {
+		defer func() { _ = manager.Close() }()
+	}
 	defer ua.mu.Unlock()
 
+	ua.regSealed.Store(true)
 	ua.closed = true
-	if ua.regMng != nil {
-		_ = ua.regMng.Close()
-	}
+	_ = ua.takeStagedRegs()
 	if ua.drained == nil {
 		ua.drained = make(chan struct{})
 		go func() {

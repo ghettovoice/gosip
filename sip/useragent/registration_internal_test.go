@@ -40,6 +40,7 @@ func newRegMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	if err != nil {
 		tb.Fatalf("transport.NewConnLessTransport() error = %v, want nil", err)
 	}
+
 	fx := &inviteMemFixture{out: make(chan inviteWireReq, 32), base: base}
 	fx.tp = &inviteMemTransp{Transport: base}
 	fx.tp.send = fx.captureSend
@@ -48,6 +49,7 @@ func newRegMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 	if o.Contact == nil {
 		o.Contact = regTestContact()
 	}
+
 	fx.ua = newInviteAttemptUA(tb, o)
 	fx.elm = fx.ua.elm
 	fx.elm.ServerLocator = regStaticLocator{}
@@ -57,10 +59,12 @@ func newRegMemFixture(tb testing.TB, o Options) *inviteMemFixture {
 
 func regRes(tb testing.TB, wreq inviteWireReq, contact *sip.URI, expires string) *sip.ResponseEnvelope {
 	tb.Helper()
+
 	res, err := wreq.env.NewResponse(sip.ResponseStatusOK)
 	if err != nil {
 		tb.Fatalf("REGISTER sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
 	}
+
 	owned := contact.Clone().(*sip.URI)
 	res.WithMessage(func(msg *sip.Response) {
 		msg.Headers.Set(header.Contact{{URI: owned, Params: make(sip.Values).Set("expires", expires)}})
@@ -70,11 +74,13 @@ func regRes(tb testing.TB, wreq inviteWireReq, contact *sip.URI, expires string)
 
 func feedReg(tb testing.TB, wreq inviteWireReq, contact *sip.URI) {
 	tb.Helper()
+
 	feed(tb, wreq, regRes(tb, wreq, contact, "120"))
 }
 
 func registrarURI(tb testing.TB, name string) *sip.URI {
 	tb.Helper()
+
 	return mustEndpointURI(tb, "sip:"+name+".example.test")
 }
 
@@ -84,6 +90,7 @@ func regByURI(wires []inviteWireReq, registrar *sip.URI) inviteWireReq {
 			return wire
 		}
 	}
+
 	return inviteWireReq{}
 }
 
@@ -106,10 +113,12 @@ func TestUserAgent_RegistrationStart(t *testing.T) {
 		if err := fx.ua.Start(startCtx); err != nil {
 			t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 		}
+
 		got1, ok := fx.ua.LookupRegistration(reg1)
 		if !ok || got1 == nil {
 			t.Fatalf("UserAgent.LookupRegistration(first after Start) = (%v, %v), want handle and true", got1, ok)
 		}
+
 		got2, ok := fx.ua.LookupRegistration(reg2)
 		if !ok || got2 == nil {
 			t.Fatalf("UserAgent.LookupRegistration(second after Start) = (%v, %v), want handle and true", got2, ok)
@@ -242,6 +251,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		}
 		registrar.Addr = sip.MakeHostAddr("mutated.example.test")
 		cfg.Registrar.Addr = sip.MakeHostAddr("mutated-again.example.test")
+
 		if got := ua.opts.Registrations[0].Registrar; !got.Equal(mustEndpointURI(t, "sip:stable-registrar.example.test")) {
 			t.Errorf("normalized Registrar = %v, want original stable registrar", got)
 		}
@@ -268,6 +278,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		if got, ok := ua.LookupRegistration(registrar); ok || got != nil {
 			t.Errorf("UserAgent.LookupRegistration(after failed Start) = (%v, %v), want nil and false", got, ok)
 		}
+
 		if got := tp.counters().sendCalls; got != 0 {
 			t.Errorf("SendRequest calls after failed Start = %d, want 0", got)
 		}
@@ -282,6 +293,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 			release:           make(chan struct{}),
 			returned:          make(chan struct{}),
 		}
+
 		registrar := registrarURI(t, "cancel-before-commit")
 		ua := newInviteAttemptUA(t, Options{
 			Contact:       regTestContact(),
@@ -308,6 +320,7 @@ func TestUserAgent_RegistrationStartupFailure(t *testing.T) {
 		if got, ok := ua.LookupRegistration(registrar); ok || got != nil {
 			t.Errorf("UserAgent.LookupRegistration(after canceled Start) = (%v, %v), want nil and false", got, ok)
 		}
+
 		if got := tp.counters().sendCalls; got != 0 {
 			t.Errorf("SendRequest calls after canceled Start = %d, want 0", got)
 		}
@@ -326,6 +339,7 @@ func TestUserAgent_RegistrationDynamic(t *testing.T) {
 		if op, err := fx.ua.DoRegister(t.Context(), registrar); op != nil || !errors.Is(err, ErrNotStarted) {
 			t.Fatalf("UserAgent.DoRegister(before Start) = (%v, %v), want nil and ErrNotStarted", op, err)
 		}
+
 		if err := fx.ua.Start(t.Context()); err != nil {
 			t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 		}
@@ -345,6 +359,7 @@ func TestUserAgent_RegistrationDynamic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UserAgent.DoRegister() error = %v, want nil", err)
 		}
+
 		wire := fx.next(t, sip.RequestMethodRegister, "")
 		feedReg(t, wire, fx.ua.opts.Contact)
 		res, err := op.Wait(t.Context())
@@ -354,10 +369,12 @@ func TestUserAgent_RegistrationDynamic(t *testing.T) {
 		if res == nil || !res.Status().IsSuccessful() {
 			t.Fatalf("RegisterOperation.Response() = %+v, want final 2xx", res)
 		}
+
 		got, ok := fx.ua.LookupRegistration(registrar)
 		if !ok || got != op.Registration() {
 			t.Errorf("UserAgent.LookupRegistration() = (%v, %v), want operation registration and true", got, ok)
 		}
+
 		if got := foreignTP.counters().sendCalls; got != 0 {
 			t.Errorf("foreign transport SendRequest calls = %d, want 0", got)
 		}
@@ -386,6 +403,7 @@ func TestUserAgent_RegistrationShutdown(t *testing.T) {
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
+
 			initialWire := fx.next(t, sip.RequestMethodRegister, "")
 			feedReg(t, initialWire, fx.ua.opts.Contact)
 
@@ -394,10 +412,12 @@ func TestUserAgent_RegistrationShutdown(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UserAgent.DoInvite() error = %v, want nil", err)
 			}
+
 			invWire := fx.next(t, sip.RequestMethodInvite, "")
 			feed(t, invWire, taggedRes(t, invWire, sip.ResponseStatusOK, "shutdown-tag", memAnswer))
 			fx.next(t, sip.RequestMethodAck, "shutdown-tag")
 			synctest.Wait()
+
 			if _, err := invOp.First(t.Context()); err != nil {
 				t.Fatalf("InviteOperation.First() error = %v, want nil", err)
 			}
@@ -411,6 +431,7 @@ func TestUserAgent_RegistrationShutdown(t *testing.T) {
 			shutdownDone := make(chan error, 1)
 			go func() { shutdownDone <- fx.ua.Shutdown(shutdownCtx) }()
 			synctest.Wait()
+
 			if got, ok := fx.ua.LookupRegistration(registrar); ok || got != nil {
 				t.Errorf("UserAgent.LookupRegistration(during Shutdown) = (%v, %v), want nil and false", got, ok)
 			}
@@ -422,6 +443,7 @@ func TestUserAgent_RegistrationShutdown(t *testing.T) {
 				t.Fatalf("UserAgent.Shutdown() returned before caller deadline with %v", err)
 			default:
 			}
+
 			time.Sleep(time.Second)
 			if err := testutil.WaitResult(t, shutdownDone, "UA Shutdown"); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("UserAgent.Shutdown() error = %v, want deadline exceeded", err)
@@ -442,12 +464,14 @@ func TestUserAgent_RegistrationShutdown(t *testing.T) {
 			if err := fx.ua.Close(); err != nil {
 				t.Fatalf("UserAgent.Close() error = %v, want nil", err)
 			}
+
 			fx.quiet(t, "after forced Close with silent registrar")
 
 			other := newRegMemFixture(t, Options{})
 			if err := other.ua.Start(t.Context()); err != nil {
 				t.Fatalf("other UserAgent.Start() error = %v, want nil", err)
 			}
+
 			op, err := other.ua.DoRegister(t.Context(), registrar)
 			if err != nil {
 				t.Fatalf("other UserAgent.DoRegister() error = %v, want nil", err)
@@ -490,17 +514,135 @@ func TestUserAgent_RegistrationInbound(t *testing.T) {
 	}
 }
 
-func newTestRegOper(ctx context.Context, tb testing.TB, ua *UserAgent, registrar *sip.URI) (*RegisterOperation, context.Context, error) {
+func newTestRegOper(ctx context.Context, tb testing.TB, ua *UserAgent, registrar *sip.URI) (*RegisterOperation, context.Context, *managedSender) {
 	tb.Helper()
-	reg, err := ua.newReg(ua.contactURI(), registrar, RegisterOptions{})
+
+	reg, sender, err := ua.newReg(ua.contactURI(), registrar, RegisterOptions{})
 	if err != nil {
-		return nil, nil, err
+		tb.Fatalf("UserAgent.newReg() error = %v, want nil", err)
 	}
 	if err := ua.regMng.TrackRegistration(reg); err != nil {
-		return nil, nil, err
+		tb.Fatalf("registration.Manager.TrackRegistration() error = %v, want nil", err)
 	}
+
 	raw, opCtx := newOper(ctx, OperationOptions{})
-	return &RegisterOperation{operation: raw, reg: reg}, opCtx, nil
+	return &RegisterOperation{operation: raw, reg: reg}, opCtx, sender
+}
+
+func TestRegisterOperation_HandlerIndependence(t *testing.T) {
+	t.Parallel()
+
+	t.Run("blocked subscriber", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			fx := newRegMemFixture(t, Options{})
+			if err := fx.ua.Start(t.Context()); err != nil {
+				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+			}
+
+			op, err := fx.ua.DoRegister(t.Context(), registrarURI(t, "blocked"))
+			if err != nil {
+				t.Fatalf("UserAgent.DoRegister() error = %v, want nil", err)
+			}
+
+			wire := fx.next(t, sip.RequestMethodRegister, "")
+			entered, release := make(chan struct{}), make(chan struct{})
+			defer close(release)
+			unbind := op.Registration().BindEventHandler(registration.EventHandlerFunc(func(evt registration.Event) {
+				if evt.Kind == registration.EventKindConfirmed {
+					close(entered)
+					<-release
+				}
+			}))
+			defer unbind()
+			waitCtx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if res, err := op.Wait(waitCtx); res != nil || !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled RegisterOperation.Wait() = (%p, %v), want nil and context canceled", res, err)
+			}
+			feedReg(t, wire, fx.ua.opts.Contact)
+			testutil.WaitClosed(t, entered, "blocked confirmation handler")
+			ctx, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			if res, err := op.Wait(ctx); err != nil || res == nil || res.Status() != sip.ResponseStatusOK {
+				t.Fatalf("RegisterOperation.Wait() = (%p, %v), want 200 OK and nil while handler blocks", res, err)
+			}
+
+			fx.quiet(t, "blocked subscriber")
+		})
+	})
+
+	for _, outcome := range []string{"confirmed", "rejected", "transport failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				fx := newRegMemFixture(t, Options{})
+				sendErr := errors.New("REGISTER send failed")
+				if outcome == "transport failure" {
+					fx.tp.send = func(ctx context.Context, req *sip.RequestEnvelope) error {
+						if err := fx.captureSend(ctx, req); err != nil {
+							return err
+						}
+
+						return sendErr
+					}
+				}
+				if err := fx.ua.Start(t.Context()); err != nil {
+					t.Fatalf("UserAgent.Start() error = %v, want nil", err)
+				}
+
+				registrar := registrarURI(t, "evidence")
+				op, opCtx, sender := newTestRegOper(t.Context(), t, fx.ua, registrar)
+				// Cancel between private startup commit and operation publication.
+				committed, publish := make(chan struct{}), make(chan struct{})
+				release := sync.OnceFunc(func() { close(publish) })
+				defer release()
+				go op.run(opCtx, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
+					res, err := sender.start(ctx)
+					close(committed)
+					<-publish
+					return res, err
+				})
+				wire := fx.next(t, sip.RequestMethodRegister, "")
+				want := sip.ResponseStatusOK
+				switch outcome {
+				case "confirmed":
+					feedReg(t, wire, fx.ua.opts.Contact)
+				case "rejected":
+					want = sip.ResponseStatusForbidden
+					res, err := wire.env.NewResponse(want)
+					if err != nil {
+						t.Fatalf("sip.RequestEnvelope.NewResponse() error = %v, want nil", err)
+					}
+					feed(t, wire, res)
+				}
+				testutil.WaitClosed(t, committed, "private startup commit")
+				if err := op.Cancel(t.Context()); err != nil {
+					t.Fatalf("RegisterOperation.Cancel() error = %v, want nil", err)
+				}
+				release()
+				testutil.WaitClosed(t, op.Done(), "operation publication")
+				res, err := op.Wait(t.Context())
+				if outcome == "transport failure" {
+					if res != nil || !errors.Is(err, sendErr) || errors.Is(err, ErrCanceled) {
+						t.Fatalf("RegisterOperation.Wait() = (%p, %v), want nil and original send failure", res, err)
+					}
+				} else if err != nil || res == nil || res.Status() != want {
+					t.Fatalf("RegisterOperation.Wait() = (%p, %v), want %v and nil", res, err, want)
+				}
+
+				synctest.Wait()
+				fx.quiet(t, "after Cancel")
+				if outcome == "confirmed" {
+					requireRegLookup(t, fx.ua, registrar, op.Registration())
+					time.Sleep(time.Minute)
+					feedReg(t, fx.next(t, sip.RequestMethodRegister, ""), fx.ua.opts.Contact)
+				}
+			})
+		})
+	}
 }
 
 func TestRegisterOperation_Wait(t *testing.T) {
@@ -511,11 +653,13 @@ func TestRegisterOperation_Wait(t *testing.T) {
 		if err := fx.ua.Start(t.Context()); err != nil {
 			t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 		}
+
 		registrar := registrarURI(t, "wait-registrar")
 		op, err := fx.ua.DoRegister(t.Context(), registrar)
 		if err != nil {
 			t.Fatalf("UserAgent.DoRegister() error = %v, want nil", err)
 		}
+
 		wire := fx.next(t, sip.RequestMethodRegister, "")
 
 		waitCtx, cancelWait := context.WithCancel(t.Context())
@@ -535,6 +679,7 @@ func TestRegisterOperation_Wait(t *testing.T) {
 		if err != nil {
 			t.Fatalf("first RegisterOperation.Wait() error = %v, want nil", err)
 		}
+
 		second, err := op.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("second RegisterOperation.Wait() error = %v, want nil", err)
@@ -557,6 +702,7 @@ func matchingUATestContact(hdrs sip.Headers, contact *sip.URI) (*header.ContactA
 		if !ok || len(group) == 0 || !group.IsValid() {
 			return nil, false
 		}
+
 		for i := range group {
 			uri, ok := group[i].URI.(*sip.URI)
 			if ok && uri != nil && uri.Equal(contact) {
@@ -564,6 +710,7 @@ func matchingUATestContact(hdrs sip.Headers, contact *sip.URI) (*header.ContactA
 			}
 		}
 	}
+
 	return nil, true
 }
 
@@ -578,11 +725,13 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
+
 			registrar := registrarURI(t, "prestart-cancel")
-			op, opCtx, err := newTestRegOper(t.Context(), t, fx.ua, registrar)
-			if err != nil {
-				t.Fatalf("newTestRegOper() error = %v, want nil", err)
+			op, opCtx, sender := newTestRegOper(t.Context(), t, fx.ua, registrar)
+			if err := op.reg.Start(t.Context()); !errclass.IsConflict(err) {
+				t.Fatalf("managed registration.Registration.Start() error = %v, want conflict", err)
 			}
+
 			entered := make(chan struct{})
 			release := make(chan struct{})
 			runDone := make(chan struct{})
@@ -591,22 +740,25 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 				op.run(opCtx, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
 					close(entered)
 					<-release
-					return op.reg.Start(ctx)
+					return sender.start(ctx)
 				})
 			}()
 			<-entered
 			if err := op.Cancel(t.Context()); err != nil {
 				t.Fatalf("RegisterOperation.Cancel() error = %v, want nil", err)
 			}
+
 			close(release)
 			<-op.Done()
 			if _, err := op.Wait(t.Context()); !errors.Is(err, ErrCanceled) || !errors.Is(err, context.Canceled) {
 				t.Errorf("RegisterOperation.Wait() error = %v, want ErrCanceled preserving context canceled", err)
 			}
+
 			synctest.Wait()
 			if got, ok := fx.ua.LookupRegistration(registrar); ok || got != nil {
 				t.Errorf("UserAgent.LookupRegistration(canceled inert) = (%v, %v), want nil and false", got, ok)
 			}
+
 			fx.quiet(t, "after pre-start cancellation")
 		})
 	})
@@ -621,25 +773,24 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 					return true, nil
 				},
 			}})
+
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
 			registrar := registrarURI(t, "late-deadline")
 			parent, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			op, opCtx, err := newTestRegOper(parent, t, fx.ua, registrar)
-			if err != nil {
-				t.Fatalf("newTestRegOper() error = %v, want nil", err)
-			}
+			op, opCtx, sender := newTestRegOper(parent, t, fx.ua, registrar)
 
 			type startOutcome struct {
 				res *sip.ResponseEnvelope
 				err error
 			}
+
 			outcomes := make(chan startOutcome, 1)
 			release := make(chan struct{})
 			go op.run(opCtx, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
-				res, err := op.reg.Start(ctx)
+				res, err := sender.start(ctx)
 				outcomes <- startOutcome{res: res, err: err}
 				<-release
 				return res, err
@@ -650,7 +801,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			synctest.Wait()
 			outcome := <-outcomes
 			if !errors.Is(outcome.err, context.DeadlineExceeded) {
-				t.Fatalf("committed Registration.Start() error = %v, want context deadline", outcome.err)
+				t.Fatalf("committed managed startup error = %v, want context deadline", outcome.err)
 			}
 
 			time.Sleep(900 * time.Millisecond)
@@ -678,19 +829,21 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 					return false, nestedErr
 				},
 			}})
+
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
 
-			nestedReg, err := registration.New(fx.elm, fx.ua.aor, fx.ua.opts.Contact, registrarURI(t, "nested-startup"))
+			nestedReg, sender, err := fx.ua.newReg(fx.ua.opts.Contact, registrarURI(t, "nested-startup"), RegisterOptions{})
 			if err != nil {
-				t.Fatalf("registration.New() error = %v, want nil", err)
+				t.Fatalf("UserAgent.newReg() error = %v, want nil", err)
 			}
+			defer nestedReg.Stop()
 			canceledCtx, cancelNested := context.WithCancel(t.Context())
 			cancelNested()
-			_, nestedStartErr := nestedReg.Start(canceledCtx)
+			_, nestedStartErr := sender.start(canceledCtx)
 			if !errors.Is(nestedStartErr, registration.ErrStartupCanceled) || !errors.Is(nestedStartErr, context.Canceled) {
-				t.Fatalf("nested Registration.Start() error = %v, want startup cancellation preserving context canceled", nestedStartErr)
+				t.Fatalf("nested managed startup error = %v, want startup cancellation preserving context canceled", nestedStartErr)
 			}
 			nestedErr = nestedStartErr
 
@@ -699,6 +852,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UserAgent.DoRegister() error = %v, want nil", err)
 			}
+
 			wire := fx.next(t, sip.RequestMethodRegister, "")
 			target := registrarURI(t, "nested-target")
 			res, err := wire.env.NewResponse(sip.ResponseStatusMovedTemporarily, sip.ResponseOptions{
@@ -728,6 +882,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
+
 			registrar := registrarURI(t, "sent-cancel")
 			op, err := fx.ua.DoRegister(t.Context(), registrar)
 			if err != nil {
@@ -741,6 +896,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if _, err := op.Wait(t.Context()); !errors.Is(err, context.Canceled) {
 				t.Errorf("RegisterOperation.Wait() error = %v, want context canceled", err)
 			}
+
 			fx.quiet(t, "after canceling sent REGISTER")
 		})
 	})
@@ -753,15 +909,13 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if err := fx.ua.Start(t.Context()); err != nil {
 				t.Fatalf("UserAgent.Start() error = %v, want nil", err)
 			}
+
 			registrar := registrarURI(t, "confirmed-cancel")
-			op, opCtx, err := newTestRegOper(t.Context(), t, fx.ua, registrar)
-			if err != nil {
-				t.Fatalf("newTestRegOper() error = %v, want nil", err)
-			}
+			op, opCtx, sender := newTestRegOper(t.Context(), t, fx.ua, registrar)
 			returned := make(chan struct{})
 			release := make(chan struct{})
 			go op.run(opCtx, func(ctx context.Context) (*sip.ResponseEnvelope, error) {
-				res, err := op.reg.Start(ctx)
+				res, err := sender.start(ctx)
 				close(returned)
 				<-release
 				return res, err
@@ -772,6 +926,7 @@ func TestRegisterOperation_Cancel(t *testing.T) {
 			if err := op.Cancel(t.Context()); err != nil {
 				t.Fatalf("RegisterOperation.Cancel() error = %v, want nil", err)
 			}
+
 			close(release)
 			<-op.Done()
 			res, err := op.Wait(t.Context())

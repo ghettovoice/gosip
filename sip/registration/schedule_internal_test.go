@@ -25,19 +25,25 @@ func startConfirmedTestBinding(
 	grant string,
 ) wireRequest {
 	tb.Helper()
+
 	started := startAsync(tb.Context(), reg)
 	wire := fx.next(tb)
 	respondBindingContacts(tb, wire, header.Contact{
 		bindingContactAddr(contact, &grant),
 	}, 0)
+
 	if got := awaitStart(tb, started); got.err != nil {
-		tb.Fatalf("Registration.Start() error = %v, want nil", got.err)
+		tb.Fatalf("initial confirmation error = %v, want nil", got.err)
 	}
+	// Binding events can precede release of the sequence's exchange lease.
+	synctest.Wait()
+
 	return wire
 }
 
 func advanceNoWire(tb testing.TB, fx *wireFixture, delay time.Duration, what string) {
 	tb.Helper()
+
 	time.Sleep(delay)
 	synctest.Wait()
 	fx.quiet(tb, what)
@@ -45,6 +51,7 @@ func advanceNoWire(tb testing.TB, fx *wireFixture, delay time.Duration, what str
 
 func storedBindingActive(tb testing.TB, b *Binding) bool {
 	tb.Helper()
+
 	r := b.reg
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -53,11 +60,44 @@ func storedBindingActive(tb testing.TB, b *Binding) bool {
 
 func sleepUntil(tb testing.TB, deadline time.Time, margin time.Duration) {
 	tb.Helper()
+
 	delay := time.Until(deadline) - margin
 	if delay < 0 {
 		tb.Fatalf("deadline %v is already closer than margin %v", deadline, margin)
 	}
+
 	time.Sleep(delay)
+}
+
+func TestBinding_rescheduleLockedRuntimeDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fx := newWireFixture(t, nil)
+		cfg := validOpts()
+		reg := newTestReg(t, fx, cfg)
+		defer reg.Stop()
+		startConfirmedTestBinding(t, fx, reg, cfg.Contact, "120")
+		b := initialBinding(t, reg)
+		savedAt := time.Now().Add(time.Hour)
+
+		reg.mu.Lock()
+		b.refreshAt = savedAt
+		b.rescheduleLocked(time.Now(), time.Now())
+		reg.mu.Unlock()
+
+		synctest.Wait()
+		wire := fx.next(t)
+		reg.mu.Lock()
+		got := b.refreshAt
+		reg.mu.Unlock()
+
+		if !got.Equal(savedAt) {
+			t.Fatalf("binding refreshAt = %s, want saved %s", got, savedAt)
+		}
+		respondBindingContacts(t, wire, header.Contact{bindingContactAddr(cfg.Contact, new("120"))}, 0)
+		synctest.Wait()
+	})
 }
 
 func TestBinding_RefreshSchedule(t *testing.T) {
@@ -83,10 +123,12 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 			if len(contacts) != 1 || !opts.Contact.Equal(contacts[0].URI) {
 				t.Fatalf("automatic refresh Contacts = %+v, want only initial Contact", contacts)
 			}
+
 			respondBindingContacts(t, wire, header.Contact{
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
 			synctest.Wait()
+
 			if !initial.Snapshot().Active {
 				t.Error("Binding.Snapshot().Active = false after automatic refresh confirmation")
 			}
@@ -115,16 +157,19 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 			respondBindingContacts(t, manualWire, header.Contact{
 				bindingContactAddr(opts.Contact, new("240")),
 			}, 0)
+
 			if got := awaitBindingControl(t, manual); got.err != nil {
 				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
 			synctest.Wait()
+
 			fx.quiet(t, "after superseded automatic refresh callback")
 
 			confirmedAt := initial.Snapshot().ConfirmedAt
 			nextDue := confirmedAt.Add(120 * time.Second)
 			sleepUntil(t, nextDue, time.Second)
 			synctest.Wait()
+
 			fx.quiet(t, "one second before replacement grant refresh")
 			time.Sleep(time.Second)
 			synctest.Wait()
@@ -148,6 +193,7 @@ func TestBinding_RefreshSchedule(t *testing.T) {
 			respondBindingContacts(t, wire, header.Contact{
 				bindingContactAddr(opts.Contact, new("120")),
 			}, 0)
+
 			if got := awaitStart(t, started); got.err != nil {
 				t.Fatalf("Registration.Start() error = %v, want nil", got.err)
 			}
@@ -193,6 +239,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 			respondBindingContacts(t, wire, header.Contact{
 				bindingContactAddr(opts.Contact, new("4")),
 			}, 0)
+
 			if got := awaitBindingControl(t, manual); got.err != nil {
 				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
@@ -215,6 +262,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 			if got := awaitStart(t, started); got.err != nil {
 				t.Fatalf("Registration.Start() error = %v, want ordinary 500 outcome", got.err)
 			}
+
 			advanceNoWire(t, fx, 35*time.Second, "after manual-mode retryable rejection")
 
 			manual := runBindingControl(t.Context(), func(ctx context.Context) (*Binding, *sip.ResponseEnvelope, error) {
@@ -225,6 +273,7 @@ func TestBinding_ManualSchedule(t *testing.T) {
 			respondBindingContacts(t, refreshWire, header.Contact{
 				bindingContactAddr(opts.Contact, new("10")),
 			}, 0)
+
 			if got := awaitBindingControl(t, manual); got.err != nil {
 				t.Fatalf("manual Binding.Refresh() error = %v, want nil", got.err)
 			}
@@ -284,6 +333,7 @@ func TestBinding_Recovery(t *testing.T) {
 				advanceNoWire(t, fx, delay-100*time.Millisecond, "before recovery backoff")
 				time.Sleep(100 * time.Millisecond)
 				synctest.Wait()
+
 				wire = fx.next(t)
 				respond(t, wire, sip.ResponseStatusServiceUnavailable)
 			}
@@ -328,6 +378,7 @@ func TestBinding_Recovery(t *testing.T) {
 			if add.err != nil {
 				t.Fatalf("Registration.AddBinding() error = %v, want nil", add.err)
 			}
+
 			second := add.binding
 			initialDeadline := initial.Snapshot().ExpiresAt
 			secondDeadline := second.Snapshot().ExpiresAt
@@ -339,12 +390,14 @@ func TestBinding_Recovery(t *testing.T) {
 			})
 			replaceWire := fx.next(t)
 			respond(t, replaceWire, sip.ResponseStatusForbidden)
+
 			if got := awaitBindingControl(t, replaced); got.err != nil {
 				t.Fatalf("Binding.Replace() 403 error = %v, want ordinary SIP outcome", got.err)
 			}
 			if got := initial.Snapshot().ExpiresAt; !got.Equal(initialDeadline) {
 				t.Errorf("initial ExpiresAt = %v after failed explicit replace, want unchanged %v", got, initialDeadline)
 			}
+
 			if got := second.Snapshot().ExpiresAt; !got.Equal(secondDeadline) {
 				t.Errorf("sibling ExpiresAt = %v after failed explicit replace, want unchanged %v", got, secondDeadline)
 			}
@@ -356,6 +409,7 @@ func TestBinding_Recovery(t *testing.T) {
 			if len(initialContacts) != 1 || !opts.Contact.Equal(initialContacts[0].URI) {
 				t.Fatalf("initial automatic refresh Contacts = %+v, want original Contact", initialContacts)
 			}
+
 			respondBindingContacts(t, initialWire, header.Contact{
 				bindingContactAddr(opts.Contact, new("100")),
 			}, 0)
@@ -368,6 +422,7 @@ func TestBinding_Recovery(t *testing.T) {
 			if len(secondContacts) != 1 || !secondContact.Equal(secondContacts[0].URI) {
 				t.Fatalf("sibling automatic refresh Contacts = %+v, want sibling Contact", secondContacts)
 			}
+
 			respondBindingContacts(t, secondWire, header.Contact{
 				bindingContactAddr(secondContact, new("20")),
 			}, 0)
@@ -388,6 +443,7 @@ func TestBinding_Recovery(t *testing.T) {
 			synctest.Wait()
 			wire := fx.next(t)
 			respond(t, wire, sip.ResponseStatusForbidden)
+
 			advanceNoWire(t, fx, 35*time.Second, "after permanent rejection")
 			if storedBindingActive(t, initial) {
 				t.Error("stored Binding.Snapshot().Active = true after expiry following permanent rejection")
@@ -416,6 +472,7 @@ func TestBinding_Recovery(t *testing.T) {
 			manualWire := fx.next(t)
 			time.Sleep(200 * time.Millisecond)
 			synctest.Wait()
+
 			if storedBindingActive(t, initial) {
 				t.Error("stored Binding.Snapshot().Active = true past deadline while refresh occupied permit")
 			}
@@ -449,6 +506,7 @@ func TestBinding_Recovery(t *testing.T) {
 			},
 		},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -461,6 +519,7 @@ func TestBinding_Recovery(t *testing.T) {
 					if failSends.Load() {
 						return tt.failure
 					}
+
 					return fx.captureSend(ctx, req)
 				}
 				opts := validOpts()
@@ -482,6 +541,7 @@ func TestBinding_Recovery(t *testing.T) {
 			})
 		})
 	}
+
 	t.Run("connection closes during refresh", func(t *testing.T) {
 		t.Parallel()
 
@@ -502,6 +562,7 @@ func TestBinding_Recovery(t *testing.T) {
 			},
 			{name: "transport closed", failure: transport.NewTransportClosedError()},
 		}
+
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -513,6 +574,7 @@ func TestBinding_Recovery(t *testing.T) {
 						if failSends.CompareAndSwap(true, false) {
 							return tt.failure
 						}
+
 						return fx.captureSend(ctx, req)
 					}
 					opts := validOpts()
@@ -533,6 +595,7 @@ func TestBinding_Recovery(t *testing.T) {
 					if !tt.wantRetry {
 						time.Sleep(1200 * time.Millisecond)
 						synctest.Wait()
+
 						fx.quiet(t, "after non-retryable closed transport failure")
 						return
 					}

@@ -2,14 +2,15 @@ package registration
 
 import (
 	"context"
-	"errors"
 	"iter"
 	"net/netip"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
 	"github.com/ghettovoice/gosip/sip/transport"
@@ -196,10 +197,59 @@ type startResult struct {
 	err error
 }
 
+// Check admission while fake time is frozen, even if the sender cannot return.
+func startAdmission(ctx context.Context, tb testing.TB, reg *Registration) error {
+	tb.Helper()
+	done := make(chan error, 1)
+	go func() {
+		err := reg.Start(ctx)
+		done <- errors.Wrap(err)
+	}()
+	synctest.Wait()
+	select {
+	case err := <-done:
+		return errors.Wrap(err)
+	default:
+		tb.Fatal("Registration.Start() blocked, want return before SIP settlement")
+		return nil
+	}
+}
+
+func admitRegistration(tb testing.TB, reg *Registration) {
+	tb.Helper()
+	if err := startAdmission(tb.Context(), tb, reg); err != nil {
+		tb.Fatalf("Registration.Start() error = %v, want nil", err)
+	}
+}
+
+func confirmGrant(tb testing.TB, wire wireRequest, contact *sip.URI) {
+	tb.Helper()
+	respondBindingContacts(tb, wire, header.Contact{bindingContactAddr(contact, new("120"))}, 0)
+	synctest.Wait()
+}
+
 func startAsync(ctx context.Context, reg *Registration) <-chan startResult {
 	done := make(chan startResult, 1)
+	var unbind func()
+	unbind = reg.BindEventHandler(EventHandlerFunc(func(evt Event) {
+		if evt.Kind != EventKindConfirmed && evt.Kind != EventKindExchangeFailed {
+			return
+		}
+		unbind()
+		done <- startResult{res: evt.Snapshot.Response, err: evt.Snapshot.Error}
+	}))
+	if err := reg.Start(ctx); err != nil {
+		unbind()
+		done <- startResult{err: errors.Wrap(err)}
+	}
+	return done
+}
+
+// Managed startup returns evidence even when Stop discards pending events.
+func startManagedAsync(ctx context.Context, reg *Registration) <-chan startResult {
+	done := make(chan startResult, 1)
 	go func() {
-		res, err := reg.Start(ctx)
+		res, err := reg.startManaged(ctx)
 		done <- startResult{res: res, err: err}
 	}()
 	return done
@@ -212,7 +262,7 @@ func awaitStart(tb testing.TB, done <-chan startResult) startResult {
 	case got := <-done:
 		return got
 	case <-time.After(wireAttemptTimeout):
-		tb.Fatal("Registration.Start() did not return")
+		tb.Fatal("registration startup outcome not received")
 		return startResult{}
 	}
 }

@@ -197,6 +197,8 @@ func TestRegistration_Start_RequestSequence(t *testing.T) {
 		if calls := auth.calls.Load(); calls != 2 {
 			t.Errorf("regAuthenticator.AuthenticateRequest() calls = %d, want 2 (challenge and saved reapply)", calls)
 		}
+		// The confirmation event precedes the worker's final log entry.
+		synctest.Wait()
 		fx.quiet(t, "after REGISTER sequence")
 		for _, want := range []string{
 			`"reason":"authentication"`,
@@ -278,7 +280,8 @@ func TestRegistration_Start_FinalBeforeSendReturns(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(t.Context(), wireAttemptTimeout)
 		defer cancel()
-		res, err := reg.Start(ctx)
+		got := awaitStart(t, startAsync(ctx, reg))
+		res, err := got.res, got.err
 		if err != nil || res == nil || res.Status() != sip.ResponseStatusForbidden {
 			t.Fatalf("Registration.Start() = (%v, %v), want final 403 response and nil error", res, err)
 		}
@@ -944,7 +947,7 @@ func TestRegistration_Start_Redirects(t *testing.T) {
 	})
 }
 
-func TestRegistration_Start_CanceledTransaction(t *testing.T) {
+func TestRegistration_StartManaged_CanceledTransaction(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -967,15 +970,15 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 				}
 
 				ctx, cancel := context.WithCancel(t.Context())
-				done := startAsync(ctx, reg)
+				done := startManagedAsync(ctx, reg)
 				wire := fx.next(t)
 				cancel()
 				got := awaitStart(t, done)
 				if got.err == nil {
-					t.Fatal("Registration.Start(canceled transaction) error = nil, want cancellation")
+					t.Fatal("Registration.startManaged() after transaction cancellation error = nil, want cancellation")
 				}
 				if !errors.Is(got.err, context.Canceled) {
-					t.Errorf("Registration.Start(canceled transaction) error = %v, want context.Canceled", got.err)
+					t.Errorf("Registration.startManaged() after transaction cancellation error = %v, want context.Canceled", got.err)
 				}
 
 				aor, _, registrar := testURIs()
@@ -1040,12 +1043,12 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
-			done := startAsync(ctx, reg)
+			done := startManagedAsync(ctx, reg)
 			wire := fx.next(t)
 			seq, branch := logicalReqIdent(t, wire)
 			got := awaitStart(t, done)
 			if !errors.Is(got.err, context.DeadlineExceeded) {
-				t.Fatalf("Registration.Start(deadline) error = %v, want context deadline", got.err)
+				t.Fatalf("Registration.startManaged() error = %v, want context deadline", got.err)
 			}
 
 			time.Sleep(500 * time.Millisecond)
@@ -1116,11 +1119,11 @@ func TestRegistration_Start_CanceledTransaction(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
-			done := startAsync(ctx, reg)
+			done := startManagedAsync(ctx, reg)
 			_ = fx.next(t)
 			got := awaitStart(t, done)
 			if !errors.Is(got.err, context.DeadlineExceeded) {
-				t.Fatalf("Registration.Start(deadline) error = %v, want context deadline", got.err)
+				t.Fatalf("Registration.startManaged() error = %v, want context deadline", got.err)
 			}
 
 			time.Sleep(400 * time.Millisecond)

@@ -141,7 +141,8 @@ total sends, or shared deadline.
 
 `Start` is one-shot. A context already canceled before startup admission
 fails without consuming the start, so the caller may retry with a live
-context. Once startup is admitted, any construction, bind, or runtime start
+context. This cancellation stops staged registrations; restore them again
+before retrying. Once startup is admitted, any construction, bind, or runtime start
 failure seals the endpoint and rolls back the resources it owns. Startup
 tracks transports, attaches configured components in list order, binds each
 configured listener, and starts the private Element. Element-managed listener
@@ -301,19 +302,14 @@ current binding, then reports confirmed, failed, expired, and removed
 outcomes. The application does not need to retain the initial REGISTER
 response to reconstruct state later.
 
-Do not call `Registration.Start` on a handle already scheduled by the user
-agent. Standalone users construct `registration.Registration` directly with
-`registration.New(elm, aor, contact, registrar, ...)` and call its `Start`;
-the registration borrows that Element and never closes it. The standalone
-constructor applies the package bounds: ten minutes requested lifetime,
-refresh at half the confirmed lifetime, three authentication retries, and
-five redirect hops, ten sends, and 32 seconds for an opt-in redirect policy.
-`registration.Manager` is optional for standalone lookup and coordinated
-shutdown. Inside a user agent the manager is owned by the endpoint and is
-not an Element component.
+Never call `Registration.Start` on a managed handle, even before endpoint
+startup. `ua.LookupRegistration(registrar)` uses the endpoint AOR and
+original registrar URI, not a redirect target. Before startup it finds
+only staged restores; while running it also finds configured and dynamic
+registrations. After sealing it reports a miss.
 
 A dynamic registration can be added to a started user agent when that
-registrar is not already configured. It requires the endpoint's effective,
+registrar has no live registration. It requires the endpoint's effective,
 reachable Contact — either `useragent.Options.Contact` or the derived
 listener Contact established by successful `Start`:
 
@@ -339,9 +335,10 @@ error means the exchange reached a final outcome; an ordinary non-2xx final
 response is still a rejection outcome with response evidence, not success. A
 malformed or otherwise unconfirmed 2xx reports `registration.ErrUnconfirmed`
 with that response evidence. A `Wait` context deadline fails only that
-waiter; `Cancel` cancels the initial exchange. Neither one is a registrar
-removal, and cancellation after a confirmed commit never disables binding
-maintenance.
+waiter. Canceling the `DoRegister` context or calling `op.Cancel()` can
+cancel the initial exchange before its outcome commits. Neither sends SIP
+CANCEL or unregisters a Contact. Cancellation cannot undo a committed
+outcome or stop confirmed maintenance.
 
 The returned `registration.Registration` exposes stable binding handles.
 Use `Registration.AddBinding` for another Contact, `Binding.Refresh` for an
@@ -364,6 +361,126 @@ maintenance locally. None sends a zero-expiry deregistration. Call
 `Binding.Unregister` before shutdown when remote removal is required.
 SIP Outbound instance-id/reg-id flow registration and Service-Route
 processing remain deferred extension work.
+
+### Migrating standalone startup
+
+**Breaking change:** replace `res, err := reg.Start(ctx)` with an admission
+check. `Start` now returns only `error`, never a SIP response. Cancellation
+before admission leaves the registration idle and retryable. After admission
+the caller's context no longer controls the exchange or maintenance.
+
+For a fresh registration, subscribe **before** starting. Ignore the pending
+replay and capture the first confirmation or failure. If the application
+needs to wait, use its own synchronization, for example:
+
+```go
+first := make(chan registration.Event, 1)
+var once sync.Once
+unbind := reg.BindEventHandler(registration.EventHandlerFunc(func(evt registration.Event) {
+    switch evt.Kind {
+    case registration.EventKindConfirmed, registration.EventKindExchangeFailed:
+        once.Do(func() { first <- evt })
+    }
+}))
+defer unbind()
+if err := reg.Start(ctx); err != nil {
+    return err
+}
+select {
+case evt := <-first:
+    res, err := evt.Snapshot.Response, evt.Snapshot.Error
+    switch {
+    case err != nil:
+        return err // Includes an unconfirmed 2xx; res may still be available.
+    case res == nil || !res.Status().IsSuccessful():
+        return errRegistrationRejected
+    }
+case <-waitCtx.Done():
+    return waitCtx.Err() // Stops only this wait.
+}
+```
+
+An ordinary rejection has a final response but no local error. Keep the
+registration alive for maintenance and call `reg.Stop()` when done.
+`registration.New(elm, aor, contact, registrar, ...)` borrows the Element
+and never closes it. Defaults are ten minutes requested lifetime, refresh
+at half the grant, three authentication retries, and five redirect hops,
+ten sends and 32 seconds for an opt-in redirect policy.
+
+### Saving and restoring registrations
+
+Save the whole `registration.Snapshot` from `reg.Snapshot()` as JSON, not
+a `BindingSnapshot`. All Contacts share a Call-ID, local tag and CSeq. Its
+`binding_defaults` field preserves the registration's current default
+binding settings independently of the first binding, so a restored manual or
+automatic first Contact does not become the default for later additions.
+Alternatively, `reg.BindSnapshotHandler` asynchronously replays the last
+safe commit, if any, then delivers subsequent latest commits. Delivery is
+latest-only, not a complete FIFO: a slow subscriber can skip intermediate
+revisions while a newer commit replaces unclaimed pending state. Snapshots
+are recovery state, not an event log. The application owns durable storage.
+Keep the newest delivered or captured `Revision` for each sequence and keep
+credentials out of storage.
+
+`registration.ErrSnapshotUnstable` means no stable capture is available:
+wait for initial confirmation and for exchanges to settle. Even after a
+failed `AddBinding` exchange, an unresolved addition blocks capture for
+the entire sequence until that binding is confirmed or removed. A confirmed
+removal retires the handle. The sequence retains one removal record per
+distinct retired Contact; re-adding it creates a new handle. Save an
+all-removed revision to supersede older state, but do not restore it.
+
+Before restoring, ensure **exclusive ownership** and verify freshness.
+A crash after CSeq allocation can leave even the newest stored revision
+stale. If freshness is uncertain, start a new sequence instead. Saved
+state is not proof of registrar state. Recovery neither replays historical
+exchanges nor restores live flows. Restore strictly validates saved state:
+it rejects malformed or unsafe URIs, a SIPS registration downgraded to a SIP
+effective registrar or interval floor, inconsistent schedules, duplicate
+Contacts, and the reserved maximum revision. Capture fails closed with
+`registration.ErrInvalidSnapshot` rather than wrapping the revision space.
+Saved Contacts must remain reachable: a new listener address does not rewrite
+them. Use `Binding.Replace` for an explicit change on a running registration.
+
+For standalone recovery, [restore, optionally track, then start](../sip/registration/example_test.go).
+Supply runtime settings such as the authenticator through `registration.RestoreOptions`.
+`registration.Restore` creates a dormant handle; `Start` resumes maintenance
+without replaying the initial REGISTER. There may be no immediate event.
+
+For managed recovery, call this before `ua.Start` or while running, not
+during startup or shutdown:
+
+```go
+reg, err := ua.RestoreRegistration(snap, registration.RestoreOptions{
+    Policy: registration.RestorePolicyRefreshImmediately,
+})
+if err != nil {
+    return err
+}
+```
+
+Only `Policy` may be set. The UA supplies authentication, redirect and
+logging settings. The saved AOR must match the endpoint; a configured
+`Options.Registrations` entry or a live registration for that registrar
+conflicts. A staged handle allows inspection and subscriptions but cannot
+send until startup succeeds. Stopping it removes the staged entry
+synchronously and permits restoring the same registrar again. Failed or
+canceled startup stops it without traffic. A running UA starts maintenance
+without waiting for a response.
+
+Both paths evaluate each binding at startup:
+
+- The default `RestorePolicyResume` keeps absolute refresh or retry
+  deadlines and retry backoff. Expiry does not cancel a future retry,
+  including one extended by Retry-After: an inactive expired binding still
+  waits for that retry. Overdue work runs immediately. Downtime never
+  extends a grant.
+- `RestorePolicyRefreshImmediately` queues every automatic binding now,
+  even when a future retry remains. Under either policy, expired grants are
+  inactive; expired automatic bindings must register again and get a new
+  confirmation.
+- Manual-only bindings still expire and report expiration. Neither policy
+  sends for them; call `Binding.Refresh` explicitly.
 
 ## Operations
 

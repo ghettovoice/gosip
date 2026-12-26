@@ -11,6 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/internal/elementcore"
+	"github.com/ghettovoice/gosip/sip/internal/registercore"
 	"github.com/ghettovoice/gosip/sip/registration"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
@@ -45,6 +46,14 @@ func (ua *UserAgent) ListenAddrs(proto sip.TransportProto) iter.Seq[netip.AddrPo
 	}
 }
 
+func (ua *UserAgent) takeStagedRegs() map[*registration.Registration]registercore.Start {
+	ua.stagedMu.Lock()
+	staged := ua.stagedRegs
+	ua.stagedRegs = nil
+	ua.stagedMu.Unlock()
+	return staged
+}
+
 // Start prepares and starts the endpoint's owned network stack. Startup binds
 // configured listeners, resolves the effective Contact, prepares configured
 // registrations, and only then starts network work. Startup is one-shot: a
@@ -60,7 +69,13 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		ua.mu.Unlock()
 		return errors.Wrap(NewStartedError())
 	}
+
 	if err := ctx.Err(); err != nil {
+		// No resources acquired: retire only staged handles so Start can retry.
+		staged := ua.takeStagedRegs()
+		for reg := range staged {
+			reg.Stop()
+		}
 		ua.mu.Unlock()
 		return errors.Wrap(err)
 	}
@@ -75,7 +90,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	activation := make(chan struct{})
 	tracked, attached, startErr := ua.prepareEndpoint(startupCtx)
 	var derivedContact *sip.URI
-	var regs []*registration.Registration
+	var regs []registercore.Start
 	if startErr == nil {
 		contact := ua.opts.Contact
 		if contact == nil {
@@ -84,6 +99,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 		}
 		regs, startErr = ua.prepareConfiguredRegs(contact)
 	}
+
 	if startErr == nil {
 		startErr = elm.Start(elementcore.WithActivation(startupCtx, activation))
 	}
@@ -100,6 +116,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 			ua.started = true
 			ua.restoreReady.Open()
 			ua.cancelStartup = nil
+			ua.startStagedRegsLocked(context.WithoutCancel(ctx), ua.takeStagedRegs())
 			configuredRegistrations := len(regs)
 			//nolint:contextcheck // configured maintenance belongs to the registration lifecycle, not the startup caller
 			ua.startConfiguredRegsLocked(regs)
@@ -114,11 +131,18 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 			return nil
 		}
 	}
+
+	ua.regSealed.Store(true)
 	ua.closed = true
+	staged := ua.takeStagedRegs()
 	ua.cancelStartup = nil
 	ua.mu.Unlock()
 
 	cancelStartup()
+	for reg := range staged {
+		reg.Stop()
+	}
+
 	var regErr error
 	if ua.regMng != nil {
 		regErr = ua.regMng.Close()
@@ -131,13 +155,23 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	return errors.JoinPrefixWrap("startup user agent:", startErr, regErr, closeErr, cleanupErr)
 }
 
+// startStagedRegsLocked arms restored timers without an initial exchange.
+// With admission complete, only a concurrent local Stop can prevent startup.
+func (ua *UserAgent) startStagedRegsLocked(ctx context.Context, staged map[*registration.Registration]registercore.Start) {
+	for reg, start := range staged {
+		if _, err := start(ctx); err != nil {
+			reg.Stop()
+		}
+	}
+}
+
 // startConfiguredRegsLocked schedules configured initial REGISTER
 // exchanges on the owned endpoint lifecycle. The caller holds ua.mu after a
 // successful startup commit.
-func (ua *UserAgent) startConfiguredRegsLocked(regs []*registration.Registration) {
-	for _, reg := range regs {
+func (ua *UserAgent) startConfiguredRegsLocked(starts []registercore.Start) {
+	for _, start := range starts {
 		ua.workers.Go(func() {
-			_, _ = reg.Start(context.Background())
+			_, _ = start(context.Background())
 		})
 	}
 }

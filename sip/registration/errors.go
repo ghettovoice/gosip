@@ -7,9 +7,14 @@ import (
 )
 
 const (
+	// ErrSnapshotUnstable indicates there is no stable registration state to capture.
+	ErrSnapshotUnstable errors.Error = "unstable registration snapshot"
+	// ErrInvalidSnapshot indicates invalid or unsafe registration recovery state.
+	ErrInvalidSnapshot errors.Error = "invalid registration snapshot"
 	// ErrUnconfirmed reports a 2xx response that does not confirm the requested binding change.
 	ErrUnconfirmed errors.Error = "unconfirmed binding change"
-	// ErrStartupCanceled reports that the caller canceled Start before its outcome committed.
+	// ErrStartupCanceled marks cancellation of an initial exchange before
+	// its outcome committed. [Registration.Start] returns only admission errors.
 	ErrStartupCanceled errors.Error = "registration startup canceled"
 
 	errInvalidReg                     = registercore.ErrInvalid
@@ -26,7 +31,8 @@ type startupCanceledError struct {
 
 func (e *startupCanceledError) Unwrap() error { return e.error }
 
-// IsStartupCanceled reports whether err came from canceling this registration's Start.
+// IsStartupCanceled reports whether err marks cancellation of this
+// registration's own initial exchange, not cancellation before admission.
 func (r *Registration) IsStartupCanceled(err error) bool {
 	canceled, ok := errors.AsType[*startupCanceledError](err)
 	return ok && canceled.reg == r

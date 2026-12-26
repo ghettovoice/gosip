@@ -24,13 +24,13 @@ const (
 // maintenance policy.
 type BindingOptions struct {
 	// TTL is the requested binding lifetime. Zero selects ten minutes.
-	TTL time.Duration
+	TTL time.Duration `json:"ttl"`
 	// RefreshFraction is the fraction of the confirmed lifetime after which
 	// automatic refresh runs. Zero selects one half; nonzero values must be
 	// strictly between zero and one.
-	RefreshFraction float64
+	RefreshFraction float64 `json:"refresh_fraction"`
 	// ManualRefresh disables automatic refresh and recovery.
-	ManualRefresh bool
+	ManualRefresh bool `json:"manual_refresh"`
 }
 
 // RedirectPolicy bounds automatic redirect following by a registration.
