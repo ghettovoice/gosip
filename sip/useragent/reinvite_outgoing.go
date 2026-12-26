@@ -10,7 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // reInviteClnCtxKey stamps the re-INVITE send context with the client
@@ -64,7 +64,7 @@ type reInviteClient struct {
 }
 
 func newReInviteClient(ctx context.Context, ua *UserAgent, sess *Session, slot *reInviteSlot) *reInviteClient {
-	timing := dialogcore.ReInviteTiming(sess.Dialog())
+	timing := diagcore.ReInviteTiming(sess.Dialog())
 	wireCtx, endWire := context.WithCancel(context.WithoutCancel(ctx))
 	pendingCtx, endPending := context.WithTimeout(wireCtx, timing.TimeC()+timing.TimeM())
 	cl := &reInviteClient{
@@ -312,11 +312,11 @@ func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.Response
 		return nil, errors.Wrap(NewNotStartedError())
 	}
 	dlg := branch.dlg
-	if err := dialogcore.CheckReInviteReady(dlg); err != nil {
+	if err := diagcore.CheckReInviteReady(dlg); err != nil {
 		return nil, errors.Wrap(err)
 	}
 
-	releaseExchange := dialogcore.BeginExchange(dlg)
+	releaseExchange := diagcore.BeginExchange(dlg)
 	slot, err := s.reInvite.beginLocal()
 	if err != nil {
 		releaseExchange()
@@ -336,7 +336,7 @@ func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.Response
 		return nil, errors.Wrap(NewClosedError())
 	}
 	defer func() { logReInviteResult(ctx, ua.opts.Logger, dlg, res, err) }()
-	closing := dialogcore.CloseStarted(dlg)
+	closing := diagcore.CloseStarted(dlg)
 	go func() {
 		defer release()
 		defer cl.endReInviteWire()
@@ -358,7 +358,7 @@ func (s *Session) DoReInvite(ctx context.Context, offer Body) (res *sip.Response
 
 const logOutcomeCanceled = "canceled"
 
-func logReInviteResult(ctx context.Context, logger *slog.Logger, dlg *dialogcore.Dialog, res *sip.ResponseEnvelope, err error) {
+func logReInviteResult(ctx context.Context, logger *slog.Logger, dlg *diagcore.Dialog, res *sip.ResponseEnvelope, err error) {
 	if !logger.Enabled(ctx, slog.LevelDebug) {
 		return
 	}
@@ -395,7 +395,7 @@ func logReInviteResult(ctx context.Context, logger *slog.Logger, dlg *dialogcore
 // is the only goroutine that touches them.
 type reInviteWire struct {
 	cl        *reInviteClient
-	dlg       *dialogcore.Dialog
+	dlg       *diagcore.Dialog
 	callerCtx context.Context //nolint:containedctx // the caller scope bounds only the target refresh
 	wireCtx   context.Context //nolint:containedctx // wire state carries the exchange scope by design
 	timing    sip.TimingConfig
@@ -427,11 +427,11 @@ func (w *reInviteWire) openAckBudget() {
 
 // finish2xx validates contact and answer of the first correlated 2xx,
 // refreshes the remote target once, and prepares the mandatory ACK.
-func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReInviteRoute, inv *sip.Request) {
+func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route diagcore.ReInviteRoute, inv *sip.Request) {
 	w.final = res
 	msg := res.Message()
 
-	target, cErr := dialogcore.PeerContact(msg.Headers)
+	target, cErr := diagcore.PeerContact(msg.Headers)
 	if cErr != nil {
 		w.bodyErr = errors.Join(w.bodyErr, cErr)
 	}
@@ -447,10 +447,10 @@ func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 	// commits nothing and is not the caller's outcome. Any other
 	// failure is surfaced with the final.
 	if cErr == nil && target != nil {
-		_, rErr := dialogcore.RefreshReInviteTarget(w.ackCtx, w.dlg, target)
+		_, rErr := diagcore.RefreshReInviteTarget(w.ackCtx, w.dlg, target)
 		if rErr != nil &&
-			!errors.Is(rErr, dialogcore.ErrTerminated) &&
-			!errors.Is(rErr, dialogcore.ErrInvalidState) &&
+			!errors.Is(rErr, diagcore.ErrTerminated) &&
+			!errors.Is(rErr, diagcore.ErrInvalidState) &&
 			!errors.Is(rErr, context.Canceled) {
 			w.bodyErr = errors.Join(w.bodyErr, rErr)
 		}
@@ -460,7 +460,7 @@ func (w *reInviteWire) finish2xx(res *sip.ResponseEnvelope, route dialogcore.ReI
 	if cErr != nil {
 		ackTarget = nil
 	}
-	ack, err := dialogcore.BuildReInviteAck(route, inv, ackTarget)
+	ack, err := diagcore.BuildReInviteAck(route, inv, ackTarget)
 	if err != nil {
 		w.ackErr = err
 		return
@@ -498,7 +498,7 @@ func (w *reInviteWire) sendAck() error {
 // the shared close where the exchange leaves the session unusable.
 func (w *reInviteWire) settleFinal() {
 	select {
-	case <-dialogcore.CloseStarted(w.dlg):
+	case <-diagcore.CloseStarted(w.dlg):
 		w.cl.cancel(errors.Wrap(NewClosedError()))
 	default:
 		if err := w.callerCtx.Err(); err != nil {
@@ -573,7 +573,7 @@ func (w *reInviteWire) expire(startErr error, tx sip.ClientTransaction) {
 // first successful ACK, not the caller's result state: a success after
 // caller cancellation still publishes internally, closes the session,
 // and releases the slot.
-func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route dialogcore.ReInviteRoute, inv *sip.Request) {
+func (w *reInviteWire) handle2xx(res *sip.ResponseEnvelope, route diagcore.ReInviteRoute, inv *sip.Request) {
 	if w.final == nil {
 		w.finish2xx(res, route, inv)
 	}
@@ -694,7 +694,7 @@ func (cl *reInviteClient) startReInviteTx(
 // its ACK. Admission through registration is cancelable by the caller.
 // The pending scope also bounds the transaction's INVITE sends. Once
 // accepted, the observer uses its separate ACK budget under wireCtx.
-func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog, opts dialogcore.RequestOptions) {
+func (cl *reInviteClient) run(callerCtx context.Context, dlg *diagcore.Dialog, opts diagcore.RequestOptions) {
 	var cancelDone <-chan struct{}
 	defer func() {
 		cl.endPending()
@@ -708,7 +708,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 	defer stopSend()
 
 	sendCtx := context.WithValue(sendBase, reInviteClnCtxKey{}, cl)
-	route, tx, startErr := dialogcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(), cl.startReInviteTx)
+	route, tx, startErr := diagcore.StartReInvite(sendCtx, dlg, opts, cl.ua.inviteContact(), cl.startReInviteTx)
 	if startErr == nil && tx != nil {
 		stageAdvertisedContact(dlg, tx.Request().Message().Headers)
 	}
@@ -748,7 +748,7 @@ func (cl *reInviteClient) run(callerCtx context.Context, dlg *dialogcore.Dialog,
 	wire.observe(route, tx, errors.Wrap(startErr)) //nolint:contextcheck // observe owns the pending and accepted wire scopes
 }
 
-func (w *reInviteWire) observe(route dialogcore.ReInviteRoute, tx sip.ClientTransaction, startErr error) {
+func (w *reInviteWire) observe(route diagcore.ReInviteRoute, tx sip.ClientTransaction, startErr error) {
 	defer func() {
 		if w.ackCancel != nil {
 			w.ackCancel()
@@ -775,7 +775,7 @@ func (w *reInviteWire) observe(route dialogcore.ReInviteRoute, tx sip.ClientTran
 		if evt.res != nil {
 			res := evt.res
 			sts := res.Status()
-			if !dialogcore.MatchReInviteResponse(route, tx, res) {
+			if !diagcore.MatchReInviteResponse(route, tx, res) {
 				continue
 			}
 			if sts.IsSuccessful() {

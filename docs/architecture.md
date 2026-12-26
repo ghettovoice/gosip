@@ -63,7 +63,7 @@ github.com/ghettovoice/gosip
 │   ├── redirector/           # redirect server component (3xx answering)
 │   ├── dialog/               # standalone dialog host (FSM, manager, in-dialog dispatch)
 │   ├── useragent/            # endpoint operations and managed INVITE sessions (UAC+UAS)
-│   ├── internal/dialogcore/  # private dialog/session protocol core shared by dialog and useragent
+│   ├── internal/diagcore/  # private dialog/session protocol core shared by dialog and useragent
 │   └── stats/                # statistics recorder component
 ├── pkg/                      # public support packages (importable by users)
 │   ├── dns/                  # RFC 3263 resolver (SRV/NAPTR/A/AAAA) + opt-in cache
@@ -91,8 +91,8 @@ sip ──► uri, sip/header, pkg/{dns, errclass, log}, internal/*
 sip/transport ──► sip, pkg/dns, internal/*
 sip/proxy   ──► sip, pkg/log, internal/*
 sip/redirector ──► sip, pkg/log, internal/*
-sip/dialog  ──► sip, sip/internal/dialogcore
-sip/useragent ──► sip, sip/header, sip/dialog, sip/internal/dialogcore, pkg/errclass, internal/*
+sip/dialog  ──► sip, sip/internal/diagcore
+sip/useragent ──► sip, sip/header, sip/dialog, sip/internal/diagcore, pkg/errclass, internal/*
 sip/stats   ──► sip, sip/proxy
 
 pkg/dns     ──► internal/* (standalone otherwise)
@@ -479,7 +479,7 @@ updates.
   the receiving Element owns transactions. Session handles opaque offer/answer
   and re-INVITE admission. ACK and CANCEL stay scoped to their exchange. A
   successful Contact refresh changes the remote target, not the route set.
-- `sip/internal/dialogcore` owns the per-leg recovery revision. The first
+- `sip/internal/diagcore` owns the per-leg recovery revision. The first
   live commit requires initial ACK handoff to the local transport (UAC)
   or matching ACK receipt (UAS). Overlapping tracked exchanges exclude
   live capture until all finish. `Session.Snapshot` wraps that same

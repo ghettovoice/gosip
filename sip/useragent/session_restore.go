@@ -6,7 +6,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // RestoreSession attaches a saved confirmed session before Start or while running
@@ -32,17 +32,17 @@ func (ua *UserAgent) RestoreSession(ctx context.Context, snap *SessionSnapshot) 
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	dlg, err := dialog.RestoreDialog(ua.elm, &snap.Dialog)
+	dlg, err := dialog.Restore(ua.elm, &snap.Dialog)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
-	dialogcore.RestoreFrozenContact(dlg, snap.Contact)
-	dialogcore.SetSendReadiness(dlg, &ua.restoreReady)
+	diagcore.RestoreFrozenContact(dlg, snap.Contact)
+	diagcore.SetSendReadiness(dlg, &ua.restoreReady)
 	b := newSessBranch(dlg)
 	b.origAOR, _ = snap.AOR.Clone().(*sip.URI)
 	b.setOwner(ua)
 	if err := ua.commitRestore(ctx, b); err != nil {
-		dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
+		diagcore.Finish(dlg, diagcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
 		return nil, errors.Wrap(err)
 	}
 	return b.sess, nil
@@ -72,8 +72,8 @@ func (ua *UserAgent) commitRestore(ctx context.Context, b *sessBranch) error {
 	}
 	s.published = true
 	ua.sessReg.publish(s)
-	dialogcore.MarkAppVisible(b.dlg)
-	dialogcore.CheckRestoreRegistration(ctx, b.dlg)
+	diagcore.MarkAppVisible(b.dlg)
+	diagcore.CheckRestoreRegistration(ctx, b.dlg)
 	if err := ua.dlgMng.RegisterDialog(b.dlg); err != nil {
 		ua.sessReg.remove(s)
 		s.published = false
@@ -83,7 +83,7 @@ func (ua *UserAgent) commitRestore(ctx context.Context, b *sessBranch) error {
 		b.seal()
 		return errors.Wrap(err)
 	}
-	dialogcore.PublishSessionSnapshots(b.dlg)
+	diagcore.PublishSessionSnapshots(b.dlg)
 	go s.watch() //nolint:contextcheck // the session watcher outlives the restore context
 	return nil
 }

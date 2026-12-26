@@ -12,7 +12,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // TestUserAgent_InviteShutdown covers a graceful shutdown racing three
@@ -342,9 +342,9 @@ func TestUserAgent_InviteForcedClose(t *testing.T) {
 		resB := taggedRes(t, inv2, sip.ResponseStatusRinging, "tagB", Body{})
 		feed(t, inv2, resB)
 		synctest.Wait()
-		id, err := dialogcore.IDFromResponse(resB.Message())
+		id, err := diagcore.IDFromResponse(resB.Message())
 		if err != nil {
-			t.Fatalf("dialogcore.IDFromResponse() error = %v, want nil", err)
+			t.Fatalf("diagcore.IDFromResponse() error = %v, want nil", err)
 		}
 		dlgB, ok := fx.ua.dlgMng.LookupDialog(id)
 		if !ok {

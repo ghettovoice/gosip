@@ -11,7 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // sessState distinguishes an active session from its committed terminal
@@ -81,16 +81,16 @@ func attachSess(b *sessBranch, timing sip.TimingConfig) *Session {
 	// reports closed and finish is unreachable.
 	s := &Session{
 		state: sessStateActive, done: make(chan struct{}),
-		reInvite: reInviteState{closing: dialogcore.CloseStarted(b.dlg)},
+		reInvite: reInviteState{closing: diagcore.CloseStarted(b.dlg)},
 	}
 	if !b.attachSess(s) {
 		return s
 	}
-	dialogcore.SetTiming(b.dlg, timing)
+	diagcore.SetTiming(b.dlg, timing)
 	if ua := b.ownerUA(); ua != nil {
-		dialogcore.StageSessionSnapshots(b.dlg, &ua.sessReg.snaps, b.origAOR)
+		diagcore.StageSessionSnapshots(b.dlg, &ua.sessReg.snaps, b.origAOR)
 		if ua.opts.OnReInvite != nil {
-			dialogcore.BindReInvite(b.dlg, ua.opts.InviteServerTiming, s.recvReInvite)
+			diagcore.BindReInvite(b.dlg, ua.opts.InviteServerTiming, s.recvReInvite)
 		}
 		ua.sessReg.add(s)
 	}
@@ -113,7 +113,7 @@ func (s *Session) publish() bool {
 			}
 			// A BYE racing the initial ACK may have already retired the
 			// live association. The public handle still owns its final commit.
-			dialogcore.PublishSessionSnapshots(b.dlg)
+			diagcore.PublishSessionSnapshots(b.dlg)
 			s.published = true
 			return active
 		}
@@ -139,7 +139,7 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 
 // sendReady preserves terminal results even if startup never committed.
 func (b *sessBranch) sendReady() bool {
-	return dialogcore.SendReadinessOf(b.dlg).Ready() || b.dlg.State() == dialog.StateTerminated
+	return diagcore.SendReadinessOf(b.dlg).Ready() || b.dlg.State() == dialog.StateTerminated
 }
 
 // Terminate ends the session through the dialog's shared close exchange:
@@ -160,7 +160,7 @@ func (s *Session) Terminate(ctx context.Context, cause error) error {
 		return errors.Wrap(NewNotStartedError())
 	}
 	err := dlg.Terminate(ctx, errors.Wrap(cause))
-	if term, ok := dialogcore.TerminalResult(dlg); ok {
+	if term, ok := diagcore.TerminalResult(dlg); ok {
 		// The dialog committed — possibly to a remote or forced result
 		// this call never drove. Reconcile the committed outcome through
 		// the session so the caller and the subscribers observe the same
@@ -265,7 +265,7 @@ func (s *Session) finish(outcome error) bool {
 			lvl = slog.LevelInfo
 		}
 		if logger := ua.opts.Logger; logger.Enabled(ctx, lvl) {
-			term, _ := dialogcore.TerminalResult(b.dlg)
+			term, _ := diagcore.TerminalResult(b.dlg)
 			logger.Log(ctx, lvl, "user agent session terminated",
 				slog.Any("dialog", b.dlg),
 				slog.String("reason", term.Reason.String()),
@@ -295,7 +295,7 @@ func (s *Session) watch() {
 	<-s.reInvite.closing
 	s.reInvite.seal()
 	<-branch.dlg.Done()
-	term, _ := dialogcore.TerminalResult(branch.dlg)
+	term, _ := diagcore.TerminalResult(branch.dlg)
 	s.finish(errors.Wrap(sessOutcome(term)))
 }
 
@@ -305,11 +305,11 @@ func (s *Session) watch() {
 // termination event — and a failed dialog BYE exchange is classified as
 // [ErrSessionByeFailed]. Every other committed error passes through
 // unchanged.
-func sessOutcome(term dialogcore.Termination) error {
+func sessOutcome(term diagcore.Termination) error {
 	switch {
 	case term.Error == nil:
 		return nil
-	case term.Reason == dialogcore.TerminationReasonLocalBye:
+	case term.Reason == diagcore.TerminationReasonLocalBye:
 		return errors.Wrap(NewSessionByeFailedError(term.Error))
 	default:
 		return term.Error

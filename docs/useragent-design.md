@@ -80,7 +80,7 @@ about seams more than about feature count.
 - Policy defaults that cannot be replaced or disabled.
 - Remounting or privileged access to Element internals: the UA and dialog
   manager use Element's public transaction/transport APIs. Dialog and UA may
-  coordinate through the narrow `sip/internal/dialogcore` hooks.
+  coordinate through the narrow `sip/internal/diagcore` hooks.
 - Any automatic commitment to a media engine.
 
 ## 5. Constraints
@@ -575,7 +575,7 @@ transport handoff (`Dialog.SendAck` for standalone callers), not proof of
 peer receipt. A UAS needs a matching ACK. Restore retains acknowledgment
 evidence, not the ACK message or a retransmission schedule.
 
-`dialogcore` stamps the revision and UTC commit time once per leg change.
+`diagcore` stamps the revision and UTC commit time once per leg change.
 While requests, re-INVITE negotiation or close overlap, live capture
 returns `dialog.ErrSnapshotUnstable`. Changes can share one commit when
 the last hold clears. A terminal commit records the reason, not live
@@ -583,7 +583,7 @@ errors, and cannot be restored. `SessionSnapshot` adds a format version,
 the original AOR and the local Contact frozen for that commit, not a
 second revision. Neither reading nor restoring advances the revision.
 
-`UserAgent.RestoreSession` calls `dialog.RestoreDialog` with the private
+`UserAgent.RestoreSession` calls `dialog.Restore` with the private
 Element. Under the lifecycle lock it rechecks admission and stages the
 session. Route registration makes both lookups and the attached session
 visible together. Cancellation detected before registration or an occupied

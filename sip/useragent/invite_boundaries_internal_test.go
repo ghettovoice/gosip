@@ -14,7 +14,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // TestInviteOperation_PreviewWithoutCallback covers early-media
@@ -514,9 +514,9 @@ func TestInviteOperation_PublishesSessionClosedDuringAck(t *testing.T) {
 		if got := len(op.Sessions()); got != 0 {
 			t.Fatalf("InviteOperation.Sessions() len = %d before the ACK send returns, want 0", got)
 		}
-		id, err := dialogcore.IDFromResponse(res.Message())
+		id, err := diagcore.IDFromResponse(res.Message())
 		if err != nil {
-			t.Fatalf("dialogcore.IDFromResponse() error = %v, want nil", err)
+			t.Fatalf("diagcore.IDFromResponse() error = %v, want nil", err)
 		}
 		d, ok := fx.ua.dlgMng.LookupDialog(id)
 		if !ok {

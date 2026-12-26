@@ -3,7 +3,7 @@ package dialog
 import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // Public dialog types forwarded from the shared dialog core.
@@ -11,78 +11,78 @@ type (
 	// ID identifies a SIP dialog by its Call-ID and role-relative endpoint
 	// tags: the local tag belongs to the endpoint holding the [Dialog] and
 	// the remote tag to its peer. Tags compare byte for byte.
-	ID = dialogcore.ID
+	ID = diagcore.ID
 	// Role is the endpoint role of the local party in a dialog.
-	Role = dialogcore.Role
+	Role = diagcore.Role
 	// State is the lifecycle state of a [Dialog].
-	State = dialogcore.State
+	State = diagcore.State
 	// Snapshot holds detached dialog state. Version zero denotes an observation,
-	// not a recovery commit. Use [RestoreDialog] with a stable confirmed commit.
-	Snapshot = dialogcore.Snapshot
+	// not a recovery commit. Use [Restore] with a stable confirmed commit.
+	Snapshot = diagcore.Snapshot
 	// SnapshotHandler observes independent recovery snapshots.
-	SnapshotHandler = dialogcore.SnapshotHandler
+	SnapshotHandler = diagcore.SnapshotHandler
 	// SnapshotHandlerFunc adapts a function to [SnapshotHandler].
-	SnapshotHandlerFunc = dialogcore.SnapshotHandlerFunc
+	SnapshotHandlerFunc = diagcore.SnapshotHandlerFunc
 	// Dialog is a single SIP dialog leg created by an INVITE exchange.
 	// Its ID, Role, State, Local, Remote, LocalCSeq, RemoteCSeq, RemoteTarget
 	// and RouteSet accessors are safe to call concurrently.
-	// Standalone UACs send the initial ACK with [dialogcore.Dialog.SendAck].
-	Dialog = dialogcore.Dialog
+	// Standalone UACs send the initial ACK with [diagcore.Dialog.SendAck].
+	Dialog = diagcore.Dialog
 	// Event is a committed dialog lifecycle notification.
-	Event = dialogcore.Event
+	Event = diagcore.Event
 	// EventHandler observes a dialog's committed lifecycle events.
-	EventHandler = dialogcore.EventHandler
+	EventHandler = diagcore.EventHandler
 	// EventHandlerFunc adapts a function to [EventHandler].
-	EventHandlerFunc = dialogcore.EventHandlerFunc
+	EventHandlerFunc = diagcore.EventHandlerFunc
 	// ConfirmedEvent reports an unversioned observation at confirmation.
-	ConfirmedEvent = dialogcore.ConfirmedEvent
+	ConfirmedEvent = diagcore.ConfirmedEvent
 	// AcknowledgedEvent reports the first matching initial ACK on a UAS dialog.
-	AcknowledgedEvent = dialogcore.AcknowledgedEvent
+	AcknowledgedEvent = diagcore.AcknowledgedEvent
 	// TerminatedEvent reports the dialog's committed terminal result.
-	TerminatedEvent = dialogcore.TerminatedEvent
+	TerminatedEvent = diagcore.TerminatedEvent
 	// RequestOptions customizes headers, body, MaxForwards and RPort for
-	// [dialogcore.Dialog.DoRequest] and the first [dialogcore.Dialog.SendAck].
-	RequestOptions = dialogcore.RequestOptions
+	// [diagcore.Dialog.DoRequest] and the first [diagcore.Dialog.SendAck].
+	RequestOptions = diagcore.RequestOptions
 	// RequestAttemptProducer produces the ordered send candidates of one
 	// outbound request: a SIP endpoint element satisfies it, and the
 	// dialog constructors accept any implementation of it.
-	RequestAttemptProducer = dialogcore.RequestAttemptProducer
+	RequestAttemptProducer = diagcore.RequestAttemptProducer
 	// Termination is the committed terminal result of a [Dialog].
-	Termination = dialogcore.Termination
+	Termination = diagcore.Termination
 	// TerminationReason identifies how a [Dialog] ended.
-	TerminationReason = dialogcore.TerminationReason
+	TerminationReason = diagcore.TerminationReason
 )
 
 const (
 	// RoleUAC is the caller side that sent the initial INVITE.
-	RoleUAC = dialogcore.RoleUAC
+	RoleUAC = diagcore.RoleUAC
 	// RoleUAS is the callee side that received the initial INVITE.
-	RoleUAS = dialogcore.RoleUAS
+	RoleUAS = diagcore.RoleUAS
 )
 
 const (
 	// StateEarly is a dialog established by a tagged provisional response.
-	StateEarly = dialogcore.StateEarly
+	StateEarly = diagcore.StateEarly
 	// StateConfirmed is a dialog established or confirmed by a 2xx response.
-	StateConfirmed = dialogcore.StateConfirmed
+	StateConfirmed = diagcore.StateConfirmed
 	// StateTerminated is a dialog explicitly ended by its consumer.
-	StateTerminated = dialogcore.StateTerminated
+	StateTerminated = diagcore.StateTerminated
 )
 
 const (
 	// TerminationReasonExplicit marks a dialog ended by explicit local
 	// termination without a completed wire exchange.
-	TerminationReasonExplicit = dialogcore.TerminationReasonExplicit
+	TerminationReasonExplicit = diagcore.TerminationReasonExplicit
 	// TerminationReasonRemoteBye marks a dialog ended by a remote BYE request.
-	TerminationReasonRemoteBye = dialogcore.TerminationReasonRemoteBye
+	TerminationReasonRemoteBye = diagcore.TerminationReasonRemoteBye
 	// TerminationReasonLocalBye marks a dialog ended by its own BYE exchange.
-	TerminationReasonLocalBye = dialogcore.TerminationReasonLocalBye
+	TerminationReasonLocalBye = diagcore.TerminationReasonLocalBye
 	// TerminationReasonTimeout marks a dialog ended after the initial INVITE
 	// server transaction's Timer L expired without an ACK.
-	TerminationReasonTimeout = dialogcore.TerminationReasonTimeout
+	TerminationReasonTimeout = diagcore.TerminationReasonTimeout
 	// TerminationReasonManagerClosed marks a dialog force-finished by manager
 	// teardown.
-	TerminationReasonManagerClosed = dialogcore.TerminationReasonManagerClosed
+	TerminationReasonManagerClosed = diagcore.TerminationReasonManagerClosed
 )
 
 // NewUAC establishes a caller-side dialog from the sent initial INVITE
@@ -100,7 +100,7 @@ const (
 // response), and [ErrMismatch] for a well-formed response that does not
 // correlate to the INVITE attempt.
 func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	return errors.Wrap2(dialogcore.NewUAC(attempts, invite, res))
+	return errors.Wrap2(diagcore.NewUAC(attempts, invite, res))
 }
 
 // NewUAS establishes a callee-side dialog from the received initial
@@ -110,7 +110,7 @@ func NewUAC(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 // tag installed on the local party, and the remote sequence is seeded
 // with the INVITE's CSeq number. Error semantics match [NewUAC].
 func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Response) (*Dialog, error) {
-	return errors.Wrap2(dialogcore.NewUAS(attempts, invite, res))
+	return errors.Wrap2(diagcore.NewUAS(attempts, invite, res))
 }
 
 // IDFromRequest extracts the dialog identity of an incoming in-dialog
@@ -119,7 +119,7 @@ func NewUAS(attempts RequestAttemptProducer, invite *sip.Request, res *sip.Respo
 // only reads the identity fields; Contact, Via, and CSeq are not
 // required.
 func IDFromRequest(req *sip.Request) (ID, error) {
-	return errors.Wrap2(dialogcore.IDFromRequest(req))
+	return errors.Wrap2(diagcore.IDFromRequest(req))
 }
 
 // IDFromResponse extracts the dialog identity of a response to the
@@ -127,5 +127,5 @@ func IDFromRequest(req *sip.Request) (ID, error) {
 // It returns [ErrInvalidMessage] when the required headers or tags are
 // unusable or the response is not for an INVITE.
 func IDFromResponse(res *sip.Response) (ID, error) {
-	return errors.Wrap2(dialogcore.IDFromResponse(res))
+	return errors.Wrap2(diagcore.IDFromResponse(res))
 }

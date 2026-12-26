@@ -13,7 +13,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 func TestSession_SnapshotHandlers(t *testing.T) {
@@ -103,7 +103,7 @@ func testSessSnapDelivery(t *testing.T) {
 	owner.check(t, second)
 	unbind()
 	unbind()
-	dialogcore.Finish(sess.Dialog(), dialogcore.TerminationReasonExplicit, nil, nil)
+	diagcore.Finish(sess.Dialog(), diagcore.TerminationReasonExplicit, nil, nil)
 	seen.check(t)
 	final := checkSessSnap(t, sess, fx.ua.aor, before.Contact)
 	waiting.check(t, final)
@@ -136,12 +136,12 @@ func testSessSnapQueue(t *testing.T) {
 	}))
 	firstCopy.check(t, first)
 	contact := inviteAttemptTarget(memLocAddr)
-	dialogcore.StageFrozenContact(sess.Dialog(), contact)
+	diagcore.StageFrozenContact(sess.Dialog(), contact)
 	fx.deliver(t, inReInviteEnvelope(sessDiagReq(t, sess.Dialog().ID(), sip.RequestMethodInfo, 1)))
 	synctest.Wait()
 	second := checkSessSnap(t, sess, fx.ua.aor, contact)
 	fast.check(t, second)
-	dialogcore.StageFrozenContact(sess.Dialog(), nil)
+	diagcore.StageFrozenContact(sess.Dialog(), nil)
 	go unbind()
 	unbind()
 	if err := fx.ua.Close(); err != nil {
@@ -165,14 +165,14 @@ func testSessSnapAttachment(t *testing.T) {
 	owner := make(sessionSnapshotLog, 4)
 	t.Cleanup(fx.ua.BindSessionSnapshotHandler(owner))
 	dlg, _ := newSessDiag(t, fx.elm, "restore@example.test", sip.ResponseStatusOK)
-	dialogcore.MarkUACAckSent(dlg)
+	diagcore.MarkUACAckSent(dlg)
 	snap, err := dlg.Snapshot()
 	if err != nil {
 		t.Fatalf("dialog.Dialog.Snapshot() error = %v, want nil", err)
 	}
-	restored, err := dialog.RestoreDialog(fx.elm, snap)
+	restored, err := dialog.Restore(fx.elm, snap)
 	if err != nil {
-		t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+		t.Fatalf("dialog.Restore() error = %v, want nil", err)
 	}
 	b := newSessBranch(restored)
 	b.origAOR = sessAOR(t)
@@ -183,7 +183,7 @@ func testSessSnapAttachment(t *testing.T) {
 		t.Fatal("Session.publish() = false, want true")
 	}
 	owner.check(t)
-	dialogcore.Finish(restored, dialogcore.TerminationReasonExplicit, nil, nil)
+	diagcore.Finish(restored, diagcore.TerminationReasonExplicit, nil, nil)
 	owner.check(t, checkSessSnap(t, sess, b.origAOR, nil))
 }
 
@@ -234,7 +234,7 @@ func testSessSnapBoundary(t *testing.T) {
 		early <- snap
 	}))
 	drop := fx.ua.BindSessionSnapshotHandler(dropped)
-	dialogcore.MarkUACAckSent(dlg)
+	diagcore.MarkUACAckSent(dlg)
 	first := checkSessSnap(t, sess, fx.ua.aor, nil)
 	early.check(t)
 	drop()
@@ -244,7 +244,7 @@ func testSessSnapBoundary(t *testing.T) {
 	}
 	early.check(t, first)
 	late.check(t)
-	dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, nil, nil)
+	diagcore.Finish(dlg, diagcore.TerminationReasonExplicit, nil, nil)
 	late.check(t, checkSessSnap(t, sess, fx.ua.aor, nil))
 	early.check(t)
 	dropped.check(t)

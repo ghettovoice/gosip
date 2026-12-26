@@ -13,7 +13,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 func TestSession_Snapshot(t *testing.T) {
@@ -80,7 +80,7 @@ func testSnapCaller(t *testing.T) {
 	checkSessSnap(t, sess, fx.ua.aor, inviteAttemptTarget(memLocAddr))
 
 	// Simulate a leg without a known local advertisement.
-	dialogcore.StageFrozenContact(sess.Dialog(), nil)
+	diagcore.StageFrozenContact(sess.Dialog(), nil)
 	checkSessSnap(t, sess, fx.ua.aor, inviteAttemptTarget(memLocAddr))
 	fx.deliver(t, inReInviteEnvelope(sessDiagReq(t, sess.Dialog().ID(), sip.RequestMethodInfo, 1)))
 	synctest.Wait()

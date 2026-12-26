@@ -8,7 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 )
 
 const (
@@ -89,7 +89,7 @@ func normalizeBindOpts(o *BindingOptions) {
 }
 
 func validateOpts(o Options) error {
-	if err := registercore.ValidateBinding(o.Binding.TTL, o.Binding.RefreshFraction); err != nil {
+	if err := regcore.ValidateBinding(o.Binding.TTL, o.Binding.RefreshFraction); err != nil {
 		return errors.Wrap(err)
 	}
 	if o.MaxAuthAttempts < 0 {

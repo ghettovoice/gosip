@@ -10,8 +10,8 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/elementcore"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/elemcore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
@@ -46,7 +46,7 @@ func (ua *UserAgent) ListenAddrs(proto sip.TransportProto) iter.Seq[netip.AddrPo
 	}
 }
 
-func (ua *UserAgent) takeStagedRegs() map[*registration.Registration]registercore.Start {
+func (ua *UserAgent) takeStagedRegs() map[*registration.Registration]regcore.Start {
 	ua.stagedMu.Lock()
 	staged := ua.stagedRegs
 	ua.stagedRegs = nil
@@ -90,7 +90,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	activation := make(chan struct{})
 	tracked, attached, startErr := ua.prepareEndpoint(startupCtx)
 	var derivedContact *sip.URI
-	var regs []registercore.Start
+	var regs []regcore.Start
 	if startErr == nil {
 		contact := ua.opts.Contact
 		if contact == nil {
@@ -101,7 +101,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 	}
 
 	if startErr == nil {
-		startErr = elm.Start(elementcore.WithActivation(startupCtx, activation))
+		startErr = elm.Start(elemcore.WithActivation(startupCtx, activation))
 	}
 
 	ua.mu.Lock()
@@ -157,7 +157,7 @@ func (ua *UserAgent) Start(ctx context.Context) error {
 
 // startStagedRegsLocked arms restored timers without an initial exchange.
 // With admission complete, only a concurrent local Stop can prevent startup.
-func (ua *UserAgent) startStagedRegsLocked(ctx context.Context, staged map[*registration.Registration]registercore.Start) {
+func (ua *UserAgent) startStagedRegsLocked(ctx context.Context, staged map[*registration.Registration]regcore.Start) {
 	for reg, start := range staged {
 		if _, err := start(ctx); err != nil {
 			reg.Stop()
@@ -168,7 +168,7 @@ func (ua *UserAgent) startStagedRegsLocked(ctx context.Context, staged map[*regi
 // startConfiguredRegsLocked schedules configured initial REGISTER
 // exchanges on the owned endpoint lifecycle. The caller holds ua.mu after a
 // successful startup commit.
-func (ua *UserAgent) startConfiguredRegsLocked(starts []registercore.Start) {
+func (ua *UserAgent) startConfiguredRegsLocked(starts []regcore.Start) {
 	for _, start := range starts {
 		ua.workers.Go(func() {
 			_, _ = start(context.Background())

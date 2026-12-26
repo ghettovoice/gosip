@@ -774,7 +774,7 @@ Replace aggregate view reads with direct dialog accessors such as `ID()`,
 `State()` and `RemoteTarget()`. Separate reads can span commits. For recovery,
 handle the error from `Dialog.Snapshot()` or use `Session.Snapshot()` for
 a managed session.
-Use `dialog.RestoreDialog` with a live producer and explicitly register the
+Use `dialog.Restore` with a live producer and explicitly register the
 result with `Manager.RegisterDialog` for inbound routing. Managed callers
 use `RestoreSession` instead.
 

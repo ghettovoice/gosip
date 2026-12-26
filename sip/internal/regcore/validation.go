@@ -1,5 +1,5 @@
-// Package registercore shares validation rules for SIP REGISTER bindings.
-package registercore
+// Package regcore shares validation rules for SIP REGISTER bindings.
+package regcore
 
 import (
 	"math"

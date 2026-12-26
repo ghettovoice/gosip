@@ -8,7 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 func snapshotRecorder() (dialog.SnapshotHandlerFunc, <-chan *dialog.Snapshot) {
@@ -23,7 +23,7 @@ func TestDialog_SnapshotBinding(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			dlg, _ := diagWithRoutes(t, header.RecordRoute{{URI: looseRouteURI()}})
-			dialogcore.MarkUACAckSent(dlg)
+			diagcore.MarkUACAckSent(dlg)
 			stable := mustSnapshot(t, dlg)
 			handler, seen := snapshotRecorder()
 			unbind := dlg.BindSnapshotHandler(handler)
@@ -67,7 +67,7 @@ func TestDialog_SnapshotBinding(t *testing.T) {
 			if len(seen) != 0 {
 				t.Fatalf("pre-ACK snapshots = %d, want 0", len(seen))
 			}
-			go dialogcore.MarkUACAckSent(dlg)
+			go diagcore.MarkUACAckSent(dlg)
 			defer dlg.BindSnapshotHandler(concurrent)()
 			synctest.Wait()
 			if len(seen) != 1 || len(raced) != 1 {
@@ -75,7 +75,7 @@ func TestDialog_SnapshotBinding(t *testing.T) {
 			}
 			assertSameSnap(t, *mustSnapshot(t, dlg), *<-seen)
 			assertSameSnap(t, *mustSnapshot(t, dlg), *<-raced)
-			release := dialogcore.BeginExchange(dlg)
+			release := diagcore.BeginExchange(dlg)
 			defer dlg.BindSnapshotHandler(handler)()
 			synctest.Wait()
 			if len(seen) != 0 {
@@ -90,7 +90,7 @@ func TestDialog_SnapshotBinding(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var manager dialog.Manager
 			dlg, _ := diagWithRoutes(t, nil)
-			dialogcore.MarkUACAckSent(dlg)
+			diagcore.MarkUACAckSent(dlg)
 			if err := manager.RegisterDialog(dlg); err != nil {
 				t.Fatalf("Manager.RegisterDialog() error = %v, want nil", err)
 			}

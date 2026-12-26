@@ -4,44 +4,44 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // ErrClass is the error class assigned to dialog errors.
-const ErrClass = dialogcore.ErrClass
+const ErrClass = diagcore.ErrClass
 
 // Dialog errors shared with the dialog core.
 const (
 	// ErrInvalidMessage reports a message that cannot supply the required
 	// dialog fields: nil input, missing headers, or empty Call-ID or tag.
-	ErrInvalidMessage = dialogcore.ErrInvalidMessage
+	ErrInvalidMessage = diagcore.ErrInvalidMessage
 	// ErrNotEstablishing reports a well-formed message that cannot
 	// establish or confirm a dialog, such as an untagged provisional or an
 	// unsuccessful final response.
-	ErrNotEstablishing = dialogcore.ErrNotEstablishing
+	ErrNotEstablishing = diagcore.ErrNotEstablishing
 	// ErrMismatch reports a well-formed message whose Call-ID, tags,
 	// sequence number, or transaction attempt belongs to another dialog.
-	ErrMismatch = dialogcore.ErrMismatch
+	ErrMismatch = diagcore.ErrMismatch
 	// ErrTerminated reports an operation on an already terminated dialog.
-	ErrTerminated = dialogcore.ErrTerminated
+	ErrTerminated = diagcore.ErrTerminated
 	// ErrUnsupportedMethod reports a request method that must not be sent
 	// as an ordinary in-dialog request: ACK, CANCEL, INVITE, or UPDATE.
 	// The managed send additionally reserves BYE, while the low-level
 	// request builder still permits it.
-	ErrUnsupportedMethod = dialogcore.ErrUnsupportedMethod
+	ErrUnsupportedMethod = diagcore.ErrUnsupportedMethod
 	// ErrCSeqExhausted reports that the local CSeq counter cannot
 	// allocate another sequence number.
-	ErrCSeqExhausted = dialogcore.ErrCSeqExhausted
+	ErrCSeqExhausted = diagcore.ErrCSeqExhausted
 	// ErrCSeqOutOfOrder reports an inbound in-dialog request whose CSeq
 	// number is lower than the remote baseline already seen.
-	ErrCSeqOutOfOrder = dialogcore.ErrCSeqOutOfOrder
+	ErrCSeqOutOfOrder = diagcore.ErrCSeqOutOfOrder
 	// ErrInvalidState reports an operation that is not defined for the
 	// dialog's current role and lifecycle state.
-	ErrInvalidState = dialogcore.ErrInvalidState
+	ErrInvalidState = diagcore.ErrInvalidState
 	// ErrSnapshotUnstable reports that no current recovery commit is available.
-	ErrSnapshotUnstable = dialogcore.ErrSnapshotUnstable
+	ErrSnapshotUnstable = diagcore.ErrSnapshotUnstable
 	// ErrInvalidSnapshot reports invalid recovery data or a missing restore producer.
-	ErrInvalidSnapshot = dialogcore.ErrInvalidSnapshot
+	ErrInvalidSnapshot = diagcore.ErrInvalidSnapshot
 )
 
 // Dialog registry errors.

@@ -6,7 +6,7 @@ import (
 
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // reInviteWork covers protocol work only, never application callbacks.
@@ -182,7 +182,7 @@ func linkReInviteWire(ctx, wire context.Context) (context.Context, context.Cance
 // closeAfterReInvite starts the existing shared BYE while the wire
 // scope still authorizes it. Wait only for admission, not for BYE.
 func (s *Session) closeAfterReInvite(ctx context.Context, cause error, budget time.Duration) {
-	started := dialogcore.CloseStarted(s.Dialog())
+	started := diagcore.CloseStarted(s.Dialog())
 	select {
 	case <-started:
 		return

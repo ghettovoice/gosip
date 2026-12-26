@@ -18,7 +18,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // wireInvite builds the raw inbound INVITE a loopback peer sends to the
@@ -166,7 +166,7 @@ func TestIncomingInvite_AckTimeout(t *testing.T) {
 				t.Fatal("Session.Done() closed after forced termination, want the gate still closed")
 			default:
 			}
-			if _, ok := dialogcore.TerminalResult(fx.dlg); ok {
+			if _, ok := diagcore.TerminalResult(fx.dlg); ok {
 				t.Fatal("dialog committed a terminal result without Timer L evidence")
 			}
 
@@ -285,7 +285,7 @@ func newAcceptedUASFixture(tb testing.TB, timing sip.TimingConfig, callID string
 	if err != nil {
 		tb.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
-	dialogcore.BindUASInvite(dlg, tx, NewInviteAckTimeoutError())
+	diagcore.BindUASInvite(dlg, tx, NewInviteAckTimeoutError())
 
 	return acceptedUASFixture{
 		ua:  ua,
@@ -326,11 +326,11 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 			nextRetx(t, fx.tp, fmt.Sprintf("retransmission %d", i), true)
 		}
 
-		// A non-matching ACK is refused as [dialogcore.ErrMismatch] and leaves the
+		// A non-matching ACK is refused as [diagcore.ErrMismatch] and leaves the
 		// schedule running: another copy lands after a full T2.
 		wrong := sessDiagReq(t, fx.dlg.ID(), sip.RequestMethodAck, sessInviteSeq+7)
-		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(wrong)); !errors.Is(err, dialogcore.ErrMismatch) {
-			t.Fatalf("dialog.Dialog.RecvRequest(wrong ACK) error = %v, want %v", err, dialogcore.ErrMismatch)
+		if err := fx.dlg.RecvRequest(t.Context(), sip.NewRequestEnvelope(wrong)); !errors.Is(err, diagcore.ErrMismatch) {
+			t.Fatalf("dialog.Dialog.RecvRequest(wrong ACK) error = %v, want %v", err, diagcore.ErrMismatch)
 		}
 		time.Sleep(timing.T2)
 		synctest.Wait()
@@ -357,7 +357,7 @@ func TestIncomingInvite_AcceptRetxSchedule(t *testing.T) {
 		synctest.Wait()
 		nextRetx(t, fx.tp, "after ACK", false)
 
-		dialogcore.Finish(fx.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
+		diagcore.Finish(fx.dlg, diagcore.TerminationReasonExplicit, nil, nil)
 	})
 }
 

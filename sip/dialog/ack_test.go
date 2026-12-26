@@ -199,9 +199,9 @@ func TestDialog_SendAck(t *testing.T) {
 		t.Fatalf("Dialog.SendAck() on replay error = %v, want %v", err, transportErr)
 	}
 	assertSameSnap(t, *before, *mustSnapshot(t, uac))
-	restored, err := dialog.RestoreDialog(prod, before)
+	restored, err := dialog.Restore(prod, before)
 	if err != nil {
-		t.Fatalf("RestoreDialog() error = %v, want nil", err)
+		t.Fatalf("Restore() error = %v, want nil", err)
 	}
 	if err := restored.SendAck(ctx); !errors.Is(err, dialog.ErrInvalidState) || prod.calls != 3 {
 		t.Fatalf("Dialog.SendAck() restored error = %v, calls = %d, want ErrInvalidState, 3", err, prod.calls)

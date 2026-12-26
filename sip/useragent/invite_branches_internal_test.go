@@ -7,7 +7,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // A handler may already have confirmed an early dialog before the UA sees
@@ -76,7 +76,7 @@ func TestInviteOperation_PrepareAckFinishesBranch(t *testing.T) {
 			default:
 				t.Fatal("dialog still live after a failed ACK build, want finished")
 			}
-			term, ok := dialogcore.TerminalResult(uac)
+			term, ok := diagcore.TerminalResult(uac)
 			if !ok {
 				t.Fatal("dialog has no committed terminal result, want finish")
 			}

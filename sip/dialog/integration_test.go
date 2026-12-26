@@ -13,7 +13,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 )
 
@@ -264,7 +264,7 @@ func testLoopbackExchange(t *testing.T, testAckReplay bool) {
 	}
 
 	// The registered leg owns the stateful BYE transaction.
-	dialogcore.SetTiming(uac, timing)
+	diagcore.SetTiming(uac, timing)
 	registerRequestDialog(t, uac)
 	// The loopback transport advertises a host-only address. Request the
 	// reply on the source port, as for the INVITE.

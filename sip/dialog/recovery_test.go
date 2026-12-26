@@ -15,7 +15,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/uri"
 )
 
@@ -25,7 +25,7 @@ type cloneSpyURI struct {
 }
 
 func (u cloneSpyURI) Clone() uri.URI {
-	u.t.Error("dialog.RestoreDialog() cloned party before validating all routes")
+	u.t.Error("dialog.Restore() cloned party before validating all routes")
 	return u.URI.Clone()
 }
 
@@ -38,7 +38,7 @@ func (p *restoreProducer) ProduceRequestAttempts(context.Context, *sip.RequestEn
 	return nil, nil
 }
 
-func TestRestoreDialog(t *testing.T) {
+func TestRestore(t *testing.T) {
 	t.Parallel()
 
 	invite, _ := newInvite(t)
@@ -48,8 +48,8 @@ func TestRestoreDialog(t *testing.T) {
 		t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 	}
 	ack := sip.NewRequestEnvelope(newDiagReq(t, source.ID(), sip.RequestMethodAck, testInviteSeq))
-	if !dialogcore.DispatchDialogAck(source, ack) {
-		t.Fatal("dialogcore.DispatchDialogAck() on source = false, want true")
+	if !diagcore.DispatchDialogAck(source, ack) {
+		t.Fatal("diagcore.DispatchDialogAck() on source = false, want true")
 	}
 	want := mustSnapshot(t, source)
 	data, err := json.Marshal(want)
@@ -76,12 +76,12 @@ func TestRestoreDialog(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			snap := decode(t)
 			prod := &ackProducer{err: errors.Error("stop before transport")}
-			restored, err := dialog.RestoreDialog(prod, snap)
+			restored, err := dialog.Restore(prod, snap)
 			if err != nil {
-				t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+				t.Fatalf("dialog.Restore() error = %v, want nil", err)
 			}
 			if restored == source || restored.Done() == source.Done() || restored.Acknowledged() == source.Acknowledged() {
-				t.Fatal("dialog.RestoreDialog() reused source dialog or lifecycle channels")
+				t.Fatal("dialog.Restore() reused source dialog or lifecycle channels")
 			}
 			snap.RemoteTarget.Addr = sip.MakeHostAddr("changed.example.test")
 			snap.RouteSet[0].URI = nil
@@ -97,15 +97,15 @@ func TestRestoreDialog(t *testing.T) {
 				t.Errorf("restored dialog.Dialog.BindEventHandler() replayed %T, want no events", evt)
 			}))
 			defer unbind()
-			if !dialogcore.DispatchDialogAck(restored, ack) {
-				t.Fatal("dialogcore.DispatchDialogAck() on duplicate = false, want true")
+			if !diagcore.DispatchDialogAck(restored, ack) {
+				t.Fatal("diagcore.DispatchDialogAck() on duplicate = false, want true")
 			}
 			synctest.Wait()
 			if restored.ReceivedAck() != nil {
 				t.Fatal("restored dialog.Dialog.ReceivedAck() is non-nil, want nil")
 			}
 			if prod.calls != 0 {
-				t.Fatal("RestoreDialog() attempted a send")
+				t.Fatal("Restore() attempted a send")
 			}
 			registerRequestDialog(t, restored)
 			captureInfo(t, restored, prod)
@@ -120,9 +120,9 @@ func TestRestoreDialog(t *testing.T) {
 		snap := decode(t)
 		snap.Role = dialog.RoleUAC
 		snap.LocalCSeq, snap.RemoteCSeq = math.MaxUint32, 0
-		restored, err := dialog.RestoreDialog(attempts, snap)
+		restored, err := dialog.Restore(attempts, snap)
 		if err != nil {
-			t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+			t.Fatalf("dialog.Restore() error = %v, want nil", err)
 		}
 		registerRequestDialog(t, restored)
 		if _, err := restored.DoRequest(t.Context(), sip.RequestMethodOptions); !errors.Is(err, dialog.ErrCSeqExhausted) {
@@ -136,12 +136,12 @@ func TestRestoreDialog(t *testing.T) {
 		snap := decode(t)
 		snap.Revision = math.MaxUint64 - (2*math.MaxUint32 + 1)
 		prod := &ackProducer{err: errors.Error("stop before transport")}
-		restored, err := dialog.RestoreDialog(prod, snap)
+		restored, err := dialog.Restore(prod, snap)
 		if err != nil {
-			t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+			t.Fatalf("dialog.Restore() error = %v, want nil", err)
 		}
 		if prod.calls != 0 {
-			t.Fatal("RestoreDialog() attempted a send")
+			t.Fatal("Restore() attempted a send")
 		}
 		registerRequestDialog(t, restored)
 		captureInfo(t, restored, prod)
@@ -149,8 +149,8 @@ func TestRestoreDialog(t *testing.T) {
 		if next.Revision != snap.Revision+1 {
 			t.Fatalf("restored dialog.Dialog.Snapshot() revision = %d, want %d", next.Revision, snap.Revision+1)
 		}
-		if got, err := dialog.RestoreDialog(attempts, next); got == nil || err != nil {
-			t.Fatalf("dialog.RestoreDialog() after one CSeq commit = (%p, %v), want restored dialog, nil", got, err)
+		if got, err := dialog.Restore(attempts, next); got == nil || err != nil {
+			t.Fatalf("dialog.Restore() after one CSeq commit = (%p, %v), want restored dialog, nil", got, err)
 		}
 	})
 	t.Run("revision beyond dynamic headroom", func(t *testing.T) {
@@ -159,8 +159,8 @@ func TestRestoreDialog(t *testing.T) {
 		snap := decode(t)
 		remaining := (math.MaxUint32 - uint64(snap.LocalCSeq)) + (math.MaxUint32 - uint64(snap.RemoteCSeq))
 		snap.Revision = math.MaxUint64 - remaining
-		if got, err := dialog.RestoreDialog(attempts, snap); got != nil || !errors.Is(err, dialog.ErrInvalidSnapshot) {
-			t.Fatalf("dialog.RestoreDialog() = (%p, %v), want (nil, dialog.ErrInvalidSnapshot)", got, err)
+		if got, err := dialog.Restore(attempts, snap); got != nil || !errors.Is(err, dialog.ErrInvalidSnapshot) {
+			t.Fatalf("dialog.Restore() = (%p, %v), want (nil, dialog.ErrInvalidSnapshot)", got, err)
 		}
 	})
 	t.Run("validate before clone", func(t *testing.T) {
@@ -169,8 +169,8 @@ func TestRestoreDialog(t *testing.T) {
 		snap := decode(t)
 		snap.Local.URI = cloneSpyURI{URI: snap.Local.URI, t: t}
 		snap.RouteSet[1].URI = nil
-		if got, err := dialog.RestoreDialog(attempts, snap); got != nil || !errors.Is(err, dialog.ErrInvalidSnapshot) {
-			t.Fatalf("dialog.RestoreDialog() = (%p, %v), want (nil, dialog.ErrInvalidSnapshot)", got, err)
+		if got, err := dialog.Restore(attempts, snap); got != nil || !errors.Is(err, dialog.ErrInvalidSnapshot) {
+			t.Fatalf("dialog.Restore() = (%p, %v), want (nil, dialog.ErrInvalidSnapshot)", got, err)
 		}
 	})
 	for _, tc := range []struct {
@@ -222,9 +222,9 @@ func TestRestoreDialog(t *testing.T) {
 				snap = decode(t)
 				tc.mutate(snap)
 			}
-			got, err := dialog.RestoreDialog(tc.producer, snap)
+			got, err := dialog.Restore(tc.producer, snap)
 			if got != nil || !errors.Is(err, dialog.ErrInvalidSnapshot) || !dialog.IsError(err) {
-				t.Fatalf("dialog.RestoreDialog() = (%p, %v), want (nil, classified dialog.ErrInvalidSnapshot)", got, err)
+				t.Fatalf("dialog.Restore() = (%p, %v), want (nil, classified dialog.ErrInvalidSnapshot)", got, err)
 			}
 		})
 	}
@@ -239,8 +239,8 @@ func TestSnapshot_JSONRequiredFields(t *testing.T) {
 		t.Fatalf("NewUAS() error = %v, want nil", err)
 	}
 	ack := sip.NewRequestEnvelope(newDiagReq(t, source.ID(), sip.RequestMethodAck, testInviteSeq))
-	if !dialogcore.DispatchDialogAck(source, ack) {
-		t.Fatal("dialogcore.DispatchDialogAck() = false, want true")
+	if !diagcore.DispatchDialogAck(source, ack) {
+		t.Fatal("diagcore.DispatchDialogAck() = false, want true")
 	}
 	data, err := json.Marshal(mustSnapshot(t, source))
 	if err != nil {

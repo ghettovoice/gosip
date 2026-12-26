@@ -10,7 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // RequestHandler handles an inbound request claimed by the user agent. The
@@ -237,7 +237,7 @@ func (ua *UserAgent) interceptInboundRequest(ctx context.Context, next sip.Reque
 	if ua.dlgMng != nil {
 		scoped := sip.ContextWithElement(ctx, ua.elm)
 		if req != nil && req.Method().Canonic() == sip.RequestMethodInvite {
-			scoped = dialogcore.WithInboundReInviteDispatch(scoped, ua.dispatchInReInvite)
+			scoped = diagcore.WithInboundReInviteDispatch(scoped, ua.dispatchInReInvite)
 		}
 		return errors.Wrap(ua.dlgMng.InterceptInboundRequest(
 			scoped,

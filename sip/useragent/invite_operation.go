@@ -10,7 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // InviteOptions configures a single outgoing INVITE operation.
@@ -99,7 +99,7 @@ type InviteOperation struct {
 	// the same outcome.
 	canceling bool
 	// forced records the forced-teardown commit under mu: cleanup admission after
-	// it lands finishes branches locally through [dialogcore.Finish] instead of
+	// it lands finishes branches locally through [diagcore.Finish] instead of
 	// opening a graceful BYE exchange.
 	forced bool
 	// settled guards the once-only outcome commit: a canceled operation
@@ -366,7 +366,7 @@ func (op *InviteOperation) sendFinished(res *sip.ResponseEnvelope, err error) {
 			continue
 		}
 		if d := b.diag(); d.State() == dialog.StateEarly {
-			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
+			diagcore.Finish(d, diagcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 	op.maybeCloseObs()

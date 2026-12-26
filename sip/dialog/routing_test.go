@@ -9,7 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/uri"
 )
 
@@ -298,12 +298,12 @@ func TestReInviteTarget_Snapshot(t *testing.T) {
 				User: sip.MakeUserInfo("callee"),
 				Addr: sip.MakeHostPortAddr("192.0.2.99", 5070),
 			}
-			changed, err := dialogcore.RefreshReInviteTarget(t.Context(), dlg, newTarget)
+			changed, err := diagcore.RefreshReInviteTarget(t.Context(), dlg, newTarget)
 			if err != nil {
-				t.Fatalf("dialogcore.RefreshReInviteTarget() error = %v, want nil", err)
+				t.Fatalf("diagcore.RefreshReInviteTarget() error = %v, want nil", err)
 			}
 			if !changed {
-				t.Error("dialogcore.RefreshReInviteTarget() changed = false, want true")
+				t.Error("diagcore.RefreshReInviteTarget() changed = false, want true")
 			}
 
 			after := observedState(dlg)

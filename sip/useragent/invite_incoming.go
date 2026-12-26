@@ -11,7 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // InviteHandler handles an initial INVITE request claimed by the user
@@ -521,14 +521,14 @@ func (in *IncomingInvite) retireEarlyLocked() {
 	// a replacement with the same dialog ID.
 	in.branch = nil
 	if branch.sealUnattached() {
-		dialogcore.Finish(branch.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
+		diagcore.Finish(branch.dlg, diagcore.TerminationReasonExplicit, nil, nil)
 	}
 }
 
 // abandonBranch ends the exchange's early branch locally when it is abandoned
-// before a session can own it: [dialogcore.Finish] commits the terminal state
+// before a session can own it: [diagcore.Finish] commits the terminal state
 // and retires the route without sending a BYE — a public
-// [dialogcore.Dialog.Terminate] is never used for internal forced cleanup. A
+// [diagcore.Dialog.Terminate] is never used for internal forced cleanup. A
 // branch that already admitted its session is left to the session's own
 // lifecycle: the INVITE transaction's termination must not finish a live
 // accepted dialog.
@@ -540,7 +540,7 @@ func (in *IncomingInvite) abandonBranch() {
 	in.estMu.Unlock()
 
 	if b != nil && b.sealUnattached() {
-		dialogcore.Finish(b.dlg, dialogcore.TerminationReasonExplicit, nil, nil)
+		diagcore.Finish(b.dlg, diagcore.TerminationReasonExplicit, nil, nil)
 	}
 }
 

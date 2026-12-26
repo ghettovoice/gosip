@@ -11,8 +11,8 @@ import (
 	"github.com/ghettovoice/gosip/internal/shared"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -56,7 +56,7 @@ type UserAgent struct {
 	startupDone   chan struct{}
 	cancelStartup context.CancelFunc
 	started       bool
-	restoreReady  dialogcore.SendReadiness
+	restoreReady  diagcore.SendReadiness
 	ops           map[*operation]context.CancelFunc
 	inviteOps     map[*InviteOperation]struct{}
 	inbounds      map[inboundResponder]struct{}
@@ -88,7 +88,7 @@ type UserAgent struct {
 	// entries so Registration.Stop hooks never re-enter mu.
 	regMng     *registration.Manager
 	stagedMu   sync.Mutex
-	stagedRegs map[*registration.Registration]registercore.Start
+	stagedRegs map[*registration.Registration]regcore.Start
 
 	// dlgMng is the user-agent-owned dialog registry consulted before the
 	// agent's own standalone-method dispatch: inbound requests on the

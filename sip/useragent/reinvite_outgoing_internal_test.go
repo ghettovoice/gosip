@@ -16,7 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
@@ -24,8 +24,8 @@ func checkExchangeSnap(t *testing.T, sess *Session, busy bool) {
 	t.Helper()
 	got, err := sess.Dialog().Snapshot()
 	if busy {
-		if got != nil || !errors.Is(err, dialogcore.ErrSnapshotUnstable) {
-			t.Fatalf("dialog.Dialog.Snapshot() during exchange = (%+v, %v), want (nil, dialogcore.ErrSnapshotUnstable)", got, err)
+		if got != nil || !errors.Is(err, diagcore.ErrSnapshotUnstable) {
+			t.Fatalf("dialog.Dialog.Snapshot() during exchange = (%+v, %v), want (nil, diagcore.ErrSnapshotUnstable)", got, err)
 		}
 	} else if err != nil || !got.Restorable() {
 		t.Fatalf("dialog.Dialog.Snapshot() = (%+v, %v), want restorable snapshot", got, err)
@@ -93,7 +93,7 @@ func testSnapBye(t *testing.T) {
 	fx := newInviteMemFixture(t, Options{})
 	sess := reInviteSess(t, fx, reInviteServerTiming)
 	dlg := sess.Dialog()
-	closing := dialogcore.CloseStarted(dlg)
+	closing := diagcore.CloseStarted(dlg)
 	checkExchangeSnap(t, sess, false)
 	done := make(chan error, 1)
 	go func() { done <- dlg.Terminate(t.Context(), nil) }()
@@ -104,7 +104,7 @@ func testSnapBye(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("dialog.Dialog.Terminate() error = %v, want nil", err)
 	}
-	if got, err := dlg.Snapshot(); err != nil || got.State != dialogcore.StateTerminated {
+	if got, err := dlg.Snapshot(); err != nil || got.State != diagcore.StateTerminated {
 		t.Fatalf("dialog.Dialog.Snapshot() after BYE = (%+v, %v), want terminal commit", got, err)
 	}
 }

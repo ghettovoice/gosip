@@ -16,7 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // negCall is one recorded negotiator invocation: the branch's dialog ID
@@ -380,9 +380,9 @@ func TestUserAgent_InviteAckReplay(t *testing.T) {
 		if stable.Dialog.State != dialog.StateConfirmed {
 			t.Fatalf("B initial snapshot state = %v, want confirmed", stable.Dialog.State)
 		}
-		copyB, err := dialogcore.ManagedAckCopy(sessB.Dialog())
+		copyB, err := diagcore.ManagedAckCopy(sessB.Dialog())
 		if err != nil {
-			t.Fatalf("dialogcore.ManagedAckCopy() error = %v, want nil", err)
+			t.Fatalf("diagcore.ManagedAckCopy() error = %v, want nil", err)
 		}
 		copyB.WithMessage(func(r *sip.Request) { r.Method = sip.RequestMethodBye })
 
@@ -678,7 +678,7 @@ func TestUserAgent_InviteForkFailure(t *testing.T) {
 			if _, err := op.Wait(ctx); err != nil {
 				t.Fatalf("InviteOperation.Wait() error = %v, want nil", err)
 			}
-			dialogcore.Finish(want.Dialog(), dialogcore.TerminationReasonExplicit, nil, nil)
+			diagcore.Finish(want.Dialog(), diagcore.TerminationReasonExplicit, nil, nil)
 			if got, ok := ua.LookupSession(id); got != nil || ok {
 				t.Errorf("LookupSession(terminated) = %p, %t, want nil, false", got, ok)
 			}

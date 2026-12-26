@@ -568,7 +568,7 @@ A confirmed standalone UAC SHALL become stable only after its first successful l
 
 ### Requirement: Restore validates before constructing state
 
-`dialog.RestoreDialog(attempts, snap)`, where `attempts` is a `RequestAttemptProducer`, SHALL reject nil and typed-nil producers, nil or malformed snapshots, unsupported versions, inconsistent identity or role orientation, invalid routing, invalid or wrapping counters, role-acknowledgment inconsistency, unstable captures, and terminal captures with inspectable errors before side effects.
+`dialog.Restore(attempts, snap)`, where `attempts` is a `RequestAttemptProducer`, SHALL reject nil and typed-nil producers, nil or malformed snapshots, unsupported versions, inconsistent identity or role orientation, invalid routing, invalid or wrapping counters, role-acknowledgment inconsistency, unstable captures, and terminal captures with inspectable errors before side effects.
 
 #### Scenario: Malformed or unsupported input
 
@@ -587,7 +587,7 @@ A confirmed standalone UAC SHALL become stable only after its first successful l
 
 ### Requirement: Restore is explicit and side-effect free
 
-`dialog.RestoreDialog(attempts, snap)` SHALL return a fresh detached unregistered dialog and SHALL NOT call the attempt producer, register a route, replay INVITE or ACK, invoke callbacks, attach old transactions, or emit synthetic historical events. `Manager.RegisterDialog` SHALL remain the only registration side effect.
+`dialog.Restore(attempts, snap)` SHALL return a fresh detached unregistered dialog and SHALL NOT call the attempt producer, register a route, replay INVITE or ACK, invoke callbacks, attach old transactions, or emit synthetic historical events. `Manager.RegisterDialog` SHALL remain the only registration side effect.
 
 #### Scenario: Restored object is silent
 

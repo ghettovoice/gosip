@@ -24,7 +24,7 @@ import (
 	"github.com/ghettovoice/gosip/pkg/log"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/elementcore"
+	"github.com/ghettovoice/gosip/sip/internal/elemcore"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/transport"
 	"github.com/ghettovoice/gosip/uri"
@@ -3770,7 +3770,7 @@ func TestElement_Start_WaitsForActivation(t *testing.T) {
 					t.Fatalf("Element.ListenManaged() error = %v, want nil", err)
 				}
 
-				if err := elm.Start(elementcore.WithActivation(ctx, ready)); err != nil {
+				if err := elm.Start(elemcore.WithActivation(ctx, ready)); err != nil {
 					t.Fatalf("Element.Start() error = %v, want nil", err)
 				}
 				synctest.Wait()

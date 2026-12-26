@@ -6,7 +6,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 const sessSnapVer = 1
@@ -34,7 +34,7 @@ func (f SessionSnapshotHandlerFunc) HandleSessionSnapshot(ctx context.Context, s
 	f(ctx, snap)
 }
 
-func sessionSnapshotCallback(h SessionSnapshotHandler) dialogcore.FrozenSnapshotHandler {
+func sessionSnapshotCallback(h SessionSnapshotHandler) diagcore.FrozenSnapshotHandler {
 	if f, ok := h.(SessionSnapshotHandlerFunc); h == nil || (ok && f == nil) {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (s *Session) BindSnapshotHandler(h SessionSnapshotHandler) func() {
 	if !pub || callback == nil || b == nil || b.origAOR == nil {
 		return func() {}
 	}
-	return dialogcore.BindFrozenSnapshot(b.dlg, callback)
+	return diagcore.BindFrozenSnapshot(b.dlg, callback)
 }
 
 // BindSessionSnapshotHandler subscribes to future commits of public sessions
@@ -79,7 +79,7 @@ func (s *Session) Snapshot() (*SessionSnapshot, error) {
 	if b == nil || b.origAOR == nil {
 		return nil, errors.Wrap(NewClosedError())
 	}
-	snap, cnt, err := dialogcore.SnapshotWithFrozenContact(b.dlg)
+	snap, cnt, err := diagcore.SnapshotWithFrozenContact(b.dlg)
 	if err != nil {
 		return nil, errors.Wrap(err)
 	}
@@ -98,7 +98,7 @@ func newSessSnap(snap *dialog.Snapshot, aor, cnt *sip.URI) *SessionSnapshot {
 
 // Use the sent message, not the endpoint's current effective Contact.
 func stageAdvertisedContact(dlg *dialog.Dialog, hdrs sip.Headers) {
-	if cnt, err := dialogcore.PeerContact(hdrs); err == nil && cnt != nil {
-		dialogcore.StageFrozenContact(dlg, cnt)
+	if cnt, err := diagcore.PeerContact(hdrs); err == nil && cnt != nil {
+		diagcore.StageFrozenContact(dlg, cnt)
 	}
 }

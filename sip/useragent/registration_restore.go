@@ -7,7 +7,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -73,7 +73,7 @@ func (ua *UserAgent) RestoreRegistration(snap registration.Snapshot, opts ...reg
 
 		ua.stagedMu.Lock()
 		if ua.stagedRegs == nil {
-			ua.stagedRegs = make(map[*registration.Registration]registercore.Start)
+			ua.stagedRegs = make(map[*registration.Registration]regcore.Start)
 		}
 		ua.stagedRegs[reg] = sender.start
 		ua.stagedMu.Unlock()

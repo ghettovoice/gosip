@@ -1,4 +1,4 @@
-package registercore
+package regcore
 
 import (
 	"context"

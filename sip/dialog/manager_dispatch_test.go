@@ -23,7 +23,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/sip/internal/siptest"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
@@ -38,9 +38,9 @@ func restoreJSONDialog(t *testing.T, elm *sip.Element, snap *dialog.Snapshot) *d
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatalf("json.Unmarshal(dialog.Snapshot) error = %v, want nil", err)
 	}
-	restored, err := dialog.RestoreDialog(elm, &decoded)
+	restored, err := dialog.Restore(elm, &decoded)
 	if err != nil {
-		t.Fatalf("dialog.RestoreDialog() error = %v, want nil", err)
+		t.Fatalf("dialog.Restore() error = %v, want nil", err)
 	}
 	assertSameSnap(t, *snap, *mustSnapshot(t, restored))
 	return restored
@@ -73,7 +73,7 @@ func TestManager_SnapshotIsolation(t *testing.T) {
 				removed <- struct{}{}
 				<-block
 			}))
-			dialogcore.MarkUACAckSent(dlg)
+			diagcore.MarkUACAckSent(dlg)
 			synctest.Wait()
 			if got := calls.Load(); got != 1 {
 				t.Fatalf("initial callback count = %d, want 1", got)
@@ -142,8 +142,8 @@ func testSnapshotForks(t *testing.T) {
 	first.RemoteTarget.Addr = sip.MakeHostAddr("evil.example.test")
 	assertSameSnap(t, *initial, *mustSnapshot(t, a))
 	target := peerURI(fx.addrB, "new")
-	if changed, err := dialogcore.RefreshReInviteTarget(t.Context(), a, target); !changed || err != nil {
-		t.Fatalf("dialogcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
+	if changed, err := diagcore.RefreshReInviteTarget(t.Context(), a, target); !changed || err != nil {
+		t.Fatalf("diagcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
 	}
 	refreshed := mustSnapshot(t, a)
 	assertSameSnap(t, *refreshed, *<-fast)
@@ -162,8 +162,8 @@ func testSnapshotForks(t *testing.T) {
 	}
 	assertSameSnap(t, *mustSnapshot(t, b), *<-slow)
 
-	if !dialogcore.Finish(a, dialogcore.TerminationReasonManagerClosed, nil, nil) {
-		t.Fatal("dialogcore.Finish() = false, want terminal commit")
+	if !diagcore.Finish(a, diagcore.TerminationReasonManagerClosed, nil, nil) {
+		t.Fatal("diagcore.Finish() = false, want terminal commit")
 	}
 	final := mustSnapshot(t, a)
 	if final.State != dialog.StateTerminated || final.Revision != refreshed.Revision+1 {
@@ -316,8 +316,8 @@ func TestManager_RestoredDialog_Integration(t *testing.T) {
 			t.Fatalf("dialog.NewUAS() error = %v, want nil", err)
 		}
 		ack := sip.NewRequestEnvelope(newDiagReq(t, source.ID(), sip.RequestMethodAck, testInviteSeq))
-		if !dialogcore.DispatchDialogAck(source, ack) {
-			t.Fatal("dialogcore.DispatchDialogAck() = false, want true")
+		if !diagcore.DispatchDialogAck(source, ack) {
+			t.Fatal("diagcore.DispatchDialogAck() = false, want true")
 		}
 
 		if err := manager.RegisterDialog(source); err != nil {
@@ -327,8 +327,8 @@ func TestManager_RestoredDialog_Integration(t *testing.T) {
 			t.Fatalf("source dialog.Dialog.ValidateRequest(50) error = %v, want nil", err)
 		}
 		target := &sip.URI{Addr: sip.MakeHostPortAddr("192.0.2.99", 5070)}
-		if changed, err := dialogcore.RefreshReInviteTarget(t.Context(), source, target); !changed || err != nil {
-			t.Fatalf("dialogcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
+		if changed, err := diagcore.RefreshReInviteTarget(t.Context(), source, target); !changed || err != nil {
+			t.Fatalf("diagcore.RefreshReInviteTarget() = (%v, %v), want (true, nil)", changed, err)
 		}
 		snap := mustSnapshot(t, source)
 		if !manager.UnregisterDialog(source) {
@@ -1531,7 +1531,7 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		}
 		startCh := make(chan startOutcome, 1)
 		go func() {
-			_, tx, err := dialogcore.StartReInvite(
+			_, tx, err := diagcore.StartReInvite(
 				t.Context(),
 				uac,
 				dialog.RequestOptions{
@@ -1626,13 +1626,13 @@ func TestManagedReInvite_FirstSend(t *testing.T) {
 		// leaves first, with the BYE after it: first sends stay in
 		// allocation order.
 		release()
-		outcome := testutil.WaitResult(t, startCh, "dialogcore.StartReInvite")
+		outcome := testutil.WaitResult(t, startCh, "diagcore.StartReInvite")
 		if outcome.err != nil {
-			t.Fatalf("dialogcore.StartReInvite() error = %v, want nil", outcome.err)
+			t.Fatalf("diagcore.StartReInvite() error = %v, want nil", outcome.err)
 		}
 		tx := outcome.tx
 		if tx == nil {
-			t.Fatal("dialogcore.StartReInvite() tx = nil, want client transaction")
+			t.Fatal("diagcore.StartReInvite() tx = nil, want client transaction")
 		}
 
 		sentInfo := waitMemReq(t, fx.tpA.requests, sip.RequestMethodInfo)
@@ -1713,7 +1713,7 @@ func TestManagedReInviteDispatch_Request(t *testing.T) {
 			return len(calls)
 		}
 		timing := sip.TimingConfig{T1: 123 * time.Millisecond, Time100: time.Hour}
-		unbind := dialogcore.BindReInvite(uas, timing, func(ctx context.Context, _ *sip.RequestEnvelope, tx sip.ServerTransaction, seq uint) error {
+		unbind := diagcore.BindReInvite(uas, timing, func(ctx context.Context, _ *sip.RequestEnvelope, tx sip.ServerTransaction, seq uint) error {
 			mu.Lock()
 			calls = append(calls, invocation{tx, seq})
 			mu.Unlock()
@@ -1835,9 +1835,9 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		before := observedState(uas)
 
 		const seqX, seqY = 100, 101
-		ackedX, releaseX := dialogcore.TrackReInviteAck(uas, seqX)
+		ackedX, releaseX := diagcore.TrackReInviteAck(uas, seqX)
 		defer releaseX()
-		ackedY, releaseY := dialogcore.TrackReInviteAck(uas, seqY)
+		ackedY, releaseY := diagcore.TrackReInviteAck(uas, seqY)
 		defer releaseY()
 
 		// The exact ACK closes only its own tracker: the other tracked
@@ -1892,7 +1892,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 		// dispatch: the first bytes win, the duplicate is absorbed. Even
 		// a tracker staged on the colliding initial number stays open —
 		// the handshake ACK is never swallowed by an exchange tracker.
-		ackedInit, releaseInit := dialogcore.TrackReInviteAck(uas, testInviteSeq)
+		ackedInit, releaseInit := diagcore.TrackReInviteAck(uas, testInviteSeq)
 		defer releaseInit()
 		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v1")))
 		fx.accept(t, wireDiagReq(t, id, sip.RequestMethodAck, testInviteSeq, []byte("ack-v2")))
@@ -1914,7 +1914,7 @@ func TestManagedReInviteDispatch_Ack(t *testing.T) {
 			t.Fatalf("Manager.RegisterDialog(uac) error = %v, want nil", err)
 		}
 		uacID := uac.ID()
-		ackedU, releaseU := dialogcore.TrackReInviteAck(uac, 200)
+		ackedU, releaseU := diagcore.TrackReInviteAck(uac, 200)
 		defer releaseU()
 
 		fx.accept(t, wireDiagReq(t, uacID, sip.RequestMethodAck, testInviteSeq, nil))

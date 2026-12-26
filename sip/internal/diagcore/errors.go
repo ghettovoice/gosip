@@ -1,4 +1,4 @@
-package dialogcore
+package diagcore
 
 import (
 	"github.com/ghettovoice/gosip/internal/errors"

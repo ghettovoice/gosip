@@ -11,7 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/grammar"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 )
 
 // Snapshot represents one committed registration sequence.
@@ -217,7 +217,7 @@ func validateSnapShape(s Snapshot) error {
 	}
 
 	if s.BindingDefaults.TTL <= 0 || s.BindingDefaults.RefreshFraction <= 0 ||
-		registercore.ValidateBinding(s.BindingDefaults.TTL, s.BindingDefaults.RefreshFraction) != nil {
+		regcore.ValidateBinding(s.BindingDefaults.TTL, s.BindingDefaults.RefreshFraction) != nil {
 		return errors.PrefixWrap(ErrInvalidSnapshot, "invalid binding defaults")
 	}
 
@@ -235,8 +235,8 @@ func validSnapTargetScheme(configured, target *sip.URI) bool {
 }
 
 func validSnapFloor(aor, configured, target *sip.URI, ttl time.Duration) bool {
-	return registercore.ValidateURIs(aor, nil, target) == nil && validSnapTargetScheme(configured, target) &&
-		ttl > 0 && registercore.ValidateBinding(ttl, 0) == nil
+	return regcore.ValidateURIs(aor, nil, target) == nil && validSnapTargetScheme(configured, target) &&
+		ttl > 0 && regcore.ValidateBinding(ttl, 0) == nil
 }
 
 func validateSnap(s Snapshot) error {
@@ -251,7 +251,7 @@ func validateSnap(s Snapshot) error {
 
 	aor := snapURI(s.AOR)
 	registrar := snapURI(s.Registrar)
-	if registercore.ValidateURIs(aor, nil, registrar) != nil {
+	if regcore.ValidateURIs(aor, nil, registrar) != nil {
 		return errors.PrefixWrap(ErrInvalidSnapshot, "invalid registration identity")
 	}
 
@@ -267,8 +267,8 @@ func validateSnap(s Snapshot) error {
 	for _, b := range s.Bindings {
 		contact := snapURI(b.Contact)
 		target := snapURI(b.EffectiveRegistrar)
-		if registercore.ValidateContact(contact) != nil || containsSnapURI(contacts, contact) ||
-			registercore.ValidateURIs(aor, nil, target) != nil || !validSnapTargetScheme(registrar, target) {
+		if regcore.ValidateContact(contact) != nil || containsSnapURI(contacts, contact) ||
+			regcore.ValidateURIs(aor, nil, target) != nil || !validSnapTargetScheme(registrar, target) {
 			return errors.PrefixWrap(ErrInvalidSnapshot, "invalid binding identity")
 		}
 		contacts = append(contacts, contact)
@@ -290,7 +290,7 @@ func validSnapTime(at time.Time) bool {
 }
 
 func (b SavedBinding) validAt(commit time.Time) bool {
-	if b.TTL <= 0 || b.RefreshFraction == 0 || registercore.ValidateBinding(b.TTL, b.RefreshFraction) != nil ||
+	if b.TTL <= 0 || b.RefreshFraction == 0 || regcore.ValidateBinding(b.TTL, b.RefreshFraction) != nil ||
 		!validSnapTime(b.ConfirmedAt) || !validSnapTime(b.ExpiresAt) ||
 		!validSnapTime(b.RefreshAt) || !validSnapTime(b.RetryAt) {
 		return false
@@ -302,7 +302,7 @@ func (b SavedBinding) validAt(commit time.Time) bool {
 	}
 
 	if b.ConfirmedAt.IsZero() || b.ConfirmedAt.After(commit) ||
-		b.GrantedTTL <= 0 || registercore.ValidateBinding(b.GrantedTTL, 0) != nil ||
+		b.GrantedTTL <= 0 || regcore.ValidateBinding(b.GrantedTTL, 0) != nil ||
 		!b.ConfirmedAt.Add(b.GrantedTTL).Equal(b.ExpiresAt) || b.Expired != !b.ExpiresAt.After(commit) {
 		return false
 	}

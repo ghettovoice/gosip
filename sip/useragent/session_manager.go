@@ -8,7 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // sessBranch associates one constructed dialog branch with the single session
@@ -80,7 +80,7 @@ func (b *sessBranch) attachSess(sess *Session) bool {
 	if b.sealed || b.sess != nil {
 		return false
 	}
-	if _, terminated := dialogcore.TerminalResult(b.dlg); terminated {
+	if _, terminated := diagcore.TerminalResult(b.dlg); terminated {
 		return false
 	}
 	// The branch-side checks passed; claim the session last so a failed
@@ -163,10 +163,10 @@ func (ua *UserAgent) LookupDialog(id dialog.ID) (*dialog.Dialog, bool) {
 	}
 
 	dlg, ok := mng.LookupDialog(id)
-	if !ok || !dialogcore.IsAppVisible(dlg) {
+	if !ok || !diagcore.IsAppVisible(dlg) {
 		return nil, false
 	}
-	if !started && dialogcore.SendReadinessOf(dlg) != &ua.restoreReady {
+	if !started && diagcore.SendReadinessOf(dlg) != &ua.restoreReady {
 		return nil, false
 	}
 	return dlg, true
@@ -201,7 +201,7 @@ func (ua *UserAgent) LookupSession(id dialog.ID) (*Session, bool) {
 // For a public branch (notify true) the agent first checks admission — a sealed
 // or never-initialized agent reports [ErrClosed] — then snapshots the bound
 // setup handlers and runs them, in bind order, inside
-// [dialogcore.WithBranchSetup] together with the route registration: the route
+// [diagcore.WithBranchSetup] together with the route registration: the route
 // stays invisible and no queued lifecycle notification drains while a handler
 // is still running, and a setup failure discards the notifications queued
 // during the aborted setup. A cleanup-only branch (notify false) skips the
@@ -209,7 +209,7 @@ func (ua *UserAgent) LookupSession(id dialog.ID) (*Session, bool) {
 //
 // A failed setup abandons the branch: the branch is sealed against a late
 // session attachment, and its dialog is finished locally with
-// [dialogcore.Finish] — no BYE is sent and no abandoned notification is
+// [diagcore.Finish] — no BYE is sent and no abandoned notification is
 // delivered — unless the dialog is still the route this manager resolved for
 // its ID, in which case the live route owns its own terminal path. Registration
 // failures propagate [dialog.ErrInvalidRegistration],
@@ -243,7 +243,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 		setup = slices.Collect(ua.dlgSubs.All())
 	}
 
-	err := dialogcore.WithBranchSetup(dlg, func() error {
+	err := diagcore.WithBranchSetup(dlg, func() error {
 		for _, h := range setup {
 			h.HandleDialog(ctx, dlg)
 		}
@@ -251,7 +251,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 			return errors.Wrap(err)
 		}
 		if notify {
-			dialogcore.MarkAppVisible(dlg)
+			diagcore.MarkAppVisible(dlg)
 		}
 		return nil
 	})
@@ -270,7 +270,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 	// that other manager.
 	branch.seal()
 	if got, routed := ua.dlgMng.LookupDialog(dlg.ID()); !routed || got != dlg {
-		dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
+		diagcore.Finish(dlg, diagcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
 	}
 	return errors.Wrap(err)
 }
@@ -281,7 +281,7 @@ func (ua *UserAgent) registerBranch(ctx context.Context, branch *sessBranch, not
 // before Done closes — without ever waiting for public termination
 // callbacks.
 type sessRegistry struct {
-	snaps     dialogcore.SnapshotBindings
+	snaps     diagcore.SnapshotBindings
 	mu        sync.Mutex
 	set       map[*Session]struct{}
 	published map[*dialog.Dialog]*Session

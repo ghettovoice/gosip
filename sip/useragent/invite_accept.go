@@ -10,7 +10,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // AcceptOptions carries the optional [IncomingInvite.Accept] inputs.
@@ -126,7 +126,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 	}
 
 	var sess *Session
-	err = dialogcore.ConfirmUAS(in.req.Message(), res.Message(), branch.dlg, func(*dialogcore.Dialog) error {
+	err = diagcore.ConfirmUAS(in.req.Message(), res.Message(), branch.dlg, func(*diagcore.Dialog) error {
 		var err error
 		sess, err = in.publishAccepted(ctx, res, branch, registered)
 		return errors.Wrap(err)
@@ -140,7 +140,7 @@ func (in *IncomingInvite) Accept(ctx context.Context, opts ...AcceptOptions) (*S
 
 	// A raced remote BYE may already own the terminal result. Publish it
 	// before returning even if the session's watcher has not run yet.
-	if term, committed := dialogcore.TerminalResult(sess.Dialog()); committed {
+	if term, committed := diagcore.TerminalResult(sess.Dialog()); committed {
 		sess.finish(errors.Wrap(sessOutcome(term))) //nolint:contextcheck // session termination is lifecycle-owned and has no caller context
 		sess.publish()
 		return sess, errors.Wrap(term.Error)
@@ -199,7 +199,7 @@ func (in *IncomingInvite) acceptTiming() sip.TimingConfig {
 	return in.ua.opts.InviteServerTiming
 }
 
-// publishAccepted runs inside the [dialogcore.ConfirmUAS] staging scope: it
+// publishAccepted runs inside the [diagcore.ConfirmUAS] staging scope: it
 // attaches the session, binds the initial INVITE transaction for ACK and Timer
 // L observation, registers the route for a first-2xx branch, and sends the
 // accepting 2xx through the exchange's response send slot. registered reports
@@ -222,7 +222,7 @@ func (in *IncomingInvite) publishAccepted(
 		return nil, errors.Wrap(NewClosedError())
 	}
 
-	dialogcore.BindUASInvite(branch.dlg, in.tx, errors.Wrap(NewInviteAckTimeoutError()))
+	diagcore.BindUASInvite(branch.dlg, in.tx, errors.Wrap(NewInviteAckTimeoutError()))
 	if !registered {
 		err := in.ua.registerBranch(in.ctx, branch, true) //nolint:contextcheck // the registration runs on the exchange scope, not the caller ctx
 		if err != nil {
@@ -252,7 +252,7 @@ func (in *IncomingInvite) publishAccepted(
 //nolint:gocognit // the worker select fans out over every stop signal
 func (in *IncomingInvite) driveAccepted(
 	res *sip.ResponseEnvelope,
-	dlg *dialogcore.Dialog,
+	dlg *diagcore.Dialog,
 	neg OfferAnswerNegotiator,
 	lateOffer bool,
 ) {
@@ -361,7 +361,7 @@ func (in *IncomingInvite) driveAccepted(
 // the negotiator exactly once when the accepting 2xx carried the local
 // offer. A rejected answer starts the bounded local close — the gate
 // this ACK just opened lets one BYE out.
-func (in *IncomingInvite) consumeAcceptAck(dlg *dialogcore.Dialog, neg OfferAnswerNegotiator, lateOffer bool) {
+func (in *IncomingInvite) consumeAcceptAck(dlg *diagcore.Dialog, neg OfferAnswerNegotiator, lateOffer bool) {
 	if !lateOffer || neg == nil {
 		return
 	}

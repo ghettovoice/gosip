@@ -19,7 +19,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 	"github.com/ghettovoice/gosip/sip/transport"
 )
 
@@ -654,8 +654,8 @@ func TestInviteOperation_AckGateExpiresWithoutBye(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dialog.NewUAC() error = %v, want nil", err)
 		}
-		dialogcore.SetTiming(dlg, timing)
-		dialogcore.SetUACAckPending(dlg)
+		diagcore.SetTiming(dlg, timing)
+		diagcore.SetUACAckPending(dlg)
 		if err := fx.ua.dlgMng.RegisterDialog(dlg); err != nil {
 			t.Fatalf("dialog.Manager.RegisterDialog() error = %v, want nil", err)
 		}

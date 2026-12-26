@@ -11,7 +11,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // recvReInvite runs after the dialog has checked its state, identity and
@@ -37,7 +37,7 @@ func (s *Session) recvReInvite(
 	if requiresTag(msg.Headers, "100rel") {
 		return errors.Wrap(respond(sip.ResponseStatusBadExtension, make(sip.Headers).Set(header.Unsupported{"100rel"})))
 	}
-	target, err := dialogcore.PeerContact(msg.Headers)
+	target, err := diagcore.PeerContact(msg.Headers)
 	if err != nil {
 		return errors.Wrap(respond(sip.ResponseStatusBadRequest, nil))
 	}
@@ -70,7 +70,7 @@ func (s *Session) recvReInvite(
 		wireCtx: wireCtx, endWire: endWire, finished: make(chan struct{}), stop: make(chan context.Context, 1),
 		replayCtx: replayCtx, stopReplay: stopReplay,
 	}
-	dialogcore.RetainInboundExchange(ctx)
+	diagcore.RetainInboundExchange(ctx)
 	release, admitted := ua.trackReInviteWork(in)
 	if !admitted {
 		in.endReInviteWire()
@@ -148,13 +148,13 @@ func (in *IncomingReInvite) endReInviteWire() {
 	in.cancel()
 	if in.reserveFinal() {
 		in.sess.reInvite.finish(in.slot)
-		dialogcore.FinishInboundExchange(in.wireCtx)
+		diagcore.FinishInboundExchange(in.wireCtx)
 		close(in.finished)
 	}
 }
 
 func (in *IncomingReInvite) awaitDecision(returned <-chan struct{}) {
-	closing := dialogcore.CloseStarted(in.sess.Dialog())
+	closing := diagcore.CloseStarted(in.sess.Dialog())
 	decide := in.ctx.Done()
 	decided := in.decided
 	ua := in.sess.branch.Load().ownerUA()
@@ -188,7 +188,7 @@ func (in *IncomingReInvite) awaitDecision(returned <-chan struct{}) {
 
 func (in *IncomingReInvite) declineUndecided() {
 	select {
-	case <-dialogcore.CloseStarted(in.sess.Dialog()):
+	case <-diagcore.CloseStarted(in.sess.Dialog()):
 		return
 	default:
 	}
@@ -255,7 +255,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 			return errors.Wrap(NewResponseFinalError())
 		}
 		select {
-		case <-dialogcore.CloseStarted(in.sess.Dialog()):
+		case <-diagcore.CloseStarted(in.sess.Dialog()):
 			return errors.Wrap(NewResponseFinalError())
 		default:
 		}
@@ -283,8 +283,8 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 	var acked <-chan struct{}
 	var untrack, unbindAck func()
 	var atSend uint
-	refreshed, err := dialogcore.SendReInviteSuccess(sendCtx, dlg, in.trgt, func(ctx context.Context) error {
-		acked, untrack = dialogcore.TrackReInviteAck(dlg, in.seq)
+	refreshed, err := diagcore.SendReInviteSuccess(sendCtx, dlg, in.trgt, func(ctx context.Context) error {
+		acked, untrack = diagcore.TrackReInviteAck(dlg, in.seq)
 		trackAck(acked)
 		unbindAck = in.bindLegacyAck(dlg)
 		return errors.Wrap(sendReInviteRes(ctx, in.wireCtx, in.tx, res, budget, func() {
@@ -299,7 +299,7 @@ func (in *IncomingReInvite) finish(ctx context.Context, status sip.ResponseStatu
 			untrack()
 		}
 		releaseHold()
-		dialogcore.FinishInboundExchange(in.wireCtx)
+		diagcore.FinishInboundExchange(in.wireCtx)
 	}
 	if err != nil {
 		release()
@@ -324,7 +324,7 @@ func (in *IncomingReInvite) finishRejected(
 	wireCtx, stopWire := context.WithCancel(in.wireCtx)
 	err := sendReInviteRes(ctx, wireCtx, in.tx, res, budget, nil)
 	in.sess.reInvite.finish(in.slot)
-	dialogcore.FinishInboundExchange(in.wireCtx)
+	diagcore.FinishInboundExchange(in.wireCtx)
 	if err != nil {
 		stopWire()
 		releaseHold()
@@ -347,7 +347,7 @@ func (in *IncomingReInvite) finishRejected(
 	return nil
 }
 
-func (in *IncomingReInvite) bindLegacyAck(dlg *dialogcore.Dialog) func() {
+func (in *IncomingReInvite) bindLegacyAck(dlg *diagcore.Dialog) func() {
 	tx, ok := in.tx.(interface {
 		BindAckHandler(h sip.InboundRequestHandler) func()
 	})
@@ -359,7 +359,7 @@ func (in *IncomingReInvite) bindLegacyAck(dlg *dialogcore.Dialog) func() {
 			return
 		}
 		if cseq, _ := req.Message().Headers.CSeq(); cseq != nil && cseq.SeqNum == in.seq {
-			dialogcore.DispatchDialogAck(dlg, req)
+			diagcore.DispatchDialogAck(dlg, req)
 		}
 	}))
 }
@@ -373,7 +373,7 @@ func (in *IncomingReInvite) watchRejected(ctx context.Context) {
 	defer tmr.Stop()
 	select {
 	case <-txDone:
-	case <-dialogcore.CloseStarted(in.sess.Dialog()):
+	case <-diagcore.CloseStarted(in.sess.Dialog()):
 	case <-ctx.Done():
 	case <-tmr.C:
 	}
@@ -381,7 +381,7 @@ func (in *IncomingReInvite) watchRejected(ctx context.Context) {
 
 func (in *IncomingReInvite) watchAccepted(res *sip.ResponseEnvelope, acked <-chan struct{}, refreshed bool, atSend uint) {
 	dlg := in.sess.Dialog()
-	closing := dialogcore.CloseStarted(dlg)
+	closing := diagcore.CloseStarted(dlg)
 	timing := in.sess.branch.Load().ownerUA().opts.InviteServerTiming
 	ctx, cancel := context.WithTimeout(in.replayCtx, timing.TimeL())
 	defer cancel()

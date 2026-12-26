@@ -20,7 +20,7 @@ import (
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // sessReadTimeout bounds every wire read and event wait in the session
@@ -357,7 +357,7 @@ func TestSessionManager_Association(t *testing.T) {
 	if got := setupCalls.Load(); got != 4 {
 		t.Fatalf("setup handler calls after failed setup = %d, want 4", got)
 	}
-	if _, terminated := dialogcore.TerminalResult(orphan); !terminated {
+	if _, terminated := diagcore.TerminalResult(orphan); !terminated {
 		t.Fatal("abandoned dialog not finished, want local termination")
 	}
 	if got, ok := ua.dlgMng.LookupDialog(d.ID()); !ok || got != d {
@@ -461,7 +461,7 @@ func restoreSnap(t *testing.T, ua *UserAgent) *SessionSnapshot {
 	t.Helper()
 
 	dlg, _ := newSessDiag(t, ua.elm, "restore@example.test", sip.ResponseStatusOK)
-	dialogcore.MarkUACAckSent(dlg)
+	diagcore.MarkUACAckSent(dlg)
 	snap, err := dlg.Snapshot()
 	if err != nil {
 		t.Fatalf("dialog.Dialog.Snapshot() error = %v, want nil", err)
@@ -548,7 +548,7 @@ func TestUserAgent_RestoreSession(t *testing.T) {
 	if b == nil || b.sess != nil || b.ownerUA() != nil || atCommit.sess.Dialog() != nil {
 		t.Fatal("cancellation did not roll back the staged attachment and owner")
 	}
-	if _, done := dialogcore.TerminalResult(b.dlg); !done {
+	if _, done := diagcore.TerminalResult(b.dlg); !done {
 		t.Fatal("cancellation left a live private dialog")
 	}
 	select {
@@ -643,7 +643,7 @@ func testRestoreIngress(t *testing.T) {
 	fx.tp.sendRes = func(_ context.Context, res *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
 		dlg, _ := ua.dlgMng.LookupDialog(id)
 		answered = ua.sessReg.lookup(dlg)
-		if answered == nil || !answered.published || !dialogcore.IsAppVisible(dlg) || res.Status() != sip.ResponseStatusOK {
+		if answered == nil || !answered.published || !diagcore.IsAppVisible(dlg) || res.Status() != sip.ResponseStatusOK {
 			t.Error("inbound BYE reached an incomplete route or did not receive 200")
 		}
 		return nil
@@ -715,7 +715,7 @@ func TestUserAgent_LookupDialog(t *testing.T) {
 	if got, ok := ua.LookupDialog(cleanup.ID()); got != nil || ok {
 		t.Errorf("LookupDialog(cleanup only) = %p, %t, want nil, false", got, ok)
 	}
-	dialogcore.Finish(early, dialogcore.TerminationReasonExplicit, nil, nil)
+	diagcore.Finish(early, diagcore.TerminationReasonExplicit, nil, nil)
 	if got, ok := ua.LookupDialog(id); got != nil || ok {
 		t.Errorf("LookupDialog(terminated) = %p, %t, want nil, false", got, ok)
 	}

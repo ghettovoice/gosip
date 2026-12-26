@@ -1,4 +1,4 @@
-package dialogcore
+package diagcore
 
 import (
 	"encoding/json"

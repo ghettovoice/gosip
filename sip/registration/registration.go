@@ -9,7 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 )
 
 type startupState uint8
@@ -43,7 +43,7 @@ type Registration struct {
 	aor       *sip.URI
 	registrar *sip.URI
 	opts      Options
-	managed   registercore.StartReceiver
+	managed   regcore.StartReceiver
 	restored  bool
 	policy    RestorePolicy
 
@@ -100,7 +100,7 @@ func newReg(
 		return nil, errors.Wrap(newInvalidRegErr("missing or invalid Contact URI"))
 	}
 
-	if err := registercore.ValidateURIs(aor, contact, registrar); err != nil {
+	if err := regcore.ValidateURIs(aor, contact, registrar); err != nil {
 		return nil, errors.Wrap(err)
 	}
 
@@ -143,7 +143,7 @@ func newReg(
 	}
 	reg.binds = []*Binding{initial}
 
-	if r, ok := snd.(registercore.StartReceiver); ok {
+	if r, ok := snd.(regcore.StartReceiver); ok {
 		reg.managed = r
 		r.SetStart(reg.startManaged)
 	}
@@ -266,7 +266,7 @@ func (r *Registration) Stop() {
 	cancel := r.sealLocked()
 
 	var owner *Manager
-	var receiver registercore.StartReceiver
+	var receiver regcore.StartReceiver
 	if cancel != nil {
 		receiver = r.managed
 	}

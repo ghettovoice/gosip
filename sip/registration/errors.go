@@ -3,7 +3,7 @@ package registration
 import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/pkg/errclass"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 	// its outcome committed. [Registration.Start] returns only admission errors.
 	ErrStartupCanceled errors.Error = "registration startup canceled"
 
-	errInvalidReg                     = registercore.ErrInvalid
+	errInvalidReg                     = regcore.ErrInvalid
 	errRegConflict       errors.Error = "registration conflict"
 	errRegClosed         errors.Error = "registration closed"
 	errRegIncomplete     errors.Error = "registration exchange incomplete"

@@ -8,7 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/registercore"
+	"github.com/ghettovoice/gosip/sip/internal/regcore"
 	"github.com/ghettovoice/gosip/sip/registration"
 )
 
@@ -37,10 +37,10 @@ func (ua *UserAgent) validateRegs() error {
 		return errors.Wrap(NewInvalidConfigError("registration requires an explicit Contact when automatic derivation is unavailable"))
 	}
 	for i, cfg := range ua.opts.Registrations {
-		if err := registercore.ValidateURIs(ua.aor, ua.opts.Contact, cfg.Registrar); err != nil {
+		if err := regcore.ValidateURIs(ua.aor, ua.opts.Contact, cfg.Registrar); err != nil {
 			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
 		}
-		if err := registercore.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
+		if err := regcore.ValidateBinding(cfg.Options.TTL, cfg.Options.RefreshFraction); err != nil {
 			return errors.JoinWrap(NewInvalidConfigError("registration at index %d", i), err)
 		}
 
@@ -57,11 +57,11 @@ func (ua *UserAgent) validateRegs() error {
 type managedSender struct {
 	registration.StatefulRequestSender
 	sealed *atomic.Bool
-	start  registercore.Start
+	start  regcore.Start
 	onStop func()
 }
 
-func (s *managedSender) SetStart(start registercore.Start) { s.start = start }
+func (s *managedSender) SetStart(start regcore.Start) { s.start = start }
 
 func (s *managedSender) RegistrationClosed() bool { return s.sealed.Load() }
 
@@ -94,8 +94,8 @@ func (ua *UserAgent) newManagedReg(elm *sip.Element, aor, contact, registrar *si
 	return reg, sender, nil
 }
 
-func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]registercore.Start, error) {
-	starts := make([]registercore.Start, 0, len(ua.opts.Registrations))
+func (ua *UserAgent) prepareConfiguredRegs(contact *sip.URI) ([]regcore.Start, error) {
+	starts := make([]regcore.Start, 0, len(ua.opts.Registrations))
 	for i, cfg := range ua.opts.Registrations {
 		reg, sender, err := ua.newReg(contact, cfg.Registrar, cfg.Options)
 		if err != nil {

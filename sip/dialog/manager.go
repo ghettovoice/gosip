@@ -8,7 +8,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/util"
 	"github.com/ghettovoice/gosip/pkg/errclass"
 	"github.com/ghettovoice/gosip/sip"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // Manager is the registry and inbound dispatcher of live dialogs for one owner.
@@ -35,7 +35,7 @@ type Manager struct {
 	serial    uint64
 	closed    bool
 	closeOnce sync.Once
-	snapshots dialogcore.SnapshotBindings
+	snapshots diagcore.SnapshotBindings
 
 	// shutOnce runs the single graceful drain started by the first
 	// Shutdown. draining seals registration admission — distinct from
@@ -86,7 +86,7 @@ type RegisterOptions struct {
 }
 
 // RegisterDialog registers a live constructed or restored dialog under its
-// immutable identity. Register a leg returned by [RestoreDialog] without an
+// immutable identity. Register a leg returned by [Restore] without an
 // initial transaction. It reports [ErrInvalidRegistration] for a nil,
 // uninitialized, or already terminated dialog,
 // [ErrDuplicateRegistration] when the manager already holds the ID or
@@ -102,13 +102,13 @@ type RegisterOptions struct {
 // already bound on the live dialog. The entry is published for ingress
 // only after the ownership lease is installed.
 func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
-	if err := dialogcore.RegistrationError(dlg); err != nil {
+	if err := diagcore.RegistrationError(dlg); err != nil {
 		return errors.Wrap(newInvalidRegErr(err))
 	}
 
 	tx := util.LastSliceElem(opts, RegisterOptions{}).InitialServerInviteTransaction
 	if tx != nil {
-		if err := dialogcore.ValidateInitialInviteTransaction(dlg, tx); err != nil {
+		if err := diagcore.ValidateInitialInviteTransaction(dlg, tx); err != nil {
 			return errors.Wrap(newInvalidRegErr(err))
 		}
 	}
@@ -134,7 +134,7 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 
 	// The lease installs before the entry is published: a dialog already
 	// owned by another manager reports a registration conflict.
-	if !dialogcore.AcquireRegistration(dlg, m, tkn, func() { m.retireEntry(id, tkn) }) {
+	if !diagcore.AcquireRegistration(dlg, m, tkn, func() { m.retireEntry(id, tkn) }) {
 		return errors.Wrap(newDupRegErr("dialog %v already registered", id))
 	}
 
@@ -142,7 +142,7 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 	// right after publish already observes the bound transaction. It runs
 	// outside both locks: the transaction replays queued items
 	// synchronously, and those handlers take the dialog lock.
-	rollback := dialogcore.BindRegisteredUASInvite(dlg, tx)
+	rollback := diagcore.BindRegisteredUASInvite(dlg, tx)
 
 	// The final check admits exactly one outcome: a manager closed or
 	// drained between the first check and the publish, a same-ID
@@ -157,7 +157,7 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 	default:
 		if _, dup := m.regs[id]; dup {
 			regErr = newDupRegErr("dialog ID %v", id)
-		} else if active, err := dialogcore.ActivateRegistrationWithSnapshots(dlg, m, tkn, &m.snapshots); err != nil {
+		} else if active, err := diagcore.ActivateRegistrationWithSnapshots(dlg, m, tkn, &m.snapshots); err != nil {
 			regErr = err
 		} else if !active {
 			regErr = newInvalidRegErr("terminated dialog")
@@ -172,7 +172,7 @@ func (m *Manager) RegisterDialog(dlg *Dialog, opts ...RegisterOptions) error {
 		if rollback != nil {
 			rollback()
 		}
-		dialogcore.ReleaseRegistration(dlg, m, tkn)
+		diagcore.ReleaseRegistration(dlg, m, tkn)
 		return errors.Wrap(regErr)
 	}
 	return nil
@@ -200,7 +200,7 @@ func (m *Manager) UnregisterDialog(dlg *Dialog) bool {
 	if !ok || entry.dlg != dlg {
 		return false
 	}
-	if !dialogcore.ReleaseRegistration(dlg, m, entry.tkn) {
+	if !diagcore.ReleaseRegistration(dlg, m, entry.tkn) {
 		return false
 	}
 
@@ -223,7 +223,7 @@ func (m *Manager) LookupDialog(id ID) (*Dialog, bool) {
 	tkn := entry.tkn
 	m.mu.Unlock()
 
-	if _, term := dialogcore.TerminalResult(dlg); term {
+	if _, term := diagcore.TerminalResult(dlg); term {
 		m.retireEntry(id, tkn)
 		return nil, false
 	}
@@ -267,7 +267,7 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 	}
 
 	dlg := entry.dlg
-	if _, terminated := dialogcore.TerminalResult(dlg); terminated {
+	if _, terminated := diagcore.TerminalResult(dlg); terminated {
 		m.retireEntry(id, entry.tkn)
 		return errors.Wrap(next.RecvRequest(ctx, req))
 	}
@@ -276,7 +276,7 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 	// initial handshake ACK — is observed without transaction or
 	// sequence work; everything else falls through.
 	if msg.Method.Canonic() == sip.RequestMethodAck {
-		if !dialogcore.DispatchDialogAck(dlg, req) {
+		if !diagcore.DispatchDialogAck(dlg, req) {
 			return errors.Wrap(next.RecvRequest(ctx, req))
 		}
 		return nil
@@ -300,7 +300,7 @@ func (m *Manager) InterceptInboundRequest(ctx context.Context, next sip.RequestR
 	// bound inbound re-INVITE overrides only the transaction timing.
 	var txOpts sip.ServerTransactionOptions
 	if msg.Method.Canonic() == sip.RequestMethodInvite {
-		txOpts.Timing = dialogcore.ReInviteServerTiming(dlg)
+		txOpts.Timing = diagcore.ReInviteServerTiming(dlg)
 	}
 	tx, err := elm.NewServerTransaction(ctx, req, tp, txOpts)
 	switch {
@@ -324,7 +324,7 @@ func dispatchDialogRequest(ctx context.Context, dlg *Dialog, req *sip.RequestEnv
 		return errors.Wrap(dlg.RecvRequest(ctx, req))
 	}
 	if req.Method().Canonic() == sip.RequestMethodInvite {
-		return errors.Wrap(dialogcore.DispatchInboundReInvite(ctx, tx, recv))
+		return errors.Wrap(diagcore.DispatchInboundReInvite(ctx, tx, recv))
 	}
 	return errors.Wrap(recv(ctx))
 }
@@ -358,10 +358,10 @@ func (m *Manager) Close() error {
 		m.mu.Unlock()
 
 		for _, entry := range entries {
-			if !dialogcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
+			if !diagcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
 				continue
 			}
-			dialogcore.Finish(entry.dlg, dialogcore.TerminationReasonManagerClosed, nil, nil)
+			diagcore.Finish(entry.dlg, diagcore.TerminationReasonManagerClosed, nil, nil)
 		}
 		m.snapshots.Retire()
 	})
@@ -370,7 +370,7 @@ func (m *Manager) Close() error {
 
 // Shutdown gracefully drains the manager: it seals registration admission, then
 // ends every dialog it still owns. Each confirmed dialog goes through the
-// dialog's own shared close exchange — [dialogcore.TerminateRegistered] scoped
+// dialog's own shared close exchange — [diagcore.TerminateRegistered] scoped
 // to this manager's registration — so it sends its single bounded BYE after its
 // acknowledgment gate opens, at the dialog's selected timing. Early dialogs
 // finish locally without touching the initial INVITE exchange: no BYE and no
@@ -381,7 +381,7 @@ func (m *Manager) Close() error {
 // The drain is bounded: ctx bounds the whole drain, and a caller without a
 // deadline gets the default Timer L bound — the lifetime of any unopened
 // acknowledgment gate. An expired drain — or a racing forced [Manager.Close] —
-// finishes the remaining dialogs locally with [dialogcore.Finish] and cancels
+// finishes the remaining dialogs locally with [diagcore.Finish] and cancels
 // their pending wire work; that forced path sends no SIP, preserves
 // already-committed terminal results, and never waits for observers. A caller
 // whose own ctx expired during the wait reports the context error; a settled
@@ -421,7 +421,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 
 // drain runs the manager's single graceful shutdown: it runs one context-aware
 // owner-scoped close per snapshot entry concurrently —
-// [dialogcore.TerminateRegistered] finishes confirmed dialogs through the
+// [diagcore.TerminateRegistered] finishes confirmed dialogs through the
 // shared BYE exchange, ends early dialogs locally, and skips entries this
 // manager no longer owns — then waits only for the workers. An expired ctx
 // force-finishes the entries still owned before drained closes; the forced
@@ -441,7 +441,7 @@ func (m *Manager) drain(ctx context.Context, entries []regEntry) {
 
 	var wg sync.WaitGroup
 	for _, entry := range entries {
-		wg.Go(func() { dialogcore.TerminateRegistered(ctx, entry.dlg, m, entry.tkn) })
+		wg.Go(func() { diagcore.TerminateRegistered(ctx, entry.dlg, m, entry.tkn) })
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
@@ -449,8 +449,8 @@ func (m *Manager) drain(ctx context.Context, entries []regEntry) {
 		// also cancels the pending close exchanges and preserves any
 		// already-committed terminal result.
 		for _, entry := range entries {
-			if dialogcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
-				dialogcore.Finish(entry.dlg, dialogcore.TerminationReasonManagerClosed, nil, nil)
+			if diagcore.ClaimRegistration(entry.dlg, m, entry.tkn) {
+				diagcore.Finish(entry.dlg, diagcore.TerminationReasonManagerClosed, nil, nil)
 			}
 		}
 	}

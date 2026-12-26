@@ -16,7 +16,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/testutil"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/header"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 var reInviteServerTiming = sip.TimingConfig{T1: 50 * time.Millisecond}
@@ -27,8 +27,8 @@ func testSnapInbound(t *testing.T) {
 	fx, sess, calls := reInviteAckFixture(t)
 	checkExchangeSnap(t, sess, false)
 	captureReInviteRess(fx, func(ctx context.Context, _ *sip.ResponseEnvelope, _ ...sip.SendResponseOptions) error {
-		if got, err := sess.Dialog().Snapshot(); got != nil || !errors.Is(err, dialogcore.ErrSnapshotUnstable) {
-			t.Errorf("dialog.Dialog.Snapshot() during response = (%+v, %v), want (nil, dialogcore.ErrSnapshotUnstable)", got, err)
+		if got, err := sess.Dialog().Snapshot(); got != nil || !errors.Is(err, diagcore.ErrSnapshotUnstable) {
+			t.Errorf("dialog.Dialog.Snapshot() during response = (%+v, %v), want (nil, diagcore.ErrSnapshotUnstable)", got, err)
 		}
 		return ctx.Err()
 	})
@@ -554,7 +554,7 @@ func TestIncomingReInvite_LocalAdmissionAfterAckDispatch(t *testing.T) {
 		}
 		trackAck, release := sess.reInvite.holdRmtBoundary(seq)
 		defer release()
-		acked, untrack := dialogcore.TrackReInviteAck(dlg, seq)
+		acked, untrack := diagcore.TrackReInviteAck(dlg, seq)
 		defer untrack()
 		trackAck(acked)
 		sess.reInvite.finish(slot)

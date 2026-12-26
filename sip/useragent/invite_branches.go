@@ -9,7 +9,7 @@ import (
 	"github.com/ghettovoice/gosip/internal/errors"
 	"github.com/ghettovoice/gosip/sip"
 	"github.com/ghettovoice/gosip/sip/dialog"
-	"github.com/ghettovoice/gosip/sip/internal/dialogcore"
+	"github.com/ghettovoice/gosip/sip/internal/diagcore"
 )
 
 // inviteBranchKey identifies one fork branch of an outgoing INVITE
@@ -104,7 +104,7 @@ func (op *InviteOperation) handleRes(evt inviteAttemptEvent) {
 // repeat only revalidates correlation, and a valid first 183 preview is
 // captured for the ordered notification queue.
 func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Response) {
-	id, err := dialogcore.IDFromResponse(res)
+	id, err := diagcore.IDFromResponse(res)
 	if err != nil {
 		return
 	}
@@ -121,10 +121,10 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 
 		branch = &inviteBranch{att: evt.att, sb: newSessBranch(dlg)}
 		op.setBranch(key, branch)
-		dialogcore.SetTiming(dlg, op.timing)
+		diagcore.SetTiming(dlg, op.timing)
 		// Reserve ACK ownership before exposing the early dialog: a
 		// handler can call Confirm before the operation sees the 2xx.
-		dialogcore.SetUACAckPending(dlg)
+		diagcore.SetUACAckPending(dlg)
 		// A provisional arriving after the cancellation commit still
 		// makes the branch routable for cleanup, but the setup hold and
 		// its handlers belong to branches that may still publish.
@@ -135,7 +135,7 @@ func (op *InviteOperation) handleProvisional(evt inviteAttemptEvent, res *sip.Re
 			// later reconstructs the branch for its cleanup ACK.
 			branch.routeFailed = true
 			branch.failed.Store(true)
-			dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
+			diagcore.Finish(branch.diag(), diagcore.TerminationReasonExplicit, errors.Wrap(err), errors.Wrap(err))
 			return
 		}
 	} else if !branch.failed.Load() {
@@ -188,7 +188,7 @@ func (op *InviteOperation) maybePreview(branch *inviteBranch, res *sip.Response)
 // Publication or cleanup admission happens exactly once
 // after a successful send.
 func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Response) {
-	id, err := dialogcore.IDFromResponse(res)
+	id, err := diagcore.IDFromResponse(res)
 	if err != nil {
 		return
 	}
@@ -217,8 +217,8 @@ func (op *InviteOperation) handleSuccess(evt inviteAttemptEvent, res *sip.Respon
 		// routeFailed reconstruction needs the same fresh dialog: the
 		// early one was terminated by the registration rollback.
 		dlg := branch.diag()
-		dialogcore.SetTiming(dlg, op.timing)
-		dialogcore.SetUACAckPending(dlg)
+		diagcore.SetTiming(dlg, op.timing)
+		diagcore.SetUACAckPending(dlg)
 		op.negotiate(branch, res)
 		if !op.prepareAck(branch) {
 			return
@@ -274,7 +274,7 @@ func (op *InviteOperation) confirm(branch *inviteBranch, res *sip.Response) bool
 	if _, err := dlg.Confirm(res); err != nil {
 		branch.failed.Store(true)
 		err = errors.Wrap(err)
-		dialogcore.Finish(dlg, dialogcore.TerminationReasonExplicit, err, err)
+		diagcore.Finish(dlg, diagcore.TerminationReasonExplicit, err, err)
 		return false
 	}
 	return true
@@ -356,10 +356,10 @@ func (op *InviteOperation) prepareAck(branch *inviteBranch) bool {
 		return true
 	}
 
-	if err := dialogcore.PrepareManagedAck(branch.diag(), branch.ackOpts); err != nil {
+	if err := diagcore.PrepareManagedAck(branch.diag(), branch.ackOpts); err != nil {
 		branch.failed.Store(true)
 		err = errors.Wrap(err)
-		dialogcore.Finish(branch.diag(), dialogcore.TerminationReasonExplicit, err, err)
+		diagcore.Finish(branch.diag(), diagcore.TerminationReasonExplicit, err, err)
 		return false
 	}
 
@@ -391,7 +391,7 @@ func (op *InviteOperation) sendAck(branch *inviteBranch) {
 		}
 	}
 
-	ack, err := dialogcore.ManagedAckCopy(branch.diag())
+	ack, err := diagcore.ManagedAckCopy(branch.diag())
 	if err != nil {
 		return
 	}
@@ -403,7 +403,7 @@ func (op *InviteOperation) sendAck(branch *inviteBranch) {
 		return
 	}
 
-	dialogcore.MarkUACAckSent(branch.diag())
+	diagcore.MarkUACAckSent(branch.diag())
 	branch.acked = true
 	if branch.usable && !op.canceled() {
 		op.publish(branch)
@@ -431,7 +431,7 @@ func (op *InviteOperation) publish(branch *inviteBranch) {
 	// send — still publishes: reconcile the staged session's terminal
 	// state before the handle enters operation state, so Done is
 	// already observable to the application.
-	if term, ok := dialogcore.TerminalResult(sess.Dialog()); ok {
+	if term, ok := diagcore.TerminalResult(sess.Dialog()); ok {
 		sess.finish(errors.Wrap(sessOutcome(term)))
 	}
 
@@ -475,7 +475,7 @@ func (op *InviteOperation) startCleanup(branch *inviteBranch) {
 	branch.cleaned = true
 	d := branch.diag()
 	if op.forcedCleanup() || op.wireCtx.Err() != nil {
-		dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
+		diagcore.Finish(d, diagcore.TerminationReasonExplicit, nil, nil)
 		return
 	}
 
@@ -494,7 +494,7 @@ func (op *InviteOperation) retireEarly(att *inviteAttempt) {
 			continue
 		}
 		if d := b.diag(); d.State() == dialog.StateEarly {
-			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
+			diagcore.Finish(d, diagcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 }
@@ -516,9 +516,9 @@ func (op *InviteOperation) sweepBranches() {
 		d := b.diag()
 		switch {
 		case d.State() == dialog.StateEarly:
-			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
+			diagcore.Finish(d, diagcore.TerminationReasonExplicit, nil, nil)
 		case b.ackPrepared && !b.acked:
-			dialogcore.Finish(d, dialogcore.TerminationReasonExplicit, nil, nil)
+			diagcore.Finish(d, diagcore.TerminationReasonExplicit, nil, nil)
 		}
 	}
 }
